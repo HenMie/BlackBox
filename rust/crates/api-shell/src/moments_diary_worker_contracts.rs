@@ -17,6 +17,11 @@ pub const DIARY_GENERATION_WORKER_DOMAIN: &str = "diary_generation";
 pub const MOMENT_PUBLISH_EXECUTE_TASK_NAME: &str = "rust.moments.publish.execute";
 pub const MOMENT_AI_REPLY_EXECUTE_TASK_NAME: &str = "rust.moments.ai_reply.execute";
 pub const DIARY_GENERATION_EXECUTE_TASK_NAME: &str = "rust.diary.generate.execute";
+pub const MOMENT_PUBLISH_STATUS_CLOSEOUT_OWNER: &str =
+    "future Rust AIMoment publish closeout; current Python moment_publish_task remains owner";
+pub const MOMENT_AI_REPLY_STATUS_CLOSEOUT_OWNER: &str = "future Rust AIMomentInteraction reply closeout; current Python moment_ai_reply_task remains owner";
+pub const DIARY_GENERATION_STATUS_CLOSEOUT_OWNER: &str =
+    "future Rust AIDiaryEntry closeout; current Python diary_generation_task remains owner";
 pub const MOMENTS_WORKER_QUEUE_NAME: &str = "rust-moments-worker";
 pub const MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME: &str = "rust-moments-worker-dead-letter";
 pub const DIARY_WORKER_QUEUE_NAME: &str = "rust-diary-worker";
@@ -85,6 +90,7 @@ pub struct MomentsDiaryWorkerClaimInspection {
     pub idempotency_key: String,
     pub attempts: u32,
     pub max_attempts: u32,
+    pub status_closeout_owner: &'static str,
     pub envelope: MomentsDiaryWorkerTaskEnvelope,
     pub stop_line: &'static str,
 }
@@ -167,6 +173,7 @@ pub enum MomentsDiaryWorkerContractError {
     NonCanonicalTargetDate,
     UnexpectedTaskName,
     TaskNamePayloadMismatch,
+    StatusCloseoutOwnerMismatch,
     InvalidAttemptBudget,
     PayloadSerialization,
     ReliableQueueBuild(ReliableQueueBuildError),
@@ -213,7 +220,7 @@ pub fn build_moment_publish_worker_message_plan(
         max_attempts: MOMENTS_DIARY_WORKER_MAX_ATTEMPTS,
         visibility_timeout_ms: MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
         retry_delay_ms: MOMENTS_DIARY_WORKER_RETRY_DELAY_MS,
-        status_closeout_owner: "future Rust AIMoment publish closeout; current Python moment_publish_task remains owner",
+        status_closeout_owner: MOMENT_PUBLISH_STATUS_CLOSEOUT_OWNER,
         payload: MomentsDiaryWorkerExecuteTask::MomentPublish {
             user_id,
             character_id,
@@ -250,7 +257,7 @@ pub fn build_moment_ai_reply_worker_message_plan(
         max_attempts: MOMENTS_DIARY_WORKER_MAX_ATTEMPTS,
         visibility_timeout_ms: MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
         retry_delay_ms: MOMENTS_DIARY_WORKER_RETRY_DELAY_MS,
-        status_closeout_owner: "future Rust AIMomentInteraction reply closeout; current Python moment_ai_reply_task remains owner",
+        status_closeout_owner: MOMENT_AI_REPLY_STATUS_CLOSEOUT_OWNER,
         payload: MomentsDiaryWorkerExecuteTask::MomentAiReply {
             user_id,
             character_id,
@@ -285,7 +292,7 @@ pub fn build_diary_generation_worker_message_plan(
         max_attempts: MOMENTS_DIARY_WORKER_MAX_ATTEMPTS,
         visibility_timeout_ms: MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
         retry_delay_ms: MOMENTS_DIARY_WORKER_RETRY_DELAY_MS,
-        status_closeout_owner: "future Rust AIDiaryEntry closeout; current Python diary_generation_task remains owner",
+        status_closeout_owner: DIARY_GENERATION_STATUS_CLOSEOUT_OWNER,
         payload: MomentsDiaryWorkerExecuteTask::DiaryGenerate {
             user_id,
             character_id,
@@ -378,6 +385,7 @@ pub fn inspect_moments_diary_reliable_queue_claim(
     if message.idempotency_key != expected_moments_diary_worker_idempotency_key(&envelope)? {
         return Err(MomentsDiaryWorkerContractError::ReliableQueueMessageMismatch);
     }
+    let status_closeout_owner = expected_moments_diary_worker_status_closeout_owner(&envelope)?;
 
     Ok(MomentsDiaryWorkerClaimInspection {
         domain: message.domain.clone(),
@@ -385,6 +393,7 @@ pub fn inspect_moments_diary_reliable_queue_claim(
         idempotency_key: message.idempotency_key.clone(),
         attempts: message.attempts,
         max_attempts: message.max_attempts,
+        status_closeout_owner,
         envelope,
         stop_line: MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE,
     })
@@ -641,14 +650,20 @@ pub fn validate_moments_diary_worker_attempt_budget(
 fn validate_plan_payload_matches_task_name(
     plan: &MomentsDiaryWorkerRuntimeMessagePlan,
 ) -> Result<(), MomentsDiaryWorkerContractError> {
-    validate_moments_diary_worker_task_envelope(&MomentsDiaryWorkerTaskEnvelope {
+    let envelope = MomentsDiaryWorkerTaskEnvelope {
         task_id: Uuid::nil(),
         task_name: plan.task_name.to_string(),
         kwargs: plan.payload.clone(),
         attempts: 0,
         max_attempts: plan.max_attempts,
         last_error: None,
-    })
+    };
+    validate_moments_diary_worker_task_envelope(&envelope)?;
+    if plan.status_closeout_owner != expected_moments_diary_worker_status_closeout_owner(&envelope)?
+    {
+        return Err(MomentsDiaryWorkerContractError::StatusCloseoutOwnerMismatch);
+    }
+    Ok(())
 }
 
 fn expected_moments_diary_worker_idempotency_key(
@@ -681,6 +696,31 @@ fn expected_moments_diary_worker_idempotency_key(
             "diary_generation:{target_date}:{user_id}:{character_id}"
         )),
         _ => Err(MomentsDiaryWorkerContractError::TaskNamePayloadMismatch),
+    }
+}
+
+fn expected_moments_diary_worker_status_closeout_owner(
+    envelope: &MomentsDiaryWorkerTaskEnvelope,
+) -> Result<&'static str, MomentsDiaryWorkerContractError> {
+    match (&*envelope.task_name, &envelope.kwargs) {
+        (MOMENT_PUBLISH_EXECUTE_TASK_NAME, MomentsDiaryWorkerExecuteTask::MomentPublish { .. }) => {
+            Ok(MOMENT_PUBLISH_STATUS_CLOSEOUT_OWNER)
+        }
+        (
+            MOMENT_AI_REPLY_EXECUTE_TASK_NAME,
+            MomentsDiaryWorkerExecuteTask::MomentAiReply { .. },
+        ) => Ok(MOMENT_AI_REPLY_STATUS_CLOSEOUT_OWNER),
+        (
+            DIARY_GENERATION_EXECUTE_TASK_NAME,
+            MomentsDiaryWorkerExecuteTask::DiaryGenerate { .. },
+        ) => Ok(DIARY_GENERATION_STATUS_CLOSEOUT_OWNER),
+        (
+            MOMENT_PUBLISH_EXECUTE_TASK_NAME
+            | MOMENT_AI_REPLY_EXECUTE_TASK_NAME
+            | DIARY_GENERATION_EXECUTE_TASK_NAME,
+            _,
+        ) => Err(MomentsDiaryWorkerContractError::TaskNamePayloadMismatch),
+        _ => Err(MomentsDiaryWorkerContractError::UnexpectedTaskName),
     }
 }
 
@@ -1008,6 +1048,30 @@ mod tests {
     }
 
     #[test]
+    fn worker_message_plan_rejects_status_closeout_owner_mismatch() {
+        let mut plan = build_moment_ai_reply_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            MOMENT_ID,
+            INTERACTION_ID,
+            "moment content",
+            "user comment",
+        )
+        .expect("ai reply plan");
+        plan.status_closeout_owner =
+            "future Rust AIDiaryEntry closeout; current Python diary_generation_task remains owner";
+
+        assert_eq!(
+            build_moments_diary_worker_task_envelope(&plan).unwrap_err(),
+            MomentsDiaryWorkerContractError::StatusCloseoutOwnerMismatch
+        );
+        assert_eq!(
+            build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000).unwrap_err(),
+            MomentsDiaryWorkerContractError::StatusCloseoutOwnerMismatch
+        );
+    }
+
+    #[test]
     fn diary_generation_contract_rejects_noncanonical_target_date() {
         assert_eq!(
             build_diary_generation_worker_message_plan(USER_ID, CHARACTER_ID, " 2026-05-22 ")
@@ -1124,6 +1188,10 @@ mod tests {
         assert_eq!(inspection.idempotency_key, plan.idempotency_key);
         assert_eq!(inspection.attempts, 1);
         assert_eq!(inspection.max_attempts, MOMENTS_DIARY_WORKER_MAX_ATTEMPTS);
+        assert_eq!(
+            inspection.status_closeout_owner,
+            "future Rust AIMoment publish closeout; current Python moment_publish_task remains owner"
+        );
         assert_eq!(inspection.envelope.task_id, lease.message.id);
         assert_eq!(
             inspection.envelope.task_name,
