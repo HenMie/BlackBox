@@ -9,7 +9,7 @@ use crate::reliable_queue_redis::{
     RedisReliableQueueClaimCyclePlan, RedisReliableQueueEnqueuePlan,
     RedisReliableQueueExpiredRequeuePlan, RedisReliableQueueFailurePlan, RedisReliableQueueNames,
     build_redis_reliable_queue_ack, build_redis_reliable_queue_enqueue_plan,
-    build_redis_reliable_queue_failure_plan,
+    build_redis_reliable_queue_failure_plan, validate_redis_reliable_queue_processing_key,
 };
 
 pub const MOMENTS_WORKER_DOMAIN: &str = "moments_publish_ai_reply";
@@ -480,7 +480,7 @@ pub fn inspect_moments_diary_reliable_queue_claim_cycle_for_domain(
     cycle: &RedisReliableQueueClaimCyclePlan,
 ) -> Result<MomentsDiaryWorkerClaimCycleInspection, MomentsDiaryWorkerContractError> {
     validate_moments_diary_domain(domain)?;
-    if cycle.processing_key.trim().is_empty() {
+    if validate_redis_reliable_queue_processing_key(&cycle.processing_key).is_err() {
         return Err(MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan);
     }
     validate_moments_diary_queue_lanes(
@@ -1814,6 +1814,38 @@ mod tests {
         assert_eq!(
             inspect_moments_diary_reliable_queue_claim_cycle_for_domain(
                 "unknown_moments_diary_domain",
+                &cycle,
+            )
+            .unwrap_err(),
+            MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan
+        );
+    }
+
+    #[test]
+    fn reliable_queue_claim_cycle_inspection_rejects_noncanonical_processing_key_without_claim() {
+        let plan = build_diary_generation_worker_message_plan(USER_ID, CHARACTER_ID, "2026-05-22")
+            .expect("diary plan");
+        let names = build_moments_diary_reliable_queue_names(&plan).expect("diary names");
+        let mut cycle = build_redis_reliable_queue_claim_cycle_plan(
+            &names,
+            "diary-worker-cycle",
+            1_700_000_010_000,
+            MOMENTS_DIARY_WORKER_VISIBILITY_TIMEOUT_MS,
+            0,
+            Vec::new(),
+            None,
+        )
+        .expect("empty diary cycle should build");
+
+        cycle.processing_key = " diary-worker-cycle ".to_string();
+
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim_cycle(&cycle).unwrap_err(),
+            MomentsDiaryWorkerContractError::ReliableQueueClaimCyclePlan
+        );
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim_cycle_for_domain(
+                DIARY_GENERATION_WORKER_DOMAIN,
                 &cycle,
             )
             .unwrap_err(),
