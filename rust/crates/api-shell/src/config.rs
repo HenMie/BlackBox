@@ -554,6 +554,9 @@ fn parse_bool(name: &'static str, raw: &str) -> Result<bool, ConfigError> {
         "0" | "false" | "no" | "off" => Ok(false),
         _ => Err(ConfigError::Invalid(match name {
             "OPENAI_COMPAT_LITELLM_ENABLED" => "OPENAI_COMPAT_LITELLM_ENABLED must be a boolean",
+            "PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY" => {
+                "PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY must be a boolean"
+            }
             "RUST_STORAGE_CLEANUP_OWNER_ENABLED" => {
                 "RUST_STORAGE_CLEANUP_OWNER_ENABLED must be a boolean"
             }
@@ -825,6 +828,20 @@ mod tests {
         .expect("config should load");
 
         assert!(!config.provider_validation_public_https_only);
+    }
+
+    #[test]
+    fn rejects_invalid_provider_validation_public_https_only_flag_with_specific_error() {
+        let error = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            provider_validation_public_https_only: Some("sometimes"),
+            ..ApiShellConfigParts::default()
+        })
+        .expect_err("invalid provider validation public-https-only flag should be rejected");
+
+        assert_eq!(
+            error.to_string(),
+            "invalid configuration: PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY must be a boolean"
+        );
     }
 
     #[test]
