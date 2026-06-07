@@ -168,10 +168,7 @@ impl ApiShellConfig {
     }
 
     pub fn from_config_parts(parts: ApiShellConfigParts<'_>) -> Result<Self, ConfigError> {
-        let bind_addr = parts
-            .bind_addr
-            .map(str::to_owned)
-            .unwrap_or_else(|| DEFAULT_BIND_ADDR.to_string());
+        let bind_addr = parse_bind_addr(parts.bind_addr)?;
         let ownership_mode = match parts
             .runtime_mode
             .unwrap_or(DEFAULT_RUNTIME_MODE)
@@ -438,6 +435,19 @@ fn required_non_empty<'a>(name: &'static str, value: &'a str) -> Result<&'a str,
     Ok(trimmed)
 }
 
+fn parse_bind_addr(raw: Option<&str>) -> Result<String, ConfigError> {
+    let value = raw.unwrap_or(DEFAULT_BIND_ADDR);
+    if value.trim().is_empty() {
+        return Err(ConfigError::Invalid("RUST_API_BIND_ADDR must not be empty"));
+    }
+    if value != value.trim() {
+        return Err(ConfigError::Invalid(
+            "RUST_API_BIND_ADDR must not include surrounding whitespace",
+        ));
+    }
+    Ok(value.to_string())
+}
+
 fn normalize_database_url(raw: &str) -> Result<String, ConfigError> {
     let trimmed = required_non_empty("DATABASE_URL", raw)?;
     Ok(trimmed
@@ -667,6 +677,29 @@ mod tests {
         let config =
             ApiShellConfig::from_parts(None, Some("candidate_write")).expect("config should load");
         assert_eq!(config.ownership_mode, RuntimeOwnershipMode::CandidateWrite);
+    }
+
+    #[test]
+    fn rejects_empty_or_noncanonical_bind_addr() {
+        let blank_error = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            bind_addr: Some("   "),
+            ..ApiShellConfigParts::default()
+        })
+        .expect_err("blank Rust bind address should be rejected");
+        assert_eq!(
+            blank_error.to_string(),
+            "invalid configuration: RUST_API_BIND_ADDR must not be empty"
+        );
+
+        let noncanonical_error = ApiShellConfig::from_config_parts(ApiShellConfigParts {
+            bind_addr: Some(" 0.0.0.0:9000 "),
+            ..ApiShellConfigParts::default()
+        })
+        .expect_err("Rust bind address with surrounding whitespace should be rejected");
+        assert_eq!(
+            noncanonical_error.to_string(),
+            "invalid configuration: RUST_API_BIND_ADDR must not include surrounding whitespace"
+        );
     }
 
     #[test]
