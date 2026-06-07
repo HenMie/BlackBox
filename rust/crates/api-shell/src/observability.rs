@@ -39,6 +39,7 @@ pub struct RuntimeStatePayload {
     pub python_fallback_usage_routes: Vec<String>,
     pub production_config: RuntimeProductionConfigSummary,
     pub observability_dimensions: RuntimeObservabilityDimensions,
+    pub owner_modes: RuntimeOwnerModeSummary,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -64,6 +65,7 @@ pub struct RuntimeMetricsPayload {
     pub scheduler_metrics: RuntimeSchedulerMetricsPayload,
     pub python_runtime_gates: PythonRuntimeGatesPayload,
     pub observability_dimensions: RuntimeObservabilityDimensions,
+    pub owner_modes: RuntimeOwnerModeSummary,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -179,6 +181,16 @@ pub struct RuntimeObservabilityDimensions {
     pub python_fallback_usage: &'static str,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuntimeOwnerModeSummary {
+    pub route_owner_mode: String,
+    pub job_owner_mode: String,
+    pub scheduler_owner_mode: String,
+    pub storage_owner_mode: String,
+    pub rollback_mode: String,
+    pub python_fallback_usage: String,
+}
+
 pub fn runtime_state_payload(mode: RuntimeMode) -> RuntimeStatePayload {
     runtime_state_payload_with_config(mode, default_runtime_production_config_summary())
 }
@@ -191,6 +203,12 @@ pub fn runtime_state_payload_with_config(
     let route_family_readiness = runtime_route_family_readiness();
     let python_fallback_usage_routes =
         runtime_python_fallback_usage_routes(&route_family_readiness);
+    let owner_modes = runtime_owner_mode_summary(
+        mode,
+        runtime_state_write_owner(production_write_allowed),
+        &route_family_readiness,
+        python_fallback_usage_routes.len(),
+    );
     RuntimeStatePayload {
         runtime_mode: mode.as_str(),
         write_owner: runtime_state_write_owner(production_write_allowed),
@@ -203,6 +221,7 @@ pub fn runtime_state_payload_with_config(
         python_fallback_usage_routes,
         production_config,
         observability_dimensions: runtime_observability_dimensions(),
+        owner_modes,
     }
 }
 
@@ -233,6 +252,71 @@ pub(crate) fn runtime_observability_dimensions() -> RuntimeObservabilityDimensio
         storage_owner_mode: RUNTIME_STORAGE_OWNER_MODE,
         rollback_mode: RUNTIME_ROLLBACK_MODE,
         python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
+    }
+}
+
+pub(crate) fn runtime_owner_mode_summary(
+    mode: RuntimeMode,
+    write_owner: &str,
+    route_family_readiness: &[RuntimeRouteFamilyReadiness],
+    python_fallback_usage_route_count: usize,
+) -> RuntimeOwnerModeSummary {
+    RuntimeOwnerModeSummary {
+        route_owner_mode: mode.as_str().to_string(),
+        job_owner_mode: write_owner.to_string(),
+        scheduler_owner_mode: "python_current_with_rust_observation_targets".to_string(),
+        storage_owner_mode: summarize_owner_values(
+            route_family_readiness
+                .iter()
+                .map(|route| route.storage_owner.as_str()),
+        ),
+        rollback_mode: summarize_rollback_mode(route_family_readiness),
+        python_fallback_usage: if python_fallback_usage_route_count == 0 {
+            "none".to_string()
+        } else {
+            "present".to_string()
+        },
+    }
+}
+
+fn summarize_owner_values<'a>(values: impl Iterator<Item = &'a str>) -> String {
+    let mut saw_python = false;
+    let mut saw_rust = false;
+    let mut saw_hybrid = false;
+    let mut saw_na = false;
+    let mut saw_other = false;
+
+    for value in values {
+        let lower = value.to_ascii_lowercase();
+        if lower == "n/a" {
+            saw_na = true;
+        } else if lower.starts_with("hybrid") || lower.contains("hybrid") {
+            saw_hybrid = true;
+        } else if lower.starts_with("rust") || lower.contains(" rust") {
+            saw_rust = true;
+        } else if lower.starts_with("python") || lower.contains(" python") {
+            saw_python = true;
+        } else {
+            saw_other = true;
+        }
+    }
+
+    match (saw_python, saw_rust, saw_hybrid, saw_na, saw_other) {
+        (true, false, false, false, false) => "python".to_string(),
+        (false, true, false, false, false) => "rust".to_string(),
+        (false, false, false, true, false) => "n/a".to_string(),
+        (false, false, false, false, false) => "n/a".to_string(),
+        _ => "mixed".to_string(),
+    }
+}
+
+fn summarize_rollback_mode(route_family_readiness: &[RuntimeRouteFamilyReadiness]) -> String {
+    if route_family_readiness.iter().any(|route| {
+        route.rollback_target.starts_with("Python") || route.rollback_target.contains(" Python")
+    }) {
+        "python_rollback_available".to_string()
+    } else {
+        "no_python_rollback_target".to_string()
     }
 }
 
@@ -334,6 +418,7 @@ pub fn runtime_metrics_payload_with_runtime_gates(
         scheduler_metrics,
         python_runtime_gates,
         observability_dimensions: runtime_observability_dimensions(),
+        owner_modes: state.owner_modes,
     }
 }
 
@@ -820,8 +905,8 @@ mod tests {
         RuntimeJobQueueMetricNames, RuntimeObservabilityDimensions, RuntimeProductionConfigSummary,
         default_runtime_job_queue_metric_names, default_runtime_production_config_summary,
         python_runtime_gate_targets, runtime_job_queue_metric_targets, runtime_metrics_payload,
-        runtime_observability_dimensions, runtime_route_family_readiness,
-        runtime_scheduler_metric_targets, runtime_state_payload,
+        runtime_observability_dimensions, runtime_owner_mode_summary,
+        runtime_route_family_readiness, runtime_scheduler_metric_targets, runtime_state_payload,
     };
     use crate::config::{
         DEFAULT_BACKUP_QUEUE_NAME, DEFAULT_DIARY_DEAD_LETTER_QUEUE_NAME, DEFAULT_DIARY_QUEUE_NAME,
@@ -849,6 +934,18 @@ mod tests {
             metrics.observability_dimensions,
             runtime_observability_dimensions()
         );
+        assert_eq!(metrics.owner_modes.route_owner_mode, "read_only_parity");
+        assert_eq!(metrics.owner_modes.job_owner_mode, "python");
+        assert_eq!(
+            metrics.owner_modes.scheduler_owner_mode,
+            "python_current_with_rust_observation_targets"
+        );
+        assert_eq!(metrics.owner_modes.storage_owner_mode, "mixed");
+        assert_eq!(
+            metrics.owner_modes.rollback_mode,
+            "python_rollback_available"
+        );
+        assert_eq!(metrics.owner_modes.python_fallback_usage, "present");
         assert_eq!(metrics.write_owner, "python");
         assert!(!metrics.production_write_allowed);
         assert_eq!(state.route_family_readiness.len(), 21);
@@ -1023,6 +1120,23 @@ mod tests {
     }
 
     #[test]
+    fn runtime_owner_mode_summary_exposes_current_owner_values_without_transfer_claims() {
+        let readiness = runtime_route_family_readiness();
+        let summary =
+            runtime_owner_mode_summary(RuntimeMode::CandidateWrite, "hybrid", &readiness, 19);
+
+        assert_eq!(summary.route_owner_mode, "candidate_write");
+        assert_eq!(summary.job_owner_mode, "hybrid");
+        assert_eq!(
+            summary.scheduler_owner_mode,
+            "python_current_with_rust_observation_targets"
+        );
+        assert_eq!(summary.storage_owner_mode, "mixed");
+        assert_eq!(summary.rollback_mode, "python_rollback_available");
+        assert_eq!(summary.python_fallback_usage, "present");
+    }
+
+    #[test]
     fn runtime_state_payload_exposes_explicit_storage_owner_field() {
         let payload = runtime_state_payload(RuntimeMode::CandidateWrite);
         let export_trigger = payload
@@ -1049,6 +1163,18 @@ mod tests {
         let payload = runtime_state_payload(RuntimeMode::CandidateWrite);
 
         assert_eq!(payload.python_fallback_usage_routes.len(), 19);
+        assert_eq!(payload.owner_modes.route_owner_mode, "candidate_write");
+        assert_eq!(payload.owner_modes.job_owner_mode, "hybrid");
+        assert_eq!(
+            payload.owner_modes.scheduler_owner_mode,
+            "python_current_with_rust_observation_targets"
+        );
+        assert_eq!(payload.owner_modes.storage_owner_mode, "mixed");
+        assert_eq!(
+            payload.owner_modes.rollback_mode,
+            "python_rollback_available"
+        );
+        assert_eq!(payload.owner_modes.python_fallback_usage, "present");
         assert!(
             payload
                 .python_fallback_usage_routes
