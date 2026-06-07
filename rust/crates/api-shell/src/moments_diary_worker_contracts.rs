@@ -1,3 +1,4 @@
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -280,7 +281,7 @@ pub fn build_diary_generation_worker_message_plan(
     if target_date.trim().is_empty() {
         return Err(MomentsDiaryWorkerContractError::EmptyTargetDate);
     }
-    if target_date != target_date.trim() {
+    if !is_canonical_diary_target_date(&target_date) {
         return Err(MomentsDiaryWorkerContractError::NonCanonicalTargetDate);
     }
 
@@ -635,7 +636,7 @@ pub fn validate_moments_diary_worker_task_envelope(
         ) => {
             if target_date.trim().is_empty() {
                 Err(MomentsDiaryWorkerContractError::EmptyTargetDate)
-            } else if target_date != target_date.trim() {
+            } else if !is_canonical_diary_target_date(target_date) {
                 Err(MomentsDiaryWorkerContractError::NonCanonicalTargetDate)
             } else {
                 Ok(())
@@ -667,6 +668,25 @@ fn truncate_moments_diary_worker_error(error: impl Into<String>) -> String {
         .chars()
         .take(MOMENTS_DIARY_WORKER_LAST_ERROR_MAX_CHARS)
         .collect()
+}
+
+fn is_canonical_diary_target_date(target_date: &str) -> bool {
+    if target_date.len() != 10 {
+        return false;
+    }
+    let bytes = target_date.as_bytes();
+    if bytes[4] != b'-' || bytes[7] != b'-' {
+        return false;
+    }
+    if !bytes
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| *index != 4 && *index != 7)
+        .all(|(_, byte)| byte.is_ascii_digit())
+    {
+        return false;
+    }
+    NaiveDate::parse_from_str(target_date, "%Y-%m-%d").is_ok()
 }
 
 fn validate_plan_payload_matches_task_name(
@@ -1098,6 +1118,21 @@ mod tests {
     fn diary_generation_contract_rejects_noncanonical_target_date() {
         assert_eq!(
             build_diary_generation_worker_message_plan(USER_ID, CHARACTER_ID, " 2026-05-22 ")
+                .unwrap_err(),
+            MomentsDiaryWorkerContractError::NonCanonicalTargetDate
+        );
+        assert_eq!(
+            build_diary_generation_worker_message_plan(USER_ID, CHARACTER_ID, "2026/05/22")
+                .unwrap_err(),
+            MomentsDiaryWorkerContractError::NonCanonicalTargetDate
+        );
+        assert_eq!(
+            build_diary_generation_worker_message_plan(USER_ID, CHARACTER_ID, "2026-5-22")
+                .unwrap_err(),
+            MomentsDiaryWorkerContractError::NonCanonicalTargetDate
+        );
+        assert_eq!(
+            build_diary_generation_worker_message_plan(USER_ID, CHARACTER_ID, "2026-02-30")
                 .unwrap_err(),
             MomentsDiaryWorkerContractError::NonCanonicalTargetDate
         );
