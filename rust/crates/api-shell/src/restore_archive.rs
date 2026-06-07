@@ -48,6 +48,12 @@ const RESTORE_IMPORT_TABLES: &[&str] = &[
 ];
 
 const RESTORABLE_USER_FIELDS: &[&str] = &["timezone", "username"];
+pub const RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE: &str = concat!(
+    "Rust restore upload rollback-discoverability planning is a non-mutating leaf proof only: ",
+    "it lists archive upload entries and currently Python-visible upload files before a restore swap, ",
+    "and does not execute restore/import, prove no-dual-consumer closeout, transfer storage/artifact ",
+    "ownership, broaden /api, or retire Python.",
+);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoreArchiveInspection {
@@ -109,6 +115,14 @@ pub struct RestoreArchivePreflight {
     pub keep_existing_user_profiles: bool,
     pub normalization: RestoreImportNormalizationPlan,
     pub upload_stage_would_replace_existing: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreUploadRollbackDiscoverabilityPlan {
+    pub archive_upload_file_entries: Vec<String>,
+    pub existing_upload_file_entries: Vec<String>,
+    pub upload_stage_would_replace_existing: bool,
+    pub stop_line: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -462,6 +476,65 @@ pub fn plan_restore_archive_preflight(
     })
 }
 
+fn collect_existing_upload_file_entries(
+    uploads_dir: &Path,
+) -> Result<Vec<String>, RestoreArchiveInspectionError> {
+    if !uploads_dir.exists() {
+        return Ok(vec![]);
+    }
+
+    let mut entries = Vec::new();
+    collect_existing_upload_file_entries_inner(uploads_dir, uploads_dir, &mut entries)?;
+    entries.sort();
+    Ok(entries)
+}
+
+fn collect_existing_upload_file_entries_inner(
+    uploads_root: &Path,
+    current_dir: &Path,
+    entries: &mut Vec<String>,
+) -> Result<(), RestoreArchiveInspectionError> {
+    for entry in fs::read_dir(current_dir)
+        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?
+    {
+        let entry = entry.map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+        let path = entry.path();
+        let metadata = entry
+            .metadata()
+            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+        if metadata.is_dir() {
+            collect_existing_upload_file_entries_inner(uploads_root, &path, entries)?;
+            continue;
+        }
+        if !metadata.is_file() {
+            continue;
+        }
+        let relative_path = path
+            .strip_prefix(uploads_root)
+            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+        let normalized_path = format!("uploads/{}", normalize_archive_path(relative_path));
+        validate_upload_archive_path(&normalized_path)?;
+        entries.push(normalized_path);
+    }
+    Ok(())
+}
+
+pub fn plan_restore_upload_rollback_discoverability(
+    archive_path: impl AsRef<Path>,
+    uploads_dir: impl AsRef<Path>,
+) -> Result<RestoreUploadRollbackDiscoverabilityPlan, RestoreArchiveInspectionError> {
+    let inspection = inspect_restore_archive(archive_path)?;
+    let existing_upload_file_entries = collect_existing_upload_file_entries(uploads_dir.as_ref())?;
+
+    Ok(RestoreUploadRollbackDiscoverabilityPlan {
+        upload_stage_would_replace_existing: !inspection.upload_file_entries.is_empty()
+            && uploads_dir.as_ref().exists(),
+        archive_upload_file_entries: inspection.upload_file_entries,
+        existing_upload_file_entries,
+        stop_line: RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE.to_string(),
+    })
+}
+
 fn restore_uploads_from_backup(
     backup_dir: &Path,
     uploads_dir: &Path,
@@ -591,9 +664,10 @@ mod tests {
     use super::{
         RESTORE_IMPORT_TABLES, RestoreArchiveInspection, RestoreArchiveInspectionError,
         RestoreArchivePreflight, RestoreImportNormalizationPlan, RestoreImportPlan,
-        RestoreImportTableRows, RestoreStickerTagMigrationPlan, RestoreUploadStageResult,
+        RestoreImportTableRows, RestoreStickerTagMigrationPlan,
+        RestoreUploadRollbackDiscoverabilityPlan, RestoreUploadStageResult,
         inspect_restore_archive, plan_restore_archive_preflight, plan_restore_import_from_archive,
-        stage_restore_upload_files,
+        plan_restore_upload_rollback_discoverability, stage_restore_upload_files,
     };
 
     fn temp_archive_path(name: &str) -> std::path::PathBuf {
@@ -974,6 +1048,83 @@ mod tests {
         );
         assert_eq!(
             fs::read(uploads_dir.join("old.txt")).expect("old upload should survive"),
+            b"old"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_rollback_plan_lists_uploads_without_mutation() {
+        let path = temp_archive_path("rollback-discoverability.tar.gz");
+        write_archive(
+            &path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads/user/new-image.png", b"new-image".to_vec()),
+                ("uploads/user/nested/new-file.txt", b"new-nested".to_vec()),
+            ],
+        );
+        let root = path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(uploads_dir.join("user/nested")).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+        fs::write(uploads_dir.join("user/nested/old-file.txt"), b"old-nested")
+            .expect("old nested upload should write");
+
+        let plan = plan_restore_upload_rollback_discoverability(&path, &uploads_dir)
+            .expect("rollback discoverability should plan without mutation");
+
+        assert_eq!(
+            plan,
+            RestoreUploadRollbackDiscoverabilityPlan {
+                archive_upload_file_entries: vec![
+                    "uploads/user/nested/new-file.txt".to_string(),
+                    "uploads/user/new-image.png".to_string(),
+                ],
+                existing_upload_file_entries: vec![
+                    "uploads/old.txt".to_string(),
+                    "uploads/user/nested/old-file.txt".to_string(),
+                ],
+                upload_stage_would_replace_existing: true,
+                stop_line: super::RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE.to_string(),
+            }
+        );
+        assert_eq!(
+            fs::read(uploads_dir.join("old.txt")).expect("existing upload should survive"),
+            b"old"
+        );
+        assert_eq!(
+            fs::read(uploads_dir.join("user/nested/old-file.txt"))
+                .expect("existing nested upload should survive"),
+            b"old-nested"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_rollback_plan_rejects_unsafe_archive_before_scan() {
+        let path = temp_archive_path("rollback-discoverability-unsafe.tar.gz");
+        write_archive(
+            &path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads\\..\\outside.txt", b"escape".to_vec()),
+            ],
+        );
+        let root = path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+
+        let err = plan_restore_upload_rollback_discoverability(&path, &uploads_dir)
+            .expect_err("unsafe archive should fail");
+
+        assert_eq!(
+            err,
+            RestoreArchiveInspectionError::UnsafeUploadPath("uploads/../outside.txt".to_string())
+        );
+        assert_eq!(
+            fs::read(uploads_dir.join("old.txt")).expect("existing upload should survive"),
             b"old"
         );
         let _ = fs::remove_dir_all(root);
