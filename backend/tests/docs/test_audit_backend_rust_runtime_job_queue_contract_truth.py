@@ -1398,6 +1398,23 @@ def test_moments_diary_worker_contract_missing_reliable_queue_message_fails_audi
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_moments_diary_worker_contract_missing_claim_inspection_fails_audit():
+    module = _load_module()
+    contracts = (
+        REPO_ROOT / "rust/crates/api-shell/src/moments_diary_worker_contracts.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        moments_diary_worker_contracts_rs=contracts.replace(
+            "inspect_moments_diary_reliable_queue_claim",
+            "inspect_moments_diary_reliable_queue_claim_removed",
+        ),
+    )
+
+    assert summary["stop_line"]["moments_diary_worker_contracts_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_moments_diary_worker_contract_runtime_integration_fails_audit():
     module = _load_module()
     contracts = (

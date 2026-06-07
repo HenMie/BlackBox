@@ -75,6 +75,17 @@ pub struct MomentsDiaryWorkerTaskEnvelope {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MomentsDiaryWorkerClaimInspection {
+    pub domain: String,
+    pub task_name: String,
+    pub idempotency_key: String,
+    pub attempts: u32,
+    pub max_attempts: u32,
+    pub envelope: MomentsDiaryWorkerTaskEnvelope,
+    pub stop_line: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MomentsDiaryWorkerFailureDisposition {
     Retry(MomentsDiaryWorkerTaskEnvelope),
@@ -271,6 +282,34 @@ pub fn build_moments_diary_reliable_queue_enqueue_plan(
         .map_err(|_| MomentsDiaryWorkerContractError::ReliableQueueEnqueuePlan)
 }
 
+pub fn inspect_moments_diary_reliable_queue_claim(
+    message: &ReliableQueueMessage,
+) -> Result<MomentsDiaryWorkerClaimInspection, MomentsDiaryWorkerContractError> {
+    validate_reliable_queue_message_identity(message)?;
+    validate_moments_diary_message_domain_task(&message.domain, &message.task_name)?;
+    let kwargs: MomentsDiaryWorkerExecuteTask = serde_json::from_value(message.payload.clone())
+        .map_err(|_| MomentsDiaryWorkerContractError::PayloadSerialization)?;
+    let envelope = MomentsDiaryWorkerTaskEnvelope {
+        task_id: message.id,
+        task_name: message.task_name.clone(),
+        kwargs,
+        attempts: message.attempts,
+        max_attempts: message.max_attempts,
+        last_error: None,
+    };
+    validate_moments_diary_worker_task_envelope(&envelope)?;
+
+    Ok(MomentsDiaryWorkerClaimInspection {
+        domain: message.domain.clone(),
+        task_name: message.task_name.clone(),
+        idempotency_key: message.idempotency_key.clone(),
+        attempts: message.attempts,
+        max_attempts: message.max_attempts,
+        envelope,
+        stop_line: MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE,
+    })
+}
+
 pub fn parse_moments_diary_worker_task_envelope(
     raw_payload: &str,
 ) -> Result<MomentsDiaryWorkerTaskEnvelope, MomentsDiaryWorkerContractError> {
@@ -376,6 +415,47 @@ fn validate_plan_payload_matches_task_name(
     })
 }
 
+fn validate_reliable_queue_message_identity(
+    message: &ReliableQueueMessage,
+) -> Result<(), MomentsDiaryWorkerContractError> {
+    if message.domain.trim().is_empty() {
+        return Err(MomentsDiaryWorkerContractError::ReliableQueueBuild(
+            ReliableQueueBuildError::EmptyDomain,
+        ));
+    }
+    if message.task_name.trim().is_empty() {
+        return Err(MomentsDiaryWorkerContractError::ReliableQueueBuild(
+            ReliableQueueBuildError::EmptyTaskName,
+        ));
+    }
+    if message.idempotency_key.trim().is_empty() {
+        return Err(MomentsDiaryWorkerContractError::ReliableQueueBuild(
+            ReliableQueueBuildError::EmptyIdempotencyKey,
+        ));
+    }
+    validate_moments_diary_worker_attempt_budget(message.attempts, message.max_attempts)
+}
+
+fn validate_moments_diary_message_domain_task(
+    domain: &str,
+    task_name: &str,
+) -> Result<(), MomentsDiaryWorkerContractError> {
+    match (domain, task_name) {
+        (
+            MOMENTS_WORKER_DOMAIN,
+            MOMENT_PUBLISH_EXECUTE_TASK_NAME | MOMENT_AI_REPLY_EXECUTE_TASK_NAME,
+        )
+        | (DIARY_GENERATION_WORKER_DOMAIN, DIARY_GENERATION_EXECUTE_TASK_NAME) => Ok(()),
+        (
+            MOMENTS_WORKER_DOMAIN | DIARY_GENERATION_WORKER_DOMAIN,
+            MOMENT_PUBLISH_EXECUTE_TASK_NAME
+            | MOMENT_AI_REPLY_EXECUTE_TASK_NAME
+            | DIARY_GENERATION_EXECUTE_TASK_NAME,
+        ) => Err(MomentsDiaryWorkerContractError::TaskNamePayloadMismatch),
+        _ => Err(MomentsDiaryWorkerContractError::UnexpectedTaskName),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use uuid::uuid;
@@ -390,7 +470,7 @@ mod tests {
         build_diary_generation_worker_message_plan, build_moment_ai_reply_worker_message_plan,
         build_moment_publish_worker_message_plan, build_moments_diary_reliable_queue_enqueue_plan,
         build_moments_diary_reliable_queue_message, build_moments_diary_reliable_queue_names,
-        build_moments_diary_worker_task_envelope,
+        build_moments_diary_worker_task_envelope, inspect_moments_diary_reliable_queue_claim,
         materialize_moments_diary_worker_failure_disposition,
         parse_moments_diary_worker_task_envelope,
     };
@@ -553,6 +633,106 @@ mod tests {
             build_moments_diary_reliable_queue_enqueue_plan(&diary_plan, &enqueue_plan.message)
                 .unwrap_err(),
             MomentsDiaryWorkerContractError::ReliableQueueMessageMismatch
+        );
+    }
+
+    #[test]
+    fn reliable_queue_claim_inspection_materializes_validated_worker_envelope_without_execution() {
+        let plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+        let message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("reliable queue message should build");
+        let lease = crate::reliable_queue::claim_reliable_queue_message(
+            message,
+            "moments-worker-1",
+            1_700_000_000_100,
+            30_000,
+        );
+
+        let inspection = inspect_moments_diary_reliable_queue_claim(&lease.message)
+            .expect("claim inspection should materialize envelope");
+
+        assert_eq!(inspection.domain, MOMENTS_WORKER_DOMAIN);
+        assert_eq!(inspection.task_name, MOMENT_PUBLISH_EXECUTE_TASK_NAME);
+        assert_eq!(inspection.idempotency_key, plan.idempotency_key);
+        assert_eq!(inspection.attempts, 1);
+        assert_eq!(inspection.max_attempts, MOMENTS_DIARY_WORKER_MAX_ATTEMPTS);
+        assert_eq!(inspection.envelope.task_id, lease.message.id);
+        assert_eq!(
+            inspection.envelope.task_name,
+            MOMENT_PUBLISH_EXECUTE_TASK_NAME
+        );
+        assert_eq!(inspection.envelope.kwargs, plan.payload);
+        assert_eq!(inspection.envelope.attempts, 1);
+        assert_eq!(
+            inspection.envelope.max_attempts,
+            MOMENTS_DIARY_WORKER_MAX_ATTEMPTS
+        );
+        assert_eq!(inspection.envelope.last_error, None);
+        assert_eq!(
+            inspection.stop_line,
+            MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE
+        );
+    }
+
+    #[test]
+    fn reliable_queue_claim_inspection_accepts_diary_generation_claim_without_execution() {
+        let plan = build_diary_generation_worker_message_plan(USER_ID, CHARACTER_ID, "2026-05-22")
+            .expect("diary plan");
+        let mut message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("reliable queue message should build");
+        message.attempts = 2;
+
+        let inspection = inspect_moments_diary_reliable_queue_claim(&message)
+            .expect("diary claim inspection should materialize envelope");
+
+        assert_eq!(inspection.domain, DIARY_GENERATION_WORKER_DOMAIN);
+        assert_eq!(inspection.task_name, DIARY_GENERATION_EXECUTE_TASK_NAME);
+        assert_eq!(inspection.envelope.kwargs, plan.payload);
+        assert_eq!(inspection.envelope.attempts, 2);
+    }
+
+    #[test]
+    fn reliable_queue_claim_inspection_rejects_cross_domain_or_payload_mismatch() {
+        let plan = build_moment_publish_worker_message_plan(
+            USER_ID,
+            CHARACTER_ID,
+            "fixed_time",
+            "2026-05-22T10:30Z",
+        )
+        .expect("moment publish plan");
+        let mut message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("reliable queue message should build");
+        message.domain = DIARY_GENERATION_WORKER_DOMAIN.to_string();
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim(&message).unwrap_err(),
+            MomentsDiaryWorkerContractError::TaskNamePayloadMismatch
+        );
+
+        let mut message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("reliable queue message should build");
+        message.payload = serde_json::to_value(MomentsDiaryWorkerExecuteTask::DiaryGenerate {
+            user_id: USER_ID,
+            character_id: CHARACTER_ID,
+            target_date: "2026-05-22".to_string(),
+        })
+        .expect("payload should serialize");
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim(&message).unwrap_err(),
+            MomentsDiaryWorkerContractError::TaskNamePayloadMismatch
+        );
+
+        let mut message = build_moments_diary_reliable_queue_message(&plan, 1_700_000_000_000)
+            .expect("reliable queue message should build");
+        message.attempts = message.max_attempts + 1;
+        assert_eq!(
+            inspect_moments_diary_reliable_queue_claim(&message).unwrap_err(),
+            MomentsDiaryWorkerContractError::InvalidAttemptBudget
         );
     }
 
