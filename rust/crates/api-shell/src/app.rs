@@ -5552,6 +5552,42 @@ mod tests {
             restore_queue["retry_policy"],
             "processing queue ack plus 3-attempt retry then restore dead-letter queue; flag-gated candidate path"
         );
+        let moments_queue = queues
+            .iter()
+            .find(|queue| queue["domain"] == "moments_publish_ai_reply")
+            .expect("moments_publish_ai_reply queue should exist");
+        assert_eq!(moments_queue["queue_name"], "moments-custom");
+        assert_eq!(
+            moments_queue["processing_queue_name"],
+            "moments-custom-processing"
+        );
+        assert_eq!(
+            moments_queue["processing_deadline_set_name"],
+            "moments-custom-processing-deadline"
+        );
+        assert_eq!(moments_queue["dead_letter_queue_name"], "moments-dl-custom");
+        assert_eq!(
+            moments_queue["retry_policy"],
+            "processing queue claim visibility plus 3-attempt retry then moments worker dead-letter queue; claim-cycle observation only"
+        );
+        let diary_queue = queues
+            .iter()
+            .find(|queue| queue["domain"] == "diary_generation")
+            .expect("diary_generation queue should exist");
+        assert_eq!(diary_queue["queue_name"], "diary-custom");
+        assert_eq!(
+            diary_queue["processing_queue_name"],
+            "diary-custom-processing"
+        );
+        assert_eq!(
+            diary_queue["processing_deadline_set_name"],
+            "diary-custom-processing-deadline"
+        );
+        assert_eq!(diary_queue["dead_letter_queue_name"], "diary-dl-custom");
+        assert_eq!(
+            diary_queue["retry_policy"],
+            "processing queue claim visibility plus 3-attempt retry then diary worker dead-letter queue; claim-cycle observation only"
+        );
         assert_eq!(
             json["observability_dimensions"]["route_owner_mode"],
             RUNTIME_ROUTE_OWNER_MODE

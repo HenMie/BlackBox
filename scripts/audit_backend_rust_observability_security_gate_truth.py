@@ -603,6 +603,36 @@ def audit_runtime_state_storage_owner_shape(
             ".task_queue_name",
             "state_only_output_materializes_state_shape",
         ),
+        "runtime_job_queue_metrics_expose_moments_diary_claim_lanes": _has_all(
+            normalized_observability,
+            'domain: "moments_publish_ai_reply"',
+            '"{}-processing", names.moments_queue_name',
+            '"{}-processing-deadline", names.moments_queue_name',
+            'domain: "diary_generation"',
+            '"{}-processing", names.diary_queue_name',
+            '"{}-processing-deadline", names.diary_queue_name',
+            "claim-cycle observation only",
+            "rust-moments-worker-processing-deadline",
+            "rust-diary-worker-processing-deadline",
+        )
+        and _has_all(
+            normalized_app,
+            "runtime_metrics_endpoint_uses_api_shell_runtime_queue_config",
+            "moments-custom-processing",
+            "moments-custom-processing-deadline",
+            "diary-custom-processing",
+            "diary-custom-processing-deadline",
+            "claim-cycle observation only",
+        )
+        and _has_all(
+            normalized_probe,
+            "bundle_output_materializes_custom_job_queue_names",
+            "moments-custom-processing",
+            "moments-custom-processing-deadline",
+            "diary-custom-processing",
+            "diary-custom-processing-deadline",
+            "claim-cycle observation only",
+        ),
         "runtime_state_payload_exposes_safe_auth_config_summary": _has_all(
             normalized_observability,
             "pub auth_config: RuntimeAuthConfigSummary,",

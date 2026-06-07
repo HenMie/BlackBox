@@ -605,28 +605,34 @@ pub fn runtime_job_queue_metric_targets(
         RuntimeJobQueueMetric {
             domain: "moments_publish_ai_reply",
             queue_name: names.moments_queue_name.clone(),
-            processing_queue_name: None,
-            processing_deadline_set_name: None,
+            processing_queue_name: Some(format!("{}-processing", names.moments_queue_name)),
+            processing_deadline_set_name: Some(format!(
+                "{}-processing-deadline",
+                names.moments_queue_name
+            )),
             dead_letter_queue_name: Some(names.moments_dead_letter_queue_name.clone()),
             queue_depth: None,
             processing_queue_depth: None,
             processing_deadline_depth: None,
             dead_letter_depth: None,
-            retry_policy: "3-attempt retry then moments worker dead-letter queue; contract only",
+            retry_policy: "processing queue claim visibility plus 3-attempt retry then moments worker dead-letter queue; claim-cycle observation only",
             observation_status: "not_observed".to_string(),
             error: None,
         },
         RuntimeJobQueueMetric {
             domain: "diary_generation",
             queue_name: names.diary_queue_name.clone(),
-            processing_queue_name: None,
-            processing_deadline_set_name: None,
+            processing_queue_name: Some(format!("{}-processing", names.diary_queue_name)),
+            processing_deadline_set_name: Some(format!(
+                "{}-processing-deadline",
+                names.diary_queue_name
+            )),
             dead_letter_queue_name: Some(names.diary_dead_letter_queue_name.clone()),
             queue_depth: None,
             processing_queue_depth: None,
             processing_deadline_depth: None,
             dead_letter_depth: None,
-            retry_policy: "3-attempt retry then diary worker dead-letter queue; contract only",
+            retry_policy: "processing queue claim visibility plus 3-attempt retry then diary worker dead-letter queue; claim-cycle observation only",
             observation_status: "not_observed".to_string(),
             error: None,
         },
@@ -1042,19 +1048,21 @@ mod tests {
         assert!(metrics.job_queue_metrics.queues.iter().any(|queue| {
             queue.domain == "moments_publish_ai_reply"
                 && queue.queue_name == "rust-moments-worker"
+                && queue.processing_queue_name.as_deref() == Some("rust-moments-worker-processing")
+                && queue.processing_deadline_set_name.as_deref()
+                    == Some("rust-moments-worker-processing-deadline")
                 && queue.dead_letter_queue_name.as_deref()
                     == Some("rust-moments-worker-dead-letter")
-                && queue
-                    .retry_policy
-                    .contains("3-attempt retry then moments worker dead-letter queue")
+                && queue.retry_policy.contains("claim-cycle observation only")
         }));
         assert!(metrics.job_queue_metrics.queues.iter().any(|queue| {
             queue.domain == "diary_generation"
                 && queue.queue_name == "rust-diary-worker"
+                && queue.processing_queue_name.as_deref() == Some("rust-diary-worker-processing")
+                && queue.processing_deadline_set_name.as_deref()
+                    == Some("rust-diary-worker-processing-deadline")
                 && queue.dead_letter_queue_name.as_deref() == Some("rust-diary-worker-dead-letter")
-                && queue
-                    .retry_policy
-                    .contains("3-attempt retry then diary worker dead-letter queue")
+                && queue.retry_policy.contains("claim-cycle observation only")
         }));
         assert!(
             metrics

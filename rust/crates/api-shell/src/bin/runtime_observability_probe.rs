@@ -767,19 +767,70 @@ mod tests {
                 .iter()
                 .find(|queue| queue.domain == domain)
                 .expect("queue contract should exist")
-                .queue_name
-                .clone()
         };
 
-        assert_eq!(lookup("memory_writeback_execute"), "writeback-custom");
-        assert_eq!(lookup("memory_rebuild_vectors"), "rebuild-custom");
-        assert_eq!(lookup("export_artifact_execute"), "export-custom");
-        assert_eq!(lookup("backup_artifact_execute"), "backup-custom");
-        assert_eq!(lookup("restore_artifact_execute"), "restore-custom");
-        assert_eq!(lookup("moments_publish_ai_reply"), "moments-custom");
-        assert_eq!(lookup("diary_generation"), "diary-custom");
-        assert_eq!(lookup("maintenance_error_log_cleanup"), "cleanup-custom");
-        assert_eq!(lookup("python_taskiq_shared"), "taskiq-custom");
+        assert_eq!(
+            lookup("memory_writeback_execute").queue_name.as_str(),
+            "writeback-custom"
+        );
+        assert_eq!(
+            lookup("memory_rebuild_vectors").queue_name.as_str(),
+            "rebuild-custom"
+        );
+        assert_eq!(
+            lookup("export_artifact_execute").queue_name.as_str(),
+            "export-custom"
+        );
+        assert_eq!(
+            lookup("backup_artifact_execute").queue_name.as_str(),
+            "backup-custom"
+        );
+        assert_eq!(
+            lookup("restore_artifact_execute").queue_name.as_str(),
+            "restore-custom"
+        );
+        let moments = lookup("moments_publish_ai_reply");
+        assert_eq!(moments.queue_name.as_str(), "moments-custom");
+        assert_eq!(
+            moments.processing_queue_name.as_deref(),
+            Some("moments-custom-processing")
+        );
+        assert_eq!(
+            moments.processing_deadline_set_name.as_deref(),
+            Some("moments-custom-processing-deadline")
+        );
+        assert_eq!(
+            moments.dead_letter_queue_name.as_deref(),
+            Some("moments-dl-custom")
+        );
+        assert!(
+            moments
+                .retry_policy
+                .contains("claim-cycle observation only")
+        );
+        let diary = lookup("diary_generation");
+        assert_eq!(diary.queue_name.as_str(), "diary-custom");
+        assert_eq!(
+            diary.processing_queue_name.as_deref(),
+            Some("diary-custom-processing")
+        );
+        assert_eq!(
+            diary.processing_deadline_set_name.as_deref(),
+            Some("diary-custom-processing-deadline")
+        );
+        assert_eq!(
+            diary.dead_letter_queue_name.as_deref(),
+            Some("diary-dl-custom")
+        );
+        assert!(diary.retry_policy.contains("claim-cycle observation only"));
+        assert_eq!(
+            lookup("maintenance_error_log_cleanup").queue_name.as_str(),
+            "cleanup-custom"
+        );
+        assert_eq!(
+            lookup("python_taskiq_shared").queue_name.as_str(),
+            "taskiq-custom"
+        );
     }
 
     #[test]
