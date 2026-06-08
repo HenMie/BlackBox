@@ -23,6 +23,13 @@ STORAGE_ARTIFACT_HANDOFF_MATRIX_CURRENT_RESTORE_PREREQS = (
     / "storage-artifact-handoff-matrix-current-restore-prereqs"
     / "storage-artifact-handoff-matrix-truth-summary.json"
 )
+BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/backup_export_archive_storage_readiness.rs"
+)
+BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_PROBE_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/bin/backup_export_archive_storage_readiness_probe.rs"
+)
 EXPECTED_STORAGE_ARTIFACT_DOMAINS = (
     "export_artifact",
     "backup_artifact",
@@ -430,6 +437,124 @@ def storage_artifact_handoff_summary_gates(
     }
 
 
+def backup_export_archive_storage_readiness_gates(
+    *,
+    backup_export_archive_storage_readiness_rs: str,
+    backup_export_archive_storage_readiness_probe_rs: str,
+) -> dict[str, Any]:
+    readiness_source = _normalize(backup_export_archive_storage_readiness_rs)
+    probe_source = _normalize(backup_export_archive_storage_readiness_probe_rs)
+
+    backup_artifact_write_discover_ready = _has_all(
+        readiness_source,
+        "current_backup_artifact_archive_evidence",
+        "materialize_backup_artifact_cleanup_evidence",
+        "BackupListFileContract",
+        "backup_artifact",
+        "rust_write_ready",
+        "rust_discover_or_serve_ready",
+    )
+    export_artifact_write_discover_ready = _has_all(
+        readiness_source,
+        "current_export_artifact_archive_evidence",
+        "materialize_export_artifact_cleanup_evidence",
+        "ExportHistoryJobContract",
+        "export_artifact",
+        "rust_write_ready",
+        "rust_discover_or_serve_ready",
+        "export_file_exists: true",
+    )
+    backup_export_packet_ready = _has_all(
+        readiness_source,
+        "BackupExportArchiveStorageReadinessMaterializeRequest",
+        "BackupExportArchiveStorageReadinessSummary",
+        "backup_export_archive_storage_packet_ready",
+        "backup_list_lookup_ref",
+        "backup_start_ref",
+        "export_start_ref",
+        "export_history_ref",
+        "export_download_ref",
+        "cleanup_handoff_current_ref",
+        "storage_artifact_handoff_current_ref",
+        "storage_artifact_blocker_ref",
+    )
+    false_handoff_gates_preserved = _has_all(
+        readiness_source,
+        "old_python_backup_export_stop_writing_ready: false",
+        "old_python_cleanup_disabled_ready: false",
+        "cleanup_handoff_ready: false",
+        "storage_artifact_handoff_ready: false",
+        "route_owner_manifest_storage_flip_ready: false",
+        "external_storage_signoff_verdict_ready: false",
+        "rollback_discoverability_after_real_handoff_ready: false",
+        "broad_public_api_cutover_ready: false",
+        "phase5_decommission_ready: false",
+        "python_retirement_ready: false",
+    )
+    nonclaims_preserved = _has_all(
+        readiness_source,
+        "Backup/export archive storage readiness is Rust materialized archive evidence only",
+        "It does not prove backup/export storage-artifact ownership handoff.",
+        "It does not prove old Python backup/export writer stop-writing.",
+        "It does not prove old Python cleanup disablement.",
+        "It does not prove cleanup handoff.",
+        "It does not prove external storage approval or sign-off.",
+        "It does not prove rollback discoverability after real handoff.",
+        "It does not prove broad public /api cutover.",
+        "It does not prove Phase 5 decommission.",
+        "It does not prove Python retirement.",
+    )
+    probe_ready = _has_all(
+        probe_source,
+        "backup_export_archive_storage_readiness_probe",
+        "--bind-evidence",
+        "--bind-refs",
+        "bound_evidence_and_refs_make_packet_ready_but_keep_handoff_false",
+        "compact_probe_json_round_trips_and_preserves_false_gates",
+        "backup_export_archive_storage_packet_ready",
+        "cleanup_handoff_ready",
+        "storage_artifact_handoff_ready",
+        "python_retirement_ready",
+    )
+    readiness_ready = (
+        backup_artifact_write_discover_ready
+        and export_artifact_write_discover_ready
+        and backup_export_packet_ready
+        and false_handoff_gates_preserved
+        and nonclaims_preserved
+        and probe_ready
+    )
+
+    return {
+        "backup_export_archive_storage_readiness_ready": readiness_ready,
+        "backup_artifact_write_discover_ready": backup_artifact_write_discover_ready,
+        "export_artifact_write_discover_ready": export_artifact_write_discover_ready,
+        "backup_export_archive_storage_packet_ready": backup_export_packet_ready,
+        "false_handoff_gates_preserved": false_handoff_gates_preserved,
+        "nonclaims_preserved": nonclaims_preserved,
+        "probe_ready": probe_ready,
+        "readiness_ref": display_path(BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_RS),
+        "probe_ref": display_path(BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_PROBE_RS),
+        "old_python_backup_export_stop_writing_ready": False,
+        "old_python_cleanup_disabled_ready": False,
+        "cleanup_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "external_storage_signoff_verdict_ready": False,
+        "rollback_discoverability_after_real_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "phase5_decommission_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Backup/export archive storage readiness is Rust write/discover evidence "
+            "only; it does not prove old Python stop-writing, old cleaner "
+            "disablement, cleanup handoff, storage/artifact handoff, route-owner "
+            "manifest storage flip, external sign-off, rollback after real handoff, "
+            "broad /api, Phase 5, or Python retirement."
+        ),
+    }
+
+
 def restore_partial_prerequisites_from_handoff_matrix(
     handoff_matrix_summary: dict[str, Any] | None,
 ) -> dict[str, bool]:
@@ -510,6 +635,8 @@ def build_summary(
     route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    backup_export_archive_storage_readiness_rs: str,
+    backup_export_archive_storage_readiness_probe_rs: str,
     storage_artifact_handoff_summary: dict[str, Any] | None = None,
     handoff_matrix_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -520,6 +647,16 @@ def build_summary(
     storage_artifact_handoff_current = storage_artifact_handoff_summary_gates(
         storage_artifact_handoff_summary
     )
+    backup_export_archive_storage_readiness = (
+        backup_export_archive_storage_readiness_gates(
+            backup_export_archive_storage_readiness_rs=(
+                backup_export_archive_storage_readiness_rs
+            ),
+            backup_export_archive_storage_readiness_probe_rs=(
+                backup_export_archive_storage_readiness_probe_rs
+            ),
+        )
+    )
     restore_partial_prerequisites_current = (
         restore_partial_prerequisites_from_handoff_matrix(handoff_matrix_summary)
     )
@@ -529,6 +666,11 @@ def build_summary(
         "route_owner_manifest_ready": all(manifest.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
+        "backup_export_archive_storage_readiness_ready": (
+            backup_export_archive_storage_readiness[
+                "backup_export_archive_storage_readiness_ready"
+            ]
+        ),
     }
     stop_line["storage_artifact_blocker_truth_ready"] = all(stop_line.values())
 
@@ -542,7 +684,7 @@ def build_summary(
             "Storage/artifact blocker truth is now explicit and executable across "
             "the Phase 5 blocker matrix, route-owner manifest, README index, and "
             "verification map. The repo keeps storage compatibility, cleanup "
-            "authority, media/image, export/restore, and approval-readiness stop "
+            "authority, media/image, backup/export archive readiness, export/restore, and approval-readiness stop "
             "lines decomposed as Python-owned blockers instead of drifting into owner-transfer or "
             "decommission claims. The cleanup-handoff missing-primitives audit also keeps the optional Rust cleanup-owner candidate scaffold and optional resolved compose storage visibility nested as preparation-only context and scaffold-only compose shape rather than live docker inspect evidence or owner-switch proof."
         )
@@ -565,6 +707,12 @@ def build_summary(
             "storage_artifact_handoff_matrix_current_restore_prereqs": display_path(
                 STORAGE_ARTIFACT_HANDOFF_MATRIX_CURRENT_RESTORE_PREREQS
             ),
+            "backup_export_archive_storage_readiness_rs": display_path(
+                BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_RS
+            ),
+            "backup_export_archive_storage_readiness_probe_rs": display_path(
+                BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_PROBE_RS
+            ),
         },
         "checks": {
             "phase5_blockers": blockers,
@@ -572,9 +720,13 @@ def build_summary(
             "backend_rust_readme": readme,
             "verification_evidence": verification,
             "storage_artifact_handoff_current": storage_artifact_handoff_current,
+            "backup_export_archive_storage_readiness": (
+                backup_export_archive_storage_readiness
+            ),
             "restore_artifact_partial_prerequisites_current": restore_partial_prerequisites_current,
         },
         "storage_artifact_handoff_current": storage_artifact_handoff_current,
+        "backup_export_archive_storage_readiness": backup_export_archive_storage_readiness,
         "restore_artifact_partial_prerequisites_current": restore_partial_prerequisites_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
@@ -602,6 +754,12 @@ def main() -> int:
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        backup_export_archive_storage_readiness_rs=_read(
+            BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_RS
+        ),
+        backup_export_archive_storage_readiness_probe_rs=_read(
+            BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_PROBE_RS
+        ),
         storage_artifact_handoff_summary=_read_json_if_exists(
             STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY
         ),

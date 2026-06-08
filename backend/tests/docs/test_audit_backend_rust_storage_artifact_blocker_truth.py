@@ -36,6 +36,14 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "backup_export_archive_storage_readiness_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/backup_export_archive_storage_readiness.rs"
+        ).read_text(),
+        "backup_export_archive_storage_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/backup_export_archive_storage_readiness_probe.rs"
+        ).read_text(),
         "handoff_matrix_summary": None,
     }
     payload.update(overrides)
@@ -51,11 +59,54 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
         "route_owner_manifest_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
+        "backup_export_archive_storage_readiness_ready": True,
         "storage_artifact_blocker_truth_ready": True,
     }
+    assert summary["files"]["backup_export_archive_storage_readiness_rs"] == (
+        "rust/crates/api-shell/src/backup_export_archive_storage_readiness.rs"
+    )
+    assert summary["files"]["backup_export_archive_storage_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/backup_export_archive_storage_readiness_probe.rs"
+    )
+    assert summary["backup_export_archive_storage_readiness"] == {
+        "backup_export_archive_storage_readiness_ready": True,
+        "backup_artifact_write_discover_ready": True,
+        "export_artifact_write_discover_ready": True,
+        "backup_export_archive_storage_packet_ready": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": (
+            "rust/crates/api-shell/src/backup_export_archive_storage_readiness.rs"
+        ),
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/backup_export_archive_storage_readiness_probe.rs"
+        ),
+        "old_python_backup_export_stop_writing_ready": False,
+        "old_python_cleanup_disabled_ready": False,
+        "cleanup_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "external_storage_signoff_verdict_ready": False,
+        "rollback_discoverability_after_real_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "phase5_decommission_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Backup/export archive storage readiness is Rust write/discover evidence "
+            "only; it does not prove old Python stop-writing, old cleaner "
+            "disablement, cleanup handoff, storage/artifact handoff, route-owner "
+            "manifest storage flip, external sign-off, rollback after real handoff, "
+            "broad /api, Phase 5, or Python retirement."
+        ),
+    }
+    assert summary["checks"]["backup_export_archive_storage_readiness"] == (
+        summary["backup_export_archive_storage_readiness"]
+    )
     assert "storage/artifact blocker truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert "backup/export archive readiness" in summary["conclusion"]
     assert summary["storage_artifact_handoff_current"] == {
         "storage_artifact_handoff_current_ready": False,
         "all_storage_domains_handoff_ready": False,
@@ -179,6 +230,67 @@ def test_restore_partial_prereqs_surface_without_closing_storage_blocker():
         "storage_artifact_handoff_current_ready"
     ] is False
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is True
+
+
+def test_backup_export_archive_storage_readiness_rejects_handoff_overclaim():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT / "rust/crates/api-shell/src/backup_export_archive_storage_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        backup_export_archive_storage_readiness_rs=readiness.replace(
+            "old_python_backup_export_stop_writing_ready: false",
+            "old_python_backup_export_stop_writing_ready: true",
+            1,
+        ),
+    )
+
+    archive_readiness = summary["backup_export_archive_storage_readiness"]
+    assert archive_readiness["false_handoff_gates_preserved"] is False
+    assert (
+        archive_readiness["backup_export_archive_storage_readiness_ready"]
+        is False
+    )
+    assert archive_readiness["cleanup_handoff_ready"] is False
+    assert archive_readiness["storage_artifact_handoff_ready"] is False
+    assert archive_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["backup_export_archive_storage_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_backup_export_archive_storage_readiness_rejects_missing_probe_gate():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/backup_export_archive_storage_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        backup_export_archive_storage_readiness_probe_rs=probe.replace(
+            "bound_evidence_and_refs_make_packet_ready_but_keep_handoff_false",
+            "bound_evidence_and_refs_make_packet_ready",
+            1,
+        ),
+    )
+
+    archive_readiness = summary["backup_export_archive_storage_readiness"]
+    assert archive_readiness["probe_ready"] is False
+    assert (
+        archive_readiness["backup_export_archive_storage_readiness_ready"]
+        is False
+    )
+    assert archive_readiness["cleanup_handoff_ready"] is False
+    assert archive_readiness["storage_artifact_handoff_ready"] is False
+    assert archive_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["backup_export_archive_storage_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
 def test_restore_partial_prereqs_reject_missing_nonclaims():
