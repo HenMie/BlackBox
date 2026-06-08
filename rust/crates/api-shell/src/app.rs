@@ -21,6 +21,7 @@ use crate::candidate_write::{
     CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE,
     CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE, CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
     CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
+    CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
     CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
     CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
     CandidateBackupRestoreVectorRebuildEnqueueRequest,
@@ -69,11 +70,14 @@ use crate::{
     CleanupArtifactWriteStopWritingObservationContract,
     CleanupArtifactWriteStopWritingObservationRequest, CleanupHandoffEvidenceDecision,
     CleanupHandoffEvidenceInput, CleanupOldCleanupDisablementObservationContract,
-    CleanupOldCleanupDisablementObservationRequest, ConversationBranchSwitchPreflightError,
-    ConversationBranchSwitchPreflightRequest, ConversationChatImportPreflightError,
-    ConversationChatImportPreflightRequest, ConversationCreatePreflightError,
-    ConversationCreatePreflightRequest, ConversationDeletePreflightError,
-    ConversationDeletePreflightRequest, ConversationHttpErrorCase, ConversationHttpErrorContracts,
+    CleanupOldCleanupDisablementObservationRequest,
+    CleanupRollbackDiscoverabilityArtifactObservationContract,
+    CleanupRollbackDiscoverabilityArtifactObservationRequest,
+    ConversationBranchSwitchPreflightError, ConversationBranchSwitchPreflightRequest,
+    ConversationChatImportPreflightError, ConversationChatImportPreflightRequest,
+    ConversationCreatePreflightError, ConversationCreatePreflightRequest,
+    ConversationDeletePreflightError, ConversationDeletePreflightRequest,
+    ConversationHttpErrorCase, ConversationHttpErrorContracts,
     ConversationMessageBatchDeletePreflightError, ConversationMessageBatchDeletePreflightRequest,
     ConversationMessageDeletePreflightError, ConversationMessageDeletePreflightRequest,
     ConversationMessageEditPreflightError, ConversationMessageEditPreflightRequest,
@@ -186,6 +190,7 @@ use crate::{
     materialize_cleanup_artifact_class_prerequisite_packet,
     materialize_cleanup_artifact_write_stop_writing_observation,
     materialize_cleanup_old_cleanup_disablement_observation,
+    materialize_cleanup_rollback_artifact_discoverability_observation,
     materialize_conversation_message_not_found_error, materialize_conversation_not_found_error,
     materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
     materialize_export_history_response, materialize_export_start_response,
@@ -582,6 +587,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE,
             post(candidate_write_cleanup_old_cleanup_disablement_observation),
+        )
+        .route(
+            CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
+            post(candidate_write_cleanup_rollback_discoverability_observation),
         )
         .route(
             CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
@@ -1793,6 +1802,28 @@ async fn candidate_write_cleanup_old_cleanup_disablement_observation(
         ));
     }
     materialize_cleanup_old_cleanup_disablement_observation(request)
+        .map(Json)
+        .map_err(|err| {
+            map_candidate_write_error(CandidateWriteError::InvalidInput(err.to_string()))
+        })
+}
+
+async fn candidate_write_cleanup_rollback_discoverability_observation(
+    State(state): State<AppState>,
+    Json(request): Json<CleanupRollbackDiscoverabilityArtifactObservationRequest>,
+) -> Result<
+    Json<CleanupRollbackDiscoverabilityArtifactObservationContract>,
+    (StatusCode, Json<ErrorPayload>),
+> {
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "cleanup rollback discoverability observation is only exposed in candidate_write mode"
+                    .to_string(),
+            ),
+        ));
+    }
+    materialize_cleanup_rollback_artifact_discoverability_observation(request)
         .map(Json)
         .map_err(|err| {
             map_candidate_write_error(CandidateWriteError::InvalidInput(err.to_string()))
@@ -3619,6 +3650,7 @@ mod tests {
         CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE,
         CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE, CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
         CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
+        CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
         CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
         CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE,
         CandidateBackupRestoreVectorRebuildEnqueueRequest,
@@ -3789,6 +3821,26 @@ mod tests {
         }
     }
 
+    fn cleanup_rollback_discoverability_observation_request(
+        artifact_class: &str,
+    ) -> CleanupRollbackDiscoverabilityArtifactObservationRequest {
+        CleanupRollbackDiscoverabilityArtifactObservationRequest {
+            artifact_class: artifact_class.to_string(),
+            python_rollback_list_evidence_ref: format!(
+                "{artifact_class} Python rollback list evidence"
+            ),
+            python_rollback_read_or_serve_evidence_ref: format!(
+                "{artifact_class} Python rollback read/serve evidence"
+            ),
+            no_duplicate_deletion_or_orphan_evidence_ref: format!(
+                "{artifact_class} rollback duplicate/orphan safety evidence"
+            ),
+            post_handoff_drill_evidence_ref: format!(
+                "{artifact_class} post-handoff rollback drill evidence"
+            ),
+        }
+    }
+
     fn cleanup_prerequisite_packet_request(
         artifact_class: &str,
     ) -> CleanupArtifactClassPrerequisitePacketRequest {
@@ -3804,21 +3856,7 @@ mod tests {
             .expect("old-cleaner disablement contract should materialize"),
             rollback_discoverability:
                 materialize_cleanup_rollback_artifact_discoverability_observation(
-                    CleanupRollbackDiscoverabilityArtifactObservationRequest {
-                        artifact_class: artifact_class.to_string(),
-                        python_rollback_list_evidence_ref: format!(
-                            "{artifact_class} Python rollback list evidence"
-                        ),
-                        python_rollback_read_or_serve_evidence_ref: format!(
-                            "{artifact_class} Python rollback read/serve evidence"
-                        ),
-                        no_duplicate_deletion_or_orphan_evidence_ref: format!(
-                            "{artifact_class} rollback duplicate/orphan safety evidence"
-                        ),
-                        post_handoff_drill_evidence_ref: format!(
-                            "{artifact_class} post-handoff rollback drill evidence"
-                        ),
-                    },
+                    cleanup_rollback_discoverability_observation_request(artifact_class),
                 )
                 .expect("rollback discoverability contract should materialize"),
         }
@@ -14997,6 +15035,108 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_materializes_candidate_write_cleanup_rollback_discoverability_without_handoff_claims()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body =
+            cleanup_rollback_discoverability_observation_request("upload_media_generated_image");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["observation"]["artifact_class"],
+            "upload_media_generated_image"
+        );
+        assert_eq!(json["observation"]["same_artifacts_checked"], true);
+        assert_eq!(
+            json["rollback_discoverability_after_real_handoff_ready"],
+            true
+        );
+        assert_eq!(json["cleanup_handoff_ready"], false);
+        assert_eq!(json["storage_artifact_handoff_ready"], false);
+        assert!(
+            json["owner_boundary"]
+                .as_str()
+                .expect("owner boundary")
+                .contains("below cleanup handoff authority")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("class-scoped rollback evidence only")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("cleanup handoff")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("storage/artifact handoff")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("Python retirement")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_candidate_write_cleanup_rollback_discoverability_blank_evidence() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let mut body = cleanup_rollback_discoverability_observation_request("backup_artifact");
+        body.python_rollback_list_evidence_ref = " ".to_string();
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            json["error"]
+                .as_str()
+                .expect("error string")
+                .contains("python_rollback_list_evidence_ref is required")
+        );
+    }
+
+    #[tokio::test]
     async fn router_materializes_candidate_write_cleanup_prerequisite_packet_without_handoff_claims()
      {
         let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
@@ -15387,6 +15527,41 @@ mod tests {
                 .expect("error string")
                 .contains(
                     "cleanup old-cleaner disablement observation is only exposed in candidate_write mode"
+                )
+        );
+
+        let rollback_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(
+                            &cleanup_rollback_discoverability_observation_request(
+                                "backup_artifact",
+                            ),
+                        )
+                        .expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(rollback_response.status(), StatusCode::CONFLICT);
+        let rollback_json: Value = serde_json::from_slice(
+            &to_bytes(rollback_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            rollback_json["error"]
+                .as_str()
+                .expect("error string")
+                .contains(
+                    "cleanup rollback discoverability observation is only exposed in candidate_write mode"
                 )
         );
 
