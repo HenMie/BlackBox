@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 pub const CLEANUP_RETENTION_PREVIEW_STOP_LINE: &str = "Rust cleanup retention preview is non-mutating Phase 3 prep only: it enumerates scoped backup/export .tar.gz, restore staging, and generated-image cleanup candidates with owner attribution and does not delete files, disable Python cleanup, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
 pub const CLEANUP_EXECUTION_SAFETY_OBSERVATION_STOP_LINE: &str = "Rust cleanup execution safety observation is filesystem-side retention execution evidence only: it records removed-path uniqueness, scope confinement, owner scope, outside-scope skips, and duplicate-delete signals; it does not prove DB metadata orphan absence, old-cleaner disablement, cleanup handoff, storage/artifact handoff, storage ownership transfer, broad /api cutover, or Python retirement.";
+pub const CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE: &str = "Rust cleanup quarantine rollback drill is filesystem-side rollback safety evidence only: it revalidates scoped candidates, moves them into a same-user quarantine directory, and can restore them to their original paths, but it does not prove old-cleaner disablement, DB metadata orphan absence, cleanup handoff, storage/artifact handoff, storage ownership transfer, broad /api cutover, Phase 5 decommission, or Python retirement.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -71,6 +72,8 @@ pub enum CleanupSkipReason {
     MissingParent,
     NonRegularFile,
     OutsideDirectory,
+    QuarantineTargetExists,
+    RestoreTargetExists,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +93,40 @@ pub struct CleanupExecutionReport {
     pub skipped_candidates: Vec<CleanupCandidateFile>,
     pub skipped_candidate_reasons: Vec<CleanupSkippedCandidate>,
     pub ignored_non_archive_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupQuarantinedCandidate {
+    pub original: CleanupCandidateFile,
+    pub quarantined: CleanupCandidateFile,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupQuarantineReport {
+    pub artifact_class: CleanupArtifactClass,
+    pub directory: PathBuf,
+    pub owner_user_id: Option<Uuid>,
+    pub keep: usize,
+    pub quarantine_directory: PathBuf,
+    pub retained_candidates: Vec<CleanupCandidateFile>,
+    pub quarantined_candidates: Vec<CleanupQuarantinedCandidate>,
+    pub skipped_candidates: Vec<CleanupCandidateFile>,
+    pub skipped_candidate_reasons: Vec<CleanupSkippedCandidate>,
+    pub ignored_non_archive_count: usize,
+    pub stop_line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupQuarantineRestoreReport {
+    pub artifact_class: CleanupArtifactClass,
+    pub directory: PathBuf,
+    pub owner_user_id: Option<Uuid>,
+    pub quarantine_directory: PathBuf,
+    pub restored_candidates: Vec<CleanupCandidateFile>,
+    pub skipped_candidates: Vec<CleanupCandidateFile>,
+    pub skipped_candidate_reasons: Vec<CleanupSkippedCandidate>,
+    pub rollback_drill_ready: bool,
+    pub stop_line: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -331,7 +368,7 @@ fn remove_cleanup_candidate_file_with_reason(
     Ok(None)
 }
 
-fn remove_cleanup_candidate_file_from_directory(
+fn validate_cleanup_candidate_scope(
     directory: &Path,
     artifact_class: CleanupArtifactClass,
     owner_user_id: Option<Uuid>,
@@ -356,6 +393,20 @@ fn remove_cleanup_candidate_file_from_directory(
     };
     if !cleanup_candidate_parent_allowed(artifact_class, &canonical_directory, &canonical_parent) {
         return Ok(Some(CleanupSkipReason::OutsideDirectory));
+    }
+    Ok(None)
+}
+
+fn remove_cleanup_candidate_file_from_directory(
+    directory: &Path,
+    artifact_class: CleanupArtifactClass,
+    owner_user_id: Option<Uuid>,
+    candidate: &CleanupCandidateFile,
+) -> io::Result<Option<CleanupSkipReason>> {
+    if let Some(reason) =
+        validate_cleanup_candidate_scope(directory, artifact_class, owner_user_id, candidate)?
+    {
+        return Ok(Some(reason));
     }
     match artifact_class {
         CleanupArtifactClass::RestoreArtifact => {
@@ -406,6 +457,207 @@ pub fn execute_cleanup_candidate_plan(
         skipped_candidates,
         skipped_candidate_reasons,
         ignored_non_archive_count: plan.ignored_non_archive_count,
+    })
+}
+
+fn cleanup_artifact_class_slug(artifact_class: CleanupArtifactClass) -> &'static str {
+    match artifact_class {
+        CleanupArtifactClass::Backup => "backup",
+        CleanupArtifactClass::Export => "export",
+        CleanupArtifactClass::RestoreArtifact => "restore_artifact",
+        CleanupArtifactClass::UploadMediaGeneratedImage => "upload_media_generated_image",
+    }
+}
+
+fn cleanup_quarantine_storage_root(plan: &CleanupCandidatePlan) -> Option<PathBuf> {
+    match plan.artifact_class {
+        CleanupArtifactClass::Backup
+        | CleanupArtifactClass::Export
+        | CleanupArtifactClass::UploadMediaGeneratedImage => plan
+            .directory
+            .parent()
+            .and_then(Path::parent)
+            .map(PathBuf::from),
+        CleanupArtifactClass::RestoreArtifact => plan.directory.parent().map(PathBuf::from),
+    }
+}
+
+pub fn cleanup_quarantine_directory(plan: &CleanupCandidatePlan) -> Option<PathBuf> {
+    let owner_user_id = plan.owner_user_id?;
+    let storage_root = cleanup_quarantine_storage_root(plan)?;
+    Some(
+        storage_root
+            .join(".cleanup-quarantine")
+            .join(owner_user_id.to_string())
+            .join(cleanup_artifact_class_slug(plan.artifact_class)),
+    )
+}
+
+fn quarantine_target_for_candidate(
+    directory: &Path,
+    quarantine_directory: &Path,
+    candidate: &CleanupCandidateFile,
+) -> PathBuf {
+    candidate
+        .path
+        .strip_prefix(directory)
+        .map(|relative| quarantine_directory.join(relative))
+        .unwrap_or_else(|_| quarantine_directory.join(&candidate.filename))
+}
+
+fn quarantine_cleanup_candidate_from_directory(
+    directory: &Path,
+    artifact_class: CleanupArtifactClass,
+    owner_user_id: Option<Uuid>,
+    quarantine_directory: &Path,
+    candidate: &CleanupCandidateFile,
+) -> io::Result<Result<CleanupQuarantinedCandidate, CleanupSkipReason>> {
+    if let Some(reason) =
+        validate_cleanup_candidate_scope(directory, artifact_class, owner_user_id, candidate)?
+    {
+        return Ok(Err(reason));
+    }
+
+    let Ok(metadata) = fs::symlink_metadata(&candidate.path) else {
+        return Ok(Err(CleanupSkipReason::Missing));
+    };
+    let expected_type_matches = match artifact_class {
+        CleanupArtifactClass::RestoreArtifact => metadata.file_type().is_dir(),
+        _ => metadata.file_type().is_file(),
+    };
+    if !expected_type_matches {
+        return Ok(Err(CleanupSkipReason::NonRegularFile));
+    }
+
+    let quarantined_path =
+        quarantine_target_for_candidate(directory, quarantine_directory, candidate);
+    if quarantined_path.exists() {
+        return Ok(Err(CleanupSkipReason::QuarantineTargetExists));
+    }
+    if let Some(parent) = quarantined_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::rename(&candidate.path, &quarantined_path)?;
+
+    Ok(Ok(CleanupQuarantinedCandidate {
+        original: candidate.clone(),
+        quarantined: CleanupCandidateFile {
+            filename: candidate.filename.clone(),
+            path: quarantined_path,
+        },
+    }))
+}
+
+pub fn quarantine_cleanup_candidate_plan(
+    plan: CleanupCandidatePlan,
+) -> io::Result<CleanupQuarantineReport> {
+    let quarantine_directory = cleanup_quarantine_directory(&plan)
+        .unwrap_or_else(|| plan.directory.join(".cleanup-quarantine-missing-owner"));
+    let mut quarantined_candidates = vec![];
+    let mut skipped_candidates = vec![];
+    let mut skipped_candidate_reasons = vec![];
+
+    for candidate in plan.removal_candidates {
+        if plan.owner_user_id.is_none() {
+            skipped_candidate_reasons.push(CleanupSkippedCandidate {
+                candidate: candidate.clone(),
+                reason: CleanupSkipReason::MissingOwnerScope,
+            });
+            skipped_candidates.push(candidate);
+            continue;
+        }
+
+        match quarantine_cleanup_candidate_from_directory(
+            &plan.directory,
+            plan.artifact_class,
+            plan.owner_user_id,
+            &quarantine_directory,
+            &candidate,
+        )? {
+            Ok(quarantined) => quarantined_candidates.push(quarantined),
+            Err(reason) => {
+                skipped_candidate_reasons.push(CleanupSkippedCandidate {
+                    candidate: candidate.clone(),
+                    reason,
+                });
+                skipped_candidates.push(candidate);
+            }
+        }
+    }
+
+    Ok(CleanupQuarantineReport {
+        artifact_class: plan.artifact_class,
+        directory: plan.directory,
+        owner_user_id: plan.owner_user_id,
+        keep: plan.keep,
+        quarantine_directory,
+        retained_candidates: plan.retained_candidates,
+        quarantined_candidates,
+        skipped_candidates,
+        skipped_candidate_reasons,
+        ignored_non_archive_count: plan.ignored_non_archive_count,
+        stop_line: CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE.to_string(),
+    })
+}
+
+pub fn restore_quarantined_cleanup_candidates(
+    report: &CleanupQuarantineReport,
+) -> io::Result<CleanupQuarantineRestoreReport> {
+    let mut restored_candidates = vec![];
+    let mut skipped_candidates = vec![];
+    let mut skipped_candidate_reasons = vec![];
+
+    for quarantined in &report.quarantined_candidates {
+        if let Some(reason) = validate_cleanup_candidate_scope(
+            &report.directory,
+            report.artifact_class,
+            report.owner_user_id,
+            &quarantined.original,
+        )? {
+            skipped_candidate_reasons.push(CleanupSkippedCandidate {
+                candidate: quarantined.original.clone(),
+                reason,
+            });
+            skipped_candidates.push(quarantined.original.clone());
+            continue;
+        }
+        if quarantined.original.path.exists() {
+            skipped_candidate_reasons.push(CleanupSkippedCandidate {
+                candidate: quarantined.original.clone(),
+                reason: CleanupSkipReason::RestoreTargetExists,
+            });
+            skipped_candidates.push(quarantined.original.clone());
+            continue;
+        }
+        if !quarantined.quarantined.path.exists() {
+            skipped_candidate_reasons.push(CleanupSkippedCandidate {
+                candidate: quarantined.original.clone(),
+                reason: CleanupSkipReason::Missing,
+            });
+            skipped_candidates.push(quarantined.original.clone());
+            continue;
+        }
+        if let Some(parent) = quarantined.original.path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::rename(&quarantined.quarantined.path, &quarantined.original.path)?;
+        restored_candidates.push(quarantined.original.clone());
+    }
+
+    let rollback_drill_ready = !report.quarantined_candidates.is_empty()
+        && restored_candidates.len() == report.quarantined_candidates.len()
+        && skipped_candidates.is_empty();
+
+    Ok(CleanupQuarantineRestoreReport {
+        artifact_class: report.artifact_class,
+        directory: report.directory.clone(),
+        owner_user_id: report.owner_user_id,
+        quarantine_directory: report.quarantine_directory.clone(),
+        restored_candidates,
+        skipped_candidates,
+        skipped_candidate_reasons,
+        rollback_drill_ready,
+        stop_line: CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE.to_string(),
     })
 }
 
@@ -1580,6 +1832,187 @@ mod tests {
         );
         assert!(!stale.exists());
         assert!(fresh.exists());
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn quarantine_cleanup_candidate_plan_moves_and_restores_scoped_backup_without_handoff_claims() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-cleanup-quarantine-{}", Uuid::new_v4()));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("user backup dir should exist");
+        let stale = scope.directory.join("2026-04-01.tar.gz");
+        let fresh = scope.directory.join("2026-04-02.tar.gz");
+        std::fs::write(&stale, b"stale").expect("stale archive should be written");
+        std::fs::write(&fresh, b"fresh").expect("fresh archive should be written");
+
+        let quarantine_dir = storage_root
+            .join(".cleanup-quarantine")
+            .join(user_id.to_string())
+            .join("backup");
+        let plan = plan_cleanup_candidates_for_scope(&scope, 1).expect("plan should succeed");
+        assert_eq!(
+            cleanup_quarantine_directory(&plan).expect("quarantine dir should resolve"),
+            quarantine_dir
+        );
+
+        let quarantine_report =
+            quarantine_cleanup_candidate_plan(plan).expect("quarantine should succeed");
+
+        assert_eq!(
+            quarantine_report.artifact_class,
+            CleanupArtifactClass::Backup
+        );
+        assert_eq!(quarantine_report.owner_user_id, Some(user_id));
+        assert_eq!(quarantine_report.quarantined_candidates.len(), 1);
+        assert!(quarantine_report.skipped_candidates.is_empty());
+        assert_eq!(
+            names(&quarantine_report.retained_candidates),
+            vec!["2026-04-02.tar.gz"]
+        );
+        assert!(!stale.exists(), "quarantined original path should move out");
+        assert!(
+            quarantine_dir.join("2026-04-01.tar.gz").exists(),
+            "quarantine target should contain moved candidate"
+        );
+        assert!(fresh.exists(), "retained archive must remain in place");
+        assert!(
+            quarantine_report
+                .stop_line
+                .contains("does not prove old-cleaner disablement")
+                && quarantine_report.stop_line.contains("cleanup handoff")
+                && quarantine_report
+                    .stop_line
+                    .contains("storage/artifact handoff")
+                && quarantine_report.stop_line.contains("broad /api cutover")
+                && quarantine_report.stop_line.contains("Python retirement")
+        );
+
+        let restore_report = restore_quarantined_cleanup_candidates(&quarantine_report)
+            .expect("restore should succeed");
+
+        assert!(restore_report.rollback_drill_ready);
+        assert_eq!(
+            names(&restore_report.restored_candidates),
+            vec!["2026-04-01.tar.gz"]
+        );
+        assert!(restore_report.skipped_candidates.is_empty());
+        assert!(
+            stale.exists(),
+            "rollback drill should restore original path"
+        );
+        assert!(
+            !quarantine_dir.join("2026-04-01.tar.gz").exists(),
+            "quarantine target should move back to original path"
+        );
+        assert_eq!(
+            restore_report.stop_line,
+            CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn quarantine_cleanup_candidate_plan_preserves_forged_outside_scope_candidate() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-forged-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let other_user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        let other_scope =
+            cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, other_user_id)
+                .expect("other scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("user backup dir should exist");
+        std::fs::create_dir_all(&other_scope.directory).expect("other backup dir should exist");
+        let forged_target = other_scope.directory.join("2026-04-01.tar.gz");
+        std::fs::write(&forged_target, b"other-user-archive")
+            .expect("other user's backup should exist");
+
+        let report = quarantine_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: scope.directory.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![CleanupCandidateFile {
+                filename: "2026-04-01.tar.gz".to_string(),
+                path: scope
+                    .directory
+                    .join("../")
+                    .join(other_user_id.to_string())
+                    .join("2026-04-01.tar.gz"),
+            }],
+            ignored_non_archive_count: 0,
+        })
+        .expect("forged candidate should be skipped instead of quarantined");
+
+        assert!(report.quarantined_candidates.is_empty());
+        assert_eq!(names(&report.skipped_candidates), vec!["2026-04-01.tar.gz"]);
+        assert_eq!(
+            report
+                .skipped_candidate_reasons
+                .iter()
+                .map(|skipped| skipped.reason)
+                .collect::<Vec<_>>(),
+            vec![CleanupSkipReason::OutsideDirectory]
+        );
+        assert!(
+            forged_target.exists(),
+            "quarantine execution must re-check candidate confinement before move"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn restore_quarantined_cleanup_candidates_skips_existing_restore_target() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-restore-conflict-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::UploadMediaGeneratedImage,
+            user_id,
+        )
+        .expect("generated-image scope should be valid");
+        let month_dir = scope.directory.join("2026").join("04");
+        std::fs::create_dir_all(&month_dir).expect("month dir should exist");
+        let generated = month_dir.join("00000001_generated_old.png");
+        std::fs::write(&generated, b"generated").expect("generated image should be written");
+        let plan = plan_cleanup_candidates_for_scope(&scope, 0).expect("plan should succeed");
+        let report = quarantine_cleanup_candidate_plan(plan).expect("quarantine should succeed");
+        assert_eq!(report.quarantined_candidates.len(), 1);
+        assert!(!generated.exists());
+        std::fs::write(&generated, b"conflicting-new-file")
+            .expect("conflicting restore target should be written");
+
+        let restore_report =
+            restore_quarantined_cleanup_candidates(&report).expect("restore should report skip");
+
+        assert!(!restore_report.rollback_drill_ready);
+        assert!(restore_report.restored_candidates.is_empty());
+        assert_eq!(
+            names(&restore_report.skipped_candidates),
+            vec!["00000001_generated_old.png"]
+        );
+        assert_eq!(
+            restore_report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::RestoreTargetExists
+        );
+        assert!(
+            report.quarantined_candidates[0].quarantined.path.exists(),
+            "conflicted restore must leave quarantine copy intact"
+        );
 
         let _ = std::fs::remove_dir_all(&storage_root);
     }

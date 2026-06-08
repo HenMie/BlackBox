@@ -441,12 +441,15 @@ pub use cleanup_partial_artifact_matrix_readiness::{
     materialize_cleanup_partial_artifact_matrix_readiness_summary,
 };
 pub use cleanup_plan::{
-    CleanupArtifactClass, CleanupArtifactScope, CleanupCandidateFile, CleanupCandidatePlan,
-    CleanupExecutionReport, CleanupExecutionSafetyObservation, CleanupPlanError, CleanupSkipReason,
+    CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE, CleanupArtifactClass, CleanupArtifactScope,
+    CleanupCandidateFile, CleanupCandidatePlan, CleanupExecutionReport,
+    CleanupExecutionSafetyObservation, CleanupPlanError, CleanupQuarantineReport,
+    CleanupQuarantineRestoreReport, CleanupQuarantinedCandidate, CleanupSkipReason,
     CleanupSkippedCandidate, cleanup_artifact_directory, cleanup_artifact_scope,
-    cleanup_execution_safety_observation, execute_cleanup_candidate_plan,
-    plan_backup_cleanup_candidates, plan_cleanup_candidates_for_scope,
-    plan_export_cleanup_candidates,
+    cleanup_execution_safety_observation, cleanup_quarantine_directory,
+    execute_cleanup_candidate_plan, plan_backup_cleanup_candidates,
+    plan_cleanup_candidates_for_scope, plan_export_cleanup_candidates,
+    quarantine_cleanup_candidate_plan, restore_quarantined_cleanup_candidates,
 };
 pub use config::{
     ApiShellAuthConfig, ApiShellConfig, ApiShellConfigParts, ApiShellProviderConfig,

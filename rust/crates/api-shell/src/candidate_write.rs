@@ -1816,6 +1816,8 @@ fn cleanup_skip_reason_label(reason: CleanupSkipReason) -> &'static str {
         CleanupSkipReason::MissingParent => "missing_parent",
         CleanupSkipReason::NonRegularFile => "non_regular_file",
         CleanupSkipReason::OutsideDirectory => "outside_directory",
+        CleanupSkipReason::QuarantineTargetExists => "quarantine_target_exists",
+        CleanupSkipReason::RestoreTargetExists => "restore_target_exists",
     }
 }
 
