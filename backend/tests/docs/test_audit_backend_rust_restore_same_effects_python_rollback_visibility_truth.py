@@ -49,6 +49,14 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
         ).read_text(),
+        "restore_same_effects_visibility_readiness_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/restore_same_effects_visibility_readiness.rs"
+        ).read_text(),
+        "restore_same_effects_visibility_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/restore_same_effects_visibility_readiness_probe.rs"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -69,11 +77,13 @@ def test_same_effects_python_rollback_visibility_shape_ready_but_live_gate_false
         "owner_contract_keeps_same_effects_visibility_missing": True,
         "restore_execution_effects_packet_dependency_ready": True,
         "after_effects_acceptance_links_same_effects_visibility_ready": True,
+        "restore_same_effects_visibility_readiness_ready": True,
         "docs_index_ready": True,
         "restore_same_effects_python_rollback_visibility_truth_ready": True,
     }
     assert summary["same_effects_python_rollback_visibility_gates"] == {
         "restore_same_effects_python_rollback_visibility_truth_ready": True,
+        "restore_same_effects_visibility_readiness_ready": True,
         "same_effects_python_rollback_visibility_shape_ready": True,
         "same_effects_python_rollback_visibility_ready": False,
         "rust_restore_execution_effects_packet_ready": False,
@@ -82,8 +92,46 @@ def test_same_effects_python_rollback_visibility_shape_ready_but_live_gate_false
         "uploads_extraction_owner_transfer_ready": False,
         "restore_runtime_handoff_ready": False,
         "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
         "python_retirement_ready": False,
     }
+    assert summary["files"]["restore_same_effects_visibility_readiness_rs"] == (
+        "rust/crates/api-shell/src/restore_same_effects_visibility_readiness.rs"
+    )
+    assert summary["files"]["restore_same_effects_visibility_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/restore_same_effects_visibility_readiness_probe.rs"
+    )
+    assert summary["restore_same_effects_visibility_readiness"] == {
+        "restore_same_effects_visibility_readiness_ready": True,
+        "visibility_packet_shape_ready": True,
+        "required_fields_ready": True,
+        "visibility_validation_ready": True,
+        "proof_dependency_ready": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": (
+            "rust/crates/api-shell/src/restore_same_effects_visibility_readiness.rs"
+        ),
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/restore_same_effects_visibility_readiness_probe.rs"
+        ),
+        "rollback_after_rust_restore_effects_ready": False,
+        "uploads_extraction_owner_transfer_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Restore same-effects Python rollback visibility readiness is Rust "
+            "proof-shape evidence only; it does not prove rollback after Rust "
+            "restore effects, uploads extraction owner transfer, restore runtime "
+            "handoff, storage/artifact handoff, broad /api, or Python retirement."
+        ),
+    }
+    assert summary["checks"]["restore_same_effects_visibility_readiness"] == (
+        summary["restore_same_effects_visibility_readiness"]
+    )
     assert summary["required_live_visibility_packet_fields"] == [
         "user_id",
         "job_id",
@@ -132,6 +180,7 @@ def _visibility_packet_summary(
             "It does not prove uploads extraction owner transfer.",
             "It does not prove restore runtime handoff.",
             "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
             "It does not prove Python retirement.",
         ],
     }
@@ -159,6 +208,9 @@ def test_live_visibility_packet_can_satisfy_same_effects_gate_only():
     ] is False
     assert summary["same_effects_python_rollback_visibility_gates"][
         "storage_artifact_handoff_ready"
+    ] is False
+    assert summary["same_effects_python_rollback_visibility_gates"][
+        "broad_public_api_cutover_ready"
     ] is False
 
 
@@ -331,3 +383,49 @@ def test_docs_missing_false_live_gate_fails_docs_index():
         "verification_indexes_same_effects_visibility_command_and_false_live_gates"
     ] is False
     assert summary["stop_line"]["docs_index_ready"] is False
+
+
+def test_readiness_source_must_keep_false_handoff_gates():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/restore_same_effects_visibility_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_same_effects_visibility_readiness_rs=readiness.replace(
+            "broad_public_api_cutover_ready: false",
+            "broad_public_api_cutover_ready: true",
+        ),
+    )
+
+    readiness_summary = summary["restore_same_effects_visibility_readiness"]
+    assert readiness_summary["false_handoff_gates_preserved"] is False
+    assert readiness_summary["restore_same_effects_visibility_readiness_ready"] is False
+    assert readiness_summary["broad_public_api_cutover_ready"] is False
+    assert readiness_summary["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["restore_same_effects_visibility_readiness_ready"]
+        is False
+    )
+
+
+def test_readiness_probe_must_keep_execution_packet_proof_gate():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/restore_same_effects_visibility_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_same_effects_visibility_readiness_probe_rs=probe.replace(
+            "--execution-effects-packet-proof",
+            "--execution-effects-proof-removed",
+        ),
+    )
+
+    readiness_summary = summary["restore_same_effects_visibility_readiness"]
+    assert readiness_summary["probe_ready"] is False
+    assert readiness_summary["restore_same_effects_visibility_readiness_ready"] is False
+    assert readiness_summary["restore_runtime_handoff_ready"] is False
+    assert readiness_summary["storage_artifact_handoff_ready"] is False

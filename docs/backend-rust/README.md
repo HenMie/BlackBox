@@ -415,8 +415,8 @@ work:
    `same_effects_python_rollback_visibility_shape_ready=true`; it deliberately
    keeps `same_effects_python_rollback_visibility_ready=false` and remains not
    rollback-after-effects evidence, not uploads extraction owner transfer, not
-   restore runtime handoff, not storage/artifact handoff, and not Python
-   retirement.
+   restore runtime handoff, not storage/artifact handoff, not broad `/api`
+   restore routing, and not Python retirement.
    `materialize_backend_rust_restore_same_effects_visibility_packet.py` can now
    bind the current restore execution-effects packet into
    `.omx/artifacts/restore-same-effects-python-rollback-visibility-current/summary.json`

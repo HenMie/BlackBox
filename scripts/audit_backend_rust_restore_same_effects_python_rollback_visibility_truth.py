@@ -24,6 +24,13 @@ RESTORE_SAME_EFFECTS_VISIBILITY_PACKET = (
     REPO_ROOT
     / ".omx/artifacts/restore-same-effects-python-rollback-visibility-current/summary.json"
 )
+RESTORE_SAME_EFFECTS_VISIBILITY_READINESS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/restore_same_effects_visibility_readiness.rs"
+)
+RESTORE_SAME_EFFECTS_VISIBILITY_READINESS_PROBE_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/bin/restore_same_effects_visibility_readiness_probe.rs"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -295,6 +302,7 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "queued_rebuild_jobs",
             "not rollback-after-effects evidence",
             "not storage/artifact handoff",
+            "not broad `/api` restore routing",
         ),
         "verification_indexes_same_effects_visibility_command_and_false_live_gates": _has_all(
             evidence_section,
@@ -308,10 +316,12 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "rollback_after_rust_restore_effects_ready=false",
             "uploads_extraction_owner_transfer_ready=false",
             "storage_artifact_handoff_ready=false",
+            "broad_public_api_cutover_ready=false",
             "python_retirement_ready=false",
             "does **not** prove same-effects Python rollback visibility",
             "does **not** prove rollback after Rust restore effects",
             "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove broad public `/api` cutover",
         ),
     }
 
@@ -380,6 +390,7 @@ def same_effects_visibility_live_packet_gates(
         and "It does not prove uploads extraction owner transfer." in non_claims
         and "It does not prove restore runtime handoff." in non_claims
         and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove broad public /api cutover." in non_claims
         and "It does not prove Python retirement." in non_claims
     )
     official_image_ready = (
@@ -406,6 +417,141 @@ def same_effects_visibility_live_packet_gates(
     }
 
 
+def restore_same_effects_visibility_readiness_gates(
+    *,
+    restore_same_effects_visibility_readiness_rs: str,
+    restore_same_effects_visibility_readiness_probe_rs: str,
+) -> dict[str, Any]:
+    readiness_source = _normalize(restore_same_effects_visibility_readiness_rs)
+    probe_source = _normalize(restore_same_effects_visibility_readiness_probe_rs)
+
+    visibility_packet_shape_ready = _has_all(
+        readiness_source,
+        "RestoreSameEffectsQueuedRebuildJob",
+        "RestoreSameEffectsVisibilityPacket",
+        "RestoreSameEffectsVisibilityReadinessMaterializeRequest",
+        "RestoreSameEffectsVisibilityReadinessSummary",
+        "RestoreSameEffectsVisibilityPacketChecks",
+        "RestoreSameEffectsVisibilityStopLine",
+        "restore_same_effects_visibility_required_fields",
+        "restore_same_effects_visibility_non_claims",
+        "visibility_packet_present",
+        "visibility_packet_field_shape_ready",
+        "visibility_packet_nonclaims_preserved",
+        "official_restore_worker_image_proof_ready",
+        "rust_restore_execution_effects_packet_ready",
+        "same_effects_python_rollback_visibility_ready",
+    )
+    required_fields_ready = _has_all(
+        readiness_source,
+        '"user_id"',
+        '"job_id"',
+        '"filename"',
+        '"staged_upload_files"',
+        '"replaced_existing_uploads"',
+        '"queued_rebuild_jobs"',
+        '"python_rollback_route_target"',
+        '"python_visible_upload_paths"',
+        '"fallback_reextraction_observed"',
+        '"orphan_upload_paths_observed"',
+    )
+    visibility_validation_ready = _has_all(
+        readiness_source,
+        "has_evidence(&packet.user_id)",
+        "has_evidence(&packet.job_id)",
+        "has_evidence(&packet.filename)",
+        "!packet.staged_upload_files.is_empty()",
+        "all_nonblank(&packet.staged_upload_files)",
+        "has_evidence(&job.character_id)",
+        "has_evidence(&job.job_id)",
+        "python_rollback_route_target",
+        '.contains("python")',
+        "packet.python_visible_upload_paths == packet.staged_upload_files",
+        "all_nonblank(&packet.python_visible_upload_paths)",
+        "!packet.fallback_reextraction_observed",
+        "!packet.orphan_upload_paths_observed",
+    )
+    proof_dependency_ready = _has_all(
+        readiness_source,
+        "official_restore_worker_image_proof_ref",
+        "rust_restore_execution_effects_packet_ref",
+        "has_evidence(&request.official_restore_worker_image_proof_ref)",
+        "has_evidence(&request.rust_restore_execution_effects_packet_ref)",
+    )
+    false_handoff_gates_preserved = _has_all(
+        readiness_source,
+        "rollback_after_rust_restore_effects_ready: false",
+        "uploads_extraction_owner_transfer_ready: false",
+        "restore_runtime_handoff_ready: false",
+        "storage_artifact_handoff_ready: false",
+        "broad_public_api_cutover_ready: false",
+        "python_retirement_ready: false",
+    )
+    nonclaims_preserved = _has_all(
+        readiness_source,
+        "Restore same-effects Python rollback visibility readiness is Rust materialized proof-shape evidence only",
+        "It does not prove rollback after Rust restore effects.",
+        "It does not prove uploads extraction owner transfer.",
+        "It does not prove restore runtime handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove broad public /api cutover.",
+        "It does not prove Python retirement.",
+        "Current same-effects visibility is a partial prerequisite only, not final restore after-effects acceptance.",
+    )
+    probe_ready = _has_all(
+        probe_source,
+        "restore_same_effects_visibility_readiness_probe",
+        "--sample-visibility-packet",
+        "--official-image-proof",
+        "--execution-effects-packet-proof",
+        "sample_visibility_packet_with_proofs_stays_below_handoff_and_retirement",
+        "compact_probe_json_round_trips_and_preserves_false_handoff_gates",
+        "restore_same_effects_visibility_readiness",
+        "same_effects_python_rollback_visibility_ready",
+        "rust_restore_execution_effects_packet_ready",
+        "official_restore_worker_image_proof_ready",
+        "rollback_after_rust_restore_effects_ready",
+        "uploads_extraction_owner_transfer_ready",
+        "storage_artifact_handoff_ready",
+        "broad_public_api_cutover_ready",
+        "python_retirement_ready",
+    )
+    readiness_ready = (
+        visibility_packet_shape_ready
+        and required_fields_ready
+        and visibility_validation_ready
+        and proof_dependency_ready
+        and false_handoff_gates_preserved
+        and nonclaims_preserved
+        and probe_ready
+    )
+
+    return {
+        "restore_same_effects_visibility_readiness_ready": readiness_ready,
+        "visibility_packet_shape_ready": visibility_packet_shape_ready,
+        "required_fields_ready": required_fields_ready,
+        "visibility_validation_ready": visibility_validation_ready,
+        "proof_dependency_ready": proof_dependency_ready,
+        "false_handoff_gates_preserved": false_handoff_gates_preserved,
+        "nonclaims_preserved": nonclaims_preserved,
+        "probe_ready": probe_ready,
+        "readiness_ref": display_path(RESTORE_SAME_EFFECTS_VISIBILITY_READINESS_RS),
+        "probe_ref": display_path(RESTORE_SAME_EFFECTS_VISIBILITY_READINESS_PROBE_RS),
+        "rollback_after_rust_restore_effects_ready": False,
+        "uploads_extraction_owner_transfer_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Restore same-effects Python rollback visibility readiness is Rust "
+            "proof-shape evidence only; it does not prove rollback after Rust "
+            "restore effects, uploads extraction owner transfer, restore runtime "
+            "handoff, storage/artifact handoff, broad /api, or Python retirement."
+        ),
+    }
+
+
 def build_summary(
     *,
     python_backup_restore_service: str,
@@ -414,6 +560,8 @@ def build_summary(
     storage_artifact_handoff_fixture: str,
     restore_execution_effects_packet_audit: str,
     acceptance_audit: str,
+    restore_same_effects_visibility_readiness_rs: str,
+    restore_same_effects_visibility_readiness_probe_rs: str,
     backend_rust_readme: str,
     verification_evidence: str,
     same_effects_visibility_packet_summary: dict[str, Any] | None = None,
@@ -432,6 +580,14 @@ def build_summary(
     live_visibility = same_effects_visibility_live_packet_gates(
         same_effects_visibility_packet_summary
     )
+    readiness = restore_same_effects_visibility_readiness_gates(
+        restore_same_effects_visibility_readiness_rs=(
+            restore_same_effects_visibility_readiness_rs
+        ),
+        restore_same_effects_visibility_readiness_probe_rs=(
+            restore_same_effects_visibility_readiness_probe_rs
+        ),
+    )
 
     stop_line = {
         "python_same_upload_visibility_helper_shape_ready": all(
@@ -447,6 +603,9 @@ def build_summary(
         "after_effects_acceptance_links_same_effects_visibility_ready": all(
             acceptance.values()
         ),
+        "restore_same_effects_visibility_readiness_ready": readiness[
+            "restore_same_effects_visibility_readiness_ready"
+        ],
         "docs_index_ready": all(docs.values()),
     }
     stop_line["restore_same_effects_python_rollback_visibility_truth_ready"] = all(
@@ -470,6 +629,12 @@ def build_summary(
             "restore_same_effects_visibility_packet": display_path(
                 RESTORE_SAME_EFFECTS_VISIBILITY_PACKET
             ),
+            "restore_same_effects_visibility_readiness_rs": display_path(
+                RESTORE_SAME_EFFECTS_VISIBILITY_READINESS_RS
+            ),
+            "restore_same_effects_visibility_readiness_probe_rs": display_path(
+                RESTORE_SAME_EFFECTS_VISIBILITY_READINESS_PROBE_RS
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -480,12 +645,17 @@ def build_summary(
             "execution_packet": execution_packet,
             "acceptance_shape": acceptance,
             "same_effects_visibility_live_packet": live_visibility,
+            "restore_same_effects_visibility_readiness": readiness,
             "docs": docs,
         },
+        "restore_same_effects_visibility_readiness": readiness,
         "stop_line": stop_line,
         "same_effects_python_rollback_visibility_gates": {
             "restore_same_effects_python_rollback_visibility_truth_ready": stop_line[
                 "restore_same_effects_python_rollback_visibility_truth_ready"
+            ],
+            "restore_same_effects_visibility_readiness_ready": readiness[
+                "restore_same_effects_visibility_readiness_ready"
             ],
             "same_effects_python_rollback_visibility_shape_ready": stop_line[
                 "restore_same_effects_python_rollback_visibility_truth_ready"
@@ -506,6 +676,7 @@ def build_summary(
             "uploads_extraction_owner_transfer_ready": False,
             "restore_runtime_handoff_ready": False,
             "storage_artifact_handoff_ready": False,
+            "broad_public_api_cutover_ready": False,
             "python_retirement_ready": False,
         },
         "required_live_visibility_packet_fields": required_live_visibility_packet_fields(),
@@ -516,6 +687,7 @@ def build_summary(
             "It does not prove uploads extraction owner transfer.",
             "It does not prove restore runtime handoff.",
             "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
             "It does not prove Python retirement.",
         ],
         "conclusion": (
@@ -550,6 +722,12 @@ def main() -> int:
             RESTORE_EXECUTION_EFFECTS_PACKET_AUDIT
         ),
         acceptance_audit=_read(RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT),
+        restore_same_effects_visibility_readiness_rs=_read(
+            RESTORE_SAME_EFFECTS_VISIBILITY_READINESS_RS
+        ),
+        restore_same_effects_visibility_readiness_probe_rs=_read(
+            RESTORE_SAME_EFFECTS_VISIBILITY_READINESS_PROBE_RS
+        ),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         same_effects_visibility_packet_summary=_read_json_if_exists(

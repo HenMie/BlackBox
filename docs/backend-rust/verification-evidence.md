@@ -1276,7 +1276,8 @@ Result:
 - BLOCKED: `rollback_after_rust_restore_effects_ready=false`.
 - BLOCKED: `uploads_extraction_owner_transfer_ready=false`.
 - BLOCKED: `restore_runtime_handoff_ready=false`,
-  `storage_artifact_handoff_ready=false`, and `python_retirement_ready=false`.
+  `storage_artifact_handoff_ready=false`,
+  `broad_public_api_cutover_ready=false`, and `python_retirement_ready=false`.
 
 This verification defines the same-effects Python rollback visibility proof
 shape only:
@@ -1286,6 +1287,7 @@ shape only:
 - it does **not** prove uploads extraction owner transfer
 - it does **not** prove restore runtime handoff
 - it does **not** prove storage/artifact ownership handoff
+- it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
 Current same-effects visibility packet materializer:
