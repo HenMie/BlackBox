@@ -575,6 +575,18 @@ def audit_scheduler_lock_redis_adapter_source(source: str) -> dict[str, bool]:
             "current_owner_id",
             "expires_at_epoch_ms",
         ),
+        "redis_adapter_materializes_owner_checked_release_without_claiming_scheduler_transfer": _has_all(
+            source,
+            "pub struct RedisSchedulerLockRelease",
+            "build_redis_scheduler_lock_release",
+            "release_if_owner",
+            "RELEASE_LOCK_IF_OWNER_SCRIPT",
+            'redis.call("GET", KEYS[1])',
+            "if current_owner ~= ARGV[1] then",
+            'redis.call("DEL", KEYS[1])',
+            "ReleaseOwnerMismatch",
+            "owner_matches_before_del",
+        ),
         "redis_adapter_does_not_reference_python_scheduler_or_cron_domains": (
             "taskiq_scheduler" not in source
             and "backup_cron_task" not in source
@@ -1785,6 +1797,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines",
             "reliable queue scaffold is Phase 2 prep only",
             "scheduler lock Redis adapter is Phase 2 prep only",
+            "owner-checked scheduler lock release plan",
             "in-flight rollback policy and dual-completion stop-lines",
             "`GET /runtime/metrics` now exposes read-only queue/processing/processing-deadline/dead-letter",
             "read-only scheduler-lock target observations for backup/moments/diary cron",
@@ -1810,6 +1823,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "scheduler handoff evidence packet is Phase 2 decision evidence only",
             "job-semantics approval evidence",
             "live scheduler uniqueness observation",
+            "owner-checked release",
             "Python old-emitter shutdown evidence",
             "no-dual-scheduler observation bound to the same schedule key and lock key",
             "moments/diary worker contracts are Phase 2 prep only",
@@ -1869,6 +1883,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "container stop",
             "queue-drain proof",
             "**not** production scheduler lock integration",
+            "**not** production scheduler lock release integration",
             "**not** worker owner transfer",
             "**not** Python old-consumer shutdown proof",
             "**not** worker handoff evidence completion",

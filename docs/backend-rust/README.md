@@ -1890,6 +1890,8 @@ work:
    lanes use Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines,
    in-flight rollback policy and dual-completion stop-lines,
    reliable queue scaffold is Phase 2 prep only, scheduler lock Redis adapter is Phase 2 prep only,
+   the owner-checked scheduler lock release plan deletes a Redis lock only when
+   the observed owner still matches the acquired lease owner,
    export/backup/restore artifact workers and maintenance cleanup now have Rust
    candidate retry/dead-letter queue materialization plus processing-deadline
    lease-index materialization/cleanup and one-expired-payload pre-claim
@@ -1911,6 +1913,7 @@ work:
    evidence before any table_fill/all Rust queue adoption, scheduler handoff
    evidence packet is Phase 2 decision evidence only and requires
    job-semantics approval evidence, live scheduler uniqueness observation,
+   owner-checked release evidence,
    Python old-emitter shutdown evidence, no-dual-scheduler observation bound to the same schedule key and lock key,
    rollback behavior, in-flight duplicate policy, and rollback-target evidence
    before any scheduler owner flip decision, moments/diary worker
@@ -2004,6 +2007,7 @@ work:
    plus invalid-processing raw-payload dead-letter diagnostics below any
    production worker adoption, **not**
    production scheduler lock integration,
+   **not** production scheduler lock release integration,
    **not** worker owner transfer, **not** Python old-consumer shutdown proof,
    **not** queue-drain proof, **not** worker handoff evidence completion,
    **not** memory rebuild table_fill/all handoff evidence completion,

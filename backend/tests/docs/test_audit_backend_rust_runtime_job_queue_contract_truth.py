@@ -1469,6 +1469,27 @@ def test_scheduler_lock_redis_adapter_removing_set_nx_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_scheduler_lock_redis_adapter_removing_owner_checked_release_fails_audit():
+    module = _load_module()
+    scheduler_lock_redis = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_lock_redis.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_lock_redis_rs=scheduler_lock_redis.replace(
+            "current_owner ~= ARGV[1]",
+            "false",
+            1,
+        ),
+    )
+
+    assert summary["details"]["scheduler_lock_redis_adapter_source"][
+        "redis_adapter_materializes_owner_checked_release_without_claiming_scheduler_transfer"
+    ] is False
+    assert summary["stop_line"]["scheduler_lock_redis_adapter_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_error_log_cleanup_plan_missing_stop_line_fails_audit():
     module = _load_module()
     cleanup_plan = (

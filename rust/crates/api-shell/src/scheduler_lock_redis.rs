@@ -6,6 +6,17 @@ use crate::scheduler_lock::{
     SchedulerLease, SchedulerLeaseDecision, SchedulerLeaseRequest, decide_scheduler_lease,
 };
 
+const RELEASE_LOCK_IF_OWNER_SCRIPT: &str = r#"
+local current_owner = redis.call("GET", KEYS[1])
+if not current_owner then
+    return 0
+end
+if current_owner ~= ARGV[1] then
+    return -1
+end
+return redis.call("DEL", KEYS[1])
+"#;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RedisSchedulerLockWrite {
     pub key: String,
@@ -15,12 +26,23 @@ pub struct RedisSchedulerLockWrite {
     pub condition: &'static str,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedisSchedulerLockRelease {
+    pub key: String,
+    pub owner_id: String,
+    pub condition: &'static str,
+}
+
 #[derive(Debug, Error)]
 pub enum RedisSchedulerLockError {
     #[error("scheduler lock decision unexpectedly did not acquire without an existing observation")]
     UnexpectedDecision,
     #[error("scheduler lock duplicate observation for {key} was inconsistent: {reason}")]
     InconsistentDuplicateObservation { key: String, reason: &'static str },
+    #[error("scheduler lock release for {key} was rejected because a different owner holds it")]
+    ReleaseOwnerMismatch { key: String },
+    #[error("scheduler lock release for {key} returned unexpected Redis result {result}")]
+    UnexpectedReleaseResult { key: String, result: i64 },
     #[error(transparent)]
     Redis(#[from] redis::RedisError),
 }
@@ -76,6 +98,29 @@ impl RedisSchedulerLeaseStore {
             remaining_ttl_ms,
             now_epoch_ms,
         )
+    }
+
+    pub async fn release_if_owner(
+        &self,
+        lease: &SchedulerLease,
+    ) -> Result<bool, RedisSchedulerLockError> {
+        let release = build_redis_scheduler_lock_release(lease);
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let result: i64 = redis::Script::new(RELEASE_LOCK_IF_OWNER_SCRIPT)
+            .key(&release.key)
+            .arg(&release.owner_id)
+            .invoke_async(&mut conn)
+            .await?;
+
+        match result {
+            1 => Ok(true),
+            0 => Ok(false),
+            -1 => Err(RedisSchedulerLockError::ReleaseOwnerMismatch { key: release.key }),
+            unexpected => Err(RedisSchedulerLockError::UnexpectedReleaseResult {
+                key: release.key,
+                result: unexpected,
+            }),
+        }
     }
 }
 
@@ -141,10 +186,19 @@ pub fn build_redis_scheduler_lock_write(
     }
 }
 
+pub fn build_redis_scheduler_lock_release(lease: &SchedulerLease) -> RedisSchedulerLockRelease {
+    RedisSchedulerLockRelease {
+        key: lease.lock_key.clone(),
+        owner_id: lease.owner_id.clone(),
+        condition: "owner_matches_before_del",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        RedisSchedulerLockError, build_redis_duplicate_suppressed_decision,
+        RELEASE_LOCK_IF_OWNER_SCRIPT, RedisSchedulerLockError,
+        build_redis_duplicate_suppressed_decision, build_redis_scheduler_lock_release,
         build_redis_scheduler_lock_write, scheduler_lock_set_result, scheduler_lock_ttl_result,
     };
     use crate::scheduler_lock::{
@@ -184,6 +238,35 @@ mod tests {
         assert_eq!(write.ttl_ms, 30_000);
         assert_eq!(write.ttl_mode, "PX");
         assert_eq!(write.condition, "NX");
+    }
+
+    #[test]
+    fn redis_scheduler_lock_release_plan_preserves_owner_checked_delete_shape() {
+        let request = build_scheduler_lease_request(
+            "backup_cron",
+            "daily:2026-06-08",
+            "scheduler-a",
+            1_000,
+            30_000,
+        )
+        .expect("request should build");
+        let SchedulerLeaseDecision::Acquired { lease } =
+            decide_scheduler_lease(request, None, 1_500)
+        else {
+            panic!("empty lock should acquire");
+        };
+
+        let release = build_redis_scheduler_lock_release(&lease);
+
+        assert_eq!(
+            release.key,
+            "rust:scheduler-lock:backup_cron:daily-2026-06-08:1000"
+        );
+        assert_eq!(release.owner_id, "scheduler-a");
+        assert_eq!(release.condition, "owner_matches_before_del");
+        assert!(RELEASE_LOCK_IF_OWNER_SCRIPT.contains("redis.call(\"GET\", KEYS[1])"));
+        assert!(RELEASE_LOCK_IF_OWNER_SCRIPT.contains("current_owner ~= ARGV[1]"));
+        assert!(RELEASE_LOCK_IF_OWNER_SCRIPT.contains("redis.call(\"DEL\", KEYS[1])"));
     }
 
     #[test]
