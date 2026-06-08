@@ -6,6 +6,8 @@ pub const CLEANUP_HANDOFF_EVIDENCE_STOP_LINE: &str = "Cleanup handoff evidence i
 
 pub const CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE: &str = "Cleanup partial artifact write observation is Rust evidence-matrix prep only: it records one artifact class with Rust write and Rust discover/serve evidence refs while intentionally leaving old-owner stop-writing, old-cleaner disablement, rollback discoverability, external sign-off, cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven.";
 
+pub const CLEANUP_ARTIFACT_WRITE_STOP_WRITING_OBSERVATION_STOP_LINE: &str = "Cleanup artifact write plus stop-writing observation is class-scoped evidence only: it records one required artifact class with Rust write/discover and old-owner stop-writing evidence refs while intentionally leaving all other artifact classes, old-cleaner disablement, rollback discoverability after a real handoff, external sign-off, cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven; it does not disable cleanup, delete files, or flip storage ownership.";
+
 pub const CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE: &str = "Cleanup partial artifact write matrix is Rust evidence-matrix prep only: it aggregates Rust write/discover evidence for every required storage artifact class while intentionally leaving old-owner stop-writing, old-cleaner disablement, rollback discoverability after a real handoff, external sign-off, cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven.";
 
 pub const CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE: &str = "Cleanup rollback artifact discoverability observation is class-scoped rollback evidence only: it records one required artifact class with Python rollback list/read-or-serve, duplicate-deletion/orphan-safety, same-artifact, and post-handoff drill evidence refs while intentionally leaving cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven.";
@@ -41,6 +43,26 @@ pub struct CleanupPartialArtifactWriteObservationContract {
     pub rust_discover_or_serve_ready: bool,
     pub old_owner_stop_writing_ready: bool,
     pub cleanup_handoff_ready: bool,
+    pub owner_boundary: String,
+    pub stop_line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupArtifactWriteStopWritingObservationRequest {
+    pub artifact_class: String,
+    pub rust_write_evidence_ref: String,
+    pub rust_discover_or_serve_evidence_ref: String,
+    pub old_owner_stop_writing_evidence_ref: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupArtifactWriteStopWritingObservationContract {
+    pub observation: CleanupArtifactWriteObservation,
+    pub rust_write_ready: bool,
+    pub rust_discover_or_serve_ready: bool,
+    pub old_owner_stop_writing_ready: bool,
+    pub cleanup_handoff_ready: bool,
+    pub storage_artifact_handoff_ready: bool,
     pub owner_boundary: String,
     pub stop_line: String,
 }
@@ -292,6 +314,41 @@ pub fn materialize_cleanup_partial_artifact_write_observation(
         owner_boundary: "Rust artifact write/discover evidence below Python cleanup authority"
             .to_string(),
         stop_line: CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE.to_string(),
+    })
+}
+
+pub fn materialize_cleanup_artifact_write_stop_writing_observation(
+    request: CleanupArtifactWriteStopWritingObservationRequest,
+) -> Result<CleanupArtifactWriteStopWritingObservationContract, &'static str> {
+    if !is_required_artifact_class(&request.artifact_class) {
+        return Err("artifact_class must be a required cleanup artifact class");
+    }
+    if !has_evidence(&request.rust_write_evidence_ref) {
+        return Err("rust_write_evidence_ref is required");
+    }
+    if !has_evidence(&request.rust_discover_or_serve_evidence_ref) {
+        return Err("rust_discover_or_serve_evidence_ref is required");
+    }
+    if !has_evidence(&request.old_owner_stop_writing_evidence_ref) {
+        return Err("old_owner_stop_writing_evidence_ref is required");
+    }
+
+    Ok(CleanupArtifactWriteStopWritingObservationContract {
+        observation: CleanupArtifactWriteObservation {
+            artifact_class: request.artifact_class,
+            rust_write_evidence_ref: request.rust_write_evidence_ref,
+            rust_discover_or_serve_evidence_ref: request.rust_discover_or_serve_evidence_ref,
+            old_owner_stop_writing_evidence_ref: request.old_owner_stop_writing_evidence_ref,
+        },
+        rust_write_ready: true,
+        rust_discover_or_serve_ready: true,
+        old_owner_stop_writing_ready: true,
+        cleanup_handoff_ready: false,
+        storage_artifact_handoff_ready: false,
+        owner_boundary:
+            "Class-scoped Rust artifact write and old-owner stop-writing evidence below cleanup handoff authority"
+                .to_string(),
+        stop_line: CLEANUP_ARTIFACT_WRITE_STOP_WRITING_OBSERVATION_STOP_LINE.to_string(),
     })
 }
 
@@ -719,17 +776,19 @@ fn has_evidence(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
+        CLEANUP_ARTIFACT_WRITE_STOP_WRITING_OBSERVATION_STOP_LINE,
         CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE,
         CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE,
         CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE,
         CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE,
-        CleanupArtifactWriteObservation, CleanupExternalStorageSignoffVerdict,
-        CleanupHandoffEvidenceInput, CleanupOldCleanupDisablementObservation,
-        CleanupOldCleanupDisablementObservationRequest, CleanupPartialArtifactWriteMatrixRequest,
-        CleanupPartialArtifactWriteObservationRequest,
+        CleanupArtifactWriteObservation, CleanupArtifactWriteStopWritingObservationRequest,
+        CleanupExternalStorageSignoffVerdict, CleanupHandoffEvidenceInput,
+        CleanupOldCleanupDisablementObservation, CleanupOldCleanupDisablementObservationRequest,
+        CleanupPartialArtifactWriteMatrixRequest, CleanupPartialArtifactWriteObservationRequest,
         CleanupRollbackDiscoverabilityArtifactObservation,
         CleanupRollbackDiscoverabilityArtifactObservationRequest,
         CleanupRollbackDiscoverabilityObservation, evaluate_cleanup_handoff_evidence,
+        materialize_cleanup_artifact_write_stop_writing_observation,
         materialize_cleanup_old_cleanup_disablement_observation,
         materialize_cleanup_partial_artifact_write_matrix,
         materialize_cleanup_partial_artifact_write_matrix_from_observations,
@@ -1071,6 +1130,195 @@ mod tests {
         assert!(upload_status.rust_discover_or_serve_ready);
         assert!(!upload_status.old_owner_stop_writing_ready);
         assert!(!upload_status.artifact_class_cleanup_handoff_ready);
+    }
+
+    #[test]
+    fn materializes_class_scoped_artifact_write_stop_writing_without_handoff_claims() {
+        let write_stop_writing = materialize_cleanup_artifact_write_stop_writing_observation(
+            CleanupArtifactWriteStopWritingObservationRequest {
+                artifact_class: "restore_artifact".to_string(),
+                rust_write_evidence_ref: "restore Rust archive execution artifact write"
+                    .to_string(),
+                rust_discover_or_serve_evidence_ref:
+                    "restore Rust archive discoverability evidence".to_string(),
+                old_owner_stop_writing_evidence_ref:
+                    "restore Python owner stopped writing the target artifact class".to_string(),
+            },
+        )
+        .expect("class-scoped write plus stop-writing evidence should materialize");
+
+        assert_eq!(
+            write_stop_writing.observation.artifact_class,
+            "restore_artifact"
+        );
+        assert!(write_stop_writing.rust_write_ready);
+        assert!(write_stop_writing.rust_discover_or_serve_ready);
+        assert!(write_stop_writing.old_owner_stop_writing_ready);
+        assert!(!write_stop_writing.cleanup_handoff_ready);
+        assert!(!write_stop_writing.storage_artifact_handoff_ready);
+        assert!(
+            write_stop_writing
+                .owner_boundary
+                .contains("below cleanup handoff authority")
+        );
+        assert_eq!(
+            write_stop_writing.stop_line,
+            CLEANUP_ARTIFACT_WRITE_STOP_WRITING_OBSERVATION_STOP_LINE
+        );
+        assert!(
+            write_stop_writing
+                .stop_line
+                .contains("all other artifact classes")
+        );
+        assert!(
+            write_stop_writing
+                .stop_line
+                .contains("old-cleaner disablement")
+        );
+        assert!(
+            write_stop_writing
+                .stop_line
+                .contains("rollback discoverability")
+        );
+        assert!(write_stop_writing.stop_line.contains("external sign-off"));
+        assert!(
+            write_stop_writing
+                .stop_line
+                .contains("storage/artifact handoff")
+        );
+        assert!(write_stop_writing.stop_line.contains("Python retirement"));
+        assert!(
+            write_stop_writing
+                .stop_line
+                .contains("does not disable cleanup")
+        );
+        assert!(write_stop_writing.stop_line.contains("delete files"));
+        assert!(
+            write_stop_writing
+                .stop_line
+                .contains("flip storage ownership")
+        );
+
+        let decision = evaluate_cleanup_handoff_evidence(CleanupHandoffEvidenceInput {
+            domain: "cleanup_authority".to_string(),
+            artifact_write_observations: vec![write_stop_writing.observation],
+            old_cleanup_path_disabled_observations: Vec::new(),
+            old_cleanup_path_disabled_evidence_ref: String::new(),
+            rollback_discoverability_after_real_handoff:
+                CleanupRollbackDiscoverabilityObservation {
+                    python_rollback_list_evidence_ref: String::new(),
+                    python_rollback_read_or_serve_evidence_ref: String::new(),
+                    no_duplicate_deletion_or_orphan_evidence_ref: String::new(),
+                    same_artifacts_checked: false,
+                    artifact_class_observations: Vec::new(),
+                },
+            external_storage_signoff_verdict: CleanupExternalStorageSignoffVerdict {
+                approved: false,
+                approver_ref: String::new(),
+                evidence_ref: String::new(),
+            },
+        });
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"Rust write/discover proof for every artifact class is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"old owner stop-writing proof for every artifact class is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"old cleanup path disablement proof is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"rollback discoverability after real handoff proof is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"external storage sign-off verdict is missing")
+        );
+        let restore_status = decision
+            .artifact_class_evidence
+            .iter()
+            .find(|status| status.artifact_class == "restore_artifact")
+            .expect("restore status should be present");
+        assert!(restore_status.rust_write_ready);
+        assert!(restore_status.rust_discover_or_serve_ready);
+        assert!(restore_status.old_owner_stop_writing_ready);
+        assert!(!restore_status.old_cleanup_path_disabled_ready);
+        assert!(!restore_status.artifact_class_cleanup_handoff_ready);
+        let backup_status = decision
+            .artifact_class_evidence
+            .iter()
+            .find(|status| status.artifact_class == "backup_artifact")
+            .expect("backup status should be present");
+        assert!(!backup_status.rust_write_ready);
+        assert!(!backup_status.old_owner_stop_writing_ready);
+        assert!(!backup_status.artifact_class_cleanup_handoff_ready);
+    }
+
+    #[test]
+    fn rejects_class_scoped_artifact_write_stop_writing_for_unknown_class_or_blank_refs() {
+        let wrong_class = materialize_cleanup_artifact_write_stop_writing_observation(
+            CleanupArtifactWriteStopWritingObservationRequest {
+                artifact_class: "unknown".to_string(),
+                rust_write_evidence_ref: "write".to_string(),
+                rust_discover_or_serve_evidence_ref: "discover".to_string(),
+                old_owner_stop_writing_evidence_ref: "stop-writing".to_string(),
+            },
+        )
+        .expect_err("unknown artifact class should fail");
+        assert_eq!(
+            wrong_class,
+            "artifact_class must be a required cleanup artifact class"
+        );
+
+        let blank_write = materialize_cleanup_artifact_write_stop_writing_observation(
+            CleanupArtifactWriteStopWritingObservationRequest {
+                artifact_class: "backup_artifact".to_string(),
+                rust_write_evidence_ref: " ".to_string(),
+                rust_discover_or_serve_evidence_ref: "discover".to_string(),
+                old_owner_stop_writing_evidence_ref: "stop-writing".to_string(),
+            },
+        )
+        .expect_err("blank write evidence should fail");
+        assert_eq!(blank_write, "rust_write_evidence_ref is required");
+
+        let blank_discover = materialize_cleanup_artifact_write_stop_writing_observation(
+            CleanupArtifactWriteStopWritingObservationRequest {
+                artifact_class: "backup_artifact".to_string(),
+                rust_write_evidence_ref: "write".to_string(),
+                rust_discover_or_serve_evidence_ref: String::new(),
+                old_owner_stop_writing_evidence_ref: "stop-writing".to_string(),
+            },
+        )
+        .expect_err("blank discover evidence should fail");
+        assert_eq!(
+            blank_discover,
+            "rust_discover_or_serve_evidence_ref is required"
+        );
+
+        let blank_stop_writing = materialize_cleanup_artifact_write_stop_writing_observation(
+            CleanupArtifactWriteStopWritingObservationRequest {
+                artifact_class: "backup_artifact".to_string(),
+                rust_write_evidence_ref: "write".to_string(),
+                rust_discover_or_serve_evidence_ref: "discover".to_string(),
+                old_owner_stop_writing_evidence_ref: " ".to_string(),
+            },
+        )
+        .expect_err("blank stop-writing evidence should fail");
+        assert_eq!(
+            blank_stop_writing,
+            "old_owner_stop_writing_evidence_ref is required"
+        );
     }
 
     #[test]
