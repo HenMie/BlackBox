@@ -12025,6 +12025,125 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_drills_cleanup_quarantine_rollback_for_exports() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let other_user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000222").expect("uuid should parse");
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-export-route-{}",
+            Uuid::new_v4()
+        ));
+        let exports_dir = storage_root.join("exports").join(user_id.to_string());
+        let other_exports_dir = storage_root.join("exports").join(other_user_id.to_string());
+        fs::create_dir_all(&exports_dir).expect("export dir should exist");
+        fs::create_dir_all(&other_exports_dir).expect("other export dir should exist");
+
+        for day in 1..=3 {
+            fs::write(
+                exports_dir.join(format!("2026-04-{day:02}.tar.gz")),
+                format!("export-{day}"),
+            )
+            .expect("export archive should write");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        fs::write(exports_dir.join("ignore.txt"), b"ignore").expect("ignored file should write");
+        fs::write(other_exports_dir.join("2026-04-01.tar.gz"), b"other")
+            .expect("other export should write");
+
+        let quarantine_target = storage_root
+            .join(".cleanup-quarantine")
+            .join(user_id.to_string())
+            .join("export")
+            .join("2026-04-01.tar.gz");
+        let app = build_router({
+            let mut state = state_with_storage_path(storage_root.to_str().expect("utf8 path"));
+            state.ownership_mode = RuntimeMode::CandidateWrite;
+            state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            state
+        });
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "artifact_class": "export",
+            "keep": 2,
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["artifact_class"], "export");
+        assert_eq!(json["owner_user_id"], user_id.to_string());
+        assert_eq!(json["keep"], 2);
+        assert_eq!(json["rollback_drill_ready"], true);
+        assert_eq!(json["quarantined_count"], 1);
+        assert_eq!(json["restored_count"], 1);
+        assert_eq!(json["skipped_count"], 0);
+        assert_eq!(json["retained_count"], 2);
+        assert_eq!(json["ignored_non_archive_count"], 1);
+        assert_eq!(json["executed"], true);
+        assert_eq!(json["old_python_cleaner_disabled"], false);
+        assert_eq!(json["cleanup_handoff"], false);
+        assert_eq!(json["storage_artifact_handoff"], false);
+        assert_eq!(json["broad_api_cutover"], false);
+        assert_eq!(json["phase5_decommission"], false);
+        assert_eq!(json["python_retirement"], false);
+        let stop_line = json["stop_line"]
+            .as_str()
+            .expect("stop line should be string");
+        for expected_non_claim in [
+            "does not disable Python cleanup",
+            "old-cleaner disablement",
+            "cleanup handoff",
+            "storage/artifact handoff",
+            "broad /api cutover",
+            "Phase 5 decommission",
+            "Python retirement",
+        ] {
+            assert!(
+                stop_line.contains(expected_non_claim),
+                "stop line should preserve non-claim: {expected_non_claim}"
+            );
+        }
+        assert_eq!(
+            json["quarantined_candidates"][0]["original"]["filename"],
+            "2026-04-01.tar.gz"
+        );
+        assert_eq!(
+            json["restored_candidates"][0]["filename"],
+            "2026-04-01.tar.gz"
+        );
+
+        assert!(
+            exports_dir.join("2026-04-01.tar.gz").exists(),
+            "rollback drill should restore the stale export candidate"
+        );
+        assert!(exports_dir.join("2026-04-02.tar.gz").exists());
+        assert!(exports_dir.join("2026-04-03.tar.gz").exists());
+        assert!(exports_dir.join("ignore.txt").exists());
+        assert!(
+            !quarantine_target.exists(),
+            "quarantine copy should be restored"
+        );
+        assert!(other_exports_dir.join("2026-04-01.tar.gz").exists());
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
     async fn router_drills_cleanup_quarantine_rollback_for_restore_artifacts() {
         let user_id =
             Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
