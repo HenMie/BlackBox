@@ -5,7 +5,7 @@ use crate::{
     evaluate_scheduler_owner_flip_guard, scheduler_lock::SchedulerLeaseDecision,
 };
 
-pub const SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE: &str = "Scheduler handoff evidence is Phase 2 decision evidence only: it records job-semantics approval evidence, Rust scheduler runtime evidence, live scheduler uniqueness observation with Redis SET PX NX acquisition plus duplicate-probe owner evidence and owner-checked release evidence, Python old-emitter shutdown evidence, no-dual-scheduler observation bound to the same schedule key and lock key, rollback behavior, in-flight duplicate rollback policy, and rollback-target evidence before any backup/moments/diary Rust scheduler owner transfer; it does not acquire production cron locks, dispatch scheduled jobs, replace Python TaskIQ scheduler, prove live duplicate suppression, disable Python emitters, transfer scheduler ownership, transfer artifact or auto-generation ownership, or retire Python.";
+pub const SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE: &str = "Scheduler handoff evidence is Phase 2 decision evidence only: it records job-semantics approval evidence, Rust scheduler runtime evidence, live scheduler uniqueness observation with Redis SET PX NX acquisition plus duplicate-probe owner evidence and owner-checked release evidence, Python old-emitter shutdown evidence, no-dual-scheduler observation bound to the same schedule key and lock key plus the proven Rust scheduler owner, rollback behavior, in-flight duplicate rollback policy, and rollback-target evidence before any backup/moments/diary Rust scheduler owner transfer; it does not acquire production cron locks, dispatch scheduled jobs, replace Python TaskIQ scheduler, prove live duplicate suppression, disable Python emitters, transfer scheduler ownership, transfer artifact or auto-generation ownership, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchedulerUniquenessObservation {
@@ -39,6 +39,7 @@ pub enum SchedulerNoDualObservationBuildError {
     MissingRustSchedulerIdentity,
     MissingPythonSchedulerIdentity,
     SharedSchedulerIdentity,
+    RustSchedulerIdentityMismatch,
     MissingEvidenceRef,
     PythonEmitterStillRunning,
     RustSchedulerNotSingleOwner,
@@ -190,6 +191,9 @@ pub fn build_scheduler_no_dual_observation(
     if rust_scheduler_identity.trim() == python_scheduler_identity.trim() {
         return Err(SchedulerNoDualObservationBuildError::SharedSchedulerIdentity);
     }
+    if rust_scheduler_identity.trim() != uniqueness.rust_scheduler_owner_id.trim() {
+        return Err(SchedulerNoDualObservationBuildError::RustSchedulerIdentityMismatch);
+    }
     let evidence_ref = evidence_ref.into();
     if evidence_ref.trim().is_empty() {
         return Err(SchedulerNoDualObservationBuildError::MissingEvidenceRef);
@@ -255,6 +259,7 @@ fn no_dual_scheduler_observed(
         && has_evidence(&observation.evidence_ref)
         && observation.lock_key == uniqueness.lock_key
         && observation.schedule_key == uniqueness.schedule_key
+        && observation.rust_scheduler_identity.trim() == uniqueness.rust_scheduler_owner_id.trim()
         && observation.rust_scheduler_identity.trim()
             != observation.python_scheduler_identity.trim()
         && observation.python_emitter_stopped
@@ -626,6 +631,27 @@ mod tests {
     }
 
     #[test]
+    fn scheduler_no_dual_observation_builder_rejects_rust_owner_mismatch() {
+        let uniqueness = ready_input("backup_cron").live_scheduler_uniqueness_observation;
+
+        let error = build_scheduler_no_dual_observation(
+            &uniqueness,
+            "blackbox-rust-scheduler-2",
+            "blackbox-taskiq-scheduler",
+            true,
+            true,
+            true,
+            "compose/ps plus schedule_key emission log comparison",
+        )
+        .expect_err("no-dual evidence must use the proven Rust scheduler owner");
+
+        assert_eq!(
+            error,
+            SchedulerNoDualObservationBuildError::RustSchedulerIdentityMismatch
+        );
+    }
+
+    #[test]
     fn scheduler_handoff_evidence_blocks_dual_scheduler_windows() {
         let mut input = ready_input("moments_cron");
         input.no_dual_scheduler_observation.python_emitter_stopped = false;
@@ -650,6 +676,23 @@ mod tests {
             .no_dual_scheduler_observation
             .rust_scheduler_identity
             .clone();
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"no-dual-scheduler evidence is missing")
+        );
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_blocks_no_dual_rust_owner_mismatch() {
+        let mut input = ready_input("diary_cron");
+        input.no_dual_scheduler_observation.rust_scheduler_identity =
+            "blackbox-rust-scheduler-2".to_string();
 
         let decision = evaluate_scheduler_handoff_evidence(input);
 
@@ -745,6 +788,7 @@ mod tests {
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("Python old-emitter shutdown"));
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("no-dual-scheduler"));
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("same schedule key and lock key"));
+        assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("proven Rust scheduler owner"));
         assert!(
             SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("does not acquire production cron locks")
         );
