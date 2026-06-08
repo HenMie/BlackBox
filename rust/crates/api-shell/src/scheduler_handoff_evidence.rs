@@ -46,6 +46,13 @@ pub enum SchedulerNoDualObservationBuildError {
     ScheduleKeyNotChecked,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SchedulerHandoffEvidenceBuildError {
+    Uniqueness(SchedulerUniquenessObservationBuildError),
+    NoDual(SchedulerNoDualObservationBuildError),
+    DomainMismatch,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchedulerNoDualObservation {
     pub lock_key: String,
@@ -78,6 +85,64 @@ pub struct SchedulerHandoffEvidenceDecision {
     pub scheduler_handoff_evidence_ready: bool,
     pub owner_flip_decision: SchedulerOwnerFlipGuardDecision,
     pub stop_line: &'static str,
+}
+
+pub fn build_scheduler_handoff_evidence_from_lease_observations(
+    domain: impl Into<String>,
+    acquisition_decision: &SchedulerLeaseDecision,
+    duplicate_probe_decision: &SchedulerLeaseDecision,
+    observed_at_epoch_ms: i64,
+    uniqueness_evidence_ref: impl Into<String>,
+    rust_scheduler_identity: impl Into<String>,
+    python_scheduler_identity: impl Into<String>,
+    python_emitter_stopped: bool,
+    rust_scheduler_single_owner: bool,
+    same_schedule_key_checked: bool,
+    no_dual_evidence_ref: impl Into<String>,
+    job_semantics_approval_evidence: impl Into<String>,
+    rust_scheduler_runtime_evidence: impl Into<String>,
+    owner_checked_release_evidence: impl Into<String>,
+    python_old_emitter_shutdown_evidence: impl Into<String>,
+    rollback_behavior_evidence: impl Into<String>,
+    in_flight_duplicate_policy_evidence: impl Into<String>,
+    rollback_target_evidence: impl Into<String>,
+) -> Result<SchedulerHandoffEvidenceInput, SchedulerHandoffEvidenceBuildError> {
+    let domain = domain.into();
+    let live_scheduler_uniqueness_observation = build_scheduler_uniqueness_observation(
+        acquisition_decision,
+        duplicate_probe_decision,
+        observed_at_epoch_ms,
+        uniqueness_evidence_ref,
+    )
+    .map_err(SchedulerHandoffEvidenceBuildError::Uniqueness)?;
+
+    if live_scheduler_uniqueness_observation.domain != domain {
+        return Err(SchedulerHandoffEvidenceBuildError::DomainMismatch);
+    }
+
+    let no_dual_scheduler_observation = build_scheduler_no_dual_observation(
+        &live_scheduler_uniqueness_observation,
+        rust_scheduler_identity,
+        python_scheduler_identity,
+        python_emitter_stopped,
+        rust_scheduler_single_owner,
+        same_schedule_key_checked,
+        no_dual_evidence_ref,
+    )
+    .map_err(SchedulerHandoffEvidenceBuildError::NoDual)?;
+
+    Ok(SchedulerHandoffEvidenceInput {
+        domain,
+        job_semantics_approval_evidence: job_semantics_approval_evidence.into(),
+        rust_scheduler_runtime_evidence: rust_scheduler_runtime_evidence.into(),
+        live_scheduler_uniqueness_observation,
+        owner_checked_release_evidence: owner_checked_release_evidence.into(),
+        python_old_emitter_shutdown_evidence: python_old_emitter_shutdown_evidence.into(),
+        no_dual_scheduler_observation,
+        rollback_behavior_evidence: rollback_behavior_evidence.into(),
+        in_flight_duplicate_policy_evidence: in_flight_duplicate_policy_evidence.into(),
+        rollback_target_evidence: rollback_target_evidence.into(),
+    })
 }
 
 pub fn evaluate_scheduler_handoff_evidence(
@@ -270,15 +335,18 @@ fn no_dual_scheduler_observed(
 #[cfg(test)]
 mod tests {
     use super::{
-        SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE, SchedulerHandoffEvidenceInput,
-        SchedulerNoDualObservationBuildError, SchedulerUniquenessObservation,
-        SchedulerUniquenessObservationBuildError, build_scheduler_no_dual_observation,
-        build_scheduler_uniqueness_observation, evaluate_scheduler_handoff_evidence,
+        SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE, SchedulerHandoffEvidenceBuildError,
+        SchedulerHandoffEvidenceInput, SchedulerNoDualObservationBuildError,
+        SchedulerUniquenessObservation, SchedulerUniquenessObservationBuildError,
+        build_scheduler_handoff_evidence_from_lease_observations,
+        build_scheduler_no_dual_observation, build_scheduler_uniqueness_observation,
+        evaluate_scheduler_handoff_evidence,
     };
     use crate::{
-        BACKUP_CRON_SCHEDULER_DOMAIN,
+        BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN,
         scheduler_lock::{
-            SchedulerLeaseDecision, build_scheduler_lease_request, decide_scheduler_lease,
+            SchedulerLeaseDecision, SchedulerLeaseObservation, build_scheduler_lease_request,
+            decide_scheduler_lease,
         },
     };
 
@@ -324,6 +392,167 @@ mod tests {
                 "suppress duplicate in-flight schedule_key before rollback".to_string(),
             rollback_target_evidence: "Python scheduler rollback target verified".to_string(),
         }
+    }
+
+    fn acquired_and_duplicate_probe(
+        domain: &str,
+    ) -> (SchedulerLeaseDecision, SchedulerLeaseDecision) {
+        let request = build_scheduler_lease_request(
+            domain,
+            "daily:2026-05-22",
+            "blackbox-rust-scheduler-1",
+            1_779_382_583,
+            30_000,
+        )
+        .expect("scheduler lease request should build");
+        let acquired = decide_scheduler_lease(request.clone(), None, 1_779_382_600);
+        let duplicate_probe = decide_scheduler_lease(
+            request,
+            match &acquired {
+                SchedulerLeaseDecision::Acquired { lease } => Some(SchedulerLeaseObservation {
+                    lock_key: lease.lock_key.clone(),
+                    owner_id: lease.owner_id.clone(),
+                    expires_at_epoch_ms: lease.expires_at_epoch_ms,
+                }),
+                _ => panic!("first lease should acquire"),
+            },
+            1_779_382_601,
+        );
+
+        (acquired, duplicate_probe)
+    }
+
+    fn build_handoff_from_lease_observations(
+        domain: &str,
+        acquired: &SchedulerLeaseDecision,
+        duplicate_probe: &SchedulerLeaseDecision,
+    ) -> Result<SchedulerHandoffEvidenceInput, SchedulerHandoffEvidenceBuildError> {
+        build_scheduler_handoff_evidence_from_lease_observations(
+            domain,
+            acquired,
+            duplicate_probe,
+            1_779_382_601,
+            "Redis SET PX NX + duplicate probe artifact",
+            "blackbox-rust-scheduler-1",
+            "blackbox-taskiq-scheduler",
+            true,
+            true,
+            true,
+            "compose/ps plus schedule_key emission log comparison",
+            "approved job semantics ADR packet",
+            "rust scheduler role started with cron domain enabled",
+            "Redis release script GET owner matches before DEL artifact",
+            "Python cron emitter disabled and container restarted",
+            "rollback reenables Python scheduler and removes Rust cron lane",
+            "suppress duplicate in-flight schedule_key before rollback",
+            "Python scheduler rollback target verified",
+        )
+    }
+
+    #[test]
+    fn scheduler_handoff_builder_materializes_input_from_typed_lease_and_no_dual_observations() {
+        let (acquired, duplicate_probe) =
+            acquired_and_duplicate_probe(BACKUP_CRON_SCHEDULER_DOMAIN);
+
+        let input = build_handoff_from_lease_observations(
+            BACKUP_CRON_SCHEDULER_DOMAIN,
+            &acquired,
+            &duplicate_probe,
+        )
+        .expect("typed scheduler handoff evidence should build");
+
+        assert_eq!(input.domain, BACKUP_CRON_SCHEDULER_DOMAIN);
+        assert_eq!(
+            input.live_scheduler_uniqueness_observation.domain,
+            BACKUP_CRON_SCHEDULER_DOMAIN
+        );
+        assert_eq!(
+            input.no_dual_scheduler_observation.lock_key,
+            input.live_scheduler_uniqueness_observation.lock_key
+        );
+        assert_eq!(
+            input.no_dual_scheduler_observation.schedule_key,
+            input.live_scheduler_uniqueness_observation.schedule_key
+        );
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(decision.scheduler_handoff_evidence_ready);
+        assert!(decision.owner_flip_decision.missing_evidence.is_empty());
+    }
+
+    #[test]
+    fn scheduler_handoff_builder_rejects_handoff_domain_drift_from_typed_lease() {
+        let (acquired, duplicate_probe) =
+            acquired_and_duplicate_probe(BACKUP_CRON_SCHEDULER_DOMAIN);
+
+        let error = build_handoff_from_lease_observations(
+            DIARY_CRON_SCHEDULER_DOMAIN,
+            &acquired,
+            &duplicate_probe,
+        )
+        .expect_err("handoff domain must match the proven scheduler lease domain");
+
+        assert_eq!(error, SchedulerHandoffEvidenceBuildError::DomainMismatch);
+    }
+
+    #[test]
+    fn scheduler_handoff_builder_rejects_mismatched_duplicate_probe_owner() {
+        let (acquired, _) = acquired_and_duplicate_probe(BACKUP_CRON_SCHEDULER_DOMAIN);
+        let duplicate_probe = SchedulerLeaseDecision::DuplicateSuppressed {
+            lock_key: "rust:scheduler-lock:backup_cron:daily-2026-05-22:1779382583".to_string(),
+            current_owner_id: "blackbox-rust-scheduler-2".to_string(),
+            expires_at_epoch_ms: 1_779_412_600,
+        };
+
+        let error = build_handoff_from_lease_observations(
+            BACKUP_CRON_SCHEDULER_DOMAIN,
+            &acquired,
+            &duplicate_probe,
+        )
+        .expect_err("duplicate probe owner must match the acquired owner");
+
+        assert_eq!(
+            error,
+            SchedulerHandoffEvidenceBuildError::Uniqueness(
+                SchedulerUniquenessObservationBuildError::OwnerMismatch
+            )
+        );
+    }
+
+    #[test]
+    fn scheduler_handoff_builder_rejects_no_dual_without_python_emitter_shutdown() {
+        let (acquired, duplicate_probe) =
+            acquired_and_duplicate_probe(BACKUP_CRON_SCHEDULER_DOMAIN);
+
+        let error = build_scheduler_handoff_evidence_from_lease_observations(
+            BACKUP_CRON_SCHEDULER_DOMAIN,
+            &acquired,
+            &duplicate_probe,
+            1_779_382_601,
+            "Redis SET PX NX + duplicate probe artifact",
+            "blackbox-rust-scheduler-1",
+            "blackbox-taskiq-scheduler",
+            false,
+            true,
+            true,
+            "compose/ps plus schedule_key emission log comparison",
+            "approved job semantics ADR packet",
+            "rust scheduler role started with cron domain enabled",
+            "Redis release script GET owner matches before DEL artifact",
+            "Python cron emitter disabled and container restarted",
+            "rollback reenables Python scheduler and removes Rust cron lane",
+            "suppress duplicate in-flight schedule_key before rollback",
+            "Python scheduler rollback target verified",
+        )
+        .expect_err("no-dual builder must require Python emitter shutdown");
+
+        assert_eq!(
+            error,
+            SchedulerHandoffEvidenceBuildError::NoDual(
+                SchedulerNoDualObservationBuildError::PythonEmitterStillRunning
+            )
+        );
     }
 
     #[test]
