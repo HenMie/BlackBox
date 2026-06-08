@@ -123,6 +123,7 @@ fn queue_drain_observed(observation: &WorkerQueueDrainObservation) -> bool {
         && observation.rust_processing_deadline_depth == 0
         && observation.rust_dead_letter_queue_depth_observed
         && observation.old_owner_domain_depth == 0
+        && queue_lanes_are_partitioned(observation)
 }
 
 fn no_dual_consumer_observed(observation: &WorkerNoDualConsumerObservation) -> bool {
@@ -131,6 +132,21 @@ fn no_dual_consumer_observed(observation: &WorkerNoDualConsumerObservation) -> b
         && has_evidence(&observation.evidence_ref)
         && observation.python_consumer_stopped
         && observation.rust_consumer_single_owner
+        && observation.rust_consumer_identity.trim() != observation.python_consumer_identity.trim()
+}
+
+fn queue_lanes_are_partitioned(observation: &WorkerQueueDrainObservation) -> bool {
+    let queue_names = [
+        observation.rust_ready_queue_name.trim(),
+        observation.rust_processing_queue_name.trim(),
+        observation.rust_processing_deadline_set_name.trim(),
+        observation.rust_dead_letter_queue_name.trim(),
+        observation.old_owner_queue_name.trim(),
+    ];
+
+    queue_names.iter().enumerate().all(|(index, name)| {
+        !name.is_empty() && !queue_names[index + 1..].iter().any(|other| other == name)
+    })
 }
 
 #[cfg(test)]
@@ -257,9 +273,62 @@ mod tests {
     }
 
     #[test]
+    fn worker_handoff_evidence_blocks_old_owner_queue_aliasing_rust_lanes() {
+        let mut input = ready_input("backup_artifact_execute");
+        input.queue_drain_observation.old_owner_queue_name =
+            input.queue_drain_observation.rust_ready_queue_name.clone();
+
+        let decision = evaluate_worker_handoff_evidence(input);
+
+        assert!(!decision.worker_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"queue drain observation is missing")
+        );
+    }
+
+    #[test]
+    fn worker_handoff_evidence_blocks_overlapping_rust_queue_lanes() {
+        let mut input = ready_input("restore_executor");
+        input.queue_drain_observation.rust_processing_queue_name =
+            input.queue_drain_observation.rust_ready_queue_name.clone();
+
+        let decision = evaluate_worker_handoff_evidence(input);
+
+        assert!(!decision.worker_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"queue drain observation is missing")
+        );
+    }
+
+    #[test]
     fn worker_handoff_evidence_blocks_dual_consumer_windows() {
         let mut input = ready_input("export_artifact_execute");
         input.no_dual_consumer_observation.python_consumer_stopped = false;
+
+        let decision = evaluate_worker_handoff_evidence(input);
+
+        assert!(!decision.worker_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"no-dual-consumer evidence is missing")
+        );
+    }
+
+    #[test]
+    fn worker_handoff_evidence_blocks_shared_consumer_identity() {
+        let mut input = ready_input("diary_generation");
+        input.no_dual_consumer_observation.python_consumer_identity = input
+            .no_dual_consumer_observation
+            .rust_consumer_identity
+            .clone();
 
         let decision = evaluate_worker_handoff_evidence(input);
 
