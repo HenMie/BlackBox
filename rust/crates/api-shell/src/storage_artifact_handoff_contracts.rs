@@ -37,8 +37,9 @@ const CLEANUP_AUTHORITY_MISSING_PRIMITIVES: [&str; 5] = [
     "external_storage_signoff_verdict",
 ];
 
-const REQUIRED_STORAGE_ARTIFACT_HANDOFF_NON_CLAIMS: [&str; 5] = [
+const REQUIRED_STORAGE_ARTIFACT_HANDOFF_NON_CLAIMS: [&str; 6] = [
     "It does not prove storage/artifact ownership handoff.",
+    "It does not prove external storage sign-off.",
     "It does not prove route-owner manifest storage flip.",
     "It does not prove Phase E completion.",
     "It does not prove broad public /api cutover.",
@@ -75,6 +76,7 @@ pub struct StorageArtifactHandoffCurrentChecks {
 pub struct StorageArtifactHandoffCurrentStopLine {
     pub storage_artifact_handoff_ready: bool,
     pub cleanup_handoff_evidence_summary_ready: bool,
+    pub external_storage_signoff_verdict_ready: bool,
     pub route_owner_manifest_storage_flip_ready: bool,
     pub storage_approval_verdict_ready: bool,
     pub rollback_discoverability_ready: bool,
@@ -326,6 +328,7 @@ pub fn materialize_storage_artifact_handoff_current_summary(
         stop_line: StorageArtifactHandoffCurrentStopLine {
             storage_artifact_handoff_ready: false,
             cleanup_handoff_evidence_summary_ready: false,
+            external_storage_signoff_verdict_ready: false,
             route_owner_manifest_storage_flip_ready: false,
             storage_approval_verdict_ready: false,
             rollback_discoverability_ready: false,
@@ -470,6 +473,7 @@ mod tests {
         );
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.cleanup_handoff_evidence_summary_ready);
+        assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
         assert!(!summary.stop_line.route_owner_manifest_storage_flip_ready);
         assert!(!summary.stop_line.storage_approval_verdict_ready);
         assert!(!summary.stop_line.rollback_discoverability_ready);
@@ -479,6 +483,11 @@ mod tests {
             summary
                 .non_claims
                 .contains(&"It does not prove storage/artifact ownership handoff.".to_string())
+        );
+        assert!(
+            summary
+                .non_claims
+                .contains(&"It does not prove external storage sign-off.".to_string())
         );
         assert!(
             summary

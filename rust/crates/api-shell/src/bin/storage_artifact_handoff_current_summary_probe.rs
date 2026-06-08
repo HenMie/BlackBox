@@ -82,6 +82,7 @@ mod tests {
         assert!(summary.checks.non_claims_preserved);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.cleanup_handoff_evidence_summary_ready);
+        assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
         assert!(!summary.stop_line.route_owner_manifest_storage_flip_ready);
         assert!(!summary.stop_line.storage_approval_verdict_ready);
         assert!(!summary.stop_line.rollback_discoverability_ready);
@@ -115,6 +116,10 @@ mod tests {
         assert!(summary.current_binding_ready);
         assert_eq!(value["summary_kind"], "storage_artifact_handoff_current");
         assert_eq!(value["stop_line"]["storage_artifact_handoff_ready"], false);
+        assert_eq!(
+            value["stop_line"]["external_storage_signoff_verdict_ready"],
+            false
+        );
         assert_eq!(value["stop_line"]["rollback_discoverability_ready"], false);
         assert_eq!(
             value["domains"]["cleanup_authority"]["source_handoff_ready"],

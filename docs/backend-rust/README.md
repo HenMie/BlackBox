@@ -2235,23 +2235,28 @@ work:
    public `/api`, storage/artifact handoff, and Python retirement remain
    outside this slice.
 39d. `storage_artifact_handoff_contracts.rs`,
-   `storage_artifact_handoff_contracts.json`, and
+   `storage_artifact_handoff_contracts.json`,
+   `storage_artifact_handoff_current_summary_probe.rs`, and
    `audit_backend_rust_storage_artifact_handoff_matrix_truth.py` now make the
    Phase E storage/artifact handoff matrix executable before any owner-transfer
    claim. The matrix keeps export/backup narrow acceptance progress below
    storage/artifact handoff, while restore, upload/media/generated-image, and
-   cleanup authority remain Python-owned beyond prep helpers. It can now also
-   surface restore partial prerequisite rows:
+   cleanup authority remain Python-owned beyond prep helpers. The Rust current
+   summary materializer/probe is bound as blocked-current evidence only with
+   `storage_artifact_handoff_current_rust_binding_ready=true`, while
+   `storage_artifact_handoff_ready=false` and
+   `external_storage_signoff_verdict_ready=false` remain explicit. It can now
+   also surface restore partial prerequisite rows:
    `restore_artifact_partial_prerequisites_ready=true` with
    `rust_restore_execution_effects_packet_ready=true`,
    `same_effects_python_rollback_visibility_ready=true`, and
    `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true`; these are
-   partial restore prerequisites only and are not storage/artifact handoff. This makes the
-   Phase E storage/artifact handoff matrix executable as blocker-burn-down prep
-   only; the storage/artifact handoff matrix truth audit is **not** Phase E
-   completion, **not** storage/artifact ownership handoff, **not** route-owner
-   manifest storage flip, **not** broad public `/api` cutover, and **not**
-   Python retirement.
+   partial restore prerequisites only and are not storage/artifact handoff. This
+   makes the Phase E storage/artifact handoff matrix executable as
+   blocker-burn-down prep only; the storage/artifact handoff matrix truth audit
+   is **not** Phase E completion, **not** storage/artifact ownership handoff,
+   **not** route-owner manifest storage flip, **not** external storage sign-off,
+   **not** broad public `/api` cutover, and **not** Python retirement.
 39e. `audit_backend_rust_storage_artifact_split_gate_truth.py` now makes the
    G006 storage/artifact split-gate truth executable across export, backup,
    restore, media/generated-image, and cleanup authority before any handoff

@@ -15,6 +15,10 @@ STORAGE_HANDOFF_FIXTURE = (
     REPO_ROOT
     / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
 )
+STORAGE_HANDOFF_CURRENT_PROBE_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/bin/storage_artifact_handoff_current_summary_probe.rs"
+)
 APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
 PHASE5_BLOCKERS = (
@@ -327,7 +331,9 @@ def audit_readme(content: str) -> dict[str, bool]:
             execution_addendum,
             "`storage_artifact_handoff_contracts.rs`",
             "`storage_artifact_handoff_contracts.json`",
+            "`storage_artifact_handoff_current_summary_probe.rs`",
             "`audit_backend_rust_storage_artifact_handoff_matrix_truth.py`",
+            "storage_artifact_handoff_current_rust_binding_ready=true",
             "Phase E storage/artifact handoff matrix executable",
             "export/backup narrow acceptance progress below storage/artifact handoff",
             "restore_artifact_partial_prerequisites_ready=true",
@@ -355,6 +361,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "python3 scripts/audit_backend_rust_storage_artifact_handoff_matrix_truth.py --artifacts-dir .omx/artifacts/storage-artifact-handoff-matrix-truth-audit",
             "storage_artifact_handoff_contracts.rs",
             "storage_artifact_handoff_contracts.json",
+            "storage_artifact_handoff_current_summary_probe.rs",
+            "storage_artifact_handoff_current_rust_binding_ready=true",
             "phase5-decommission-blockers-20260329.md",
             "route-owner-manifest-v0.md",
             "phase-e-storage-artifact-handoff-20260411.md",
@@ -374,6 +382,106 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove route-owner manifest storage flip",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove Python retirement",
+        ),
+    }
+
+
+def storage_artifact_handoff_current_rust_binding_gates(
+    *,
+    storage_handoff_contracts_rs: str,
+    storage_handoff_current_probe_rs: str,
+) -> dict[str, Any]:
+    source = _normalize(storage_handoff_contracts_rs)
+    probe = _normalize(storage_handoff_current_probe_rs)
+
+    materializer_shape_ready = _has_all(
+        source,
+        "STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY_STOP_LINE",
+        "StorageArtifactHandoffCurrentSummaryRequest",
+        "StorageArtifactHandoffCurrentDomainStatus",
+        "StorageArtifactHandoffCurrentChecks",
+        "StorageArtifactHandoffCurrentStopLine",
+        "StorageArtifactHandoffCurrentSummary",
+        "materialize_storage_artifact_handoff_current_summary",
+        "materialize_storage_artifact_handoff_current_summary_from_current_contracts",
+        "default_storage_artifact_handoff_current_source_refs",
+        "storage_artifact_current_non_claims",
+        "current_binding_ready",
+    )
+    blocked_checks_ready = _has_all(
+        source,
+        "contracts_match_current_truth",
+        "contracts_cover_expected_domains",
+        "all_storage_domains_still_below_handoff",
+        "cleanup_authority_missing_primitives_preserved",
+        "restore_handoff_still_blocked",
+        "media_generated_image_handoff_still_blocked",
+        "non_claims_preserved",
+    )
+    false_handoff_gates_preserved = _has_all(
+        source,
+        "storage_artifact_handoff_ready: false",
+        "cleanup_handoff_evidence_summary_ready: false",
+        "external_storage_signoff_verdict_ready: false",
+        "route_owner_manifest_storage_flip_ready: false",
+        "storage_approval_verdict_ready: false",
+        "rollback_discoverability_ready: false",
+    )
+    nonclaims_preserved = _has_all(
+        source,
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove external storage sign-off.",
+        "It does not prove route-owner manifest storage flip.",
+        "It does not prove Phase E completion.",
+        "It does not prove broad public /api cutover.",
+        "It does not prove Python retirement.",
+    )
+    probe_ready = _has_all(
+        probe,
+        "storage_artifact_handoff_current_summary_probe",
+        '"--compact" => compact = true',
+        "materialize_probe_summary",
+        "materialize_storage_artifact_handoff_current_summary",
+        "storage_artifact_handoff_contracts",
+        "probe_materializes_blocked_storage_artifact_summary",
+        "compact_probe_json_round_trips_and_preserves_nonclaims",
+        "storage_artifact_handoff_current",
+        "storage_artifact_handoff_ready",
+        "external_storage_signoff_verdict_ready",
+        "rollback_discoverability_ready",
+        "not a handoff authorization",
+    )
+    binding_ready = (
+        materializer_shape_ready
+        and blocked_checks_ready
+        and false_handoff_gates_preserved
+        and nonclaims_preserved
+        and probe_ready
+    )
+
+    return {
+        "storage_artifact_handoff_current_rust_binding_ready": binding_ready,
+        "materializer_shape_ready": materializer_shape_ready,
+        "blocked_checks_ready": blocked_checks_ready,
+        "false_handoff_gates_preserved": false_handoff_gates_preserved,
+        "nonclaims_preserved": nonclaims_preserved,
+        "probe_ready": probe_ready,
+        "materializer_ref": display_path(STORAGE_HANDOFF_CONTRACTS_RS),
+        "probe_ref": display_path(STORAGE_HANDOFF_CURRENT_PROBE_RS),
+        "storage_artifact_handoff_ready": False,
+        "cleanup_handoff_evidence_summary_ready": False,
+        "external_storage_signoff_verdict_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "storage_approval_verdict_ready": False,
+        "rollback_discoverability_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Storage/artifact handoff current Rust binding is blocked-current "
+            "evidence only; it does not prove storage/artifact ownership "
+            "handoff, cleanup handoff, route-owner manifest storage flip, "
+            "external storage sign-off, rollback discoverability after real "
+            "handoff, broad /api cutover, or Python retirement."
         ),
     }
 
@@ -540,6 +648,7 @@ def build_summary(
     *,
     storage_handoff_contracts_rs: str,
     storage_handoff_fixture: str,
+    storage_handoff_current_probe_rs: str,
     app_rs: str,
     lib_rs: str,
     phase5_blockers: str,
@@ -558,6 +667,10 @@ def build_summary(
     contract_audit = audit_contract_catalog(
         storage_handoff_contracts_rs,
         storage_handoff_fixture,
+    )
+    handoff_current_rust_binding = storage_artifact_handoff_current_rust_binding_gates(
+        storage_handoff_contracts_rs=storage_handoff_contracts_rs,
+        storage_handoff_current_probe_rs=storage_handoff_current_probe_rs,
     )
     rust_parity_audit = audit_rust_parity_surface(app_rs, lib_rs)
     storage_truth_audit = audit_storage_truth_documents(
@@ -582,6 +695,9 @@ def build_summary(
 
     stop_line = {
         "storage_artifact_handoff_contract_catalog_ready": _ready(contract_audit),
+        "storage_artifact_handoff_current_rust_binding_ready": handoff_current_rust_binding[
+            "storage_artifact_handoff_current_rust_binding_ready"
+        ],
         "rust_parity_surface_ready": _ready(rust_parity_audit),
         "storage_truth_documents_ready": _ready(storage_truth_audit),
         "readme_ready": _ready(readme_audit),
@@ -610,6 +726,9 @@ def build_summary(
         "files": {
             "storage_handoff_contracts_rs": display_path(STORAGE_HANDOFF_CONTRACTS_RS),
             "storage_handoff_fixture": display_path(STORAGE_HANDOFF_FIXTURE),
+            "storage_handoff_current_probe_rs": display_path(
+                STORAGE_HANDOFF_CURRENT_PROBE_RS
+            ),
             "app_rs": display_path(APP_RS),
             "lib_rs": display_path(LIB_RS),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
@@ -635,6 +754,7 @@ def build_summary(
         },
         "details": {
             "storage_artifact_handoff_contract_catalog": contract_audit,
+            "storage_artifact_handoff_current_rust_binding": handoff_current_rust_binding,
             "rust_parity_surface": rust_parity_audit,
             "storage_truth_documents": storage_truth_audit,
             "readme": readme_audit,
@@ -643,6 +763,7 @@ def build_summary(
             "restore_artifact_partial_prerequisites": restore_partial_rows,
         },
         "stop_line": stop_line,
+        "storage_artifact_handoff_current_rust_binding": handoff_current_rust_binding,
         "storage_artifact_handoff_current": storage_artifact_handoff_current,
         "restore_artifact_partial_prerequisites": {
             "restore_artifact_partial_prerequisites_ready": restore_partial_ready,
@@ -678,6 +799,7 @@ def main() -> int:
     summary = build_summary(
         storage_handoff_contracts_rs=_read(STORAGE_HANDOFF_CONTRACTS_RS),
         storage_handoff_fixture=_read(STORAGE_HANDOFF_FIXTURE),
+        storage_handoff_current_probe_rs=_read(STORAGE_HANDOFF_CURRENT_PROBE_RS),
         app_rs=_read(APP_RS),
         lib_rs=_read(LIB_RS),
         phase5_blockers=_read(PHASE5_BLOCKERS),

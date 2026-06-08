@@ -1823,7 +1823,8 @@ This verification maps user-profile contract truth only:
 Run
 `python3 scripts/audit_backend_rust_storage_artifact_handoff_matrix_truth.py --artifacts-dir .omx/artifacts/storage-artifact-handoff-matrix-truth-audit`
 to confirm `storage_artifact_handoff_contracts.rs`,
-`storage_artifact_handoff_contracts.json`, Rust parity payload wiring,
+`storage_artifact_handoff_contracts.json`,
+`storage_artifact_handoff_current_summary_probe.rs`, Rust parity payload wiring,
 `phase5-decommission-blockers-20260329.md`, `route-owner-manifest-v0.md`,
 `phase-e-storage-artifact-handoff-20260411.md`,
 `phase-e-storage-artifact-handoff-execution-board-20260411.md`,
@@ -1836,6 +1837,10 @@ prep helpers; the cleanup row now records restore-stage and generated-image
 retention candidate coverage as prep evidence only, and the upload/media row
 records generated-image rollback visibility prepare evidence as prep-only
 delete-request materialization rather than post-handoff rollback visibility.
+The current Rust summary materializer/probe is bound as blocked-current evidence
+with `storage_artifact_handoff_current_rust_binding_ready=true`, while
+`storage_artifact_handoff_ready=false` and
+`external_storage_signoff_verdict_ready=false` remain explicit.
 It also surfaces restore partial prerequisite rows:
 `restore_artifact_partial_prerequisites_ready=true`,
 `rust_restore_execution_effects_packet_ready=true`,
@@ -1848,6 +1853,7 @@ This verification maps storage/artifact handoff matrix truth only:
 - it does **not** prove Phase E completion
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove route-owner manifest storage flip
+- it does **not** prove external storage sign-off
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 

@@ -36,6 +36,10 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
         ).read_text(),
+        "storage_handoff_current_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/storage_artifact_handoff_current_summary_probe.rs"
+        ).read_text(),
         "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
         "lib_rs": (REPO_ROOT / "rust/crates/api-shell/src/lib.rs").read_text(),
         "phase5_blockers": (
@@ -115,12 +119,52 @@ def test_repo_storage_artifact_handoff_matrix_truth_audit_is_ready():
 
     assert summary["stop_line"] == {
         "storage_artifact_handoff_contract_catalog_ready": True,
+        "storage_artifact_handoff_current_rust_binding_ready": True,
         "rust_parity_surface_ready": True,
         "storage_truth_documents_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
         "storage_artifact_handoff_matrix_truth_ready": True,
     }
+    assert summary["files"]["storage_handoff_current_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/"
+        "storage_artifact_handoff_current_summary_probe.rs"
+    )
+    expected_current_binding = {
+        "storage_artifact_handoff_current_rust_binding_ready": True,
+        "materializer_shape_ready": True,
+        "blocked_checks_ready": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "materializer_ref": "rust/crates/api-shell/src/storage_artifact_handoff_contracts.rs",
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/"
+            "storage_artifact_handoff_current_summary_probe.rs"
+        ),
+        "storage_artifact_handoff_ready": False,
+        "cleanup_handoff_evidence_summary_ready": False,
+        "external_storage_signoff_verdict_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "storage_approval_verdict_ready": False,
+        "rollback_discoverability_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Storage/artifact handoff current Rust binding is blocked-current "
+            "evidence only; it does not prove storage/artifact ownership "
+            "handoff, cleanup handoff, route-owner manifest storage flip, "
+            "external storage sign-off, rollback discoverability after real "
+            "handoff, broad /api cutover, or Python retirement."
+        ),
+    }
+    assert (
+        summary["storage_artifact_handoff_current_rust_binding"]
+        == expected_current_binding
+    )
+    assert summary["details"]["storage_artifact_handoff_current_rust_binding"] == (
+        summary["storage_artifact_handoff_current_rust_binding"]
+    )
     assert "phase e prep only" in summary["conclusion"].lower()
     assert summary["storage_artifact_handoff_current"] == {
         "storage_artifact_handoff_current_ready": False,
@@ -363,6 +407,78 @@ def test_fixture_missing_media_rollback_visibility_prep_scope_fails_audit():
 
     assert (
         summary["stop_line"]["storage_artifact_handoff_contract_catalog_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_handoff_matrix_truth_ready"] is False
+
+
+def test_source_claiming_current_storage_handoff_ready_fails_binding():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/storage_artifact_handoff_contracts.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_handoff_contracts_rs=source.replace(
+            "storage_artifact_handoff_ready: false",
+            "storage_artifact_handoff_ready: true",
+            1,
+        ),
+    )
+
+    binding = summary["storage_artifact_handoff_current_rust_binding"]
+    assert binding["false_handoff_gates_preserved"] is False
+    assert binding["storage_artifact_handoff_current_rust_binding_ready"] is False
+    assert (
+        summary["stop_line"]["storage_artifact_handoff_current_rust_binding_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_handoff_matrix_truth_ready"] is False
+
+
+def test_probe_missing_compact_cli_fails_current_binding():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/storage_artifact_handoff_current_summary_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_handoff_current_probe_rs=probe.replace(
+            '"--compact" => compact = true', '"--json" => compact = true', 1
+        ),
+    )
+
+    binding = summary["storage_artifact_handoff_current_rust_binding"]
+    assert binding["probe_ready"] is False
+    assert binding["storage_artifact_handoff_current_rust_binding_ready"] is False
+    assert (
+        summary["stop_line"]["storage_artifact_handoff_current_rust_binding_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_handoff_matrix_truth_ready"] is False
+
+
+def test_probe_missing_round_trip_test_name_fails_current_binding():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/storage_artifact_handoff_current_summary_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_handoff_current_probe_rs=probe.replace(
+            "compact_probe_json_round_trips_and_preserves_nonclaims",
+            "compact_probe_json_round_trips",
+            1,
+        ),
+    )
+
+    binding = summary["storage_artifact_handoff_current_rust_binding"]
+    assert binding["probe_ready"] is False
+    assert binding["storage_artifact_handoff_current_rust_binding_ready"] is False
+    assert (
+        summary["stop_line"]["storage_artifact_handoff_current_rust_binding_ready"]
         is False
     )
     assert summary["stop_line"]["storage_artifact_handoff_matrix_truth_ready"] is False
