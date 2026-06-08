@@ -4,6 +4,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::cleanup_handoff_evidence::{
+    CleanupPartialArtifactWriteObservationContract, CleanupPartialArtifactWriteObservationRequest,
+    materialize_cleanup_partial_artifact_write_observation,
+};
 use crate::media_asset::{
     MediaAssetCreateRequest, MediaAssetCreateResponseContract, MediaAssetDeleteRequest,
     MediaAssetDeleteResponseContract, MediaAssetError, create_media_asset, delete_media_asset,
@@ -170,6 +174,27 @@ pub struct GeneratedImageUploadLinkVisibilityEvidenceContract {
 }
 
 pub const GENERATED_IMAGE_UPLOAD_LINK_VISIBILITY_EVIDENCE_STOP_LINE: &str = "Generated-image upload link visibility evidence is Rust candidate-write evidence only: it binds one generated-image upload composite response and MessageMedia link response to the same Rust-visible storage file and just-created MediaAsset, but it does not transfer generated-image runtime ownership, public media route ownership, prove old-owner stop-writing, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadMediaGeneratedImageCleanupEvidenceRequest {
+    pub media_upload_evidence: MediaUploadWriteVisibilityEvidenceContract,
+    pub generated_image_evidence: GeneratedImageUploadLinkVisibilityEvidenceContract,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UploadMediaGeneratedImageCleanupEvidenceContract {
+    pub partial_observation: CleanupPartialArtifactWriteObservationContract,
+    pub media_upload_write_ready: bool,
+    pub media_upload_discover_or_serve_ready: bool,
+    pub generated_image_write_ready: bool,
+    pub generated_image_message_media_link_ready: bool,
+    pub generated_image_discover_or_serve_ready: bool,
+    pub cleanup_handoff_ready: bool,
+    pub owner_boundary: String,
+    pub stop_line: String,
+}
+
+pub const UPLOAD_MEDIA_GENERATED_IMAGE_CLEANUP_EVIDENCE_STOP_LINE: &str = "Upload/media/generated-image cleanup evidence is Rust evidence-matrix prep only: it binds Rust media-upload and generated-image write/discover visibility evidence into the upload_media_generated_image artifact class while intentionally leaving old-owner stop-writing, old-cleaner disablement, rollback discoverability, external sign-off, cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GeneratedImageRollbackVisibilityPrepareRequest {
@@ -1157,6 +1182,69 @@ pub fn materialize_generated_image_upload_link_visibility_evidence(
     })
 }
 
+pub fn materialize_upload_media_generated_image_cleanup_evidence(
+    request: &UploadMediaGeneratedImageCleanupEvidenceRequest,
+) -> Result<UploadMediaGeneratedImageCleanupEvidenceContract, MediaUploadError> {
+    if !request.media_upload_evidence.rust_write_evidence_ready
+        || !request
+            .media_upload_evidence
+            .rust_discover_or_serve_evidence_ready
+        || !request.media_upload_evidence.same_artifact_checked
+    {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload cleanup evidence requires Rust write and discover evidence".to_string(),
+        ));
+    }
+    if !request
+        .generated_image_evidence
+        .rust_generated_image_write_evidence_ready
+        || !request
+            .generated_image_evidence
+            .rust_message_media_link_evidence_ready
+        || !request
+            .generated_image_evidence
+            .rust_discover_or_serve_evidence_ready
+        || !request.generated_image_evidence.same_artifact_checked
+    {
+        return Err(MediaUploadError::InvalidInput(
+            "generated-image cleanup evidence requires Rust write, link, and discover evidence"
+                .to_string(),
+        ));
+    }
+
+    let partial_observation = materialize_cleanup_partial_artifact_write_observation(
+        CleanupPartialArtifactWriteObservationRequest {
+            artifact_class: "upload_media_generated_image".to_string(),
+            rust_write_evidence_ref: format!(
+                "media_upload:{};generated_image:{}:{}",
+                request.media_upload_evidence.storage_path,
+                request.generated_image_evidence.storage_path,
+                request.generated_image_evidence.media_asset_id
+            ),
+            rust_discover_or_serve_evidence_ref: format!(
+                "media_upload_visible_bytes:{};generated_image_visible_bytes:{}",
+                request.media_upload_evidence.visible_byte_size,
+                request.generated_image_evidence.visible_byte_size
+            ),
+        },
+    )
+    .map_err(|message| MediaUploadError::InvalidInput(message.to_string()))?;
+
+    Ok(UploadMediaGeneratedImageCleanupEvidenceContract {
+        partial_observation,
+        media_upload_write_ready: true,
+        media_upload_discover_or_serve_ready: true,
+        generated_image_write_ready: true,
+        generated_image_message_media_link_ready: true,
+        generated_image_discover_or_serve_ready: true,
+        cleanup_handoff_ready: false,
+        owner_boundary:
+            "Rust upload/media/generated-image evidence below Python storage cleanup authority"
+                .to_string(),
+        stop_line: UPLOAD_MEDIA_GENERATED_IMAGE_CLEANUP_EVIDENCE_STOP_LINE.to_string(),
+    })
+}
+
 pub fn validate_media_upload_create_request(
     request: &MediaUploadCreateRequest,
 ) -> Result<MediaAssetCreateRequest, MediaUploadError> {
@@ -1402,13 +1490,14 @@ mod tests {
         GeneratedImageUploadLinkVisibilityEvidenceRequest,
         GeneratedImageUploadMessageMediaLinkRequest, MediaUploadCreateRequest,
         MediaUploadDeleteRequest, MediaUploadWriteVisibilityEvidenceRequest,
-        compute_media_upload_sha256_hex, delete_media_upload,
-        materialize_generated_image_rollback_visibility_prepare,
+        UploadMediaGeneratedImageCleanupEvidenceRequest, compute_media_upload_sha256_hex,
+        delete_media_upload, materialize_generated_image_rollback_visibility_prepare,
         materialize_generated_image_upload_link_visibility_evidence,
         materialize_media_upload_delete_after_asset_response,
         materialize_media_upload_public_route_candidate_validation,
         materialize_media_upload_public_route_prepare,
         materialize_media_upload_write_visibility_evidence,
+        materialize_upload_media_generated_image_cleanup_evidence,
         resolve_media_upload_public_route_mime_type,
         validate_generated_image_upload_message_media_link_request,
         validate_media_upload_create_request, validate_media_upload_delete_request,
@@ -1813,6 +1902,143 @@ mod tests {
         );
         assert!(response.stop_line.contains("old-owner stop-writing"));
         assert!(response.stop_line.contains("storage/artifact ownership"));
+    }
+
+    #[test]
+    fn materializes_upload_media_generated_image_cleanup_evidence_as_partial_matrix_entry() {
+        let media_request = valid_request();
+        let media_bytes_written = media_request.content_bytes.len();
+        let media_upload_evidence = materialize_media_upload_write_visibility_evidence(
+            &MediaUploadWriteVisibilityEvidenceRequest {
+                upload: media_request.clone(),
+                upload_response: valid_upload_response(&media_request, media_bytes_written),
+                visibility: valid_visibility_response(&media_request, media_bytes_written as u64),
+            },
+        )
+        .expect("media upload visibility evidence should materialize");
+
+        let generated_request = valid_generated_image_link_request();
+        let generated_bytes_written = generated_request.upload.content_bytes.len();
+        let generated_image_evidence = materialize_generated_image_upload_link_visibility_evidence(
+            &GeneratedImageUploadLinkVisibilityEvidenceRequest {
+                upload_link: generated_request.clone(),
+                upload_link_response: valid_generated_image_upload_link_response(
+                    &generated_request,
+                    generated_bytes_written,
+                ),
+                visibility: valid_visibility_response(
+                    &generated_request.upload,
+                    generated_bytes_written as u64,
+                ),
+            },
+        )
+        .expect("generated-image visibility evidence should materialize");
+
+        let cleanup_evidence = materialize_upload_media_generated_image_cleanup_evidence(
+            &UploadMediaGeneratedImageCleanupEvidenceRequest {
+                media_upload_evidence,
+                generated_image_evidence,
+            },
+        )
+        .expect("upload/media/generated-image cleanup evidence should materialize");
+
+        assert!(cleanup_evidence.media_upload_write_ready);
+        assert!(cleanup_evidence.media_upload_discover_or_serve_ready);
+        assert!(cleanup_evidence.generated_image_write_ready);
+        assert!(cleanup_evidence.generated_image_message_media_link_ready);
+        assert!(cleanup_evidence.generated_image_discover_or_serve_ready);
+        assert!(!cleanup_evidence.cleanup_handoff_ready);
+        assert_eq!(
+            cleanup_evidence
+                .partial_observation
+                .observation
+                .artifact_class,
+            "upload_media_generated_image"
+        );
+        assert!(
+            cleanup_evidence
+                .partial_observation
+                .observation
+                .rust_write_evidence_ref
+                .contains("generated_image")
+        );
+        assert!(
+            cleanup_evidence
+                .partial_observation
+                .observation
+                .old_owner_stop_writing_evidence_ref
+                .is_empty()
+        );
+        assert!(
+            !cleanup_evidence
+                .partial_observation
+                .old_owner_stop_writing_ready
+        );
+        assert!(!cleanup_evidence.partial_observation.cleanup_handoff_ready);
+        assert!(
+            cleanup_evidence
+                .owner_boundary
+                .contains("Python storage cleanup authority")
+        );
+        assert!(
+            cleanup_evidence
+                .stop_line
+                .contains("old-owner stop-writing")
+        );
+        assert!(cleanup_evidence.stop_line.contains("cleanup handoff"));
+        assert!(
+            cleanup_evidence
+                .stop_line
+                .contains("storage/artifact handoff")
+        );
+        assert!(cleanup_evidence.stop_line.contains("Python retirement"));
+    }
+
+    #[test]
+    fn rejects_upload_media_generated_image_cleanup_evidence_without_generated_image_discoverability()
+     {
+        let media_request = valid_request();
+        let media_bytes_written = media_request.content_bytes.len();
+        let media_upload_evidence = materialize_media_upload_write_visibility_evidence(
+            &MediaUploadWriteVisibilityEvidenceRequest {
+                upload: media_request.clone(),
+                upload_response: valid_upload_response(&media_request, media_bytes_written),
+                visibility: valid_visibility_response(&media_request, media_bytes_written as u64),
+            },
+        )
+        .expect("media upload visibility evidence should materialize");
+
+        let generated_request = valid_generated_image_link_request();
+        let generated_bytes_written = generated_request.upload.content_bytes.len();
+        let mut generated_image_evidence =
+            materialize_generated_image_upload_link_visibility_evidence(
+                &GeneratedImageUploadLinkVisibilityEvidenceRequest {
+                    upload_link: generated_request.clone(),
+                    upload_link_response: valid_generated_image_upload_link_response(
+                        &generated_request,
+                        generated_bytes_written,
+                    ),
+                    visibility: valid_visibility_response(
+                        &generated_request.upload,
+                        generated_bytes_written as u64,
+                    ),
+                },
+            )
+            .expect("generated-image visibility evidence should materialize");
+        generated_image_evidence.rust_discover_or_serve_evidence_ready = false;
+
+        let error = materialize_upload_media_generated_image_cleanup_evidence(
+            &UploadMediaGeneratedImageCleanupEvidenceRequest {
+                media_upload_evidence,
+                generated_image_evidence,
+            },
+        )
+        .expect_err("missing generated-image discoverability should fail cleanup evidence");
+
+        assert_eq!(
+            error.message(),
+            "generated-image cleanup evidence requires Rust write, link, and discover evidence"
+        );
     }
 
     #[test]
