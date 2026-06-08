@@ -193,9 +193,9 @@ def audit_restore_worker_consumes_same_execution_envelope(candidate_write_rs: st
             source,
             "pub async fn run_restore_worker(config: &CandidateWriteConfig)",
             "RedisRestoreWorkerQueue::new(&config.redis_url, config.restore_queue_name.clone())",
-            "let envelope = queue.dequeue_restore().await?;",
-            ".execute_restore_runtime_live(&envelope.kwargs, &config.storage_path)",
-            "queue.handle_restore_failure(envelope, &err).await?;",
+            "let lease = match queue.dequeue_restore().await?",
+            ".execute_restore_runtime_live(&lease.envelope.kwargs, &config.storage_path)",
+            "queue.handle_restore_failure(lease, &err).await?;",
         ),
         "restore_runtime_live_entrypoint_calls_same_execute_path": _has_all(
             source,

@@ -101,6 +101,7 @@ pub mod reliable_queue_redis;
 pub mod restore_after_effects_acceptance_readiness;
 pub mod restore_archive;
 pub mod restore_closeout_plan;
+pub mod restore_execution_effects_packet_readiness;
 pub mod restore_external_storage_signoff_readiness;
 pub mod restore_handoff_evidence;
 pub mod restore_manifest_storage_flip_readiness;
@@ -833,6 +834,15 @@ pub use restore_archive::{
 pub use restore_closeout_plan::{
     RestoreJobCloseoutPlan, RestoreRuntimeCloseoutPlan, plan_restore_job_closeout,
     plan_restore_runtime_closeout, plan_restore_runtime_closeout_for_task,
+};
+pub use restore_execution_effects_packet_readiness::{
+    RESTORE_EXECUTION_EFFECTS_PACKET_READINESS_STOP_LINE, RestoreExecutionCloseoutResult,
+    RestoreExecutionEffectsPacket, RestoreExecutionEffectsPacketChecks,
+    RestoreExecutionEffectsPacketReadinessMaterializeRequest,
+    RestoreExecutionEffectsPacketReadinessSummary, RestoreExecutionEffectsPacketStopLine,
+    RestoreExecutionQueuedRebuildJob,
+    materialize_restore_execution_effects_packet_readiness_summary,
+    restore_execution_effects_packet_non_claims, restore_execution_effects_packet_required_fields,
 };
 pub use restore_external_storage_signoff_readiness::{
     RESTORE_EXTERNAL_STORAGE_SIGNOFF_READINESS_STOP_LINE,
