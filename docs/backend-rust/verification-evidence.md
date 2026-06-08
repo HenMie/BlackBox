@@ -1185,7 +1185,8 @@ Result:
 - BLOCKED: `rollback_after_rust_restore_effects_ready=false`.
 - BLOCKED: `uploads_extraction_owner_transfer_ready=false`.
 - BLOCKED: `restore_runtime_handoff_ready=false`,
-  `storage_artifact_handoff_ready=false`, and `python_retirement_ready=false`.
+  `storage_artifact_handoff_ready=false`,
+  `broad_public_api_cutover_ready=false`, and `python_retirement_ready=false`.
 
 The ready rows above are partial prerequisites only, backed by current ignored
 evidence packets:
@@ -1200,6 +1201,7 @@ This verification defines the acceptance shape only:
 - it does **not** prove uploads extraction owner transfer
 - it does **not** prove restore runtime handoff
 - it does **not** prove storage/artifact ownership handoff
+- it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
 ## Restore execution effects packet proof shape
@@ -1223,7 +1225,8 @@ Result:
 - BLOCKED: `rollback_after_rust_restore_effects_ready=false`.
 - BLOCKED: `uploads_extraction_owner_transfer_ready=false`.
 - BLOCKED: `restore_runtime_handoff_ready=false`,
-  `storage_artifact_handoff_ready=false`, and `python_retirement_ready=false`.
+  `storage_artifact_handoff_ready=false`,
+  `broad_public_api_cutover_ready=false`, and `python_retirement_ready=false`.
 
 This verification defines the restore execution effects packet shape only:
 
@@ -1232,6 +1235,7 @@ This verification defines the restore execution effects packet shape only:
 - it does **not** prove uploads extraction owner transfer
 - it does **not** prove restore runtime handoff
 - it does **not** prove storage/artifact ownership handoff
+- it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
 Current live packet materializer:

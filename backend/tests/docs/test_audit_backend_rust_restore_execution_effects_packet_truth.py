@@ -38,6 +38,14 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
         ).read_text(),
+        "restore_execution_effects_packet_readiness_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/restore_execution_effects_packet_readiness.rs"
+        ).read_text(),
+        "restore_execution_effects_packet_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/restore_execution_effects_packet_readiness_probe.rs"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -58,11 +66,13 @@ def test_restore_execution_effects_packet_shape_ready_but_live_packet_false():
         "restore_execution_closeout_packet_shape_ready": True,
         "restore_worker_execution_envelope_shape_ready": True,
         "after_effects_acceptance_links_execution_packet_ready": True,
+        "restore_execution_effects_packet_readiness_ready": True,
         "docs_index_ready": True,
         "restore_execution_effects_packet_truth_ready": True,
     }
     assert summary["restore_execution_effects_packet_gates"] == {
         "restore_execution_effects_packet_truth_ready": True,
+        "restore_execution_effects_packet_readiness_ready": True,
         "rust_restore_execution_effects_packet_shape_ready": True,
         "rust_restore_execution_effects_packet_ready": False,
         "official_restore_worker_image_proof_ready": False,
@@ -70,8 +80,46 @@ def test_restore_execution_effects_packet_shape_ready_but_live_packet_false():
         "uploads_extraction_owner_transfer_ready": False,
         "restore_runtime_handoff_ready": False,
         "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
         "python_retirement_ready": False,
     }
+    assert summary["files"]["restore_execution_effects_packet_readiness_rs"] == (
+        "rust/crates/api-shell/src/restore_execution_effects_packet_readiness.rs"
+    )
+    assert summary["files"]["restore_execution_effects_packet_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/restore_execution_effects_packet_readiness_probe.rs"
+    )
+    assert summary["restore_execution_effects_packet_readiness"] == {
+        "restore_execution_effects_packet_readiness_ready": True,
+        "packet_struct_shape_ready": True,
+        "required_fields_ready": True,
+        "packet_validation_ready": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": (
+            "rust/crates/api-shell/src/restore_execution_effects_packet_readiness.rs"
+        ),
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/restore_execution_effects_packet_readiness_probe.rs"
+        ),
+        "rollback_after_rust_restore_effects_ready": False,
+        "uploads_extraction_owner_transfer_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Restore execution-effects packet readiness is Rust proof-shape "
+            "evidence only; it does not prove live Rust restore execution, "
+            "rollback after Rust restore effects, uploads extraction owner "
+            "transfer, restore runtime handoff, storage/artifact handoff, "
+            "broad /api, or Python retirement."
+        ),
+    }
+    assert summary["checks"]["restore_execution_effects_packet_readiness"] == (
+        summary["restore_execution_effects_packet_readiness"]
+    )
     assert summary["required_live_packet_fields"] == [
         "user_id",
         "job_id",
@@ -151,6 +199,9 @@ def test_live_packet_summary_can_satisfy_execution_effects_packet_only():
     ] is False
     assert summary["restore_execution_effects_packet_gates"][
         "storage_artifact_handoff_ready"
+    ] is False
+    assert summary["restore_execution_effects_packet_gates"][
+        "broad_public_api_cutover_ready"
     ] is False
 
 
@@ -264,7 +315,7 @@ def test_missing_restore_worker_same_envelope_execution_fails_worker_gate():
     summary = _summary(
         module,
         candidate_write_rs=candidate.replace(
-            ".execute_restore_runtime_live(&envelope.kwargs, &config.storage_path)",
+            ".execute_restore_runtime_live(&lease.envelope.kwargs, &config.storage_path)",
             ".execute_restore_runtime_live(&fallback_kwargs, &config.storage_path)",
         ),
     )
@@ -292,6 +343,56 @@ def test_docs_missing_false_live_gate_fails_docs_index():
         "verification_indexes_restore_execution_effects_command_and_false_live_gates"
     ] is False
     assert summary["stop_line"]["docs_index_ready"] is False
+
+
+def test_readiness_source_must_keep_false_handoff_gates():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/restore_execution_effects_packet_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_execution_effects_packet_readiness_rs=readiness.replace(
+            "broad_public_api_cutover_ready: false",
+            "broad_public_api_cutover_ready: true",
+        ),
+    )
+
+    packet_readiness = summary["restore_execution_effects_packet_readiness"]
+    assert packet_readiness["false_handoff_gates_preserved"] is False
+    assert (
+        packet_readiness["restore_execution_effects_packet_readiness_ready"] is False
+    )
+    assert packet_readiness["broad_public_api_cutover_ready"] is False
+    assert packet_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["restore_execution_effects_packet_readiness_ready"]
+        is False
+    )
+
+
+def test_readiness_probe_must_keep_image_proof_sample_gate():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/restore_execution_effects_packet_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_execution_effects_packet_readiness_probe_rs=probe.replace(
+            "--official-image-proof",
+            "--image-proof-removed",
+        ),
+    )
+
+    packet_readiness = summary["restore_execution_effects_packet_readiness"]
+    assert packet_readiness["probe_ready"] is False
+    assert (
+        packet_readiness["restore_execution_effects_packet_readiness_ready"] is False
+    )
+    assert packet_readiness["restore_runtime_handoff_ready"] is False
+    assert packet_readiness["storage_artifact_handoff_ready"] is False
 
 
 def test_acceptance_shape_must_keep_restore_execution_packet_required():

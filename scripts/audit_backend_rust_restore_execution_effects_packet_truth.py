@@ -16,6 +16,13 @@ RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT = (
 RESTORE_EXECUTION_EFFECTS_LIVE_PACKET = (
     REPO_ROOT / ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
 )
+RESTORE_EXECUTION_EFFECTS_PACKET_READINESS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/restore_execution_effects_packet_readiness.rs"
+)
+RESTORE_EXECUTION_EFFECTS_PACKET_READINESS_PROBE_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/bin/restore_execution_effects_packet_readiness_probe.rs"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -264,10 +271,12 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "rollback_after_rust_restore_effects_ready=false",
             "restore_runtime_handoff_ready=false",
             "storage_artifact_handoff_ready=false",
+            "broad_public_api_cutover_ready=false",
             "python_retirement_ready=false",
             "does **not** prove live Rust restore execution",
             "does **not** prove rollback after Rust restore effects",
             "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove broad public `/api` cutover",
         ),
     }
 
@@ -357,11 +366,137 @@ def restore_execution_effects_live_packet_gates(
     }
 
 
+def restore_execution_effects_packet_readiness_gates(
+    *,
+    restore_execution_effects_packet_readiness_rs: str,
+    restore_execution_effects_packet_readiness_probe_rs: str,
+) -> dict[str, Any]:
+    readiness_source = _normalize(restore_execution_effects_packet_readiness_rs)
+    probe_source = _normalize(restore_execution_effects_packet_readiness_probe_rs)
+
+    packet_struct_shape_ready = _has_all(
+        readiness_source,
+        "RestoreExecutionQueuedRebuildJob",
+        "RestoreExecutionCloseoutResult",
+        "RestoreExecutionEffectsPacket",
+        "RestoreExecutionEffectsPacketReadinessMaterializeRequest",
+        "RestoreExecutionEffectsPacketReadinessSummary",
+        "RestoreExecutionEffectsPacketChecks",
+        "RestoreExecutionEffectsPacketStopLine",
+        "restore_execution_effects_packet_required_fields",
+        "restore_execution_effects_packet_non_claims",
+        "live_packet_present",
+        "live_packet_field_shape_ready",
+        "live_packet_nonclaims_preserved",
+        "official_restore_worker_image_proof_ready",
+        "rust_restore_execution_effects_packet_ready",
+    )
+    required_fields_ready = _has_all(
+        readiness_source,
+        '"user_id"',
+        '"job_id"',
+        '"filename"',
+        '"status"',
+        '"staged_upload_files"',
+        '"replaced_existing_uploads"',
+        '"queued_rebuild_jobs"',
+        '"warnings"',
+        '"error"',
+        '"closeout_result"',
+        '"closeout_error_message"',
+    )
+    packet_validation_ready = _has_all(
+        readiness_source,
+        "has_evidence(&packet.user_id)",
+        "has_evidence(&packet.job_id)",
+        "has_evidence(&packet.filename)",
+        'packet.status == "ok"',
+        "!packet.staged_upload_files.is_empty()",
+        "all_nonblank(&packet.staged_upload_files)",
+        "has_evidence(&job.character_id)",
+        "has_evidence(&job.job_id)",
+        "packet.closeout_result.status == packet.status",
+        "packet.closeout_result.staged_upload_files == packet.staged_upload_files",
+        "packet.closeout_result.queued_rebuild_jobs == packet.queued_rebuild_jobs",
+    )
+    false_handoff_gates_preserved = _has_all(
+        readiness_source,
+        "rollback_after_rust_restore_effects_ready: false",
+        "uploads_extraction_owner_transfer_ready: false",
+        "restore_runtime_handoff_ready: false",
+        "storage_artifact_handoff_ready: false",
+        "broad_public_api_cutover_ready: false",
+        "python_retirement_ready: false",
+    )
+    nonclaims_preserved = _has_all(
+        readiness_source,
+        "Restore execution-effects packet readiness is Rust materialized proof-shape evidence only",
+        "It does not prove live Rust restore execution.",
+        "It does not prove rollback after Rust restore effects.",
+        "It does not prove uploads extraction owner transfer.",
+        "It does not prove restore runtime handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove broad public /api cutover.",
+        "It does not prove Python retirement.",
+    )
+    probe_ready = _has_all(
+        probe_source,
+        "restore_execution_effects_packet_readiness_probe",
+        "--sample-packet",
+        "--official-image-proof",
+        "sample_packet_with_image_proof_stays_below_handoff_and_retirement",
+        "compact_probe_json_round_trips_and_preserves_false_handoff_gates",
+        "restore_execution_effects_packet_readiness",
+        "rust_restore_execution_effects_packet_ready",
+        "official_restore_worker_image_proof_ready",
+        "rollback_after_rust_restore_effects_ready",
+        "uploads_extraction_owner_transfer_ready",
+        "storage_artifact_handoff_ready",
+        "broad_public_api_cutover_ready",
+        "python_retirement_ready",
+    )
+    readiness_ready = (
+        packet_struct_shape_ready
+        and required_fields_ready
+        and packet_validation_ready
+        and false_handoff_gates_preserved
+        and nonclaims_preserved
+        and probe_ready
+    )
+
+    return {
+        "restore_execution_effects_packet_readiness_ready": readiness_ready,
+        "packet_struct_shape_ready": packet_struct_shape_ready,
+        "required_fields_ready": required_fields_ready,
+        "packet_validation_ready": packet_validation_ready,
+        "false_handoff_gates_preserved": false_handoff_gates_preserved,
+        "nonclaims_preserved": nonclaims_preserved,
+        "probe_ready": probe_ready,
+        "readiness_ref": display_path(RESTORE_EXECUTION_EFFECTS_PACKET_READINESS_RS),
+        "probe_ref": display_path(RESTORE_EXECUTION_EFFECTS_PACKET_READINESS_PROBE_RS),
+        "rollback_after_rust_restore_effects_ready": False,
+        "uploads_extraction_owner_transfer_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Restore execution-effects packet readiness is Rust proof-shape "
+            "evidence only; it does not prove live Rust restore execution, "
+            "rollback after Rust restore effects, uploads extraction owner "
+            "transfer, restore runtime handoff, storage/artifact handoff, "
+            "broad /api, or Python retirement."
+        ),
+    }
+
+
 def build_summary(
     *,
     candidate_write_rs: str,
     restore_closeout_plan_rs: str,
     acceptance_audit: str,
+    restore_execution_effects_packet_readiness_rs: str,
+    restore_execution_effects_packet_readiness_probe_rs: str,
     backend_rust_readme: str,
     verification_evidence: str,
     restore_execution_effects_packet_summary: dict[str, Any] | None = None,
@@ -378,6 +513,14 @@ def build_summary(
     live_packet = restore_execution_effects_live_packet_gates(
         restore_execution_effects_packet_summary
     )
+    readiness = restore_execution_effects_packet_readiness_gates(
+        restore_execution_effects_packet_readiness_rs=(
+            restore_execution_effects_packet_readiness_rs
+        ),
+        restore_execution_effects_packet_readiness_probe_rs=(
+            restore_execution_effects_packet_readiness_probe_rs
+        ),
+    )
 
     stop_line = {
         "restore_execution_identity_packet_shape_ready": all(identity.values()),
@@ -387,6 +530,9 @@ def build_summary(
         "after_effects_acceptance_links_execution_packet_ready": all(
             acceptance.values()
         ),
+        "restore_execution_effects_packet_readiness_ready": readiness[
+            "restore_execution_effects_packet_readiness_ready"
+        ],
         "docs_index_ready": all(docs.values()),
     }
     stop_line["restore_execution_effects_packet_truth_ready"] = all(stop_line.values())
@@ -401,6 +547,12 @@ def build_summary(
             "restore_execution_effects_live_packet": display_path(
                 RESTORE_EXECUTION_EFFECTS_LIVE_PACKET
             ),
+            "restore_execution_effects_packet_readiness_rs": display_path(
+                RESTORE_EXECUTION_EFFECTS_PACKET_READINESS_RS
+            ),
+            "restore_execution_effects_packet_readiness_probe_rs": display_path(
+                RESTORE_EXECUTION_EFFECTS_PACKET_READINESS_PROBE_RS
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -411,12 +563,17 @@ def build_summary(
             "restore_worker": worker,
             "acceptance_shape": acceptance,
             "restore_execution_effects_live_packet": live_packet,
+            "restore_execution_effects_packet_readiness": readiness,
             "docs": docs,
         },
+        "restore_execution_effects_packet_readiness": readiness,
         "stop_line": stop_line,
         "restore_execution_effects_packet_gates": {
             "restore_execution_effects_packet_truth_ready": stop_line[
                 "restore_execution_effects_packet_truth_ready"
+            ],
+            "restore_execution_effects_packet_readiness_ready": readiness[
+                "restore_execution_effects_packet_readiness_ready"
             ],
             "rust_restore_execution_effects_packet_shape_ready": stop_line[
                 "restore_execution_effects_packet_truth_ready"
@@ -434,6 +591,7 @@ def build_summary(
             "uploads_extraction_owner_transfer_ready": False,
             "restore_runtime_handoff_ready": False,
             "storage_artifact_handoff_ready": False,
+            "broad_public_api_cutover_ready": False,
             "python_retirement_ready": False,
         },
         "required_live_packet_fields": required_live_packet_fields(),
@@ -444,6 +602,7 @@ def build_summary(
             "It does not prove uploads extraction owner transfer.",
             "It does not prove restore runtime handoff.",
             "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
             "It does not prove Python retirement.",
         ],
         "conclusion": (
@@ -473,6 +632,12 @@ def main() -> int:
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),
         restore_closeout_plan_rs=_read(RESTORE_CLOSEOUT_PLAN_RS),
         acceptance_audit=_read(RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT),
+        restore_execution_effects_packet_readiness_rs=_read(
+            RESTORE_EXECUTION_EFFECTS_PACKET_READINESS_RS
+        ),
+        restore_execution_effects_packet_readiness_probe_rs=_read(
+            RESTORE_EXECUTION_EFFECTS_PACKET_READINESS_PROBE_RS
+        ),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         restore_execution_effects_packet_summary=_read_json_if_exists(

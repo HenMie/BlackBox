@@ -388,7 +388,8 @@ work:
    keeps `rust_restore_execution_effects_packet_ready=false` until a live
    packet exists; that shape proof remains not live Rust restore execution, not
    rollback-after-effects evidence, not restore runtime handoff, not
-   storage/artifact handoff, and not Python retirement.
+   storage/artifact handoff, not broad public `/api` cutover, and not Python
+   retirement.
    `materialize_backend_rust_restore_execution_effects_live_packet.py` can bind
    an observed live restore-worker closeout into
    `.omx/artifacts/restore-execution-effects-live-packet-current/summary.json`
