@@ -376,8 +376,10 @@ pub use cleanup_handoff_evidence::{
 };
 
 pub use cleanup_partial_artifact_matrix::{
+    CleanupPartialArtifactEvidenceMatrixMaterializeRequest,
     CleanupPartialArtifactEvidenceMatrixRequest,
     materialize_cleanup_partial_artifact_evidence_matrix,
+    materialize_cleanup_partial_artifact_evidence_matrix_from_requests,
 };
 pub use cleanup_plan::{
     CleanupArtifactClass, CleanupArtifactScope, CleanupCandidateFile, CleanupCandidatePlan,

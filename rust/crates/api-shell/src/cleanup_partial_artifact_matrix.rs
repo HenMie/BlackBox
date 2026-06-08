@@ -2,9 +2,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::async_job_export_history::{
     EXPORT_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, ExportArtifactCleanupEvidenceContract,
+    ExportArtifactCleanupEvidenceRequest, materialize_export_artifact_cleanup_evidence,
 };
 use crate::backup_list::{
     BACKUP_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, BackupArtifactCleanupEvidenceContract,
+    BackupArtifactCleanupEvidenceRequest, materialize_backup_artifact_cleanup_evidence,
 };
 use crate::cleanup_handoff_evidence::{
     CleanupPartialArtifactWriteMatrixContract,
@@ -13,9 +15,12 @@ use crate::cleanup_handoff_evidence::{
 use crate::media_upload::{
     UPLOAD_MEDIA_GENERATED_IMAGE_CLEANUP_EVIDENCE_STOP_LINE,
     UploadMediaGeneratedImageCleanupEvidenceContract,
+    UploadMediaGeneratedImageCleanupEvidenceRequest,
+    materialize_upload_media_generated_image_cleanup_evidence,
 };
 use crate::restore_archive::{
     RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, RestoreArtifactCleanupEvidenceContract,
+    RestoreArtifactCleanupEvidenceRequest, materialize_restore_artifact_cleanup_evidence,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -24,6 +29,39 @@ pub struct CleanupPartialArtifactEvidenceMatrixRequest {
     pub export_artifact: ExportArtifactCleanupEvidenceContract,
     pub restore_artifact: RestoreArtifactCleanupEvidenceContract,
     pub upload_media_generated_image: UploadMediaGeneratedImageCleanupEvidenceContract,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CleanupPartialArtifactEvidenceMatrixMaterializeRequest {
+    pub backup_artifact: BackupArtifactCleanupEvidenceRequest,
+    pub export_artifact: ExportArtifactCleanupEvidenceRequest,
+    pub restore_artifact: RestoreArtifactCleanupEvidenceRequest,
+    pub upload_media_generated_image: UploadMediaGeneratedImageCleanupEvidenceRequest,
+}
+
+pub fn materialize_cleanup_partial_artifact_evidence_matrix_from_requests(
+    request: &CleanupPartialArtifactEvidenceMatrixMaterializeRequest,
+) -> Result<CleanupPartialArtifactWriteMatrixContract, String> {
+    let backup_artifact = materialize_backup_artifact_cleanup_evidence(&request.backup_artifact)
+        .map_err(str::to_string)?;
+    let export_artifact = materialize_export_artifact_cleanup_evidence(&request.export_artifact)
+        .map_err(str::to_string)?;
+    let restore_artifact = materialize_restore_artifact_cleanup_evidence(&request.restore_artifact)
+        .map_err(str::to_string)?;
+    let upload_media_generated_image = materialize_upload_media_generated_image_cleanup_evidence(
+        &request.upload_media_generated_image,
+    )
+    .map_err(|err| err.message())?;
+
+    materialize_cleanup_partial_artifact_evidence_matrix(
+        CleanupPartialArtifactEvidenceMatrixRequest {
+            backup_artifact,
+            export_artifact,
+            restore_artifact,
+            upload_media_generated_image,
+        },
+    )
+    .map_err(str::to_string)
 }
 
 pub fn materialize_cleanup_partial_artifact_evidence_matrix(
@@ -134,14 +172,18 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
+        CleanupPartialArtifactEvidenceMatrixMaterializeRequest,
         CleanupPartialArtifactEvidenceMatrixRequest,
         materialize_cleanup_partial_artifact_evidence_matrix,
+        materialize_cleanup_partial_artifact_evidence_matrix_from_requests,
     };
     use crate::async_job_export_history::{
         EXPORT_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, ExportArtifactCleanupEvidenceContract,
+        ExportArtifactCleanupEvidenceRequest, ExportHistoryJobContract,
     };
     use crate::backup_list::{
         BACKUP_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, BackupArtifactCleanupEvidenceContract,
+        BackupArtifactCleanupEvidenceRequest, BackupListFileContract,
     };
     use crate::cleanup_handoff_evidence::{
         CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE,
@@ -149,11 +191,19 @@ mod tests {
         materialize_cleanup_partial_artifact_write_observation,
     };
     use crate::media_upload::{
+        GENERATED_IMAGE_UPLOAD_LINK_VISIBILITY_EVIDENCE_STOP_LINE,
+        GeneratedImageUploadLinkVisibilityEvidenceContract,
+        MEDIA_UPLOAD_WRITE_VISIBILITY_EVIDENCE_STOP_LINE,
+        MediaUploadWriteVisibilityEvidenceContract,
         UPLOAD_MEDIA_GENERATED_IMAGE_CLEANUP_EVIDENCE_STOP_LINE,
         UploadMediaGeneratedImageCleanupEvidenceContract,
+        UploadMediaGeneratedImageCleanupEvidenceRequest,
     };
     use crate::restore_archive::{
-        RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, RestoreArtifactCleanupEvidenceContract,
+        RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE,
+        RestoreArchivePreflight, RestoreArtifactCleanupEvidenceContract,
+        RestoreArtifactCleanupEvidenceRequest, RestoreImportNormalizationPlan,
+        RestoreImportTableRows, RestoreUploadRollbackDiscoverabilityPlan,
     };
 
     fn partial(
@@ -327,6 +377,166 @@ mod tests {
         assert_eq!(
             error,
             "partial observation must not include old-owner stop-writing proof"
+        );
+    }
+
+    fn backup_source_request() -> BackupArtifactCleanupEvidenceRequest {
+        BackupArtifactCleanupEvidenceRequest {
+            backup: BackupListFileContract {
+                filename: "2026-06-08.tar.gz".to_string(),
+                size_bytes: 2048,
+            },
+        }
+    }
+
+    fn export_source_request() -> ExportArtifactCleanupEvidenceRequest {
+        ExportArtifactCleanupEvidenceRequest {
+            export: ExportHistoryJobContract {
+                job_id: "00000000-0000-0000-0000-000000000101".to_string(),
+                status: "completed".to_string(),
+                filename: Some("00000000-0000-0000-0000-000000000101.tar.gz".to_string()),
+                size_bytes: Some(4096),
+                created_at: "2026-02-09T12:00:00Z".to_string(),
+                updated_at: "2026-02-09T12:05:00Z".to_string(),
+                error_message: None,
+                export_file_exists: true,
+            },
+        }
+    }
+
+    fn restore_source_request() -> RestoreArtifactCleanupEvidenceRequest {
+        RestoreArtifactCleanupEvidenceRequest {
+            archive_filename: "restore-2026-06-08.tar.gz".to_string(),
+            archive_size_bytes: 8192,
+            preflight: RestoreArchivePreflight {
+                data_json_tables: vec!["ai_characters".to_string(), "messages".to_string()],
+                upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+                import_table_rows: vec![
+                    RestoreImportTableRows {
+                        table_name: "ai_characters".to_string(),
+                        row_count: 1,
+                    },
+                    RestoreImportTableRows {
+                        table_name: "messages".to_string(),
+                        row_count: 2,
+                    },
+                ],
+                rebuild_character_ids: vec![],
+                has_user_metadata: false,
+                has_user_profiles: false,
+                keep_existing_user_profiles: true,
+                normalization: RestoreImportNormalizationPlan {
+                    restorable_user_metadata_fields: vec![],
+                    sticker_legacy_field_cleanup_rows: 0,
+                    sticker_tag_migrations: vec![],
+                    ai_character_profile_fields_to_clear: 0,
+                    conversation_rows_needing_default_profile: 0,
+                },
+                upload_stage_would_replace_existing: true,
+            },
+            rollback_discoverability: RestoreUploadRollbackDiscoverabilityPlan {
+                archive_upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+                existing_upload_file_entries: vec!["uploads/old.txt".to_string()],
+                upload_stage_would_replace_existing: true,
+                stop_line: RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE.to_string(),
+            },
+        }
+    }
+
+    fn upload_media_generated_image_source_request()
+    -> UploadMediaGeneratedImageCleanupEvidenceRequest {
+        UploadMediaGeneratedImageCleanupEvidenceRequest {
+            media_upload_evidence: MediaUploadWriteVisibilityEvidenceContract {
+                storage_path:
+                    "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.png"
+                        .to_string(),
+                bytes_written: 33,
+                visible_byte_size: 33,
+                write_response_matches_upload: true,
+                visibility_matches_write: true,
+                rust_write_evidence_ready: true,
+                rust_discover_or_serve_evidence_ready: true,
+                same_artifact_checked: true,
+                owner_boundary:
+                    "rust candidate-write media upload evidence below Python-owned public media route"
+                        .to_string(),
+                stop_line: MEDIA_UPLOAD_WRITE_VISIBILITY_EVIDENCE_STOP_LINE.to_string(),
+            },
+            generated_image_evidence: GeneratedImageUploadLinkVisibilityEvidenceContract {
+                storage_path:
+                    "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_generated_abcdef12.png"
+                        .to_string(),
+                media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000777")
+                    .expect("valid media asset id"),
+                message_media_id: Uuid::parse_str("00000000-0000-0000-0000-000000000888")
+                    .expect("valid message media id"),
+                message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000789")
+                    .expect("valid message id"),
+                bytes_written: 33,
+                visible_byte_size: 33,
+                upload_response_matches_request: true,
+                link_targets_created_asset: true,
+                visibility_matches_write: true,
+                rust_generated_image_write_evidence_ready: true,
+                rust_message_media_link_evidence_ready: true,
+                rust_discover_or_serve_evidence_ready: true,
+                same_artifact_checked: true,
+                owner_boundary:
+                    "rust candidate-write generated-image upload/link evidence below Python-owned runtime"
+                        .to_string(),
+                stop_line: GENERATED_IMAGE_UPLOAD_LINK_VISIBILITY_EVIDENCE_STOP_LINE.to_string(),
+            },
+        }
+    }
+
+    fn source_request() -> CleanupPartialArtifactEvidenceMatrixMaterializeRequest {
+        CleanupPartialArtifactEvidenceMatrixMaterializeRequest {
+            backup_artifact: backup_source_request(),
+            export_artifact: export_source_request(),
+            restore_artifact: restore_source_request(),
+            upload_media_generated_image: upload_media_generated_image_source_request(),
+        }
+    }
+
+    #[test]
+    fn materializes_partial_artifact_evidence_matrix_from_source_requests() {
+        let matrix =
+            materialize_cleanup_partial_artifact_evidence_matrix_from_requests(&source_request())
+                .expect("source cleanup evidence matrix should materialize");
+
+        assert!(matrix.rust_write_matrix_ready);
+        assert!(matrix.missing_artifact_classes.is_empty());
+        assert_eq!(matrix.partial_observations.len(), 4);
+        assert!(!matrix.old_owner_stop_writing_ready);
+        assert!(!matrix.old_cleanup_path_disabled_ready);
+        assert!(!matrix.rollback_discoverability_after_real_handoff_ready);
+        assert!(!matrix.external_storage_signoff_ready);
+        assert!(!matrix.cleanup_handoff_ready);
+        assert!(!matrix.storage_artifact_handoff_ready);
+        assert_eq!(
+            matrix.missing_cleanup_primitives,
+            vec![
+                "old_owner_stops_creating_new_artifacts",
+                "old_cleanup_path_disabled",
+                "rollback_discoverability_after_real_handoff",
+                "external_storage_signoff_verdict",
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_source_request_matrix_when_a_domain_evidence_is_not_ready() {
+        let mut request = source_request();
+        request
+            .upload_media_generated_image
+            .generated_image_evidence
+            .rust_discover_or_serve_evidence_ready = false;
+
+        let error = materialize_cleanup_partial_artifact_evidence_matrix_from_requests(&request)
+            .expect_err("missing generated-image visibility should fail");
+        assert_eq!(
+            error,
+            "generated-image cleanup evidence requires Rust write, link, and discover evidence"
         );
     }
 }
