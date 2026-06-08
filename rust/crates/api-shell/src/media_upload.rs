@@ -144,6 +144,34 @@ pub struct GeneratedImageUploadMessageMediaLinkResponseContract {
 pub const GENERATED_IMAGE_UPLOAD_MESSAGE_MEDIA_LINK_STOP_LINE: &str = "Generated-image upload plus MessageMedia link is Rust candidate-write prep only: it writes the upload composite, links the just-created MediaAsset to the message, and rolls back that asset/file if the link fails; it does not transfer generated-image runtime ownership, public media route ownership, storage/artifact handoff, broad /api cutover, or Python retirement.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeneratedImageUploadLinkVisibilityEvidenceRequest {
+    pub upload_link: GeneratedImageUploadMessageMediaLinkRequest,
+    pub upload_link_response: GeneratedImageUploadMessageMediaLinkResponseContract,
+    pub visibility: MediaFileVisibilityResponseContract,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeneratedImageUploadLinkVisibilityEvidenceContract {
+    pub storage_path: String,
+    pub media_asset_id: Uuid,
+    pub message_media_id: Uuid,
+    pub message_id: Uuid,
+    pub bytes_written: usize,
+    pub visible_byte_size: u64,
+    pub upload_response_matches_request: bool,
+    pub link_targets_created_asset: bool,
+    pub visibility_matches_write: bool,
+    pub rust_generated_image_write_evidence_ready: bool,
+    pub rust_message_media_link_evidence_ready: bool,
+    pub rust_discover_or_serve_evidence_ready: bool,
+    pub same_artifact_checked: bool,
+    pub owner_boundary: String,
+    pub stop_line: String,
+}
+
+pub const GENERATED_IMAGE_UPLOAD_LINK_VISIBILITY_EVIDENCE_STOP_LINE: &str = "Generated-image upload link visibility evidence is Rust candidate-write evidence only: it binds one generated-image upload composite response and MessageMedia link response to the same Rust-visible storage file and just-created MediaAsset, but it does not transfer generated-image runtime ownership, public media route ownership, prove old-owner stop-writing, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GeneratedImageRollbackVisibilityPrepareRequest {
     pub upload: MediaUploadCreateRequest,
     pub created_asset_id: Uuid,
@@ -1072,6 +1100,63 @@ pub fn materialize_media_upload_write_visibility_evidence(
     })
 }
 
+pub fn materialize_generated_image_upload_link_visibility_evidence(
+    request: &GeneratedImageUploadLinkVisibilityEvidenceRequest,
+) -> Result<GeneratedImageUploadLinkVisibilityEvidenceContract, MediaUploadError> {
+    validate_generated_image_upload_message_media_link_request(&request.upload_link)?;
+
+    let upload_visibility = materialize_media_upload_write_visibility_evidence(
+        &MediaUploadWriteVisibilityEvidenceRequest {
+            upload: request.upload_link.upload.clone(),
+            upload_response: request.upload_link_response.upload.clone(),
+            visibility: request.visibility.clone(),
+        },
+    )?;
+
+    let uploaded_asset = &request.upload_link_response.upload.asset;
+    if uploaded_asset.id.is_nil() {
+        return Err(MediaUploadError::InvalidInput(
+            "generated-image upload link evidence requires created asset id".to_string(),
+        ));
+    }
+    let link = &request.upload_link_response.link;
+    if link.id.is_nil() {
+        return Err(MediaUploadError::InvalidInput(
+            "generated-image upload link evidence requires created message media id".to_string(),
+        ));
+    }
+    if link.message_id != request.upload_link.message_id
+        || link.media_asset_id != uploaded_asset.id
+        || link.display_order != request.upload_link.display_order
+    {
+        return Err(MediaUploadError::InvalidInput(
+            "generated-image link visibility evidence must target the just-created upload asset"
+                .to_string(),
+        ));
+    }
+
+    Ok(GeneratedImageUploadLinkVisibilityEvidenceContract {
+        storage_path: upload_visibility.storage_path,
+        media_asset_id: uploaded_asset.id,
+        message_media_id: link.id,
+        message_id: link.message_id,
+        bytes_written: upload_visibility.bytes_written,
+        visible_byte_size: upload_visibility.visible_byte_size,
+        upload_response_matches_request: true,
+        link_targets_created_asset: true,
+        visibility_matches_write: upload_visibility.visibility_matches_write,
+        rust_generated_image_write_evidence_ready: true,
+        rust_message_media_link_evidence_ready: true,
+        rust_discover_or_serve_evidence_ready: upload_visibility
+            .rust_discover_or_serve_evidence_ready,
+        same_artifact_checked: upload_visibility.same_artifact_checked,
+        owner_boundary:
+            "rust candidate-write generated-image upload/link evidence below Python-owned runtime"
+                .to_string(),
+        stop_line: GENERATED_IMAGE_UPLOAD_LINK_VISIBILITY_EVIDENCE_STOP_LINE.to_string(),
+    })
+}
+
 pub fn validate_media_upload_create_request(
     request: &MediaUploadCreateRequest,
 ) -> Result<MediaAssetCreateRequest, MediaUploadError> {
@@ -1314,10 +1399,12 @@ mod tests {
 
     use super::{
         GeneratedImageRollbackVisibilityPrepareRequest,
+        GeneratedImageUploadLinkVisibilityEvidenceRequest,
         GeneratedImageUploadMessageMediaLinkRequest, MediaUploadCreateRequest,
         MediaUploadDeleteRequest, MediaUploadWriteVisibilityEvidenceRequest,
         compute_media_upload_sha256_hex, delete_media_upload,
         materialize_generated_image_rollback_visibility_prepare,
+        materialize_generated_image_upload_link_visibility_evidence,
         materialize_media_upload_delete_after_asset_response,
         materialize_media_upload_public_route_candidate_validation,
         materialize_media_upload_public_route_prepare,
@@ -1329,6 +1416,7 @@ mod tests {
     };
     use crate::media_asset::{MediaAssetCreateResponseContract, MediaAssetDeleteResponseContract};
     use crate::media_storage_path::MediaFileVisibilityResponseContract;
+    use crate::message_media::MessageMediaLinkResponseContract;
     use chrono::{TimeZone, Utc};
     use uuid::Uuid;
 
@@ -1540,6 +1628,31 @@ mod tests {
         }
     }
 
+    fn valid_generated_image_upload_link_response(
+        request: &GeneratedImageUploadMessageMediaLinkRequest,
+        bytes_written: usize,
+    ) -> super::GeneratedImageUploadMessageMediaLinkResponseContract {
+        let upload = valid_upload_response(&request.upload, bytes_written);
+        let media_asset_id = upload.asset.id;
+        super::GeneratedImageUploadMessageMediaLinkResponseContract {
+            upload,
+            link: MessageMediaLinkResponseContract {
+                id: Uuid::parse_str("00000000-0000-0000-0000-000000000888").unwrap(),
+                message_id: request.message_id,
+                media_asset_id,
+                display_order: request.display_order,
+                created_at: Utc
+                    .with_ymd_and_hms(2026, 1, 1, 0, 0, 1)
+                    .single()
+                    .expect("valid test timestamp"),
+            },
+            rollback_on_link_failure: true,
+            owner_boundary: "rust candidate-write below Python-owned generated-image runtime"
+                .to_string(),
+            stop_line: super::GENERATED_IMAGE_UPLOAD_MESSAGE_MEDIA_LINK_STOP_LINE.to_string(),
+        }
+    }
+
     #[test]
     fn validates_generated_image_upload_message_media_link_request() {
         validate_generated_image_upload_message_media_link_request(
@@ -1654,6 +1767,76 @@ mod tests {
         assert!(response.owner_boundary.contains("candidate-write"));
         assert!(response.stop_line.contains("prove old-owner stop-writing"));
         assert!(response.stop_line.contains("storage/artifact ownership"));
+    }
+
+    #[test]
+    fn materializes_generated_image_upload_link_visibility_evidence_for_same_written_file_and_link()
+    {
+        let request = valid_generated_image_link_request();
+        let bytes_written = request.upload.content_bytes.len();
+        let response = materialize_generated_image_upload_link_visibility_evidence(
+            &GeneratedImageUploadLinkVisibilityEvidenceRequest {
+                upload_link: request.clone(),
+                upload_link_response: valid_generated_image_upload_link_response(
+                    &request,
+                    bytes_written,
+                ),
+                visibility: valid_visibility_response(&request.upload, bytes_written as u64),
+            },
+        )
+        .expect("same generated-image file and link should produce visibility evidence");
+
+        assert_eq!(response.storage_path, request.upload.storage_path);
+        assert_eq!(
+            response.media_asset_id.to_string(),
+            "00000000-0000-0000-0000-000000000777"
+        );
+        assert_eq!(
+            response.message_media_id.to_string(),
+            "00000000-0000-0000-0000-000000000888"
+        );
+        assert_eq!(response.message_id, request.message_id);
+        assert_eq!(response.bytes_written, bytes_written);
+        assert_eq!(response.visible_byte_size, bytes_written as u64);
+        assert!(response.upload_response_matches_request);
+        assert!(response.link_targets_created_asset);
+        assert!(response.visibility_matches_write);
+        assert!(response.rust_generated_image_write_evidence_ready);
+        assert!(response.rust_message_media_link_evidence_ready);
+        assert!(response.rust_discover_or_serve_evidence_ready);
+        assert!(response.same_artifact_checked);
+        assert!(response.owner_boundary.contains("candidate-write"));
+        assert!(
+            response
+                .stop_line
+                .contains("generated-image runtime ownership")
+        );
+        assert!(response.stop_line.contains("old-owner stop-writing"));
+        assert!(response.stop_line.contains("storage/artifact ownership"));
+    }
+
+    #[test]
+    fn rejects_generated_image_upload_link_visibility_evidence_for_wrong_link_asset() {
+        let request = valid_generated_image_link_request();
+        let bytes_written = request.upload.content_bytes.len();
+        let mut upload_link_response =
+            valid_generated_image_upload_link_response(&request, bytes_written);
+        upload_link_response.link.media_asset_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000999").unwrap();
+
+        let error = materialize_generated_image_upload_link_visibility_evidence(
+            &GeneratedImageUploadLinkVisibilityEvidenceRequest {
+                upload_link: request.clone(),
+                upload_link_response,
+                visibility: valid_visibility_response(&request.upload, bytes_written as u64),
+            },
+        )
+        .expect_err("link to a different asset should fail generated-image evidence");
+
+        assert_eq!(
+            error.message(),
+            "generated-image link visibility evidence must target the just-created upload asset"
+        );
     }
 
     #[test]

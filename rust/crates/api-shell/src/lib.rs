@@ -471,10 +471,12 @@ pub use media_storage_path::{
 };
 pub use media_upload::{
     GENERATED_IMAGE_ROLLBACK_VISIBILITY_PREPARE_STOP_LINE,
+    GENERATED_IMAGE_UPLOAD_LINK_VISIBILITY_EVIDENCE_STOP_LINE,
     GENERATED_IMAGE_UPLOAD_MESSAGE_MEDIA_LINK_STOP_LINE,
     GeneratedImageRollbackVisibilityPrepareRequest,
     GeneratedImageRollbackVisibilityPrepareResponseContract,
-    GeneratedImageUploadMessageMediaLinkRequest,
+    GeneratedImageUploadLinkVisibilityEvidenceContract,
+    GeneratedImageUploadLinkVisibilityEvidenceRequest, GeneratedImageUploadMessageMediaLinkRequest,
     GeneratedImageUploadMessageMediaLinkResponseContract,
     MEDIA_UPLOAD_WRITE_VISIBILITY_EVIDENCE_STOP_LINE, MediaUploadCreateRequest,
     MediaUploadCreateResponseContract, MediaUploadDeleteRequest, MediaUploadDeleteResponseContract,
@@ -483,6 +485,7 @@ pub use media_upload::{
     MediaUploadWriteVisibilityEvidenceContract, MediaUploadWriteVisibilityEvidenceRequest,
     create_generated_image_upload_and_link_message_media, create_media_upload, delete_media_upload,
     materialize_generated_image_rollback_visibility_prepare,
+    materialize_generated_image_upload_link_visibility_evidence,
     materialize_media_upload_public_route_candidate_validation,
     materialize_media_upload_public_route_prepare,
     materialize_media_upload_write_visibility_evidence,
