@@ -30,6 +30,10 @@ def _summary(module, **overrides):
             REPO_ROOT / "rust/crates/api-shell/src/runtime_job_queue_contracts.rs"
         ).read_text(),
         "config_rs": (REPO_ROOT / "rust/crates/api-shell/src/config.rs").read_text(),
+        "runtime_job_queue_contracts_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/runtime_job_queue_contracts_probe.rs"
+        ).read_text(),
         "runtime_job_queue_fixture": (
             REPO_ROOT
             / "backend/tests/fixtures/rust_parity/runtime_job_queue_contracts.json"
@@ -116,6 +120,7 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
 
     assert summary["stop_line"] == {
         "runtime_job_queue_contract_catalog_ready": True,
+        "runtime_job_queue_contracts_probe_ready": True,
         "reliable_queue_scaffold_source_ready": True,
         "reliable_queue_redis_adapter_source_ready": True,
         "scheduler_lock_scaffold_source_ready": True,
@@ -147,6 +152,41 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
         "runtime_job_queue_dependency_chain_ready": False,
         "runtime_job_queue_nonclaims_preserved": False,
     }
+
+
+def test_runtime_job_queue_contract_probe_is_checked_as_executable_evidence():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["files"]["runtime_job_queue_contracts_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/runtime_job_queue_contracts_probe.rs"
+    )
+    assert summary["stop_line"]["runtime_job_queue_contracts_probe_ready"] is True
+    assert summary["details"]["runtime_job_queue_contracts_probe"] == {
+        "probe_materializes_runtime_job_queue_contracts_json": True,
+        "probe_supports_compact_machine_readable_output": True,
+        "probe_round_trip_tests_bind_to_library_contracts": True,
+        "probe_stays_below_runtime_handoff": True,
+    }
+
+
+def test_runtime_job_queue_contract_probe_missing_round_trip_gate_fails_audit():
+    module = _load_module()
+    probe = (
+        REPO_ROOT / "rust/crates/api-shell/src/bin/runtime_job_queue_contracts_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        runtime_job_queue_contracts_probe_rs=probe.replace(
+            "compact_probe_output_remains_parseable",
+            "compact_probe_output_removed",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["runtime_job_queue_contracts_probe_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
 
 
 def _runtime_job_queue_handoff_summary(
@@ -280,6 +320,38 @@ def test_runtime_job_queue_handoff_summary_rejects_downstream_overclaim():
         "runtime_job_queue_handoff_current_ready"
     ] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is True
+
+
+def test_readme_missing_runtime_job_queue_probe_reference_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`runtime_job_queue_contracts_probe.rs`,",
+            "`runtime_job_queue_contracts_probe_removed.rs`,",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_verification_evidence_missing_runtime_job_queue_probe_reference_fails_audit():
+    module = _load_module()
+    evidence = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    summary = _summary(
+        module,
+        verification_evidence=evidence.replace(
+            "runtime_job_queue_contracts_probe.rs",
+            "runtime_job_queue_contracts_probe_removed.rs",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
 
 
 def test_fixture_missing_in_flight_policy_fails_audit():

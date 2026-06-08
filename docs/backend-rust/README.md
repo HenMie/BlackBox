@@ -1909,6 +1909,7 @@ work:
    **not** runtime/scheduler handoff, **not** Phase 5 decommission, and
    **not** Python retirement.
 39b. `runtime_job_queue_contracts.rs`,
+   `runtime_job_queue_contracts_probe.rs`,
    `runtime_job_queue_contracts.json`, `reliable_queue.rs`,
    `scheduler_lock.rs`, `scheduler_lock_redis.rs`, `error_log_cleanup_plan.rs`, `error_log_cleanup_handoff_evidence.rs`,
    `worker_owner_flip_guard.rs`, `worker_handoff_evidence.rs`,
@@ -1916,7 +1917,9 @@ work:
    `scheduler_handoff_evidence.rs`, `moments_diary_worker_contracts.rs`,
    and `audit_backend_rust_runtime_job_queue_contract_truth.py` now make the Phase
    2 runtime queue/task-name/idempotency/retry/visibility/dead-letter/rollback
-   stop-lines executable. This freezes current truth that the Rust runtime
+   stop-lines executable. The probe binary round-trips the typed Rust
+   `RuntimeJobQueueContracts` payload and supports compact machine-readable JSON
+   for audit artifacts, while staying below runtime/scheduler handoff. This freezes current truth that the Rust runtime
    lanes use Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines,
    in-flight rollback policy and dual-completion stop-lines,
    reliable queue scaffold is Phase 2 prep only, scheduler lock Redis adapter is Phase 2 prep only,

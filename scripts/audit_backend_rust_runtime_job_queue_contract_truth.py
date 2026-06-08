@@ -11,6 +11,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 RUNTIME_JOB_QUEUE_CONTRACTS_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/runtime_job_queue_contracts.rs"
 )
+RUNTIME_JOB_QUEUE_CONTRACTS_PROBE_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/bin/runtime_job_queue_contracts_probe.rs"
+)
 CONFIG_RS = REPO_ROOT / "rust/crates/api-shell/src/config.rs"
 RELIABLE_QUEUE_RS = REPO_ROOT / "rust/crates/api-shell/src/reliable_queue.rs"
 RELIABLE_QUEUE_REDIS_RS = (
@@ -400,6 +403,46 @@ def audit_runtime_job_queue_contract_catalog(
             "Python admin cleanup route and Python TaskIQ worker",
             "Python stop-consuming",
             "Python retirement remain unproven",
+        ),
+    }
+
+
+def audit_runtime_job_queue_contracts_probe_source(source: str) -> dict[str, bool]:
+    normalized = _normalize(source)
+    return {
+        "probe_materializes_runtime_job_queue_contracts_json": _has_all(
+            normalized,
+            "runtime_job_queue_contracts_probe [--compact]",
+            "fn materialize_runtime_job_queue_contracts_json(pretty: bool)",
+            "let contracts = runtime_job_queue_contracts();",
+            "serde_json::to_string_pretty(&contracts)",
+            "serde_json::to_string(&contracts)",
+            "println!(\"{}\", materialize_runtime_job_queue_contracts_json(pretty)?)",
+        ),
+        "probe_supports_compact_machine_readable_output": _has_all(
+            normalized,
+            '"--compact" => pretty = false',
+            '"-h" | "--help"',
+            "unexpected argument: {arg}",
+        ),
+        "probe_round_trip_tests_bind_to_library_contracts": _has_all(
+            normalized,
+            "probe_json_round_trips_to_runtime_job_queue_contracts",
+            "compact_probe_output_remains_parseable",
+            "use blackbox_api_shell::{RuntimeJobQueueContracts, runtime_job_queue_contracts};",
+            "let contracts: RuntimeJobQueueContracts =",
+            "serde_json::from_str(&json).expect(\"probe output should parse\")",
+            "serde_json::from_str(&json).expect(\"compact output should parse\")",
+            "assert_eq!(contracts, runtime_job_queue_contracts())",
+            "assert!(json.contains(\"reliable_queue_scaffold\"))",
+            "assert!(json.contains(\"scheduler_lock_scaffold\"))",
+        ),
+        "probe_stays_below_runtime_handoff": (
+            "redis::" not in source
+            and "sqlx" not in source
+            and "TaskIQ" not in source
+            and "AsyncJob" not in source
+            and "worker" not in source.lower()
         ),
     }
 
@@ -1787,6 +1830,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         "indexes_runtime_job_queue_contract_truth": _has_all(
             execution_addendum,
             "`runtime_job_queue_contracts.rs`",
+            "`runtime_job_queue_contracts_probe.rs`",
             "`runtime_job_queue_contracts.json`",
             "`reliable_queue.rs`",
             "`scheduler_lock.rs`",
@@ -1799,6 +1843,9 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`moments_diary_worker_contracts.rs`",
             "`audit_backend_rust_runtime_job_queue_contract_truth.py`",
             "Redis queue/task-name/idempotency/retry/visibility/dead-letter/rollback stop-lines",
+            "probe binary round-trips the typed Rust",
+            "supports compact machine-readable JSON",
+            "staying below runtime/scheduler handoff",
             "reliable queue scaffold is Phase 2 prep only",
             "scheduler lock Redis adapter is Phase 2 prep only",
             "owner-checked scheduler lock release plan",
@@ -1915,6 +1962,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             normalized,
             "python3 scripts/audit_backend_rust_runtime_job_queue_contract_truth.py --artifacts-dir .omx/artifacts/runtime-job-queue-contract-truth-audit",
             "runtime_job_queue_contracts.rs",
+            "runtime_job_queue_contracts_probe.rs",
             "runtime_job_queue_contracts.json",
             "reliable_queue.rs",
             "scheduler_lock.rs",
@@ -1935,6 +1983,10 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "backend/app/routers/moments.py",
             "backend/app/services/backup_restore.py",
             "queue/task-name/idempotency/retry/visibility/dead-letter/rollback",
+            "runtime_job_queue_contracts_probe.rs",
+            "round-trips the typed Rust",
+            "compact machine-readable JSON",
+            "remaining below runtime/scheduler handoff",
             "in-flight rollback policy",
             "dual-completion",
             "GET /runtime/metrics",
@@ -2006,6 +2058,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         ),
         "keeps_runtime_job_queue_verification_nonclaims_explicit": _has_all(
             section,
+            "records `runtime_job_queue_contracts_probe.rs` typed/compact JSON serialization",
+            "does **not** prove runtime/scheduler handoff, production queue wiring, live old-consumer shutdown, or Python retirement",
             "does **not** prove full runtime/scheduler handoff",
             "does **not** prove Rust restore executor ownership",
             "does **not** prove diary/moments scheduler owner transfer",
@@ -2122,6 +2176,7 @@ def build_summary(
     *,
     runtime_job_queue_contracts_rs: str,
     config_rs: str,
+    runtime_job_queue_contracts_probe_rs: str,
     reliable_queue_rs: str,
     reliable_queue_redis_rs: str,
     scheduler_lock_rs: str,
@@ -2161,6 +2216,11 @@ def build_summary(
     runtime_contract_audit = audit_runtime_job_queue_contract_catalog(
         runtime_job_queue_contracts_rs,
         runtime_job_queue_fixture,
+    )
+    runtime_job_queue_contracts_probe_audit = (
+        audit_runtime_job_queue_contracts_probe_source(
+            runtime_job_queue_contracts_probe_rs
+        )
     )
     reliable_queue_audit = audit_reliable_queue_scaffold_source(reliable_queue_rs)
     reliable_queue_redis_audit = audit_reliable_queue_redis_adapter_source(
@@ -2228,6 +2288,9 @@ def build_summary(
 
     stop_line = {
         "runtime_job_queue_contract_catalog_ready": _ready(runtime_contract_audit),
+        "runtime_job_queue_contracts_probe_ready": _ready(
+            runtime_job_queue_contracts_probe_audit
+        ),
         "reliable_queue_scaffold_source_ready": _ready(reliable_queue_audit),
         "reliable_queue_redis_adapter_source_ready": _ready(
             reliable_queue_redis_audit
@@ -2261,6 +2324,9 @@ def build_summary(
         "files": {
             "runtime_job_queue_contracts_rs": display_path(
                 RUNTIME_JOB_QUEUE_CONTRACTS_RS
+            ),
+            "runtime_job_queue_contracts_probe_rs": display_path(
+                RUNTIME_JOB_QUEUE_CONTRACTS_PROBE_RS
             ),
             "reliable_queue_rs": display_path(RELIABLE_QUEUE_RS),
             "reliable_queue_redis_rs": display_path(RELIABLE_QUEUE_REDIS_RS),
@@ -2304,6 +2370,7 @@ def build_summary(
     },
         "details": {
             "runtime_job_queue_contract_catalog": runtime_contract_audit,
+            "runtime_job_queue_contracts_probe": runtime_job_queue_contracts_probe_audit,
             "reliable_queue_scaffold_source": reliable_queue_audit,
             "reliable_queue_redis_adapter_source": reliable_queue_redis_audit,
             "scheduler_lock_scaffold_source": scheduler_lock_audit,
@@ -2358,6 +2425,9 @@ def main() -> int:
     summary = build_summary(
         runtime_job_queue_contracts_rs=_read(RUNTIME_JOB_QUEUE_CONTRACTS_RS),
         config_rs=_read(CONFIG_RS),
+        runtime_job_queue_contracts_probe_rs=_read(
+            RUNTIME_JOB_QUEUE_CONTRACTS_PROBE_RS
+        ),
         reliable_queue_rs=_read(RELIABLE_QUEUE_RS),
         reliable_queue_redis_rs=_read(RELIABLE_QUEUE_REDIS_RS),
         scheduler_lock_rs=_read(SCHEDULER_LOCK_RS),
