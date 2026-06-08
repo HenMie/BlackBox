@@ -60,6 +60,13 @@ fn materialize_probe_summary(options: ProbeOptions) -> CleanupMissingPrimitivesR
                         .to_string(),
                 )
                 .unwrap_or_default(),
+            cleanup_quarantine_rollback_drill_evidence_ref: options
+                .bind_refs
+                .then_some(
+                    ".omx/artifacts/cleanup-quarantine-all-classes-20260608T182851Z/cleanup-quarantine-rollback-drill-summary.json"
+                        .to_string(),
+                )
+                .unwrap_or_default(),
         },
     )
 }
@@ -98,13 +105,28 @@ mod tests {
         assert!(!summary.checks.audit_refs_bound);
         assert!(
             !summary
+                .checks
+                .cleanup_quarantine_rollback_drill_evidence_bound
+        );
+        assert!(
+            !summary
                 .stop_line
                 .cleanup_handoff_missing_primitives_packet_ready
         );
         assert!(summary.stop_line.missing_primitives_current_ready);
+        assert!(
+            !summary
+                .stop_line
+                .cleanup_quarantine_rollback_drill_evidence_ready
+        );
         assert!(!summary.stop_line.cleanup_authority_handoff_ready);
         assert!(!summary.stop_line.old_python_cleanup_disabled_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rollback_discoverability_after_real_handoff_ready
+        );
         assert!(!summary.stop_line.python_retirement_ready);
     }
 
@@ -121,12 +143,22 @@ mod tests {
                 .cleanup_handoff_missing_primitives_packet_ready
         );
         assert!(summary.stop_line.missing_primitives_current_ready);
+        assert!(
+            summary
+                .stop_line
+                .cleanup_quarantine_rollback_drill_evidence_ready
+        );
         assert!(!summary.stop_line.cleanup_handoff_evidence_summary_ready);
         assert!(!summary.stop_line.cleanup_authority_handoff_ready);
         assert!(!summary.stop_line.old_python_cleanup_disabled_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.route_owner_manifest_storage_flip_ready);
         assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rollback_discoverability_after_real_handoff_ready
+        );
         assert!(!summary.stop_line.broad_public_api_cutover_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }
@@ -145,8 +177,16 @@ mod tests {
             "cleanup_missing_primitives_readiness"
         );
         assert_eq!(value["missing_primitives"].as_array().unwrap().len(), 5);
+        assert_eq!(
+            value["stop_line"]["cleanup_quarantine_rollback_drill_evidence_ready"],
+            false
+        );
         assert_eq!(value["stop_line"]["cleanup_authority_handoff_ready"], false);
         assert_eq!(value["stop_line"]["storage_artifact_handoff_ready"], false);
+        assert_eq!(
+            value["stop_line"]["rollback_discoverability_after_real_handoff_ready"],
+            false
+        );
         assert_eq!(value["stop_line"]["python_retirement_ready"], false);
     }
 }

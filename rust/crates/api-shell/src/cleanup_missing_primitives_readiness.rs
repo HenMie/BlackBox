@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const CLEANUP_MISSING_PRIMITIVES_READINESS_STOP_LINE: &str = "Cleanup missing-primitives readiness is Rust materialized blocker-shape evidence only: it binds the current cleanup-handoff audit packet and five required missing cleanup primitives, but it does not execute cleanup, disable Python cleanup, transfer cleanup authority, transfer storage/artifact ownership, flip route-owner manifest storage fields, approve external storage sign-off, broaden /api, or retire Python.";
+pub const CLEANUP_MISSING_PRIMITIVES_READINESS_STOP_LINE: &str = "Cleanup missing-primitives readiness is Rust materialized blocker-shape evidence only: it binds the current cleanup-handoff audit packet, pre-handoff cleanup quarantine rollback-drill evidence, and five required missing cleanup primitives, but it does not execute cleanup, disable Python cleanup, does not prove rollback discoverability after real handoff, transfer cleanup authority, transfer storage/artifact ownership, flip route-owner manifest storage fields, approve external storage sign-off, broaden /api, or retire Python.";
 
 const REQUIRED_MISSING_PRIMITIVE_IDS: [&str; 5] = [
     "new_owner_writes_every_artifact_class",
@@ -23,9 +23,10 @@ const REQUIRED_AUDIT_PACKET_FIELDS: [&str; 10] = [
     "cleanup_handoff_evidence_gate_ready",
 ];
 
-const CLEANUP_MISSING_PRIMITIVES_NON_CLAIMS: [&str; 7] = [
+const CLEANUP_MISSING_PRIMITIVES_NON_CLAIMS: [&str; 8] = [
     "It does not prove cleanup authority handoff.",
     "It does not prove Python cleanup disablement.",
+    "It does not prove rollback discoverability after real cleanup handoff.",
     "It does not prove storage/artifact ownership handoff.",
     "It does not prove route-owner manifest storage flip.",
     "It does not prove external storage sign-off.",
@@ -65,6 +66,8 @@ pub struct CleanupMissingPrimitivesReadinessMaterializeRequest {
     pub cleanup_handoff_current_summary_ref: String,
     #[serde(default)]
     pub storage_artifact_blocker_audit_ref: String,
+    #[serde(default)]
+    pub cleanup_quarantine_rollback_drill_evidence_ref: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +77,7 @@ pub struct CleanupMissingPrimitivesChecks {
     pub required_missing_primitives_marked_missing: bool,
     pub missing_primitives_truth_bound: bool,
     pub audit_refs_bound: bool,
+    pub cleanup_quarantine_rollback_drill_evidence_bound: bool,
     pub nonclaims_preserved: bool,
 }
 
@@ -82,6 +86,7 @@ pub struct CleanupMissingPrimitivesStopLine {
     pub cleanup_missing_primitives_readiness_truth_ready: bool,
     pub cleanup_handoff_missing_primitives_packet_ready: bool,
     pub missing_primitives_current_ready: bool,
+    pub cleanup_quarantine_rollback_drill_evidence_ready: bool,
     pub cleanup_handoff_evidence_summary_ready: bool,
     pub cleanup_authority_handoff_ready: bool,
     pub old_python_cleanup_disabled_ready: bool,
@@ -100,6 +105,7 @@ pub struct CleanupMissingPrimitivesReadinessSummary {
     pub required_audit_packet_fields: Vec<String>,
     pub required_missing_primitives: Vec<String>,
     pub missing_primitives: Vec<CleanupMissingPrimitiveRow>,
+    pub cleanup_quarantine_rollback_drill_evidence_ref: String,
     pub checks: CleanupMissingPrimitivesChecks,
     pub non_claims: Vec<String>,
     pub stop_line: CleanupMissingPrimitivesStopLine,
@@ -247,7 +253,7 @@ pub fn current_cleanup_missing_primitive_rows() -> Vec<CleanupMissingPrimitiveRo
             status: "missing".to_string(),
             required_by: "docs/backend-rust/storage-migration-adr-template.md#cleanup-handoff-rule"
                 .to_string(),
-            current_repo_truth: "The mixed old/new artifact drill is compatibility-only support; it does not prove a real cleanup handoff rollback without duplicate deletion."
+            current_repo_truth: "All-class Rust cleanup quarantine rollback-drill evidence exists as pre-handoff filesystem safety evidence, and the mixed old/new artifact drill is compatibility-only support; it does not prove a real cleanup handoff rollback without duplicate deletion."
                 .to_string(),
         },
         CleanupMissingPrimitiveRow {
@@ -277,17 +283,21 @@ pub fn materialize_cleanup_missing_primitives_readiness_summary(
         && has_evidence(&request.cleanup_handoff_current_summary_ref)
         && has_evidence(&request.storage_artifact_blocker_audit_ref)
         && nonclaims_preserved;
+    let cleanup_quarantine_rollback_drill_evidence_bound =
+        has_evidence(&request.cleanup_quarantine_rollback_drill_evidence_ref)
+            && nonclaims_preserved;
     let cleanup_handoff_missing_primitives_packet_ready = audit_packet_field_shape_ready
         && required_missing_primitives_present
         && required_missing_primitives_marked_missing
         && missing_primitives_truth_bound
         && audit_refs_bound
+        && cleanup_quarantine_rollback_drill_evidence_bound
         && nonclaims_preserved;
 
     let conclusion = if cleanup_handoff_missing_primitives_packet_ready {
-        "Cleanup missing-primitives packet is shape-valid and bound to audit, cleanup-handoff-current, and storage-artifact-blocker refs, but this remains blocker evidence only: cleanup authority handoff, Python cleanup disablement, storage/artifact handoff, route-owner manifest storage flip, external storage sign-off, broad /api cutover, and Python retirement are still false."
+        "Cleanup missing-primitives packet is shape-valid and bound to audit, cleanup-handoff-current, storage-artifact-blocker, and pre-handoff cleanup quarantine rollback-drill refs, but this remains blocker evidence only: rollback discoverability after a real cleanup handoff, cleanup authority handoff, Python cleanup disablement, storage/artifact handoff, route-owner manifest storage flip, external storage sign-off, broad /api cutover, and Python retirement are still false."
     } else {
-        "Cleanup missing-primitives readiness is blocked by audit packet shape, required missing rows, blocker truth, refs, or non-claim preservation; no cleanup authority transfer is claimed."
+        "Cleanup missing-primitives readiness is blocked by audit packet shape, required missing rows, blocker truth, refs, pre-handoff rollback-drill evidence binding, or non-claim preservation; no cleanup authority transfer is claimed."
     };
 
     CleanupMissingPrimitivesReadinessSummary {
@@ -296,12 +306,15 @@ pub fn materialize_cleanup_missing_primitives_readiness_summary(
         required_audit_packet_fields: cleanup_missing_primitives_required_audit_fields(),
         required_missing_primitives: cleanup_missing_primitives_required_ids(),
         missing_primitives: request.missing_primitives,
+        cleanup_quarantine_rollback_drill_evidence_ref: request
+            .cleanup_quarantine_rollback_drill_evidence_ref,
         checks: CleanupMissingPrimitivesChecks {
             audit_packet_field_shape_ready,
             required_missing_primitives_present,
             required_missing_primitives_marked_missing,
             missing_primitives_truth_bound,
             audit_refs_bound,
+            cleanup_quarantine_rollback_drill_evidence_bound,
             nonclaims_preserved,
         },
         non_claims,
@@ -309,6 +322,8 @@ pub fn materialize_cleanup_missing_primitives_readiness_summary(
             cleanup_missing_primitives_readiness_truth_ready: true,
             cleanup_handoff_missing_primitives_packet_ready,
             missing_primitives_current_ready: missing_primitives_truth_bound,
+            cleanup_quarantine_rollback_drill_evidence_ready:
+                cleanup_quarantine_rollback_drill_evidence_bound,
             cleanup_handoff_evidence_summary_ready: false,
             cleanup_authority_handoff_ready: false,
             old_python_cleanup_disabled_ready: false,
@@ -346,6 +361,9 @@ mod tests {
             storage_artifact_blocker_audit_ref:
                 ".omx/artifacts/storage-artifact-after-blocker-rust-readiness-audit-20260608/summary.json"
                     .to_string(),
+            cleanup_quarantine_rollback_drill_evidence_ref:
+                ".omx/artifacts/cleanup-quarantine-all-classes-20260608T182851Z/cleanup-quarantine-rollback-drill-summary.json"
+                    .to_string(),
         }
     }
 
@@ -361,6 +379,11 @@ mod tests {
         assert!(summary.checks.audit_refs_bound);
         assert!(
             summary
+                .checks
+                .cleanup_quarantine_rollback_drill_evidence_bound
+        );
+        assert!(
+            summary
                 .stop_line
                 .cleanup_missing_primitives_readiness_truth_ready
         );
@@ -370,6 +393,11 @@ mod tests {
                 .cleanup_handoff_missing_primitives_packet_ready
         );
         assert!(summary.stop_line.missing_primitives_current_ready);
+        assert!(
+            summary
+                .stop_line
+                .cleanup_quarantine_rollback_drill_evidence_ready
+        );
         assert!(!summary.stop_line.cleanup_handoff_evidence_summary_ready);
         assert!(!summary.stop_line.cleanup_authority_handoff_ready);
         assert!(!summary.stop_line.old_python_cleanup_disabled_ready);
@@ -386,6 +414,11 @@ mod tests {
         assert_eq!(
             summary.materializer_stop_line,
             CLEANUP_MISSING_PRIMITIVES_READINESS_STOP_LINE
+        );
+        assert!(
+            summary
+                .materializer_stop_line
+                .contains("does not prove rollback discoverability after real handoff")
         );
     }
 
@@ -436,6 +469,39 @@ mod tests {
         );
         assert!(!summary.stop_line.cleanup_authority_handoff_ready);
         assert!(!summary.stop_line.old_python_cleanup_disabled_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rollback_drill_ref_is_prefatory_and_does_not_flip_real_handoff_gate() {
+        let mut request = current_request();
+        request
+            .cleanup_quarantine_rollback_drill_evidence_ref
+            .clear();
+        let summary = materialize_cleanup_missing_primitives_readiness_summary(request);
+
+        assert!(
+            !summary
+                .checks
+                .cleanup_quarantine_rollback_drill_evidence_bound
+        );
+        assert!(
+            !summary
+                .stop_line
+                .cleanup_handoff_missing_primitives_packet_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .cleanup_quarantine_rollback_drill_evidence_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .rollback_discoverability_after_real_handoff_ready
+        );
+        assert!(!summary.stop_line.cleanup_authority_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }
 }
