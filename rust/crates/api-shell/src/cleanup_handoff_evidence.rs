@@ -141,6 +141,10 @@ pub fn evaluate_cleanup_handoff_evidence(
     if input.domain != "cleanup_authority" {
         missing_evidence.push("domain must be cleanup_authority");
     }
+    if !artifact_write_observation_classes_required(&input.artifact_write_observations) {
+        missing_evidence
+            .push("artifact write evidence artifact classes must be required cleanup classes");
+    }
     if !artifact_write_observation_classes_unique(&input.artifact_write_observations) {
         missing_evidence.push("artifact write evidence artifact classes must be unique");
     }
@@ -149,6 +153,12 @@ pub fn evaluate_cleanup_handoff_evidence(
     }
     if !artifact_stop_writing_observations_complete(&input.artifact_write_observations) {
         missing_evidence.push("old owner stop-writing proof for every artifact class is missing");
+    }
+    if !old_cleanup_disablement_observation_classes_required(
+        &input.old_cleanup_path_disabled_observations,
+    ) {
+        missing_evidence
+            .push("old cleanup disablement artifact classes must be required cleanup classes");
     }
     if !old_cleanup_disablement_observation_classes_unique(
         &input.old_cleanup_path_disabled_observations,
@@ -385,6 +395,14 @@ fn artifact_class_evidence_status(
         .collect()
 }
 
+fn artifact_write_observation_classes_required(
+    observations: &[CleanupArtifactWriteObservation],
+) -> bool {
+    observations
+        .iter()
+        .all(|observation| is_required_artifact_class(&observation.artifact_class))
+}
+
 fn artifact_write_observation_classes_unique(
     observations: &[CleanupArtifactWriteObservation],
 ) -> bool {
@@ -428,6 +446,14 @@ fn artifact_stop_writing_observations_complete(
     REQUIRED_ARTIFACT_CLASSES
         .iter()
         .all(|artifact_class| complete_classes.contains(artifact_class))
+}
+
+fn old_cleanup_disablement_observation_classes_required(
+    observations: &[CleanupOldCleanupDisablementObservation],
+) -> bool {
+    observations
+        .iter()
+        .all(|observation| is_required_artifact_class(&observation.artifact_class))
 }
 
 fn old_cleanup_disablement_observation_classes_unique(
@@ -1160,6 +1186,21 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_handoff_evidence_rejects_unknown_artifact_write_classes() {
+        let mut input = ready_input();
+        input
+            .artifact_write_observations
+            .push(artifact_observation("unexpected_artifact_class"));
+
+        let decision = evaluate_cleanup_handoff_evidence(input);
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(decision.missing_evidence.contains(
+            &"artifact write evidence artifact classes must be required cleanup classes"
+        ));
+    }
+
+    #[test]
     fn cleanup_handoff_evidence_rejects_duplicate_artifact_write_classes() {
         let mut input = ready_input();
         input
@@ -1174,6 +1215,23 @@ mod tests {
                 .missing_evidence
                 .contains(&"artifact write evidence artifact classes must be unique")
         );
+    }
+
+    #[test]
+    fn cleanup_handoff_evidence_rejects_unknown_old_cleanup_disablement_classes() {
+        let mut input = ready_input();
+        input
+            .old_cleanup_path_disabled_observations
+            .push(old_cleanup_disablement_observation(
+                "unexpected_artifact_class",
+            ));
+
+        let decision = evaluate_cleanup_handoff_evidence(input);
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(decision.missing_evidence.contains(
+            &"old cleanup disablement artifact classes must be required cleanup classes"
+        ));
     }
 
     #[test]
