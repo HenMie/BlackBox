@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +17,8 @@ pub const CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE: &str = "Cleanup
 pub const CLEANUP_ARTIFACT_CLASS_PREREQUISITE_PACKET_STOP_LINE: &str = "Cleanup artifact-class prerequisite packet is same-class evidence only: it binds one required artifact class across Rust write/discover plus old-owner stop-writing, old-cleaner disablement, duplicate-deletion/orphan-safety, and rollback discoverability evidence while intentionally leaving all other artifact classes, external sign-off, global cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven; it does not disable cleanup, delete files, or flip storage ownership.";
 
 pub const CLEANUP_ARTIFACT_CLASS_PREREQUISITE_MATRIX_STOP_LINE: &str = "Cleanup artifact-class prerequisite matrix is all-class prerequisite evidence only: it aggregates same-class prerequisite packets for every required cleanup artifact class while intentionally leaving external sign-off, route-owner manifest storage flip, storage migration ADR approval, global cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven; it does not disable cleanup, delete files, or flip storage ownership.";
+
+pub const CLEANUP_HANDOFF_CURRENT_SUMMARY_STOP_LINE: &str = "Cleanup handoff current summary is Rust materialized blocker/evidence shape only: it can bind all-class cleanup prerequisite evidence to external sign-off, route-owner manifest storage flip, and storage migration ADR references, but it does not execute cleanup, disable Python cleanup, transfer live cleanup authority, complete storage/artifact handoff, broaden /api, or retire Python.";
 
 const REQUIRED_ARTIFACT_CLASSES: [&str; 4] = [
     "backup_artifact",
@@ -207,6 +209,60 @@ pub struct CleanupArtifactClassPrerequisiteMatrix {
     pub missing_handoff_gates: Vec<String>,
     pub owner_boundary: String,
     pub stop_line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupHandoffCurrentSummaryMaterializeRequest {
+    pub prerequisite_matrix: CleanupArtifactClassPrerequisiteMatrix,
+    #[serde(default)]
+    pub rollback_discoverability_after_real_handoff_ref: String,
+    #[serde(default)]
+    pub external_storage_signoff_verdict_ref: String,
+    #[serde(default)]
+    pub route_owner_manifest_storage_flip_ref: String,
+    #[serde(default)]
+    pub storage_migration_adr_approval_ref: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupHandoffCurrentSummaryArtifactStatus {
+    pub rust_write_ready: bool,
+    pub rust_discover_or_serve_ready: bool,
+    pub old_owner_stop_writing_ready: bool,
+    pub old_cleanup_path_disabled_ready: bool,
+    pub no_duplicate_deletion_or_orphan_ready: bool,
+    pub rollback_discoverability_after_real_handoff_ready: bool,
+    pub artifact_class_cleanup_handoff_ready: bool,
+    pub evidence_ref: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupHandoffCurrentSummaryStopLine {
+    pub all_artifact_classes_cleanup_handoff_ready: bool,
+    pub old_cleanup_path_disabled_ready: bool,
+    pub rollback_discoverability_after_real_handoff_ready: bool,
+    pub external_storage_signoff_verdict_ready: bool,
+    pub route_owner_manifest_storage_flip_ready: bool,
+    pub storage_migration_adr_approval_ready: bool,
+    pub cleanup_handoff_evidence_ready: bool,
+    pub live_cleanup_handoff_ready: bool,
+    pub storage_artifact_handoff_ready: bool,
+    pub broad_api_cutover_ready: bool,
+    pub python_retirement_ready: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupHandoffCurrentSummary {
+    pub artifact_class_evidence: BTreeMap<String, CleanupHandoffCurrentSummaryArtifactStatus>,
+    pub old_cleanup_path_disabled_observations: Vec<CleanupOldCleanupDisablementObservation>,
+    pub rollback_discoverability_after_real_handoff_ref: String,
+    pub external_storage_signoff_verdict_ref: String,
+    pub route_owner_manifest_storage_flip_ref: String,
+    pub storage_migration_adr_approval_ref: String,
+    pub non_claims: Vec<String>,
+    pub stop_line: CleanupHandoffCurrentSummaryStopLine,
+    pub owner_boundary: String,
+    pub materializer_stop_line: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -630,6 +686,96 @@ pub fn materialize_cleanup_artifact_class_prerequisite_matrix_from_requests(
     )
 }
 
+pub fn materialize_cleanup_handoff_current_summary(
+    request: CleanupHandoffCurrentSummaryMaterializeRequest,
+) -> Result<CleanupHandoffCurrentSummary, &'static str> {
+    validate_cleanup_artifact_class_prerequisite_matrix(&request.prerequisite_matrix)?;
+
+    let rollback_discoverability_after_real_handoff_ready =
+        has_evidence(&request.rollback_discoverability_after_real_handoff_ref);
+    let external_storage_signoff_verdict_ready =
+        has_evidence(&request.external_storage_signoff_verdict_ref);
+    let route_owner_manifest_storage_flip_ready =
+        has_evidence(&request.route_owner_manifest_storage_flip_ref);
+    let storage_migration_adr_approval_ready =
+        has_evidence(&request.storage_migration_adr_approval_ref);
+    let all_artifact_classes_cleanup_handoff_ready = request
+        .prerequisite_matrix
+        .artifact_class_evidence
+        .iter()
+        .all(|status| status.artifact_class_cleanup_handoff_ready);
+    let old_cleanup_path_disabled_ready = request
+        .prerequisite_matrix
+        .artifact_class_evidence
+        .iter()
+        .all(|status| {
+            status.old_cleanup_path_disabled_ready && status.no_duplicate_deletion_or_orphan_ready
+        });
+    let cleanup_handoff_evidence_ready = all_artifact_classes_cleanup_handoff_ready
+        && old_cleanup_path_disabled_ready
+        && rollback_discoverability_after_real_handoff_ready
+        && external_storage_signoff_verdict_ready
+        && route_owner_manifest_storage_flip_ready
+        && storage_migration_adr_approval_ready;
+
+    let artifact_class_evidence = request
+        .prerequisite_matrix
+        .prerequisite_packets
+        .iter()
+        .map(|packet| {
+            (
+                packet.artifact_class.clone(),
+                CleanupHandoffCurrentSummaryArtifactStatus {
+                    rust_write_ready: packet.rust_write_ready,
+                    rust_discover_or_serve_ready: packet.rust_discover_or_serve_ready,
+                    old_owner_stop_writing_ready: packet.old_owner_stop_writing_ready,
+                    old_cleanup_path_disabled_ready: packet.old_cleanup_path_disabled_ready,
+                    no_duplicate_deletion_or_orphan_ready: packet
+                        .no_duplicate_deletion_or_orphan_ready,
+                    rollback_discoverability_after_real_handoff_ready: packet
+                        .rollback_discoverability_after_real_handoff_ready,
+                    artifact_class_cleanup_handoff_ready: packet
+                        .artifact_class_cleanup_prerequisites_ready,
+                    evidence_ref: cleanup_handoff_current_summary_artifact_evidence_ref(packet),
+                },
+            )
+        })
+        .collect();
+
+    Ok(CleanupHandoffCurrentSummary {
+        artifact_class_evidence,
+        old_cleanup_path_disabled_observations: request
+            .prerequisite_matrix
+            .prerequisite_packets
+            .iter()
+            .map(|packet| packet.old_cleanup_disablement_observation.clone())
+            .collect(),
+        rollback_discoverability_after_real_handoff_ref: request
+            .rollback_discoverability_after_real_handoff_ref,
+        external_storage_signoff_verdict_ref: request.external_storage_signoff_verdict_ref,
+        route_owner_manifest_storage_flip_ref: request.route_owner_manifest_storage_flip_ref,
+        storage_migration_adr_approval_ref: request.storage_migration_adr_approval_ref,
+        non_claims: cleanup_handoff_current_summary_non_claims(),
+        stop_line: CleanupHandoffCurrentSummaryStopLine {
+            all_artifact_classes_cleanup_handoff_ready,
+            old_cleanup_path_disabled_ready,
+            rollback_discoverability_after_real_handoff_ready,
+            external_storage_signoff_verdict_ready,
+            route_owner_manifest_storage_flip_ready,
+            storage_migration_adr_approval_ready,
+            cleanup_handoff_evidence_ready,
+            live_cleanup_handoff_ready: false,
+            storage_artifact_handoff_ready: false,
+            broad_api_cutover_ready: false,
+            python_retirement_ready: false,
+        },
+        owner_boundary:
+            "Cleanup current summary evidence below live cleanup/storage handoff authority"
+                .to_string(),
+        materializer_stop_line: CLEANUP_HANDOFF_CURRENT_SUMMARY_STOP_LINE.to_string(),
+    })
+}
+
 pub fn materialize_cleanup_partial_artifact_write_matrix(
     request: CleanupPartialArtifactWriteMatrixRequest,
 ) -> Result<CleanupPartialArtifactWriteMatrixContract, &'static str> {
@@ -913,6 +1059,63 @@ fn validate_cleanup_artifact_class_prerequisite_packet(
     Ok(())
 }
 
+fn validate_cleanup_artifact_class_prerequisite_matrix(
+    matrix: &CleanupArtifactClassPrerequisiteMatrix,
+) -> Result<(), &'static str> {
+    let rematerialized = materialize_cleanup_artifact_class_prerequisite_matrix(
+        CleanupArtifactClassPrerequisiteMatrixRequest {
+            prerequisite_packets: matrix.prerequisite_packets.clone(),
+        },
+    )?;
+
+    if *matrix != rematerialized {
+        return Err(
+            "cleanup prerequisite matrix must match materialized all-class prerequisite evidence",
+        );
+    }
+
+    Ok(())
+}
+
+fn cleanup_handoff_current_summary_artifact_evidence_ref(
+    packet: &CleanupArtifactClassPrerequisitePacket,
+) -> String {
+    format!(
+        "{} | {} | {} | {}",
+        packet
+            .artifact_write_observation
+            .rust_write_evidence_ref
+            .trim(),
+        packet
+            .artifact_write_observation
+            .old_owner_stop_writing_evidence_ref
+            .trim(),
+        packet
+            .old_cleanup_disablement_observation
+            .old_cleanup_disabled_evidence_ref
+            .trim(),
+        packet
+            .rollback_discoverability_observation
+            .post_handoff_drill_evidence_ref
+            .trim()
+    )
+}
+
+fn cleanup_handoff_current_summary_non_claims() -> Vec<String> {
+    [
+        "It does not prove live cleanup handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove route-owner transfer.",
+        "It does not prove broad public /api cutover.",
+        "It does not prove media/generated-image owner transfer.",
+        "It does not prove restore/import execution ownership.",
+        "It does not prove Python retirement.",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect()
+}
+
 fn artifact_class_evidence_status(
     artifact_write_observations: &[CleanupArtifactWriteObservation],
     old_cleanup_observations: &[CleanupOldCleanupDisablementObservation],
@@ -1145,7 +1348,8 @@ mod tests {
         CLEANUP_ARTIFACT_CLASS_PREREQUISITE_MATRIX_STOP_LINE,
         CLEANUP_ARTIFACT_CLASS_PREREQUISITE_PACKET_STOP_LINE,
         CLEANUP_ARTIFACT_WRITE_STOP_WRITING_OBSERVATION_STOP_LINE,
-        CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE,
+        CLEANUP_HANDOFF_CURRENT_SUMMARY_STOP_LINE, CLEANUP_HANDOFF_EVIDENCE_STOP_LINE,
+        CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE,
         CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE,
         CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE,
         CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE,
@@ -1155,8 +1359,8 @@ mod tests {
         CleanupArtifactClassPrerequisitePacketRequest, CleanupArtifactWriteObservation,
         CleanupArtifactWriteStopWritingObservationContract,
         CleanupArtifactWriteStopWritingObservationRequest, CleanupExternalStorageSignoffVerdict,
-        CleanupHandoffEvidenceInput, CleanupOldCleanupDisablementObservation,
-        CleanupOldCleanupDisablementObservationContract,
+        CleanupHandoffCurrentSummaryMaterializeRequest, CleanupHandoffEvidenceInput,
+        CleanupOldCleanupDisablementObservation, CleanupOldCleanupDisablementObservationContract,
         CleanupOldCleanupDisablementObservationRequest, CleanupPartialArtifactWriteMatrixRequest,
         CleanupPartialArtifactWriteObservationRequest,
         CleanupRollbackDiscoverabilityArtifactObservation,
@@ -1168,6 +1372,7 @@ mod tests {
         materialize_cleanup_artifact_class_prerequisite_packet,
         materialize_cleanup_artifact_class_prerequisite_packet_from_requests,
         materialize_cleanup_artifact_write_stop_writing_observation,
+        materialize_cleanup_handoff_current_summary,
         materialize_cleanup_old_cleanup_disablement_observation,
         materialize_cleanup_partial_artifact_write_matrix,
         materialize_cleanup_partial_artifact_write_matrix_from_observations,
@@ -1366,6 +1571,18 @@ mod tests {
             },
         )
         .expect("same-class prerequisite packet should materialize")
+    }
+
+    fn prerequisite_matrix() -> super::CleanupArtifactClassPrerequisiteMatrix {
+        materialize_cleanup_artifact_class_prerequisite_matrix(
+            CleanupArtifactClassPrerequisiteMatrixRequest {
+                prerequisite_packets: required_artifact_classes()
+                    .into_iter()
+                    .map(prerequisite_packet)
+                    .collect(),
+            },
+        )
+        .expect("all-class prerequisite matrix should materialize")
     }
 
     fn ready_input() -> CleanupHandoffEvidenceInput {
@@ -2445,6 +2662,134 @@ mod tests {
         assert!(matrix.stop_line.contains("storage/artifact handoff"));
         assert!(matrix.stop_line.contains("broad /api cutover"));
         assert!(matrix.stop_line.contains("Python retirement"));
+    }
+
+    #[test]
+    fn materializes_current_summary_blocked_when_external_refs_are_missing_without_handoff_claims()
+    {
+        let summary = materialize_cleanup_handoff_current_summary(
+            CleanupHandoffCurrentSummaryMaterializeRequest {
+                prerequisite_matrix: prerequisite_matrix(),
+                rollback_discoverability_after_real_handoff_ref: String::new(),
+                external_storage_signoff_verdict_ref: String::new(),
+                route_owner_manifest_storage_flip_ref: String::new(),
+                storage_migration_adr_approval_ref: String::new(),
+            },
+        )
+        .expect("blocked current summary should materialize");
+
+        assert_eq!(summary.artifact_class_evidence.len(), 4);
+        assert!(
+            required_artifact_classes()
+                .into_iter()
+                .all(
+                    |artifact_class| summary.artifact_class_evidence[artifact_class]
+                        .artifact_class_cleanup_handoff_ready
+                )
+        );
+        assert_eq!(summary.old_cleanup_path_disabled_observations.len(), 4);
+        assert!(summary.stop_line.all_artifact_classes_cleanup_handoff_ready);
+        assert!(summary.stop_line.old_cleanup_path_disabled_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rollback_discoverability_after_real_handoff_ready
+        );
+        assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
+        assert!(!summary.stop_line.route_owner_manifest_storage_flip_ready);
+        assert!(!summary.stop_line.storage_migration_adr_approval_ready);
+        assert!(!summary.stop_line.cleanup_handoff_evidence_ready);
+        assert!(!summary.stop_line.live_cleanup_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.broad_api_cutover_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+        assert_eq!(
+            summary.materializer_stop_line,
+            CLEANUP_HANDOFF_CURRENT_SUMMARY_STOP_LINE
+        );
+        assert!(
+            summary
+                .materializer_stop_line
+                .contains("does not execute cleanup")
+        );
+        assert!(
+            summary
+                .materializer_stop_line
+                .contains("complete storage/artifact handoff")
+        );
+        assert!(
+            summary
+                .non_claims
+                .contains(&"It does not prove broad public /api cutover.".to_string())
+        );
+        assert!(
+            summary
+                .non_claims
+                .contains(&"It does not prove Python retirement.".to_string())
+        );
+
+        let json = serde_json::to_value(&summary).expect("summary should serialize");
+        assert!(
+            json["artifact_class_evidence"]["backup_artifact"]["evidence_ref"]
+                .as_str()
+                .expect("artifact evidence ref")
+                .contains("backup_artifact Rust write evidence")
+        );
+        assert_eq!(json["stop_line"]["cleanup_handoff_evidence_ready"], false);
+        assert_eq!(json["external_storage_signoff_verdict_ref"], "");
+    }
+
+    #[test]
+    fn materializes_current_summary_evidence_ready_only_with_all_external_refs() {
+        let summary = materialize_cleanup_handoff_current_summary(
+            CleanupHandoffCurrentSummaryMaterializeRequest {
+                prerequisite_matrix: prerequisite_matrix(),
+                rollback_discoverability_after_real_handoff_ref:
+                    "post-handoff rollback discoverability packet".to_string(),
+                external_storage_signoff_verdict_ref: "approved external storage signoff verdict"
+                    .to_string(),
+                route_owner_manifest_storage_flip_ref: "route-owner manifest storage flip approval"
+                    .to_string(),
+                storage_migration_adr_approval_ref: "storage migration ADR approval".to_string(),
+            },
+        )
+        .expect("ready evidence summary should materialize");
+
+        assert!(summary.stop_line.cleanup_handoff_evidence_ready);
+        assert!(!summary.stop_line.live_cleanup_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.broad_api_cutover_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+        assert!(
+            summary
+                .non_claims
+                .contains(&"It does not prove storage/artifact ownership handoff.".to_string())
+        );
+    }
+
+    #[test]
+    fn rejects_current_summary_with_tampered_prerequisite_matrix() {
+        let mut matrix = prerequisite_matrix();
+        matrix.external_storage_signoff_ready = true;
+
+        let error = materialize_cleanup_handoff_current_summary(
+            CleanupHandoffCurrentSummaryMaterializeRequest {
+                prerequisite_matrix: matrix,
+                rollback_discoverability_after_real_handoff_ref:
+                    "post-handoff rollback discoverability packet".to_string(),
+                external_storage_signoff_verdict_ref: "approved external storage signoff verdict"
+                    .to_string(),
+                route_owner_manifest_storage_flip_ref: "route-owner manifest storage flip approval"
+                    .to_string(),
+                storage_migration_adr_approval_ref: "storage migration ADR approval".to_string(),
+            },
+        )
+        .expect_err("tampered prerequisite matrix should fail");
+
+        assert_eq!(
+            error,
+            "cleanup prerequisite matrix must match materialized all-class prerequisite evidence"
+        );
     }
 
     #[test]

@@ -137,6 +137,8 @@ pub const CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_MATERIALIZE_ROUTE: &str =
     "/_internal/candidate-write/cleanup/prerequisite-matrix/materialize";
 pub const CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE: &str =
     "/_internal/candidate-write/cleanup/handoff/evaluate";
+pub const CANDIDATE_CLEANUP_HANDOFF_CURRENT_SUMMARY_ROUTE: &str =
+    "/_internal/candidate-write/cleanup/handoff/current-summary";
 const DEFAULT_BACKUP_CLEANUP_KEEP: usize = 7;
 const DEFAULT_EXPORT_CLEANUP_KEEP: usize = 10;
 const MAX_CLEANUP_RETENTION_KEEP: usize = 10_000;
