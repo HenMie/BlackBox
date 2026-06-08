@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,6 +17,83 @@ pub struct StorageArtifactHandoffContract {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StorageArtifactHandoffContracts {
     pub contracts: Vec<StorageArtifactHandoffContract>,
+}
+
+pub const STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY_STOP_LINE: &str = "Storage/artifact handoff current summary is Rust materialized blocker evidence only: it binds the current storage/artifact handoff contracts into a reproducible blocked summary, but it does not transfer storage/artifact ownership, flip route-owner manifest storage fields, approve external storage sign-off, prove rollback discoverability after real handoff, broaden /api, or retire Python.";
+
+const EXPECTED_STORAGE_ARTIFACT_DOMAINS: [&str; 5] = [
+    "export_artifact",
+    "backup_artifact",
+    "restore_artifact",
+    "upload_media_generated_image",
+    "cleanup_authority",
+];
+
+const CLEANUP_AUTHORITY_MISSING_PRIMITIVES: [&str; 5] = [
+    "new_owner_writes_every_artifact_class",
+    "old_owner_stops_creating_new_artifacts",
+    "old_cleanup_path_disabled",
+    "rollback_discoverability_after_real_handoff",
+    "external_storage_signoff_verdict",
+];
+
+const REQUIRED_STORAGE_ARTIFACT_HANDOFF_NON_CLAIMS: [&str; 5] = [
+    "It does not prove storage/artifact ownership handoff.",
+    "It does not prove route-owner manifest storage flip.",
+    "It does not prove Phase E completion.",
+    "It does not prove broad public /api cutover.",
+    "It does not prove Python retirement.",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageArtifactHandoffCurrentSummaryRequest {
+    pub contracts: StorageArtifactHandoffContracts,
+    #[serde(default)]
+    pub source_refs: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageArtifactHandoffCurrentDomainStatus {
+    pub handoff_ready: bool,
+    pub evidence_ref: String,
+    pub blocker_ref: String,
+    pub source_handoff_ready: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageArtifactHandoffCurrentChecks {
+    pub contracts_match_current_truth: bool,
+    pub contracts_cover_expected_domains: bool,
+    pub all_storage_domains_still_below_handoff: bool,
+    pub cleanup_authority_missing_primitives_preserved: bool,
+    pub restore_handoff_still_blocked: bool,
+    pub media_generated_image_handoff_still_blocked: bool,
+    pub non_claims_preserved: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageArtifactHandoffCurrentStopLine {
+    pub storage_artifact_handoff_ready: bool,
+    pub cleanup_handoff_evidence_summary_ready: bool,
+    pub route_owner_manifest_storage_flip_ready: bool,
+    pub storage_approval_verdict_ready: bool,
+    pub rollback_discoverability_ready: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageArtifactHandoffCurrentSummary {
+    pub summary_kind: String,
+    pub source_refs: BTreeMap<String, String>,
+    pub checks: StorageArtifactHandoffCurrentChecks,
+    pub domains: BTreeMap<String, StorageArtifactHandoffCurrentDomainStatus>,
+    pub artifact_domains: BTreeMap<String, StorageArtifactHandoffCurrentDomainStatus>,
+    pub approval_ref: String,
+    pub manifest_ref: String,
+    pub stop_line: StorageArtifactHandoffCurrentStopLine,
+    pub non_claims: Vec<String>,
+    pub current_binding_ready: bool,
+    pub conclusion: String,
+    pub materializer_stop_line: String,
 }
 
 pub fn storage_artifact_handoff_contracts() -> StorageArtifactHandoffContracts {
@@ -74,11 +153,212 @@ pub fn storage_artifact_handoff_contracts() -> StorageArtifactHandoffContracts {
     }
 }
 
+fn default_storage_artifact_handoff_current_source_refs() -> BTreeMap<String, String> {
+    [
+        (
+            "rust_contracts".to_string(),
+            "rust/crates/api-shell/src/storage_artifact_handoff_contracts.rs".to_string(),
+        ),
+        (
+            "shared_fixture".to_string(),
+            "backend/tests/fixtures/rust_parity/storage_artifact_handoff_contracts.json"
+                .to_string(),
+        ),
+    ]
+    .into_iter()
+    .collect()
+}
+
+fn storage_artifact_contract_domains_cover_expected(
+    contracts: &StorageArtifactHandoffContracts,
+) -> bool {
+    let domains = contracts
+        .contracts
+        .iter()
+        .map(|contract| contract.domain.as_str())
+        .collect::<BTreeSet<_>>();
+
+    domains.len() == EXPECTED_STORAGE_ARTIFACT_DOMAINS.len()
+        && EXPECTED_STORAGE_ARTIFACT_DOMAINS
+            .iter()
+            .all(|domain| domains.contains(domain))
+}
+
+fn storage_artifact_contract_for_domain<'a>(
+    contracts: &'a StorageArtifactHandoffContracts,
+    domain: &str,
+) -> Option<&'a StorageArtifactHandoffContract> {
+    contracts
+        .contracts
+        .iter()
+        .find(|contract| contract.domain == domain)
+}
+
+fn cleanup_authority_missing_primitives_preserved(
+    contracts: &StorageArtifactHandoffContracts,
+) -> bool {
+    let Some(cleanup) = storage_artifact_contract_for_domain(contracts, "cleanup_authority") else {
+        return false;
+    };
+
+    cleanup.required_missing_gates
+        == CLEANUP_AUTHORITY_MISSING_PRIMITIVES
+            .iter()
+            .map(|gate| (*gate).to_string())
+            .collect::<Vec<_>>()
+}
+
+fn storage_artifact_current_non_claims() -> Vec<String> {
+    REQUIRED_STORAGE_ARTIFACT_HANDOFF_NON_CLAIMS
+        .iter()
+        .map(|non_claim| (*non_claim).to_string())
+        .collect()
+}
+
+fn storage_artifact_current_non_claims_preserved(non_claims: &[String]) -> bool {
+    REQUIRED_STORAGE_ARTIFACT_HANDOFF_NON_CLAIMS
+        .iter()
+        .all(|non_claim| non_claims.iter().any(|value| value == non_claim))
+}
+
+fn storage_artifact_current_domain_status(
+    contract: &StorageArtifactHandoffContract,
+) -> StorageArtifactHandoffCurrentDomainStatus {
+    StorageArtifactHandoffCurrentDomainStatus {
+        handoff_ready: false,
+        evidence_ref: String::new(),
+        blocker_ref: format!(
+            "Rust storage/artifact handoff contract keeps this domain below handoff: {}",
+            contract.python_owned_stop_line
+        ),
+        source_handoff_ready: contract.handoff_ready,
+    }
+}
+
+pub fn materialize_storage_artifact_handoff_current_summary(
+    request: StorageArtifactHandoffCurrentSummaryRequest,
+) -> Result<StorageArtifactHandoffCurrentSummary, &'static str> {
+    let current_contracts = storage_artifact_handoff_contracts();
+    if request.contracts != current_contracts {
+        return Err("storage artifact handoff contracts must match current Rust truth source");
+    }
+
+    let contracts_match_current_truth = true;
+    let contracts_cover_expected_domains =
+        storage_artifact_contract_domains_cover_expected(&request.contracts);
+    let all_storage_domains_still_below_handoff = request
+        .contracts
+        .contracts
+        .iter()
+        .all(|contract| !contract.handoff_ready);
+    let cleanup_authority_missing_primitives_preserved =
+        cleanup_authority_missing_primitives_preserved(&request.contracts);
+    let restore_handoff_still_blocked =
+        storage_artifact_contract_for_domain(&request.contracts, "restore_artifact").is_some_and(
+            |contract| {
+                !contract.handoff_ready
+                    && !contract.narrow_acceptance_closed
+                    && contract
+                        .required_missing_gates
+                        .contains(&"restore_executor_live_handoff_evidence".to_string())
+                    && contract
+                        .required_missing_gates
+                        .contains(&"rollback_after_rust_restore_effects".to_string())
+            },
+        );
+    let media_generated_image_handoff_still_blocked =
+        storage_artifact_contract_for_domain(&request.contracts, "upload_media_generated_image")
+            .is_some_and(|contract| {
+                !contract.handoff_ready
+                    && !contract.narrow_acceptance_closed
+                    && contract
+                        .required_missing_gates
+                        .contains(&"public_media_route_owner_flip".to_string())
+                    && contract
+                        .required_missing_gates
+                        .contains(&"rollback_visibility_after_media_handoff".to_string())
+            });
+    let non_claims = storage_artifact_current_non_claims();
+    let non_claims_preserved = storage_artifact_current_non_claims_preserved(&non_claims);
+    let checks = StorageArtifactHandoffCurrentChecks {
+        contracts_match_current_truth,
+        contracts_cover_expected_domains,
+        all_storage_domains_still_below_handoff,
+        cleanup_authority_missing_primitives_preserved,
+        restore_handoff_still_blocked,
+        media_generated_image_handoff_still_blocked,
+        non_claims_preserved,
+    };
+    let current_binding_ready = checks.contracts_match_current_truth
+        && checks.contracts_cover_expected_domains
+        && checks.all_storage_domains_still_below_handoff
+        && checks.cleanup_authority_missing_primitives_preserved
+        && checks.restore_handoff_still_blocked
+        && checks.media_generated_image_handoff_still_blocked
+        && checks.non_claims_preserved;
+
+    let domains = request
+        .contracts
+        .contracts
+        .iter()
+        .map(|contract| {
+            (
+                contract.domain.clone(),
+                storage_artifact_current_domain_status(contract),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+
+    let source_refs = if request.source_refs.is_empty() {
+        default_storage_artifact_handoff_current_source_refs()
+    } else {
+        request.source_refs
+    };
+
+    Ok(StorageArtifactHandoffCurrentSummary {
+        summary_kind: "storage_artifact_handoff_current".to_string(),
+        source_refs,
+        checks,
+        domains: domains.clone(),
+        artifact_domains: domains,
+        approval_ref: String::new(),
+        manifest_ref: String::new(),
+        stop_line: StorageArtifactHandoffCurrentStopLine {
+            storage_artifact_handoff_ready: false,
+            cleanup_handoff_evidence_summary_ready: false,
+            route_owner_manifest_storage_flip_ready: false,
+            storage_approval_verdict_ready: false,
+            rollback_discoverability_ready: false,
+        },
+        non_claims,
+        current_binding_ready,
+        conclusion: "Storage/artifact handoff current evidence is contract-bound as a blocked current state: every tracked storage/artifact domain remains below handoff, cleanup authority missing primitives stay explicit, restore/media rollback evidence remains incomplete, route-owner manifest storage flip remains absent, and external storage sign-off is not recorded. This artifact is a blocker binding, not a handoff authorization.".to_string(),
+        materializer_stop_line: STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY_STOP_LINE.to_string(),
+    })
+}
+
+pub fn materialize_storage_artifact_handoff_current_summary_from_current_contracts()
+-> StorageArtifactHandoffCurrentSummary {
+    materialize_storage_artifact_handoff_current_summary(
+        StorageArtifactHandoffCurrentSummaryRequest {
+            contracts: storage_artifact_handoff_contracts(),
+            source_refs: BTreeMap::new(),
+        },
+    )
+    .expect("current storage/artifact handoff contracts should materialize")
+}
+
 #[cfg(test)]
 mod tests {
     use std::{fs, path::PathBuf};
 
-    use super::{StorageArtifactHandoffContracts, storage_artifact_handoff_contracts};
+    use super::{
+        STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY_STOP_LINE, StorageArtifactHandoffContracts,
+        StorageArtifactHandoffCurrentSummaryRequest,
+        materialize_storage_artifact_handoff_current_summary,
+        materialize_storage_artifact_handoff_current_summary_from_current_contracts,
+        storage_artifact_handoff_contracts,
+    };
 
     fn fixture_path(file_name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -153,5 +433,91 @@ mod tests {
                 .contains(&"external_storage_signoff_verdict".to_string())
         );
         assert!(!cleanup.handoff_ready);
+    }
+
+    #[test]
+    fn storage_artifact_handoff_current_summary_materializes_blocked_binding_without_handoff_claims()
+     {
+        let summary = materialize_storage_artifact_handoff_current_summary_from_current_contracts();
+
+        assert_eq!(summary.summary_kind, "storage_artifact_handoff_current");
+        assert!(summary.current_binding_ready);
+        assert!(summary.checks.contracts_match_current_truth);
+        assert!(summary.checks.contracts_cover_expected_domains);
+        assert!(summary.checks.all_storage_domains_still_below_handoff);
+        assert!(
+            summary
+                .checks
+                .cleanup_authority_missing_primitives_preserved
+        );
+        assert!(summary.checks.restore_handoff_still_blocked);
+        assert!(summary.checks.media_generated_image_handoff_still_blocked);
+        assert!(summary.checks.non_claims_preserved);
+        assert_eq!(summary.domains.len(), 5);
+        assert_eq!(summary.artifact_domains, summary.domains);
+        assert!(summary.domains.values().all(|domain| !domain.handoff_ready));
+        assert!(
+            summary
+                .domains
+                .values()
+                .all(|domain| domain.evidence_ref.is_empty())
+        );
+        assert!(
+            summary
+                .domains
+                .values()
+                .all(|domain| !domain.source_handoff_ready)
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.cleanup_handoff_evidence_summary_ready);
+        assert!(!summary.stop_line.route_owner_manifest_storage_flip_ready);
+        assert!(!summary.stop_line.storage_approval_verdict_ready);
+        assert!(!summary.stop_line.rollback_discoverability_ready);
+        assert_eq!(summary.approval_ref, "");
+        assert_eq!(summary.manifest_ref, "");
+        assert!(
+            summary
+                .non_claims
+                .contains(&"It does not prove storage/artifact ownership handoff.".to_string())
+        );
+        assert!(
+            summary
+                .non_claims
+                .contains(&"It does not prove broad public /api cutover.".to_string())
+        );
+        assert!(
+            summary
+                .non_claims
+                .contains(&"It does not prove Python retirement.".to_string())
+        );
+        assert_eq!(
+            summary.materializer_stop_line,
+            STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY_STOP_LINE
+        );
+        assert!(
+            summary
+                .materializer_stop_line
+                .contains("does not transfer storage/artifact ownership")
+        );
+        assert!(summary.conclusion.contains("not a handoff authorization"));
+    }
+
+    #[test]
+    fn storage_artifact_handoff_current_summary_rejects_tampered_contracts() {
+        let mut contracts = storage_artifact_handoff_contracts();
+        contracts.contracts[0].handoff_ready = true;
+
+        let error = materialize_storage_artifact_handoff_current_summary(
+            StorageArtifactHandoffCurrentSummaryRequest {
+                contracts,
+                source_refs: Default::default(),
+            },
+        )
+        .expect_err("tampered contracts should fail");
+
+        assert_eq!(
+            error,
+            "storage artifact handoff contracts must match current Rust truth source"
+        );
     }
 }

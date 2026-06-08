@@ -872,7 +872,12 @@ pub use sticker_contracts::{
     StickerSearchQueryContract, StickerUpdateContract, sticker_contracts,
 };
 pub use storage_artifact_handoff_contracts::{
-    StorageArtifactHandoffContract, StorageArtifactHandoffContracts,
+    STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY_STOP_LINE, StorageArtifactHandoffContract,
+    StorageArtifactHandoffContracts, StorageArtifactHandoffCurrentChecks,
+    StorageArtifactHandoffCurrentDomainStatus, StorageArtifactHandoffCurrentStopLine,
+    StorageArtifactHandoffCurrentSummary, StorageArtifactHandoffCurrentSummaryRequest,
+    materialize_storage_artifact_handoff_current_summary,
+    materialize_storage_artifact_handoff_current_summary_from_current_contracts,
     storage_artifact_handoff_contracts,
 };
 pub use user_profile_contracts::{
