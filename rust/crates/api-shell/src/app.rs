@@ -24,7 +24,8 @@ use crate::candidate_write::{
     CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_ROUTE,
     CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE,
     CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE, CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
-    CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
+    CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE, CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
+    CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
     CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
     CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
     CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
@@ -164,6 +165,7 @@ use crate::{
     ProviderModelPromptContracts, ProviderValidationContracts, ProviderValidationPlanRequest,
     ProviderValidationPlanResponseContract, ProviderValidationResultContract,
     PublicRouteFamilyMigrationContracts, RestoreArchiveInspectionError, RestoreArchivePreflight,
+    RestoreArtifactCleanupEvidenceContract, RestoreArtifactCleanupEvidenceRequest,
     RestoreErrorContracts, RestoreErrorDetailContract, RestoreHandoffEvidenceDecision,
     RestoreHandoffEvidenceInput, RestoreRuntimeCloseoutPlan, RestoreStartContracts,
     RestoreStartMaterializeRequest, RestoreUploadStageResult, RuntimeAuthConfigSummary,
@@ -222,20 +224,20 @@ use crate::{
     materialize_prompt_block_not_found_error, materialize_prompt_scheme_not_found_error,
     materialize_prompt_template_not_found_error, materialize_provider_credential_not_found_error,
     materialize_provider_model_policy_lookup, materialize_provider_validation_plan,
-    materialize_provider_validation_result, materialize_restore_backup_not_found_detail,
-    materialize_restore_start_response, materialize_settings_model_preset_validation,
-    memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts,
-    memory_rebuild_runtime_start_gate, memory_route_family_contracts,
-    memory_table_fill_http_error_contracts, message_history_read_contracts, model_preset_contracts,
-    model_preset_http_error_contracts, model_preset_read_contracts, plan_memory_table_fill_batches,
-    plan_restore_archive_preflight, plan_restore_runtime_closeout_for_task,
-    preflight_character_create, preflight_character_delete, preflight_character_update,
-    preflight_conversation_branch_switch, preflight_conversation_chat_import,
-    preflight_conversation_create, preflight_conversation_delete,
-    preflight_conversation_message_batch_delete, preflight_conversation_message_delete,
-    preflight_conversation_message_edit, preflight_conversation_message_regenerate,
-    preflight_conversation_message_send, preflight_conversation_update,
-    preflight_memory_table_fill_auto_config_upsert,
+    materialize_provider_validation_result, materialize_restore_artifact_cleanup_evidence,
+    materialize_restore_backup_not_found_detail, materialize_restore_start_response,
+    materialize_settings_model_preset_validation, memory_rebuild_contract_catalog,
+    memory_rebuild_http_error_contracts, memory_rebuild_runtime_start_gate,
+    memory_route_family_contracts, memory_table_fill_http_error_contracts,
+    message_history_read_contracts, model_preset_contracts, model_preset_http_error_contracts,
+    model_preset_read_contracts, plan_memory_table_fill_batches, plan_restore_archive_preflight,
+    plan_restore_runtime_closeout_for_task, preflight_character_create, preflight_character_delete,
+    preflight_character_update, preflight_conversation_branch_switch,
+    preflight_conversation_chat_import, preflight_conversation_create,
+    preflight_conversation_delete, preflight_conversation_message_batch_delete,
+    preflight_conversation_message_delete, preflight_conversation_message_edit,
+    preflight_conversation_message_regenerate, preflight_conversation_message_send,
+    preflight_conversation_update, preflight_memory_table_fill_auto_config_upsert,
     preflight_memory_table_fill_scheme_block_create,
     preflight_memory_table_fill_scheme_block_delete,
     preflight_memory_table_fill_scheme_block_reorder,
@@ -595,6 +597,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             CANDIDATE_CLEANUP_EXPORT_ARTIFACT_EVIDENCE_ROUTE,
             post(candidate_write_cleanup_export_artifact_evidence),
+        )
+        .route(
+            CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE,
+            post(candidate_write_cleanup_restore_artifact_evidence),
         )
         .route(
             CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE,
@@ -1816,6 +1822,25 @@ async fn candidate_write_cleanup_export_artifact_evidence(
         ));
     }
     materialize_export_artifact_cleanup_evidence(&request)
+        .map(Json)
+        .map_err(|err| {
+            map_candidate_write_error(CandidateWriteError::InvalidInput(err.to_string()))
+        })
+}
+
+async fn candidate_write_cleanup_restore_artifact_evidence(
+    State(state): State<AppState>,
+    Json(request): Json<RestoreArtifactCleanupEvidenceRequest>,
+) -> Result<Json<RestoreArtifactCleanupEvidenceContract>, (StatusCode, Json<ErrorPayload>)> {
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "cleanup restore artifact evidence is only exposed in candidate_write mode"
+                    .to_string(),
+            ),
+        ));
+    }
+    materialize_restore_artifact_cleanup_evidence(&request)
         .map(Json)
         .map_err(|err| {
             map_candidate_write_error(CandidateWriteError::InvalidInput(err.to_string()))
@@ -3781,6 +3806,7 @@ mod tests {
         CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_ROUTE,
         CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE,
         CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE, CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
+        CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE,
         CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
         CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
         CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
@@ -3851,7 +3877,10 @@ mod tests {
         CleanupRollbackDiscoverabilityArtifactObservationRequest,
         EXPORT_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, ExportArtifactCleanupEvidenceContract,
         ExportArtifactCleanupEvidenceRequest, RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE,
-        RestoreArtifactCleanupEvidenceContract,
+        RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE, RestoreArchivePreflight,
+        RestoreArtifactCleanupEvidenceContract, RestoreArtifactCleanupEvidenceRequest,
+        RestoreImportNormalizationPlan, RestoreImportTableRows,
+        RestoreUploadRollbackDiscoverabilityPlan,
         UPLOAD_MEDIA_GENERATED_IMAGE_CLEANUP_EVIDENCE_STOP_LINE,
         UploadMediaGeneratedImageCleanupEvidenceContract,
         materialize_cleanup_artifact_class_prerequisite_packet,
@@ -3977,6 +4006,45 @@ mod tests {
                 updated_at: "2026-02-09T12:05:00Z".to_string(),
                 error_message: None,
                 export_file_exists: true,
+            },
+        }
+    }
+
+    fn restore_artifact_cleanup_evidence_request() -> RestoreArtifactCleanupEvidenceRequest {
+        RestoreArtifactCleanupEvidenceRequest {
+            archive_filename: "restore-2026-06-08.tar.gz".to_string(),
+            archive_size_bytes: 8192,
+            preflight: RestoreArchivePreflight {
+                data_json_tables: vec!["ai_characters".to_string(), "messages".to_string()],
+                upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+                import_table_rows: vec![
+                    RestoreImportTableRows {
+                        table_name: "ai_characters".to_string(),
+                        row_count: 1,
+                    },
+                    RestoreImportTableRows {
+                        table_name: "messages".to_string(),
+                        row_count: 2,
+                    },
+                ],
+                rebuild_character_ids: vec![],
+                has_user_metadata: false,
+                has_user_profiles: false,
+                keep_existing_user_profiles: true,
+                normalization: RestoreImportNormalizationPlan {
+                    restorable_user_metadata_fields: vec![],
+                    sticker_legacy_field_cleanup_rows: 0,
+                    sticker_tag_migrations: vec![],
+                    ai_character_profile_fields_to_clear: 0,
+                    conversation_rows_needing_default_profile: 0,
+                },
+                upload_stage_would_replace_existing: true,
+            },
+            rollback_discoverability: RestoreUploadRollbackDiscoverabilityPlan {
+                archive_upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+                existing_upload_file_entries: vec!["uploads/old.txt".to_string()],
+                upload_stage_would_replace_existing: true,
+                stop_line: RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE.to_string(),
             },
         }
     }
@@ -15555,6 +15623,111 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_materializes_candidate_write_cleanup_restore_artifact_evidence_without_handoff_claims()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = restore_artifact_cleanup_evidence_request();
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["archive_filename"], "restore-2026-06-08.tar.gz");
+        assert_eq!(json["archive_size_bytes"], 8192);
+        assert_eq!(json["import_table_count"], 2);
+        assert_eq!(json["upload_file_count"], 1);
+        assert_eq!(json["rollback_existing_upload_count"], 1);
+        assert_eq!(json["rust_write_ready"], true);
+        assert_eq!(json["rust_discover_or_serve_ready"], true);
+        assert_eq!(json["cleanup_handoff_ready"], false);
+        assert_eq!(
+            json["partial_observation"]["observation"]["artifact_class"],
+            "restore_artifact"
+        );
+        assert_eq!(
+            json["partial_observation"]["observation"]["old_owner_stop_writing_evidence_ref"],
+            ""
+        );
+        assert_eq!(
+            json["partial_observation"]["old_owner_stop_writing_ready"],
+            false
+        );
+        assert_eq!(json["partial_observation"]["cleanup_handoff_ready"], false);
+        assert!(
+            json["rollback_discoverability_stop_line"]
+                .as_str()
+                .expect("rollback stop line")
+                .contains("does not execute restore/import")
+        );
+        assert!(
+            json["owner_boundary"]
+                .as_str()
+                .expect("owner boundary")
+                .contains("Python restore/storage cleanup authority")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("storage/artifact handoff")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("Python retirement")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_candidate_write_cleanup_restore_artifact_evidence_invalid_archive() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let mut body = restore_artifact_cleanup_evidence_request();
+        body.archive_filename = "restore-2026-06-08.zip".to_string();
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            json["error"]
+                .as_str()
+                .expect("error string")
+                .contains("restore artifact archive_filename must end with .tar.gz")
+        );
+    }
+
+    #[tokio::test]
     async fn router_materializes_candidate_write_cleanup_partial_artifact_evidence_matrix_without_handoff_claims()
      {
         let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
@@ -16383,6 +16556,40 @@ mod tests {
                 .expect("error string")
                 .contains(
                     "cleanup export artifact evidence is only exposed in candidate_write mode"
+                )
+        );
+
+        let restore_artifact_evidence_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&restore_artifact_cleanup_evidence_request())
+                            .expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(
+            restore_artifact_evidence_response.status(),
+            StatusCode::CONFLICT
+        );
+        let restore_artifact_evidence_json: Value = serde_json::from_slice(
+            &to_bytes(restore_artifact_evidence_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            restore_artifact_evidence_json["error"]
+                .as_str()
+                .expect("error string")
+                .contains(
+                    "cleanup restore artifact evidence is only exposed in candidate_write mode"
                 )
         );
 
