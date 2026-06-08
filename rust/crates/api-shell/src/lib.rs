@@ -344,16 +344,22 @@ pub use character_write_contracts::{
 };
 pub use cleanup_handoff_evidence::{
     CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE,
-    CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE, CleanupArtifactClassEvidenceStatus,
-    CleanupArtifactWriteObservation, CleanupExternalStorageSignoffVerdict,
-    CleanupHandoffEvidenceDecision, CleanupHandoffEvidenceInput,
-    CleanupOldCleanupDisablementObservation, CleanupPartialArtifactWriteMatrixArtifactStatus,
-    CleanupPartialArtifactWriteMatrixContract, CleanupPartialArtifactWriteMatrixRequest,
-    CleanupPartialArtifactWriteObservationContract, CleanupPartialArtifactWriteObservationRequest,
-    CleanupRollbackDiscoverabilityArtifactObservation, CleanupRollbackDiscoverabilityObservation,
-    evaluate_cleanup_handoff_evidence, materialize_cleanup_partial_artifact_write_matrix,
+    CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE,
+    CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE,
+    CleanupArtifactClassEvidenceStatus, CleanupArtifactWriteObservation,
+    CleanupExternalStorageSignoffVerdict, CleanupHandoffEvidenceDecision,
+    CleanupHandoffEvidenceInput, CleanupOldCleanupDisablementObservation,
+    CleanupPartialArtifactWriteMatrixArtifactStatus, CleanupPartialArtifactWriteMatrixContract,
+    CleanupPartialArtifactWriteMatrixRequest, CleanupPartialArtifactWriteObservationContract,
+    CleanupPartialArtifactWriteObservationRequest,
+    CleanupRollbackDiscoverabilityArtifactObservation,
+    CleanupRollbackDiscoverabilityArtifactObservationContract,
+    CleanupRollbackDiscoverabilityArtifactObservationRequest,
+    CleanupRollbackDiscoverabilityObservation, evaluate_cleanup_handoff_evidence,
+    materialize_cleanup_partial_artifact_write_matrix,
     materialize_cleanup_partial_artifact_write_matrix_from_observations,
     materialize_cleanup_partial_artifact_write_observation,
+    materialize_cleanup_rollback_artifact_discoverability_observation,
 };
 
 pub use cleanup_partial_artifact_matrix::{

@@ -8,6 +8,8 @@ pub const CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE: &str = "Cleanup 
 
 pub const CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE: &str = "Cleanup partial artifact write matrix is Rust evidence-matrix prep only: it aggregates Rust write/discover evidence for every required storage artifact class while intentionally leaving old-owner stop-writing, old-cleaner disablement, rollback discoverability after a real handoff, external sign-off, cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven.";
 
+pub const CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE: &str = "Cleanup rollback artifact discoverability observation is class-scoped rollback evidence only: it records one required artifact class with Python rollback list/read-or-serve, duplicate-deletion/orphan-safety, same-artifact, and post-handoff drill evidence refs while intentionally leaving cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven.";
+
 const REQUIRED_ARTIFACT_CLASSES: [&str; 4] = [
     "backup_artifact",
     "export_artifact",
@@ -77,6 +79,25 @@ pub struct CleanupPartialArtifactWriteMatrixContract {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupRollbackDiscoverabilityArtifactObservationRequest {
+    pub artifact_class: String,
+    pub python_rollback_list_evidence_ref: String,
+    pub python_rollback_read_or_serve_evidence_ref: String,
+    pub no_duplicate_deletion_or_orphan_evidence_ref: String,
+    pub post_handoff_drill_evidence_ref: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupRollbackDiscoverabilityArtifactObservationContract {
+    pub observation: CleanupRollbackDiscoverabilityArtifactObservation,
+    pub rollback_discoverability_after_real_handoff_ready: bool,
+    pub cleanup_handoff_ready: bool,
+    pub storage_artifact_handoff_ready: bool,
+    pub owner_boundary: String,
+    pub stop_line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CleanupOldCleanupDisablementObservation {
     pub artifact_class: String,
     pub old_cleanup_disabled_evidence_ref: String,
@@ -100,6 +121,8 @@ pub struct CleanupRollbackDiscoverabilityArtifactObservation {
     pub python_rollback_read_or_serve_evidence_ref: String,
     pub no_duplicate_deletion_or_orphan_evidence_ref: String,
     pub same_artifacts_checked: bool,
+    #[serde(default)]
+    pub post_handoff_drill_evidence_ref: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -249,6 +272,45 @@ pub fn materialize_cleanup_partial_artifact_write_observation(
         owner_boundary: "Rust artifact write/discover evidence below Python cleanup authority"
             .to_string(),
         stop_line: CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE.to_string(),
+    })
+}
+
+pub fn materialize_cleanup_rollback_artifact_discoverability_observation(
+    request: CleanupRollbackDiscoverabilityArtifactObservationRequest,
+) -> Result<CleanupRollbackDiscoverabilityArtifactObservationContract, &'static str> {
+    if !is_required_artifact_class(&request.artifact_class) {
+        return Err("artifact_class must be a required cleanup artifact class");
+    }
+    if !has_evidence(&request.python_rollback_list_evidence_ref) {
+        return Err("python_rollback_list_evidence_ref is required");
+    }
+    if !has_evidence(&request.python_rollback_read_or_serve_evidence_ref) {
+        return Err("python_rollback_read_or_serve_evidence_ref is required");
+    }
+    if !has_evidence(&request.no_duplicate_deletion_or_orphan_evidence_ref) {
+        return Err("no_duplicate_deletion_or_orphan_evidence_ref is required");
+    }
+    if !has_evidence(&request.post_handoff_drill_evidence_ref) {
+        return Err("post_handoff_drill_evidence_ref is required");
+    }
+
+    Ok(CleanupRollbackDiscoverabilityArtifactObservationContract {
+        observation: CleanupRollbackDiscoverabilityArtifactObservation {
+            artifact_class: request.artifact_class,
+            python_rollback_list_evidence_ref: request.python_rollback_list_evidence_ref,
+            python_rollback_read_or_serve_evidence_ref: request
+                .python_rollback_read_or_serve_evidence_ref,
+            no_duplicate_deletion_or_orphan_evidence_ref: request
+                .no_duplicate_deletion_or_orphan_evidence_ref,
+            same_artifacts_checked: true,
+            post_handoff_drill_evidence_ref: request.post_handoff_drill_evidence_ref,
+        },
+        rollback_discoverability_after_real_handoff_ready: true,
+        cleanup_handoff_ready: false,
+        storage_artifact_handoff_ready: false,
+        owner_boundary: "Python rollback discoverability evidence below cleanup handoff authority"
+            .to_string(),
+        stop_line: CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE.to_string(),
     })
 }
 
@@ -588,6 +650,7 @@ fn rollback_artifact_discoverability_observed(
         && has_evidence(&observation.python_rollback_read_or_serve_evidence_ref)
         && has_evidence(&observation.no_duplicate_deletion_or_orphan_evidence_ref)
         && observation.same_artifacts_checked
+        && has_evidence(&observation.post_handoff_drill_evidence_ref)
 }
 
 fn external_storage_signoff_approved(verdict: &CleanupExternalStorageSignoffVerdict) -> bool {
@@ -606,15 +669,18 @@ fn has_evidence(value: &str) -> bool {
 mod tests {
     use super::{
         CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE,
-        CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE, CleanupArtifactWriteObservation,
-        CleanupExternalStorageSignoffVerdict, CleanupHandoffEvidenceInput,
-        CleanupOldCleanupDisablementObservation, CleanupPartialArtifactWriteMatrixRequest,
-        CleanupPartialArtifactWriteObservationRequest,
+        CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE,
+        CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE,
+        CleanupArtifactWriteObservation, CleanupExternalStorageSignoffVerdict,
+        CleanupHandoffEvidenceInput, CleanupOldCleanupDisablementObservation,
+        CleanupPartialArtifactWriteMatrixRequest, CleanupPartialArtifactWriteObservationRequest,
         CleanupRollbackDiscoverabilityArtifactObservation,
+        CleanupRollbackDiscoverabilityArtifactObservationRequest,
         CleanupRollbackDiscoverabilityObservation, evaluate_cleanup_handoff_evidence,
         materialize_cleanup_partial_artifact_write_matrix,
         materialize_cleanup_partial_artifact_write_matrix_from_observations,
         materialize_cleanup_partial_artifact_write_observation,
+        materialize_cleanup_rollback_artifact_discoverability_observation,
     };
 
     fn artifact_observation(artifact_class: &str) -> CleanupArtifactWriteObservation {
@@ -668,6 +734,9 @@ mod tests {
                 "{artifact_class} no duplicate deletion or orphaned metadata"
             ),
             same_artifacts_checked: true,
+            post_handoff_drill_evidence_ref: format!(
+                "{artifact_class} post-handoff cleanup rollback drill"
+            ),
         }
     }
 
@@ -948,6 +1017,58 @@ mod tests {
         assert!(upload_status.rust_discover_or_serve_ready);
         assert!(!upload_status.old_owner_stop_writing_ready);
         assert!(!upload_status.artifact_class_cleanup_handoff_ready);
+    }
+
+    #[test]
+    fn materializes_class_scoped_rollback_observation_without_handoff_claims() {
+        let observation = materialize_cleanup_rollback_artifact_discoverability_observation(
+            CleanupRollbackDiscoverabilityArtifactObservationRequest {
+                artifact_class: "restore_artifact".to_string(),
+                python_rollback_list_evidence_ref:
+                    "restore Python rollback listed Rust-staged uploads".to_string(),
+                python_rollback_read_or_serve_evidence_ref:
+                    "restore Python rollback read same staged upload".to_string(),
+                no_duplicate_deletion_or_orphan_evidence_ref:
+                    "restore rollback produced no duplicate deletion or orphaned metadata"
+                        .to_string(),
+                post_handoff_drill_evidence_ref:
+                    "restore post-handoff cleanup rollback drill artifact".to_string(),
+            },
+        )
+        .expect("class-scoped rollback observation should materialize");
+
+        assert_eq!(observation.observation.artifact_class, "restore_artifact");
+        assert!(observation.rollback_discoverability_after_real_handoff_ready);
+        assert!(observation.observation.same_artifacts_checked);
+        assert!(!observation.cleanup_handoff_ready);
+        assert!(!observation.storage_artifact_handoff_ready);
+        assert!(observation.owner_boundary.contains("below cleanup handoff"));
+        assert_eq!(
+            observation.stop_line,
+            CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE
+        );
+        assert!(observation.stop_line.contains("post-handoff drill"));
+        assert!(observation.stop_line.contains("storage/artifact handoff"));
+        assert!(observation.stop_line.contains("Python retirement"));
+    }
+
+    #[test]
+    fn rejects_class_scoped_rollback_observation_without_post_handoff_drill_ref() {
+        let error = materialize_cleanup_rollback_artifact_discoverability_observation(
+            CleanupRollbackDiscoverabilityArtifactObservationRequest {
+                artifact_class: "backup_artifact".to_string(),
+                python_rollback_list_evidence_ref:
+                    "backup Python rollback listed same Rust archive".to_string(),
+                python_rollback_read_or_serve_evidence_ref:
+                    "backup Python rollback read same Rust archive".to_string(),
+                no_duplicate_deletion_or_orphan_evidence_ref:
+                    "backup no duplicate deletion or orphaned metadata".to_string(),
+                post_handoff_drill_evidence_ref: " ".to_string(),
+            },
+        )
+        .expect_err("post-handoff drill evidence should be required");
+
+        assert_eq!(error, "post_handoff_drill_evidence_ref is required");
     }
 
     #[test]
@@ -1364,6 +1485,32 @@ mod tests {
             .expect("upload/generated-image status should be present");
         assert!(!upload_status.rollback_discoverability_after_real_handoff_ready);
         assert!(!upload_status.artifact_class_cleanup_handoff_ready);
+    }
+
+    #[test]
+    fn cleanup_handoff_evidence_rejects_compatibility_only_rollback_class_observation() {
+        let mut input = ready_input();
+        input
+            .rollback_discoverability_after_real_handoff
+            .artifact_class_observations[0]
+            .post_handoff_drill_evidence_ref
+            .clear();
+
+        let decision = evaluate_cleanup_handoff_evidence(input);
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"rollback discoverability after real handoff proof is missing")
+        );
+        let backup_status = decision
+            .artifact_class_evidence
+            .iter()
+            .find(|status| status.artifact_class == "backup_artifact")
+            .expect("backup status should be present");
+        assert!(!backup_status.rollback_discoverability_after_real_handoff_ready);
+        assert!(!backup_status.artifact_class_cleanup_handoff_ready);
     }
 
     #[test]
