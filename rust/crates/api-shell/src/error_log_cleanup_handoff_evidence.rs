@@ -2,7 +2,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ERROR_LOG_CLEANUP_RUNTIME_DOMAIN, WorkerOwnerFlipGuardDecision, WorkerOwnerFlipGuardInput,
-    evaluate_worker_owner_flip_guard, worker_rollback_policy_strategy,
+    evaluate_worker_owner_flip_guard,
+    reliable_queue_redis::{RedisReliableQueueClaimCyclePlan, RedisReliableQueueDepths},
+    worker_rollback_policy_strategy,
 };
 
 pub const ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE: &str = "Error-log cleanup handoff evidence is Phase 2 decision evidence only: it records Rust admin trigger evidence, Rust maintenance worker runtime evidence, visibility-timeout or queue-lease evidence, retry/dead-letter evidence, Python admin old-emitter shutdown evidence, Python TaskIQ old-consumer shutdown evidence, queue-drain observation with processing-deadline depth plus expired-processing requeue / claim-cycle evidence, no-dual-consumer observation, deleted-count/status closeout parity, in-flight rollback policy, and Python rollback-target evidence before any maintenance_error_log_cleanup owner transfer; it does not disable Python gates, stop Python workers, drain queues by itself, switch broad admin ownership, wire reliable queues to production workers, execute cleanup, transfer scheduler ownership, broaden /api, or retire Python.";
@@ -21,6 +23,24 @@ pub struct ErrorLogCleanupQueueDrainObservation {
     pub python_taskiq_queue_name: String,
     pub python_cleanup_task_depth: u64,
     pub python_cleanup_task_filter_evidence: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ErrorLogCleanupQueueDrainObservationBuildError {
+    NegativeRustReadyDepth,
+    NegativeRustProcessingDepth,
+    NegativeRustProcessingDeadlineDepth,
+    NegativeRustDeadLetterDepth,
+    OutstandingRustReadyMessages,
+    OutstandingRustProcessingMessages,
+    OutstandingRustProcessingDeadlines,
+    OutstandingPythonCleanupTasks,
+    MissingPythonTaskiqQueueName,
+    MissingPythonCleanupTaskFilterEvidence,
+    ExpiredProcessingRequeueNotChecked,
+    ClaimCycleAfterDrainSnapshot,
+    ClaimCycleQueueMismatch,
+    DuplicateQueueName,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +123,140 @@ pub fn evaluate_error_log_cleanup_handoff_evidence(
     }
 }
 
+pub fn materialize_error_log_cleanup_queue_drain_observation_from_reliable_queue(
+    depths: &RedisReliableQueueDepths,
+    claim_cycle: &RedisReliableQueueClaimCyclePlan,
+    python_taskiq_queue_name: impl Into<String>,
+    python_cleanup_task_depth: u64,
+    python_cleanup_task_filter_evidence: impl Into<String>,
+) -> Result<ErrorLogCleanupQueueDrainObservation, ErrorLogCleanupQueueDrainObservationBuildError> {
+    let ready_depth = non_negative_depth(
+        depths.ready_depth,
+        ErrorLogCleanupQueueDrainObservationBuildError::NegativeRustReadyDepth,
+    )?;
+    let processing_depth = non_negative_depth(
+        depths.processing_depth,
+        ErrorLogCleanupQueueDrainObservationBuildError::NegativeRustProcessingDepth,
+    )?;
+    let processing_deadline_depth = non_negative_depth(
+        depths.processing_deadline_depth,
+        ErrorLogCleanupQueueDrainObservationBuildError::NegativeRustProcessingDeadlineDepth,
+    )?;
+    non_negative_depth(
+        depths.dead_letter_depth,
+        ErrorLogCleanupQueueDrainObservationBuildError::NegativeRustDeadLetterDepth,
+    )?;
+
+    if ready_depth != 0 {
+        return Err(ErrorLogCleanupQueueDrainObservationBuildError::OutstandingRustReadyMessages);
+    }
+    if processing_depth != 0 {
+        return Err(
+            ErrorLogCleanupQueueDrainObservationBuildError::OutstandingRustProcessingMessages,
+        );
+    }
+    if processing_deadline_depth != 0 {
+        return Err(
+            ErrorLogCleanupQueueDrainObservationBuildError::OutstandingRustProcessingDeadlines,
+        );
+    }
+    if python_cleanup_task_depth != 0 {
+        return Err(ErrorLogCleanupQueueDrainObservationBuildError::OutstandingPythonCleanupTasks);
+    }
+    if claim_cycle.max_expired_requeues == 0 {
+        return Err(
+            ErrorLogCleanupQueueDrainObservationBuildError::ExpiredProcessingRequeueNotChecked,
+        );
+    }
+    if claim_cycle.claimed_at_epoch_ms > depths.observed_at_epoch_ms
+        || claim_cycle.expired_requeue_batch.requeued_at_epoch_ms > depths.observed_at_epoch_ms
+    {
+        return Err(ErrorLogCleanupQueueDrainObservationBuildError::ClaimCycleAfterDrainSnapshot);
+    }
+    if !claim_cycle_matches_depth_lanes(depths, claim_cycle) {
+        return Err(ErrorLogCleanupQueueDrainObservationBuildError::ClaimCycleQueueMismatch);
+    }
+
+    let python_taskiq_queue_name = python_taskiq_queue_name.into();
+    if python_taskiq_queue_name.trim().is_empty() {
+        return Err(ErrorLogCleanupQueueDrainObservationBuildError::MissingPythonTaskiqQueueName);
+    }
+    let python_cleanup_task_filter_evidence = python_cleanup_task_filter_evidence.into();
+    if python_cleanup_task_filter_evidence.trim().is_empty() {
+        return Err(
+            ErrorLogCleanupQueueDrainObservationBuildError::MissingPythonCleanupTaskFilterEvidence,
+        );
+    }
+
+    let observation = ErrorLogCleanupQueueDrainObservation {
+        rust_ready_queue_name: depths.ready_queue_name.clone(),
+        rust_ready_queue_depth: ready_depth,
+        rust_processing_queue_name: depths.processing_queue_name.clone(),
+        rust_processing_queue_depth: processing_depth,
+        rust_processing_deadline_set_name: depths.processing_deadline_set_name.clone(),
+        rust_processing_deadline_depth: processing_deadline_depth,
+        rust_dead_letter_queue_name: depths.dead_letter_queue_name.clone(),
+        rust_dead_letter_queue_depth_observed: true,
+        expired_processing_requeue_evidence: claim_cycle_requeue_evidence(claim_cycle),
+        python_taskiq_queue_name,
+        python_cleanup_task_depth,
+        python_cleanup_task_filter_evidence,
+    };
+    if !queue_lanes_are_partitioned(&observation) {
+        return Err(ErrorLogCleanupQueueDrainObservationBuildError::DuplicateQueueName);
+    }
+
+    Ok(observation)
+}
+
+fn non_negative_depth(
+    depth: i64,
+    error: ErrorLogCleanupQueueDrainObservationBuildError,
+) -> Result<u64, ErrorLogCleanupQueueDrainObservationBuildError> {
+    u64::try_from(depth).map_err(|_| error)
+}
+
+fn claim_cycle_matches_depth_lanes(
+    depths: &RedisReliableQueueDepths,
+    claim_cycle: &RedisReliableQueueClaimCyclePlan,
+) -> bool {
+    claim_cycle.expired_requeue_batch.ready_queue_name == depths.ready_queue_name
+        && claim_cycle.expired_requeue_batch.processing_queue_name == depths.processing_queue_name
+        && claim_cycle
+            .expired_requeue_batch
+            .processing_deadline_set_name
+            == depths.processing_deadline_set_name
+        && claim_cycle
+            .expired_requeue_batch
+            .requeued_messages
+            .iter()
+            .all(|requeued| {
+                requeued.ready_queue_name == depths.ready_queue_name
+                    && requeued.processing_queue_name == depths.processing_queue_name
+                    && requeued.processing_deadline_set_name == depths.processing_deadline_set_name
+            })
+        && claim_cycle.claim.as_ref().is_none_or(|claim| {
+            claim.source_queue_name == depths.ready_queue_name
+                && claim.processing_queue_name == depths.processing_queue_name
+        })
+}
+
+fn claim_cycle_requeue_evidence(claim_cycle: &RedisReliableQueueClaimCyclePlan) -> String {
+    let claim_state = if claim_cycle.claim.is_some() {
+        "claim observed"
+    } else {
+        "no claim observed"
+    };
+    format!(
+        "claim-cycle expired-processing requeue check at {}: max_expired_requeues={}, requeued_messages={}, processing_key={}, {}",
+        claim_cycle.expired_requeue_batch.requeued_at_epoch_ms,
+        claim_cycle.max_expired_requeues,
+        claim_cycle.expired_requeue_batch.requeued_messages.len(),
+        claim_cycle.processing_key,
+        claim_state
+    )
+}
+
 fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
@@ -150,11 +304,61 @@ fn queue_lanes_are_partitioned(observation: &ErrorLogCleanupQueueDrainObservatio
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::{
         ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, ErrorLogCleanupHandoffEvidenceInput,
         ErrorLogCleanupNoDualConsumerObservation, ErrorLogCleanupQueueDrainObservation,
+        ErrorLogCleanupQueueDrainObservationBuildError,
         evaluate_error_log_cleanup_handoff_evidence,
+        materialize_error_log_cleanup_queue_drain_observation_from_reliable_queue,
     };
+    use crate::{
+        build_reliable_queue_message,
+        reliable_queue_redis::{
+            RedisReliableQueueClaimCyclePlan, build_redis_reliable_queue_claim_cycle_plan,
+            build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_depths,
+            build_redis_reliable_queue_expired_requeue_plan, default_redis_reliable_queue_names,
+        },
+    };
+
+    fn claim_cycle_for_cleanup(observed_at_epoch_ms: i64) -> RedisReliableQueueClaimCyclePlan {
+        let names = default_redis_reliable_queue_names("maintenance_error_log_cleanup");
+        let expired = build_redis_reliable_queue_expired_requeue_plan(
+            &names,
+            r#"{"domain":"maintenance_error_log_cleanup","idempotency_key":"expired"}"#.to_string(),
+            observed_at_epoch_ms - 1,
+        )
+        .expect("expired requeue plan should build");
+        let message = build_reliable_queue_message(
+            "maintenance_error_log_cleanup",
+            "rust.maintenance_error_log_cleanup.execute",
+            "job:error-log-cleanup-typed-drain",
+            json!({"retention_days": 30}),
+            3,
+            observed_at_epoch_ms - 2,
+        )
+        .expect("message should build");
+        let claim = build_redis_reliable_queue_claim_plan(
+            &names,
+            serde_json::to_string(&message).expect("message should serialize"),
+            "rust-maintenance-worker-typed-drain",
+            observed_at_epoch_ms - 1,
+            300_000,
+        )
+        .expect("claim plan should build");
+
+        build_redis_reliable_queue_claim_cycle_plan(
+            &names,
+            "rust-maintenance-worker-typed-drain",
+            observed_at_epoch_ms - 1,
+            300_000,
+            8,
+            vec![expired],
+            Some(claim),
+        )
+        .expect("claim cycle should build")
+    }
 
     fn ready_input() -> ErrorLogCleanupHandoffEvidenceInput {
         ErrorLogCleanupHandoffEvidenceInput {
@@ -208,6 +412,195 @@ mod tests {
             rollback_target_evidence: "Python admin cleanup route and TaskIQ worker verified"
                 .to_string(),
         }
+    }
+
+    #[test]
+    fn error_log_cleanup_handoff_materializes_typed_queue_drain() {
+        let names = default_redis_reliable_queue_names("maintenance_error_log_cleanup");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 3, 90_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_cleanup(90_000);
+
+        let observation =
+            materialize_error_log_cleanup_queue_drain_observation_from_reliable_queue(
+                &depths,
+                &claim_cycle,
+                "taskiq",
+                0,
+                "filtered TaskIQ payloads for app.services.error_log:cleanup_error_logs_task",
+            )
+            .expect("typed cleanup queue drain observation should materialize");
+
+        assert_eq!(observation.rust_ready_queue_name, names.ready_queue_name);
+        assert_eq!(
+            observation.rust_processing_deadline_set_name,
+            names.processing_deadline_set_name
+        );
+        assert!(observation.rust_dead_letter_queue_depth_observed);
+        assert_eq!(observation.python_cleanup_task_depth, 0);
+        assert!(
+            observation
+                .expired_processing_requeue_evidence
+                .contains("claim-cycle expired-processing requeue check")
+        );
+
+        let mut input = ready_input();
+        input.queue_drain_observation = observation;
+        let decision = evaluate_error_log_cleanup_handoff_evidence(input);
+
+        assert!(decision.error_log_cleanup_handoff_evidence_ready);
+        assert!(decision.owner_flip_decision.missing_evidence.is_empty());
+    }
+
+    #[test]
+    fn error_log_cleanup_typed_queue_drain_blocks_outstanding_rust_ready_depth() {
+        let names = default_redis_reliable_queue_names("maintenance_error_log_cleanup");
+        let depths = build_redis_reliable_queue_depths(&names, 1, 0, 0, 0, 90_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_cleanup(90_000);
+
+        let error = materialize_error_log_cleanup_queue_drain_observation_from_reliable_queue(
+            &depths,
+            &claim_cycle,
+            "taskiq",
+            0,
+            "filtered TaskIQ payloads for app.services.error_log:cleanup_error_logs_task",
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            ErrorLogCleanupQueueDrainObservationBuildError::OutstandingRustReadyMessages
+        );
+    }
+
+    #[test]
+    fn error_log_cleanup_typed_queue_drain_blocks_outstanding_python_taskiq_depth() {
+        let names = default_redis_reliable_queue_names("maintenance_error_log_cleanup");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 90_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_cleanup(90_000);
+
+        let error = materialize_error_log_cleanup_queue_drain_observation_from_reliable_queue(
+            &depths,
+            &claim_cycle,
+            "taskiq",
+            1,
+            "filtered TaskIQ payloads for app.services.error_log:cleanup_error_logs_task",
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            ErrorLogCleanupQueueDrainObservationBuildError::OutstandingPythonCleanupTasks
+        );
+    }
+
+    #[test]
+    fn error_log_cleanup_typed_queue_drain_requires_matching_claim_cycle_lanes() {
+        let names = default_redis_reliable_queue_names("maintenance_error_log_cleanup");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 90_000)
+            .expect("depth snapshot should build");
+        let other_names = default_redis_reliable_queue_names("backup_artifact_execute");
+        let claim_cycle = build_redis_reliable_queue_claim_cycle_plan(
+            &other_names,
+            "rust-maintenance-worker-typed-drain",
+            89_999,
+            300_000,
+            8,
+            Vec::new(),
+            None,
+        )
+        .expect("claim cycle should build");
+
+        let error = materialize_error_log_cleanup_queue_drain_observation_from_reliable_queue(
+            &depths,
+            &claim_cycle,
+            "taskiq",
+            0,
+            "filtered TaskIQ payloads for app.services.error_log:cleanup_error_logs_task",
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            ErrorLogCleanupQueueDrainObservationBuildError::ClaimCycleQueueMismatch
+        );
+    }
+
+    #[test]
+    fn error_log_cleanup_typed_queue_drain_requires_python_filter_evidence() {
+        let names = default_redis_reliable_queue_names("maintenance_error_log_cleanup");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 90_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_cleanup(90_000);
+
+        let error = materialize_error_log_cleanup_queue_drain_observation_from_reliable_queue(
+            &depths,
+            &claim_cycle,
+            "taskiq",
+            0,
+            "   ",
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            ErrorLogCleanupQueueDrainObservationBuildError::MissingPythonCleanupTaskFilterEvidence
+        );
+    }
+
+    #[test]
+    fn error_log_cleanup_typed_queue_drain_rejects_unchecked_expired_requeue_cycle() {
+        let names = default_redis_reliable_queue_names("maintenance_error_log_cleanup");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 90_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = build_redis_reliable_queue_claim_cycle_plan(
+            &names,
+            "rust-maintenance-worker-typed-drain",
+            89_999,
+            300_000,
+            0,
+            Vec::new(),
+            None,
+        )
+        .expect("claim cycle should build");
+
+        let error = materialize_error_log_cleanup_queue_drain_observation_from_reliable_queue(
+            &depths,
+            &claim_cycle,
+            "taskiq",
+            0,
+            "filtered TaskIQ payloads for app.services.error_log:cleanup_error_logs_task",
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            ErrorLogCleanupQueueDrainObservationBuildError::ExpiredProcessingRequeueNotChecked
+        );
+    }
+
+    #[test]
+    fn error_log_cleanup_typed_queue_drain_rejects_old_python_queue_aliasing_rust_lanes() {
+        let names = default_redis_reliable_queue_names("maintenance_error_log_cleanup");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 90_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_cleanup(90_000);
+
+        let error = materialize_error_log_cleanup_queue_drain_observation_from_reliable_queue(
+            &depths,
+            &claim_cycle,
+            names.ready_queue_name.clone(),
+            0,
+            "filtered TaskIQ payloads for app.services.error_log:cleanup_error_logs_task",
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            ErrorLogCleanupQueueDrainObservationBuildError::DuplicateQueueName
+        );
     }
 
     #[test]

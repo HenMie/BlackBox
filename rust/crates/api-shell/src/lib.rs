@@ -451,7 +451,9 @@ pub use conversation_update_preflight::{
 pub use error_log_cleanup_handoff_evidence::{
     ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, ErrorLogCleanupHandoffEvidenceDecision,
     ErrorLogCleanupHandoffEvidenceInput, ErrorLogCleanupNoDualConsumerObservation,
-    ErrorLogCleanupQueueDrainObservation, evaluate_error_log_cleanup_handoff_evidence,
+    ErrorLogCleanupQueueDrainObservation, ErrorLogCleanupQueueDrainObservationBuildError,
+    evaluate_error_log_cleanup_handoff_evidence,
+    materialize_error_log_cleanup_queue_drain_observation_from_reliable_queue,
 };
 pub use error_log_cleanup_plan::{
     ERROR_LOG_CLEANUP_DEAD_LETTER_QUEUE_NAME, ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME,
