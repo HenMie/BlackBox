@@ -541,7 +541,9 @@ pub use memory_rebuild_table_fill_handoff_evidence::{
     MemoryRebuildTableFillHandoffEvidenceDecision, MemoryRebuildTableFillHandoffEvidenceInput,
     MemoryRebuildTableFillNoDualConsumerObservation,
     MemoryRebuildTableFillQueuePartitionObservation,
+    MemoryRebuildTableFillQueuePartitionObservationBuildError,
     evaluate_memory_rebuild_table_fill_handoff_evidence,
+    materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue,
 };
 pub use memory_route_family_contracts::{
     MemoryRouteFamilyContracts, MemoryRouteFamilySurfaceContract, memory_route_family_contracts,
@@ -776,7 +778,8 @@ pub use reliable_queue_redis::{
     RedisReliableQueueFailurePlan, RedisReliableQueueNames, RedisReliableQueueRetryPlan,
     RedisReliableQueueStore, build_redis_reliable_queue_ack,
     build_redis_reliable_queue_claim_cycle_plan, build_redis_reliable_queue_claim_plan,
-    build_redis_reliable_queue_enqueue_plan, build_redis_reliable_queue_failure_plan,
+    build_redis_reliable_queue_depths, build_redis_reliable_queue_enqueue_plan,
+    build_redis_reliable_queue_expired_requeue_plan, build_redis_reliable_queue_failure_plan,
     default_redis_reliable_queue_names, validate_ack_matches_lease,
 };
 pub use restore_archive::{

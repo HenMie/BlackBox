@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     MemoryRebuildOwnerFlipGuardDecision, MemoryRebuildOwnerFlipGuardInput,
-    evaluate_memory_rebuild_owner_flip_guard,
+    evaluate_memory_rebuild_owner_flip_guard, reliable_queue_redis as reliable_queue_adapter,
 };
 
 pub const MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_STOP_LINE: &str = "Memory rebuild table_fill/all handoff evidence is Phase 2 decision evidence only: it records Rust table-fill runtime parity evidence, finalize/token follow-up evidence, Python old-emitter shutdown evidence, queue partition observation, no-dual-consumer observation, in-flight rollback policy, and rollback-target evidence before any table_fill/all Rust queue adoption; it does not enqueue table_fill/all Rust jobs, disable Python producers, change TaskIQ discovery, wire Rust queues to production, migrate table-fill runtime ownership, transfer public memory route ownership, or retire Python.";
@@ -18,6 +18,26 @@ pub struct MemoryRebuildTableFillQueuePartitionObservation {
     pub old_owner_domain_depth: u64,
     pub same_async_job_checked: bool,
     pub evidence_ref: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MemoryRebuildTableFillQueuePartitionObservationBuildError {
+    UnsupportedMode,
+    NegativeRustReadyDepth,
+    NegativeRustProcessingDepth,
+    NegativeRustProcessingDeadlineDepth,
+    NegativeRustDeadLetterDepth,
+    OutstandingRustReadyMessages,
+    OutstandingRustProcessingMessages,
+    OutstandingRustProcessingDeadlines,
+    OutstandingOldOwnerMessages,
+    MissingOldOwnerQueueName,
+    MissingEvidenceRef,
+    SameAsyncJobNotChecked,
+    ExpiredProcessingRequeueNotChecked,
+    ClaimCycleAfterPartitionSnapshot,
+    ClaimCycleQueueMismatch,
+    DuplicateQueueName,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +95,181 @@ pub fn evaluate_memory_rebuild_table_fill_handoff_evidence(
     }
 }
 
+pub fn materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue(
+    mode: impl Into<String>,
+    depths: &reliable_queue_adapter::RedisReliableQueueDepths,
+    claim_cycle: &reliable_queue_adapter::RedisReliableQueueClaimCyclePlan,
+    old_owner_queue_name: impl Into<String>,
+    old_owner_domain_depth: u64,
+    same_async_job_checked: bool,
+    evidence_ref: impl Into<String>,
+) -> Result<
+    MemoryRebuildTableFillQueuePartitionObservation,
+    MemoryRebuildTableFillQueuePartitionObservationBuildError,
+> {
+    let mode = mode.into();
+    if !table_fill_or_all(&mode) {
+        return Err(MemoryRebuildTableFillQueuePartitionObservationBuildError::UnsupportedMode);
+    }
+
+    let ready_depth = non_negative_depth(
+        depths.ready_depth,
+        MemoryRebuildTableFillQueuePartitionObservationBuildError::NegativeRustReadyDepth,
+    )?;
+    let processing_depth = non_negative_depth(
+        depths.processing_depth,
+        MemoryRebuildTableFillQueuePartitionObservationBuildError::NegativeRustProcessingDepth,
+    )?;
+    let processing_deadline_depth = non_negative_depth(
+        depths.processing_deadline_depth,
+        MemoryRebuildTableFillQueuePartitionObservationBuildError::NegativeRustProcessingDeadlineDepth,
+    )?;
+    non_negative_depth(
+        depths.dead_letter_depth,
+        MemoryRebuildTableFillQueuePartitionObservationBuildError::NegativeRustDeadLetterDepth,
+    )?;
+
+    if ready_depth != 0 {
+        return Err(
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::OutstandingRustReadyMessages,
+        );
+    }
+    if processing_depth != 0 {
+        return Err(
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::OutstandingRustProcessingMessages,
+        );
+    }
+    if processing_deadline_depth != 0 {
+        return Err(
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::OutstandingRustProcessingDeadlines,
+        );
+    }
+    if old_owner_domain_depth != 0 {
+        return Err(
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::OutstandingOldOwnerMessages,
+        );
+    }
+    if !same_async_job_checked {
+        return Err(
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::SameAsyncJobNotChecked,
+        );
+    }
+    if claim_cycle.max_expired_requeues == 0 {
+        return Err(
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::ExpiredProcessingRequeueNotChecked,
+        );
+    }
+    if claim_cycle.claimed_at_epoch_ms > depths.observed_at_epoch_ms
+        || claim_cycle.expired_requeue_batch.requeued_at_epoch_ms > depths.observed_at_epoch_ms
+    {
+        return Err(
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::ClaimCycleAfterPartitionSnapshot,
+        );
+    }
+    if !claim_cycle_matches_depth_lanes(depths, claim_cycle) {
+        return Err(
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::ClaimCycleQueueMismatch,
+        );
+    }
+
+    let old_owner_queue_name = old_owner_queue_name.into();
+    if old_owner_queue_name.trim().is_empty() {
+        return Err(
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::MissingOldOwnerQueueName,
+        );
+    }
+    let evidence_ref = evidence_ref.into();
+    if evidence_ref.trim().is_empty() {
+        return Err(MemoryRebuildTableFillQueuePartitionObservationBuildError::MissingEvidenceRef);
+    }
+    if !queue_lanes_are_partitioned(depths, &old_owner_queue_name) {
+        return Err(MemoryRebuildTableFillQueuePartitionObservationBuildError::DuplicateQueueName);
+    }
+
+    Ok(MemoryRebuildTableFillQueuePartitionObservation {
+        mode,
+        rust_queue_name: depths.ready_queue_name.clone(),
+        rust_ready_queue_depth: ready_depth,
+        rust_processing_queue_name: depths.processing_queue_name.clone(),
+        rust_processing_queue_depth: processing_depth,
+        old_owner_queue_name,
+        old_owner_domain_depth,
+        same_async_job_checked,
+        evidence_ref: format!(
+            "{}; {}",
+            evidence_ref.trim(),
+            claim_cycle_requeue_evidence(claim_cycle)
+        ),
+    })
+}
+
+fn non_negative_depth(
+    depth: i64,
+    error: MemoryRebuildTableFillQueuePartitionObservationBuildError,
+) -> Result<u64, MemoryRebuildTableFillQueuePartitionObservationBuildError> {
+    u64::try_from(depth).map_err(|_| error)
+}
+
+fn claim_cycle_matches_depth_lanes(
+    depths: &reliable_queue_adapter::RedisReliableQueueDepths,
+    claim_cycle: &reliable_queue_adapter::RedisReliableQueueClaimCyclePlan,
+) -> bool {
+    claim_cycle.expired_requeue_batch.ready_queue_name == depths.ready_queue_name
+        && claim_cycle.expired_requeue_batch.processing_queue_name == depths.processing_queue_name
+        && claim_cycle
+            .expired_requeue_batch
+            .processing_deadline_set_name
+            == depths.processing_deadline_set_name
+        && claim_cycle
+            .expired_requeue_batch
+            .requeued_messages
+            .iter()
+            .all(|requeued| {
+                requeued.ready_queue_name == depths.ready_queue_name
+                    && requeued.processing_queue_name == depths.processing_queue_name
+                    && requeued.processing_deadline_set_name == depths.processing_deadline_set_name
+            })
+        && claim_cycle.claim.as_ref().is_none_or(|claim| {
+            claim.source_queue_name == depths.ready_queue_name
+                && claim.processing_queue_name == depths.processing_queue_name
+        })
+}
+
+fn claim_cycle_requeue_evidence(
+    claim_cycle: &reliable_queue_adapter::RedisReliableQueueClaimCyclePlan,
+) -> String {
+    let claim_state = if claim_cycle.claim.is_some() {
+        "claim observed"
+    } else {
+        "no claim observed"
+    };
+    format!(
+        "claim-cycle expired-processing requeue check at {}: max_expired_requeues={}, requeued_messages={}, processing_key={}, {}",
+        claim_cycle.expired_requeue_batch.requeued_at_epoch_ms,
+        claim_cycle.max_expired_requeues,
+        claim_cycle.expired_requeue_batch.requeued_messages.len(),
+        claim_cycle.processing_key,
+        claim_state
+    )
+}
+
+fn queue_lanes_are_partitioned(
+    depths: &reliable_queue_adapter::RedisReliableQueueDepths,
+    old_owner_queue_name: &str,
+) -> bool {
+    let queue_names = [
+        depths.ready_queue_name.trim(),
+        depths.processing_queue_name.trim(),
+        depths.processing_deadline_set_name.trim(),
+        depths.dead_letter_queue_name.trim(),
+        old_owner_queue_name.trim(),
+    ];
+
+    queue_names.iter().enumerate().all(|(index, name)| {
+        !name.is_empty() && !queue_names[index + 1..].iter().any(|other| other == name)
+    })
+}
+
 fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
@@ -104,17 +299,70 @@ fn no_dual_consumer_observed(
         && observation.python_consumer_stopped
         && observation.rust_consumer_single_owner
         && observation.same_async_job_checked
+        && observation.rust_consumer_identity.trim() != observation.python_consumer_identity.trim()
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::{
         MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_STOP_LINE,
         MemoryRebuildTableFillHandoffEvidenceInput,
         MemoryRebuildTableFillNoDualConsumerObservation,
         MemoryRebuildTableFillQueuePartitionObservation,
+        MemoryRebuildTableFillQueuePartitionObservationBuildError,
         evaluate_memory_rebuild_table_fill_handoff_evidence,
+        materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue,
     };
+    use crate::{
+        RedisReliableQueueClaimCyclePlan, build_redis_reliable_queue_claim_cycle_plan,
+        build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_depths,
+        build_redis_reliable_queue_expired_requeue_plan, build_reliable_queue_message,
+        default_redis_reliable_queue_names,
+    };
+
+    fn claim_cycle_for_table_fill(
+        mode: &str,
+        observed_at_epoch_ms: i64,
+    ) -> RedisReliableQueueClaimCyclePlan {
+        let domain = format!("memory_rebuild_{mode}");
+        let names = default_redis_reliable_queue_names(&domain);
+        let expired = build_redis_reliable_queue_expired_requeue_plan(
+            &names,
+            format!(r#"{{"domain":"{domain}","idempotency_key":"expired"}}"#),
+            observed_at_epoch_ms - 1,
+        )
+        .expect("expired requeue plan should build");
+        let message = build_reliable_queue_message(
+            &domain,
+            format!("rust.{domain}.apply"),
+            "job:table-fill-typed-partition",
+            json!({"mode": mode, "job_id": "same-async-job"}),
+            3,
+            observed_at_epoch_ms - 2,
+        )
+        .expect("message should build");
+        let claim = build_redis_reliable_queue_claim_plan(
+            &names,
+            serde_json::to_string(&message).expect("message should serialize"),
+            "rust-memory-rebuild-table-fill-worker",
+            observed_at_epoch_ms - 1,
+            300_000,
+        )
+        .expect("claim plan should build");
+
+        build_redis_reliable_queue_claim_cycle_plan(
+            &names,
+            "rust-memory-rebuild-table-fill-worker",
+            observed_at_epoch_ms - 1,
+            300_000,
+            8,
+            vec![expired],
+            Some(claim),
+        )
+        .expect("claim cycle should build")
+    }
 
     fn ready_input(mode: &str) -> MemoryRebuildTableFillHandoffEvidenceInput {
         MemoryRebuildTableFillHandoffEvidenceInput {
@@ -151,6 +399,206 @@ mod tests {
             rollback_target_evidence:
                 "Python memory_rebuild_task table_fill/all rollback target verified".to_string(),
         }
+    }
+
+    #[test]
+    fn table_fill_handoff_materializes_typed_queue_partition() {
+        let names = default_redis_reliable_queue_names("memory_rebuild_table_fill");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 2, 120_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_table_fill("table_fill", 120_000);
+
+        let observation =
+            materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue(
+                "table_fill",
+                &depths,
+                &claim_cycle,
+                "taskiq",
+                0,
+                true,
+                "filtered same AsyncJob table_fill payloads from old owner queue",
+            )
+            .expect("typed table-fill queue partition should materialize");
+
+        assert_eq!(observation.mode, "table_fill");
+        assert_eq!(observation.rust_queue_name, names.ready_queue_name);
+        assert_eq!(
+            observation.rust_processing_queue_name,
+            names.processing_queue_name
+        );
+        assert_eq!(observation.old_owner_domain_depth, 0);
+        assert!(observation.same_async_job_checked);
+        assert!(
+            observation
+                .evidence_ref
+                .contains("claim-cycle expired-processing requeue check")
+        );
+
+        let mut input = ready_input("table_fill");
+        input.queue_partition_observation = observation;
+        let decision = evaluate_memory_rebuild_table_fill_handoff_evidence(input);
+
+        assert!(decision.table_fill_handoff_evidence_ready);
+        assert!(decision.owner_flip_decision.missing_evidence.is_empty());
+    }
+
+    #[test]
+    fn table_fill_typed_queue_partition_blocks_outstanding_rust_ready_depth() {
+        let names = default_redis_reliable_queue_names("memory_rebuild_table_fill");
+        let depths = build_redis_reliable_queue_depths(&names, 1, 0, 0, 0, 120_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_table_fill("table_fill", 120_000);
+
+        let error =
+            materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue(
+                "table_fill",
+                &depths,
+                &claim_cycle,
+                "taskiq",
+                0,
+                true,
+                "filtered same AsyncJob table_fill payloads from old owner queue",
+            )
+            .unwrap_err();
+
+        assert_eq!(
+            error,
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::OutstandingRustReadyMessages
+        );
+    }
+
+    #[test]
+    fn table_fill_typed_queue_partition_blocks_old_owner_depth() {
+        let names = default_redis_reliable_queue_names("memory_rebuild_all");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 120_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_table_fill("all", 120_000);
+
+        let error =
+            materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue(
+                "all",
+                &depths,
+                &claim_cycle,
+                "taskiq",
+                1,
+                true,
+                "filtered same AsyncJob all-mode payloads from old owner queue",
+            )
+            .unwrap_err();
+
+        assert_eq!(
+            error,
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::OutstandingOldOwnerMessages
+        );
+    }
+
+    #[test]
+    fn table_fill_typed_queue_partition_requires_same_async_job_check() {
+        let names = default_redis_reliable_queue_names("memory_rebuild_table_fill");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 120_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_table_fill("table_fill", 120_000);
+
+        let error =
+            materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue(
+                "table_fill",
+                &depths,
+                &claim_cycle,
+                "taskiq",
+                0,
+                false,
+                "filtered payloads without same AsyncJob proof",
+            )
+            .unwrap_err();
+
+        assert_eq!(
+            error,
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::SameAsyncJobNotChecked
+        );
+    }
+
+    #[test]
+    fn table_fill_typed_queue_partition_requires_matching_claim_cycle_lanes() {
+        let names = default_redis_reliable_queue_names("memory_rebuild_table_fill");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 120_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_table_fill("all", 120_000);
+
+        let error =
+            materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue(
+                "table_fill",
+                &depths,
+                &claim_cycle,
+                "taskiq",
+                0,
+                true,
+                "filtered same AsyncJob table_fill payloads from old owner queue",
+            )
+            .unwrap_err();
+
+        assert_eq!(
+            error,
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::ClaimCycleQueueMismatch
+        );
+    }
+
+    #[test]
+    fn table_fill_typed_queue_partition_rejects_unchecked_expired_requeue_cycle() {
+        let names = default_redis_reliable_queue_names("memory_rebuild_table_fill");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 120_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = build_redis_reliable_queue_claim_cycle_plan(
+            &names,
+            "rust-memory-rebuild-table-fill-worker",
+            119_999,
+            300_000,
+            0,
+            Vec::new(),
+            None,
+        )
+        .expect("claim cycle should build");
+
+        let error =
+            materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue(
+                "table_fill",
+                &depths,
+                &claim_cycle,
+                "taskiq",
+                0,
+                true,
+                "filtered same AsyncJob table_fill payloads from old owner queue",
+            )
+            .unwrap_err();
+
+        assert_eq!(
+            error,
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::ExpiredProcessingRequeueNotChecked
+        );
+    }
+
+    #[test]
+    fn table_fill_typed_queue_partition_rejects_old_owner_queue_aliasing_rust_lanes() {
+        let names = default_redis_reliable_queue_names("memory_rebuild_table_fill");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 120_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_table_fill("table_fill", 120_000);
+
+        let error =
+            materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue(
+                "table_fill",
+                &depths,
+                &claim_cycle,
+                names.ready_queue_name.clone(),
+                0,
+                true,
+                "filtered same AsyncJob table_fill payloads from old owner queue",
+            )
+            .unwrap_err();
+
+        assert_eq!(
+            error,
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::DuplicateQueueName
+        );
     }
 
     #[test]
@@ -196,6 +644,25 @@ mod tests {
     fn table_fill_handoff_evidence_blocks_dual_consumer_windows() {
         let mut input = ready_input("table_fill");
         input.no_dual_consumer_observation.python_consumer_stopped = false;
+
+        let decision = evaluate_memory_rebuild_table_fill_handoff_evidence(input);
+
+        assert!(!decision.table_fill_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"no-dual-consumer evidence is missing")
+        );
+    }
+
+    #[test]
+    fn table_fill_handoff_evidence_blocks_shared_consumer_identity() {
+        let mut input = ready_input("table_fill");
+        input.no_dual_consumer_observation.python_consumer_identity = input
+            .no_dual_consumer_observation
+            .rust_consumer_identity
+            .clone();
 
         let decision = evaluate_memory_rebuild_table_fill_handoff_evidence(input);
 
