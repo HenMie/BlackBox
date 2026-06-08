@@ -61,6 +61,7 @@ pub mod error_log_cleanup_plan;
 pub mod error_report_contracts;
 pub mod hybrid_candidate_domain_owner_chain;
 pub mod media_asset;
+pub mod media_generated_image_storage_readiness;
 pub mod media_storage_path;
 pub mod media_upload;
 pub mod memory_rebuild_owner_flip_guard;
@@ -546,6 +547,17 @@ pub use media_asset::{
     MediaAssetListResponseContract, MediaAssetLookupRequest, create_media_asset,
     delete_media_asset, list_media_assets, lookup_media_asset, validate_media_asset_create_request,
     validate_media_asset_delete_request,
+};
+pub use media_generated_image_storage_readiness::{
+    MEDIA_GENERATED_IMAGE_STORAGE_READINESS_STOP_LINE, MediaGeneratedImageStorageReadinessChecks,
+    MediaGeneratedImageStorageReadinessMaterializeRequest,
+    MediaGeneratedImageStorageReadinessStopLine, MediaGeneratedImageStorageReadinessSummary,
+    current_generated_image_rollback_visibility_prepare,
+    current_generated_image_upload_link_visibility_evidence,
+    current_media_upload_write_visibility_evidence,
+    current_upload_media_generated_image_cleanup_evidence,
+    materialize_media_generated_image_storage_readiness_summary,
+    media_generated_image_storage_non_claims, media_generated_image_storage_required_domains,
 };
 pub use media_storage_path::{
     MediaFileDeleteRequest, MediaFileDeleteResponseContract, MediaFileError,
