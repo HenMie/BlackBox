@@ -2547,7 +2547,11 @@ work:
   `same_effects_python_rollback_visibility_ready=true`, and
   `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true`; these
   remain partial restore prerequisites only, not storage/artifact handoff or
-  Phase 5 blocker closure.
+  Phase 5 blocker closure. The same top-level blocker audit now also binds
+  `storage_artifact_handoff_current_summary_probe.rs`: the storage artifact
+  handoff current summary probe records blocked-current compact JSON only, not
+  storage/artifact handoff, route-owner manifest storage flip, external storage
+  sign-off, broad `/api` cutover, or Python retirement.
 - This is the first real public route-family hybrid in the repo; it is **not**
   broad public `/api` cutover, and it is **not** Python retirement.
 - Treat the auth hybrid evidence as route-family-specific confidence only, not

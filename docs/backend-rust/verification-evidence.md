@@ -3358,6 +3358,10 @@ The current handoff-matrix restore partial prerequisite rows may now surface as
 `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true`; these are
 partial restore prerequisites only, not storage/artifact handoff, not
 route-owner manifest storage flip, and not Python retirement.
+The same blocker audit now also binds
+`storage_artifact_handoff_current_summary_probe.rs` as blocked-current compact
+JSON only, not storage/artifact handoff, route-owner manifest storage flip,
+external storage sign-off, broad `/api` cutover, or Python retirement.
 
 This verification maps storage/artifact blocker truth only:
 

@@ -36,6 +36,10 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "storage_artifact_handoff_current_summary_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/storage_artifact_handoff_current_summary_probe.rs"
+        ).read_text(),
         "backup_export_archive_storage_readiness_rs": (
             REPO_ROOT
             / "rust/crates/api-shell/src/backup_export_archive_storage_readiness.rs"
@@ -75,6 +79,7 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
         "route_owner_manifest_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
+        "storage_artifact_handoff_current_summary_probe_ready": True,
         "backup_export_archive_storage_readiness_ready": True,
         "media_generated_image_storage_readiness_ready": True,
         "storage_artifact_blocker_readiness_ready": True,
@@ -98,6 +103,16 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
     assert summary["files"]["storage_artifact_blocker_readiness_probe_rs"] == (
         "rust/crates/api-shell/src/bin/storage_artifact_blocker_readiness_probe.rs"
     )
+    assert summary["files"]["storage_artifact_handoff_current_summary_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/storage_artifact_handoff_current_summary_probe.rs"
+    )
+    assert summary["checks"]["storage_artifact_handoff_current_summary_probe"] == {
+        "probe_materializes_current_storage_artifact_summary": True,
+        "probe_preserves_blocked_current_contract_checks": True,
+        "probe_keeps_handoff_dependency_gates_false": True,
+        "probe_compact_json_round_trips_without_handoff_claims": True,
+        "probe_has_no_live_io_or_python_runtime_integration": True,
+    }
     assert summary["backup_export_archive_storage_readiness"] == {
         "backup_export_archive_storage_readiness_ready": True,
         "backup_artifact_write_discover_ready": True,
@@ -311,6 +326,54 @@ def test_storage_artifact_handoff_summary_can_satisfy_current_handoff_only():
         "storage_artifact_nonclaims_preserved": True,
     }
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is True
+
+
+def test_storage_artifact_handoff_current_summary_probe_rejects_handoff_overclaim():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/storage_artifact_handoff_current_summary_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_artifact_handoff_current_summary_probe_rs=probe.replace(
+            "!summary.stop_line.storage_artifact_handoff_ready",
+            "summary.stop_line.storage_artifact_handoff_ready",
+            1,
+        ),
+    )
+
+    probe_checks = summary["checks"]["storage_artifact_handoff_current_summary_probe"]
+    assert probe_checks["probe_keeps_handoff_dependency_gates_false"] is False
+    assert (
+        summary["stop_line"]["storage_artifact_handoff_current_summary_probe_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_storage_artifact_handoff_current_summary_probe_rejects_missing_compact_roundtrip():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/storage_artifact_handoff_current_summary_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_artifact_handoff_current_summary_probe_rs=probe.replace(
+            "compact_probe_json_round_trips_and_preserves_nonclaims",
+            "compact_probe_json_roundtrip_removed",
+            1,
+        ),
+    )
+
+    probe_checks = summary["checks"]["storage_artifact_handoff_current_summary_probe"]
+    assert probe_checks["probe_compact_json_round_trips_without_handoff_claims"] is False
+    assert (
+        summary["stop_line"]["storage_artifact_handoff_current_summary_probe_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
 def test_restore_partial_prereqs_surface_without_closing_storage_blocker():

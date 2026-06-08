@@ -23,6 +23,10 @@ STORAGE_ARTIFACT_HANDOFF_MATRIX_CURRENT_RESTORE_PREREQS = (
     / "storage-artifact-handoff-matrix-current-restore-prereqs"
     / "storage-artifact-handoff-matrix-truth-summary.json"
 )
+STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY_PROBE_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/bin/storage_artifact_handoff_current_summary_probe.rs"
+)
 BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/backup_export_archive_storage_readiness.rs"
 )
@@ -292,6 +296,9 @@ def audit_readme(content: str) -> dict[str, bool]:
             "not upload/media runtime or storage ownership handoff",
             "restore_artifact_partial_prerequisites_ready=true",
             "partial restore prerequisites only",
+            "`storage_artifact_handoff_current_summary_probe.rs`",
+            "storage artifact handoff current summary probe records blocked-current compact JSON",
+            "not storage/artifact handoff",
         ),
         "keeps_storage_blocker_nonclaims_explicit": _has_all(
             normalized,
@@ -359,6 +366,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "The fresh healthy-at-probe refresh remains operational context only.",
             "restore_artifact_partial_prerequisites_ready=true",
             "partial restore prerequisites only",
+            "storage_artifact_handoff_current_summary_probe.rs",
+            "blocked-current compact JSON",
+            "not storage/artifact handoff",
         ),
         "keeps_storage_blocker_verification_nonclaims_explicit": _has_all(
             normalized,
@@ -448,6 +458,69 @@ def storage_artifact_handoff_summary_gates(
         "handoff_dependency_chain_ready": dependency_ready,
         "rollback_discoverability_ready": rollback_ready,
         "storage_artifact_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
+def audit_storage_artifact_handoff_current_summary_probe_source(
+    source: str,
+) -> dict[str, bool]:
+    normalized = _normalize(source)
+    return {
+        "probe_materializes_current_storage_artifact_summary": _has_all(
+            normalized,
+            "storage_artifact_handoff_current_summary_probe [--compact]",
+            "StorageArtifactHandoffCurrentSummary",
+            "StorageArtifactHandoffCurrentSummaryRequest",
+            "materialize_storage_artifact_handoff_current_summary(",
+            "storage_artifact_handoff_contracts()",
+            "fn materialize_probe_summary(",
+            "fn materialize_probe_summary_json(",
+            "serde_json::to_string_pretty(&summary)",
+            "serde_json::to_string(&summary)",
+        ),
+        "probe_preserves_blocked_current_contract_checks": _has_all(
+            normalized,
+            "probe_materializes_blocked_storage_artifact_summary",
+            "contracts_match_current_truth",
+            "contracts_cover_expected_domains",
+            "all_storage_domains_still_below_handoff",
+            "cleanup_authority_missing_primitives_preserved",
+            "restore_handoff_still_blocked",
+            "media_generated_image_handoff_still_blocked",
+            "non_claims_preserved",
+            "summary.domains.len(), 5",
+        ),
+        "probe_keeps_handoff_dependency_gates_false": _has_all(
+            normalized,
+            "!summary.stop_line.storage_artifact_handoff_ready",
+            "!summary.stop_line.cleanup_handoff_evidence_summary_ready",
+            "!summary.stop_line.external_storage_signoff_verdict_ready",
+            "!summary.stop_line.route_owner_manifest_storage_flip_ready",
+            "!summary.stop_line.storage_approval_verdict_ready",
+            "!summary.stop_line.rollback_discoverability_ready",
+            "all(|domain| !domain.handoff_ready)",
+            "all(|domain| domain.evidence_ref.is_empty())",
+        ),
+        "probe_compact_json_round_trips_without_handoff_claims": _has_all(
+            normalized,
+            "compact_probe_json_round_trips_and_preserves_nonclaims",
+            "ProbeOptions { compact: true }",
+            "let summary: blackbox_api_shell::StorageArtifactHandoffCurrentSummary =",
+            "serde_json::from_str(&json).expect(\"summary json should parse\")",
+            "value[\"summary_kind\"]",
+            "value[\"stop_line\"][\"storage_artifact_handoff_ready\"]",
+            "value[\"stop_line\"][\"external_storage_signoff_verdict_ready\"]",
+            "value[\"stop_line\"][\"rollback_discoverability_ready\"]",
+            "value[\"domains\"][\"cleanup_authority\"][\"source_handoff_ready\"]",
+            "not a handoff authorization",
+        ),
+        "probe_has_no_live_io_or_python_runtime_integration": (
+            "redis::" not in source
+            and "sqlx" not in source
+            and "PgPool" not in source
+            and "TaskIQ" not in source
+            and "docker" not in source.lower()
+        ),
     }
 
 
@@ -909,6 +982,7 @@ def build_summary(
     route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    storage_artifact_handoff_current_summary_probe_rs: str,
     backup_export_archive_storage_readiness_rs: str,
     backup_export_archive_storage_readiness_probe_rs: str,
     media_generated_image_storage_readiness_rs: str,
@@ -924,6 +998,11 @@ def build_summary(
     verification = audit_verification_evidence(verification_evidence)
     storage_artifact_handoff_current = storage_artifact_handoff_summary_gates(
         storage_artifact_handoff_summary
+    )
+    storage_artifact_handoff_current_summary_probe = (
+        audit_storage_artifact_handoff_current_summary_probe_source(
+            storage_artifact_handoff_current_summary_probe_rs
+        )
     )
     backup_export_archive_storage_readiness = (
         backup_export_archive_storage_readiness_gates(
@@ -960,6 +1039,9 @@ def build_summary(
         "route_owner_manifest_ready": all(manifest.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
+        "storage_artifact_handoff_current_summary_probe_ready": all(
+            storage_artifact_handoff_current_summary_probe.values()
+        ),
         "backup_export_archive_storage_readiness_ready": (
             backup_export_archive_storage_readiness[
                 "backup_export_archive_storage_readiness_ready"
@@ -1019,6 +1101,9 @@ def build_summary(
             "storage_artifact_handoff_matrix_current_restore_prereqs": display_path(
                 STORAGE_ARTIFACT_HANDOFF_MATRIX_CURRENT_RESTORE_PREREQS
             ),
+            "storage_artifact_handoff_current_summary_probe_rs": display_path(
+                STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY_PROBE_RS
+            ),
             "backup_export_archive_storage_readiness_rs": display_path(
                 BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_RS
             ),
@@ -1044,6 +1129,9 @@ def build_summary(
             "backend_rust_readme": readme,
             "verification_evidence": verification,
             "storage_artifact_handoff_current": storage_artifact_handoff_current,
+            "storage_artifact_handoff_current_summary_probe": (
+                storage_artifact_handoff_current_summary_probe
+            ),
             "backup_export_archive_storage_readiness": (
                 backup_export_archive_storage_readiness
             ),
@@ -1086,6 +1174,9 @@ def main() -> int:
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        storage_artifact_handoff_current_summary_probe_rs=_read(
+            STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY_PROBE_RS
+        ),
         backup_export_archive_storage_readiness_rs=_read(
             BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_RS
         ),
