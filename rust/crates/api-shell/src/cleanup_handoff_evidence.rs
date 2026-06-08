@@ -16,6 +16,8 @@ pub const CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE: &str = "Cleanup
 
 pub const CLEANUP_ARTIFACT_CLASS_PREREQUISITE_PACKET_STOP_LINE: &str = "Cleanup artifact-class prerequisite packet is same-class evidence only: it binds one required artifact class across Rust write/discover plus old-owner stop-writing, old-cleaner disablement, duplicate-deletion/orphan-safety, and rollback discoverability evidence while intentionally leaving all other artifact classes, external sign-off, global cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven; it does not disable cleanup, delete files, or flip storage ownership.";
 
+pub const CLEANUP_ARTIFACT_CLASS_PREREQUISITE_MATRIX_STOP_LINE: &str = "Cleanup artifact-class prerequisite matrix is all-class prerequisite evidence only: it aggregates same-class prerequisite packets for every required cleanup artifact class while intentionally leaving external sign-off, route-owner manifest storage flip, storage migration ADR approval, global cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven; it does not disable cleanup, delete files, or flip storage ownership.";
+
 const REQUIRED_ARTIFACT_CLASSES: [&str; 4] = [
     "backup_artifact",
     "export_artifact",
@@ -170,6 +172,27 @@ pub struct CleanupArtifactClassPrerequisitePacket {
     pub artifact_class_cleanup_prerequisites_ready: bool,
     pub cleanup_handoff_ready: bool,
     pub storage_artifact_handoff_ready: bool,
+    pub owner_boundary: String,
+    pub stop_line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupArtifactClassPrerequisiteMatrixRequest {
+    pub prerequisite_packets: Vec<CleanupArtifactClassPrerequisitePacket>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupArtifactClassPrerequisiteMatrix {
+    pub prerequisite_packets: Vec<CleanupArtifactClassPrerequisitePacket>,
+    pub required_artifact_classes: Vec<String>,
+    pub artifact_class_evidence: Vec<CleanupArtifactClassEvidenceStatus>,
+    pub all_artifact_class_cleanup_prerequisites_ready: bool,
+    pub external_storage_signoff_ready: bool,
+    pub route_owner_manifest_storage_flip_ready: bool,
+    pub storage_migration_adr_approval_ready: bool,
+    pub cleanup_handoff_ready: bool,
+    pub storage_artifact_handoff_ready: bool,
+    pub missing_handoff_gates: Vec<String>,
     pub owner_boundary: String,
     pub stop_line: String,
 }
@@ -489,6 +512,74 @@ pub fn materialize_cleanup_artifact_class_prerequisite_packet(
     })
 }
 
+pub fn materialize_cleanup_artifact_class_prerequisite_matrix(
+    request: CleanupArtifactClassPrerequisiteMatrixRequest,
+) -> Result<CleanupArtifactClassPrerequisiteMatrix, &'static str> {
+    let mut seen_classes = BTreeSet::new();
+    for packet in &request.prerequisite_packets {
+        validate_cleanup_artifact_class_prerequisite_packet(packet)?;
+        if !seen_classes.insert(packet.artifact_class.as_str()) {
+            return Err("artifact_class must be unique in cleanup prerequisite matrix");
+        }
+    }
+
+    let missing_artifact_classes: Vec<&'static str> = REQUIRED_ARTIFACT_CLASSES
+        .iter()
+        .copied()
+        .filter(|artifact_class| !seen_classes.contains(artifact_class))
+        .collect();
+    if !missing_artifact_classes.is_empty() {
+        return Err("cleanup prerequisite matrix must include every required artifact_class");
+    }
+
+    let artifact_write_observations: Vec<CleanupArtifactWriteObservation> = request
+        .prerequisite_packets
+        .iter()
+        .map(|packet| packet.artifact_write_observation.clone())
+        .collect();
+    let old_cleanup_observations: Vec<CleanupOldCleanupDisablementObservation> = request
+        .prerequisite_packets
+        .iter()
+        .map(|packet| packet.old_cleanup_disablement_observation.clone())
+        .collect();
+    let rollback_observations: Vec<CleanupRollbackDiscoverabilityArtifactObservation> = request
+        .prerequisite_packets
+        .iter()
+        .map(|packet| packet.rollback_discoverability_observation.clone())
+        .collect();
+
+    Ok(CleanupArtifactClassPrerequisiteMatrix {
+        prerequisite_packets: request.prerequisite_packets,
+        required_artifact_classes: REQUIRED_ARTIFACT_CLASSES
+            .iter()
+            .map(|artifact_class| (*artifact_class).to_string())
+            .collect(),
+        artifact_class_evidence: artifact_class_evidence_status(
+            &artifact_write_observations,
+            &old_cleanup_observations,
+            &rollback_observations,
+        ),
+        all_artifact_class_cleanup_prerequisites_ready: true,
+        external_storage_signoff_ready: false,
+        route_owner_manifest_storage_flip_ready: false,
+        storage_migration_adr_approval_ready: false,
+        cleanup_handoff_ready: false,
+        storage_artifact_handoff_ready: false,
+        missing_handoff_gates: [
+            "external_storage_signoff_verdict",
+            "route_owner_manifest_storage_flip",
+            "storage_migration_adr_approval",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect(),
+        owner_boundary:
+            "All-class cleanup prerequisites below external sign-off and storage owner transfer"
+                .to_string(),
+        stop_line: CLEANUP_ARTIFACT_CLASS_PREREQUISITE_MATRIX_STOP_LINE.to_string(),
+    })
+}
+
 pub fn materialize_cleanup_partial_artifact_write_matrix(
     request: CleanupPartialArtifactWriteMatrixRequest,
 ) -> Result<CleanupPartialArtifactWriteMatrixContract, &'static str> {
@@ -695,6 +786,77 @@ fn validate_cleanup_rollback_discoverability_contract(
     if contract.stop_line != CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE {
         return Err(
             "rollback discoverability observation stop_line must match cleanup rollback stop line",
+        );
+    }
+
+    Ok(())
+}
+
+fn validate_cleanup_artifact_class_prerequisite_packet(
+    packet: &CleanupArtifactClassPrerequisitePacket,
+) -> Result<(), &'static str> {
+    if !is_required_artifact_class(&packet.artifact_class) {
+        return Err("artifact_class must be a required cleanup artifact class");
+    }
+    if packet.artifact_write_observation.artifact_class != packet.artifact_class
+        || packet.old_cleanup_disablement_observation.artifact_class != packet.artifact_class
+        || packet.rollback_discoverability_observation.artifact_class != packet.artifact_class
+    {
+        return Err("cleanup prerequisite packet observations must use the packet artifact_class");
+    }
+    if !has_evidence(&packet.artifact_write_observation.rust_write_evidence_ref)
+        || !packet.rust_write_ready
+    {
+        return Err("cleanup prerequisite packet Rust write evidence must be ready");
+    }
+    if !has_evidence(
+        &packet
+            .artifact_write_observation
+            .rust_discover_or_serve_evidence_ref,
+    ) || !packet.rust_discover_or_serve_ready
+    {
+        return Err("cleanup prerequisite packet Rust discover/serve evidence must be ready");
+    }
+    if !has_evidence(
+        &packet
+            .artifact_write_observation
+            .old_owner_stop_writing_evidence_ref,
+    ) || !packet.old_owner_stop_writing_ready
+    {
+        return Err("cleanup prerequisite packet old-owner stop-writing evidence must be ready");
+    }
+    if !has_evidence(
+        &packet
+            .old_cleanup_disablement_observation
+            .old_cleanup_disabled_evidence_ref,
+    ) || !packet.old_cleanup_path_disabled_ready
+    {
+        return Err("cleanup prerequisite packet old-cleaner disablement evidence must be ready");
+    }
+    if !has_evidence(
+        &packet
+            .old_cleanup_disablement_observation
+            .no_duplicate_deletion_or_orphan_evidence_ref,
+    ) || !packet.no_duplicate_deletion_or_orphan_ready
+    {
+        return Err("cleanup prerequisite packet duplicate/orphan safety evidence must be ready");
+    }
+    if !packet.rollback_discoverability_after_real_handoff_ready
+        || !rollback_artifact_discoverability_observed(&packet.rollback_discoverability_observation)
+    {
+        return Err("cleanup prerequisite packet rollback discoverability evidence must be ready");
+    }
+    if !packet.artifact_class_cleanup_prerequisites_ready {
+        return Err("cleanup prerequisite packet class prerequisites must be ready");
+    }
+    if packet.cleanup_handoff_ready || packet.storage_artifact_handoff_ready {
+        return Err(
+            "cleanup prerequisite packet must not claim cleanup or storage handoff readiness",
+        );
+    }
+    if packet.stop_line != CLEANUP_ARTIFACT_CLASS_PREREQUISITE_PACKET_STOP_LINE {
+        return Err(
+            "cleanup prerequisite packet stop_line must match prerequisite packet stop line",
         );
     }
 
@@ -930,12 +1092,14 @@ fn has_evidence(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
+        CLEANUP_ARTIFACT_CLASS_PREREQUISITE_MATRIX_STOP_LINE,
         CLEANUP_ARTIFACT_CLASS_PREREQUISITE_PACKET_STOP_LINE,
         CLEANUP_ARTIFACT_WRITE_STOP_WRITING_OBSERVATION_STOP_LINE,
         CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE,
         CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE,
         CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE,
         CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE,
+        CleanupArtifactClassPrerequisiteMatrixRequest,
         CleanupArtifactClassPrerequisitePacketRequest, CleanupArtifactWriteObservation,
         CleanupArtifactWriteStopWritingObservationContract,
         CleanupArtifactWriteStopWritingObservationRequest, CleanupExternalStorageSignoffVerdict,
@@ -947,6 +1111,7 @@ mod tests {
         CleanupRollbackDiscoverabilityArtifactObservationContract,
         CleanupRollbackDiscoverabilityArtifactObservationRequest,
         CleanupRollbackDiscoverabilityObservation, evaluate_cleanup_handoff_evidence,
+        materialize_cleanup_artifact_class_prerequisite_matrix,
         materialize_cleanup_artifact_class_prerequisite_packet,
         materialize_cleanup_artifact_write_stop_writing_observation,
         materialize_cleanup_old_cleanup_disablement_observation,
@@ -1095,6 +1260,17 @@ mod tests {
             },
         )
         .expect("rollback discoverability contract should materialize")
+    }
+
+    fn prerequisite_packet(artifact_class: &str) -> super::CleanupArtifactClassPrerequisitePacket {
+        materialize_cleanup_artifact_class_prerequisite_packet(
+            CleanupArtifactClassPrerequisitePacketRequest {
+                artifact_write_stop_writing: write_stop_contract(artifact_class),
+                old_cleanup_disablement: old_cleanup_disablement_contract(artifact_class),
+                rollback_discoverability: rollback_discoverability_contract(artifact_class),
+            },
+        )
+        .expect("same-class prerequisite packet should materialize")
     }
 
     fn ready_input() -> CleanupHandoffEvidenceInput {
@@ -1965,6 +2141,224 @@ mod tests {
         assert_eq!(
             error,
             "rollback discoverability observation stop_line must match cleanup rollback stop line"
+        );
+    }
+
+    #[test]
+    fn materializes_all_class_prerequisite_matrix_without_handoff_claims() {
+        let matrix = materialize_cleanup_artifact_class_prerequisite_matrix(
+            CleanupArtifactClassPrerequisiteMatrixRequest {
+                prerequisite_packets: required_artifact_classes()
+                    .into_iter()
+                    .map(prerequisite_packet)
+                    .collect(),
+            },
+        )
+        .expect("all-class prerequisite matrix should materialize");
+
+        assert_eq!(matrix.prerequisite_packets.len(), 4);
+        assert_eq!(
+            matrix.required_artifact_classes,
+            vec![
+                "backup_artifact",
+                "export_artifact",
+                "restore_artifact",
+                "upload_media_generated_image",
+            ]
+        );
+        assert_eq!(matrix.artifact_class_evidence.len(), 4);
+        assert!(
+            matrix
+                .artifact_class_evidence
+                .iter()
+                .all(|status| status.rust_write_ready
+                    && status.rust_discover_or_serve_ready
+                    && status.old_owner_stop_writing_ready
+                    && status.old_cleanup_path_disabled_ready
+                    && status.no_duplicate_deletion_or_orphan_ready
+                    && status.rollback_discoverability_after_real_handoff_ready
+                    && status.artifact_class_cleanup_handoff_ready)
+        );
+        assert!(matrix.all_artifact_class_cleanup_prerequisites_ready);
+        assert!(!matrix.external_storage_signoff_ready);
+        assert!(!matrix.route_owner_manifest_storage_flip_ready);
+        assert!(!matrix.storage_migration_adr_approval_ready);
+        assert!(!matrix.cleanup_handoff_ready);
+        assert!(!matrix.storage_artifact_handoff_ready);
+        assert_eq!(
+            matrix.missing_handoff_gates,
+            vec![
+                "external_storage_signoff_verdict",
+                "route_owner_manifest_storage_flip",
+                "storage_migration_adr_approval",
+            ]
+        );
+        assert!(
+            matrix
+                .owner_boundary
+                .contains("below external sign-off and storage owner transfer")
+        );
+        assert_eq!(
+            matrix.stop_line,
+            CLEANUP_ARTIFACT_CLASS_PREREQUISITE_MATRIX_STOP_LINE
+        );
+        assert!(
+            matrix
+                .stop_line
+                .contains("all-class prerequisite evidence only")
+        );
+        assert!(matrix.stop_line.contains("external sign-off"));
+        assert!(
+            matrix
+                .stop_line
+                .contains("route-owner manifest storage flip")
+        );
+        assert!(matrix.stop_line.contains("global cleanup handoff"));
+        assert!(matrix.stop_line.contains("storage/artifact handoff"));
+        assert!(matrix.stop_line.contains("broad /api cutover"));
+        assert!(matrix.stop_line.contains("Python retirement"));
+        assert!(matrix.stop_line.contains("does not disable cleanup"));
+        assert!(matrix.stop_line.contains("delete files"));
+        assert!(matrix.stop_line.contains("flip storage ownership"));
+
+        let decision = evaluate_cleanup_handoff_evidence(CleanupHandoffEvidenceInput {
+            domain: "cleanup_authority".to_string(),
+            artifact_write_observations: matrix
+                .prerequisite_packets
+                .iter()
+                .map(|packet| packet.artifact_write_observation.clone())
+                .collect(),
+            old_cleanup_path_disabled_observations: matrix
+                .prerequisite_packets
+                .iter()
+                .map(|packet| packet.old_cleanup_disablement_observation.clone())
+                .collect(),
+            old_cleanup_path_disabled_evidence_ref: String::new(),
+            rollback_discoverability_after_real_handoff:
+                CleanupRollbackDiscoverabilityObservation {
+                    python_rollback_list_evidence_ref: "all classes Python rollback list evidence"
+                        .to_string(),
+                    python_rollback_read_or_serve_evidence_ref:
+                        "all classes Python rollback read/serve evidence".to_string(),
+                    no_duplicate_deletion_or_orphan_evidence_ref:
+                        "all classes duplicate/orphan safety evidence".to_string(),
+                    same_artifacts_checked: true,
+                    artifact_class_observations: matrix
+                        .prerequisite_packets
+                        .iter()
+                        .map(|packet| packet.rollback_discoverability_observation.clone())
+                        .collect(),
+                },
+            external_storage_signoff_verdict: CleanupExternalStorageSignoffVerdict {
+                approved: false,
+                approver_ref: String::new(),
+                evidence_ref: String::new(),
+            },
+        });
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert_eq!(
+            decision.missing_evidence,
+            vec!["external storage sign-off verdict is missing"]
+        );
+        assert!(
+            decision
+                .artifact_class_evidence
+                .iter()
+                .all(|status| status.artifact_class_cleanup_handoff_ready)
+        );
+    }
+
+    #[test]
+    fn rejects_all_class_prerequisite_matrix_for_missing_or_duplicate_classes() {
+        let missing_class = materialize_cleanup_artifact_class_prerequisite_matrix(
+            CleanupArtifactClassPrerequisiteMatrixRequest {
+                prerequisite_packets: vec![
+                    prerequisite_packet("backup_artifact"),
+                    prerequisite_packet("export_artifact"),
+                    prerequisite_packet("restore_artifact"),
+                ],
+            },
+        )
+        .expect_err("missing upload/generated-image packet should fail");
+        assert_eq!(
+            missing_class,
+            "cleanup prerequisite matrix must include every required artifact_class"
+        );
+
+        let duplicate_class = materialize_cleanup_artifact_class_prerequisite_matrix(
+            CleanupArtifactClassPrerequisiteMatrixRequest {
+                prerequisite_packets: vec![
+                    prerequisite_packet("backup_artifact"),
+                    prerequisite_packet("backup_artifact"),
+                    prerequisite_packet("restore_artifact"),
+                    prerequisite_packet("upload_media_generated_image"),
+                ],
+            },
+        )
+        .expect_err("duplicate backup packet should fail");
+        assert_eq!(
+            duplicate_class,
+            "artifact_class must be unique in cleanup prerequisite matrix"
+        );
+    }
+
+    #[test]
+    fn rejects_all_class_prerequisite_matrix_with_tampered_packets() {
+        let mut mismatched_packet = prerequisite_packet("backup_artifact");
+        mismatched_packet
+            .rollback_discoverability_observation
+            .artifact_class = "export_artifact".to_string();
+        let error = materialize_cleanup_artifact_class_prerequisite_matrix(
+            CleanupArtifactClassPrerequisiteMatrixRequest {
+                prerequisite_packets: vec![
+                    mismatched_packet,
+                    prerequisite_packet("export_artifact"),
+                    prerequisite_packet("restore_artifact"),
+                    prerequisite_packet("upload_media_generated_image"),
+                ],
+            },
+        )
+        .expect_err("mismatched packet internals should fail");
+        assert_eq!(
+            error,
+            "cleanup prerequisite packet observations must use the packet artifact_class"
+        );
+
+        let mut handoff_claim = prerequisite_packet("backup_artifact");
+        handoff_claim.storage_artifact_handoff_ready = true;
+        let error = materialize_cleanup_artifact_class_prerequisite_matrix(
+            CleanupArtifactClassPrerequisiteMatrixRequest {
+                prerequisite_packets: vec![
+                    handoff_claim,
+                    prerequisite_packet("export_artifact"),
+                    prerequisite_packet("restore_artifact"),
+                    prerequisite_packet("upload_media_generated_image"),
+                ],
+            },
+        )
+        .expect_err("packet storage handoff claim should fail");
+        assert_eq!(
+            error,
+            "cleanup prerequisite packet must not claim cleanup or storage handoff readiness"
+        );
+
+        let mut stale_stop_line = prerequisite_packet("backup_artifact");
+        stale_stop_line.stop_line = "stale prerequisite packet stop line".to_string();
+        let error = materialize_cleanup_artifact_class_prerequisite_matrix(
+            CleanupArtifactClassPrerequisiteMatrixRequest {
+                prerequisite_packets: vec![
+                    stale_stop_line,
+                    prerequisite_packet("export_artifact"),
+                    prerequisite_packet("restore_artifact"),
+                    prerequisite_packet("upload_media_generated_image"),
+                ],
+            },
+        )
+        .expect_err("packet stale stop line should fail");
+        assert_eq!(
+            error,
+            "cleanup prerequisite packet stop_line must match prerequisite packet stop line"
         );
     }
 
