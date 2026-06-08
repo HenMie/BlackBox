@@ -1780,6 +1780,7 @@ fn cleanup_skip_reason_label(reason: CleanupSkipReason) -> &'static str {
         CleanupSkipReason::DirectoryUnavailable => "directory_unavailable",
         CleanupSkipReason::InvalidArchiveName => "invalid_archive_name",
         CleanupSkipReason::Missing => "missing",
+        CleanupSkipReason::MissingOwnerScope => "missing_owner_scope",
         CleanupSkipReason::MissingParent => "missing_parent",
         CleanupSkipReason::NonRegularFile => "non_regular_file",
         CleanupSkipReason::OutsideDirectory => "outside_directory",

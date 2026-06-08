@@ -67,6 +67,7 @@ pub enum CleanupSkipReason {
     DirectoryUnavailable,
     InvalidArchiveName,
     Missing,
+    MissingOwnerScope,
     MissingParent,
     NonRegularFile,
     OutsideDirectory,
@@ -312,7 +313,8 @@ pub fn preview_cleanup_candidate_plan(plan: CleanupCandidatePlan) -> CleanupCand
     }
 }
 
-pub fn remove_cleanup_candidate_file(candidate: &CleanupCandidateFile) -> io::Result<bool> {
+#[cfg(test)]
+fn remove_cleanup_candidate_file(candidate: &CleanupCandidateFile) -> io::Result<bool> {
     Ok(remove_cleanup_candidate_file_with_reason(candidate)?.is_none())
 }
 
@@ -370,6 +372,14 @@ pub fn execute_cleanup_candidate_plan(
     let mut skipped_candidates = vec![];
     let mut skipped_candidate_reasons = vec![];
     for candidate in plan.removal_candidates {
+        if plan.owner_user_id.is_none() {
+            skipped_candidate_reasons.push(CleanupSkippedCandidate {
+                candidate: candidate.clone(),
+                reason: CleanupSkipReason::MissingOwnerScope,
+            });
+            skipped_candidates.push(candidate);
+            continue;
+        }
         match remove_cleanup_candidate_file_from_directory(
             &plan.directory,
             plan.artifact_class,
@@ -1462,6 +1472,52 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn execute_cleanup_candidate_plan_requires_owner_scope_before_delete() {
+        let cleanup_dir = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-owner-required-{}",
+            Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&cleanup_dir).expect("cleanup dir should exist");
+        let stale = cleanup_dir.join("2026-04-01.tar.gz");
+        std::fs::write(&stale, b"stale").expect("stale archive should exist");
+
+        let report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: cleanup_dir.clone(),
+            directory_exists: true,
+            owner_user_id: None,
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![CleanupCandidateFile {
+                filename: "2026-04-01.tar.gz".to_string(),
+                path: stale.clone(),
+            }],
+            ignored_non_archive_count: 0,
+        })
+        .expect("unscoped cleanup plan should report skip instead of deleting");
+
+        assert!(report.removed_candidates.is_empty());
+        assert_eq!(names(&report.skipped_candidates), vec!["2026-04-01.tar.gz"]);
+        assert_eq!(
+            report
+                .skipped_candidate_reasons
+                .iter()
+                .map(|skipped| skipped.reason)
+                .collect::<Vec<_>>(),
+            vec![CleanupSkipReason::MissingOwnerScope]
+        );
+        assert!(
+            stale.exists(),
+            "cleanup execution must not delete without same-user owner scope"
+        );
+        let observation = cleanup_execution_safety_observation(&report);
+        assert!(!observation.owner_scope_enforced);
+        assert!(!observation.filesystem_side_safety_ready);
+
+        let _ = std::fs::remove_dir_all(&cleanup_dir);
     }
 
     #[test]

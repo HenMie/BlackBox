@@ -366,7 +366,7 @@ pub use cleanup_plan::{
     CleanupSkippedCandidate, cleanup_artifact_directory, cleanup_artifact_scope,
     cleanup_execution_safety_observation, execute_cleanup_candidate_plan,
     plan_backup_cleanup_candidates, plan_cleanup_candidates_for_scope,
-    plan_export_cleanup_candidates, remove_cleanup_candidate_file,
+    plan_export_cleanup_candidates,
 };
 pub use config::{
     ApiShellAuthConfig, ApiShellConfig, ApiShellConfigParts, ApiShellProviderConfig,
