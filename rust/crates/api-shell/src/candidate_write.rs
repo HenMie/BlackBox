@@ -107,6 +107,8 @@ pub const CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE: &str =
     "/_internal/candidate-write/cleanup/retention-execute";
 pub const CANDIDATE_CLEANUP_BACKUP_ARTIFACT_EVIDENCE_ROUTE: &str =
     "/_internal/candidate-write/cleanup/backup-artifact-evidence";
+pub const CANDIDATE_CLEANUP_EXPORT_ARTIFACT_EVIDENCE_ROUTE: &str =
+    "/_internal/candidate-write/cleanup/export-artifact-evidence";
 pub const CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE: &str =
     "/_internal/candidate-write/cleanup/partial-artifact-write-observation";
 pub const CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_ROUTE: &str =
