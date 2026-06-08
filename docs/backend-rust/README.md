@@ -448,7 +448,8 @@ work:
    `queue_drain_no_dual_consumer_observation_ready=false`, and
    `restore_executor_live_handoff_ready=false`. This is not live
    rollback-after-effects evidence, not restore runtime handoff, not
-   storage/artifact handoff, and not Python retirement.
+   storage/artifact handoff, not broad `/api` restore routing, and not Python
+   retirement.
    `run_backend_rust_restore_exact_route_rollback_event.py` can now render the
    current gateway config into the scratch gateway, temporarily roll only exact
    `/api/v1/data/restore` from Rust to Python, verify broad `/api/` still points

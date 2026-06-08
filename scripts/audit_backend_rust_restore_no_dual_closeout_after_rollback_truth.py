@@ -33,6 +33,13 @@ RESTORE_NO_DUAL_CLOSEOUT_OBSERVATION = (
     REPO_ROOT
     / ".omx/artifacts/restore-no-dual-closeout-after-rollback-current/summary.json"
 )
+RESTORE_NO_DUAL_CLOSEOUT_READINESS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/restore_no_dual_closeout_readiness.rs"
+)
+RESTORE_NO_DUAL_CLOSEOUT_READINESS_PROBE_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/bin/restore_no_dual_closeout_readiness_probe.rs"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -292,6 +299,7 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "not live rollback-after-effects evidence",
             "not restore runtime handoff",
             "not storage/artifact handoff",
+            "not broad `/api` restore routing",
         ),
         "verification_indexes_no_dual_closeout_command_and_false_live_gates": _has_all(
             evidence_section,
@@ -305,10 +313,12 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "rollback_after_rust_restore_effects_ready=false",
             "restore_runtime_handoff_ready=false",
             "storage_artifact_handoff_ready=false",
+            "broad_public_api_cutover_ready=false",
             "python_retirement_ready=false",
             "does **not** prove no-dual-consumer observation through rollback",
             "does **not** prove duplicate-closeout absence after rollback",
             "does **not** prove restore runtime handoff",
+            "does **not** prove broad public `/api` cutover",
         ),
     }
 
@@ -389,8 +399,10 @@ def no_dual_closeout_live_observation_gates(
     non_claims = " ".join(no_dual_closeout_observation_summary.get("non_claims", []))
     nonclaims_preserved = (
         "It does not prove rollback after Rust restore effects." in non_claims
+        and "It does not prove restore executor live handoff." in non_claims
         and "It does not prove restore runtime handoff." in non_claims
         and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove broad public /api cutover." in non_claims
         and "It does not prove Python retirement." in non_claims
     )
     queue_ready = (
@@ -420,6 +432,154 @@ def no_dual_closeout_live_observation_gates(
     }
 
 
+def restore_no_dual_closeout_readiness_gates(
+    *,
+    restore_no_dual_closeout_readiness_rs: str,
+    restore_no_dual_closeout_readiness_probe_rs: str,
+) -> dict[str, Any]:
+    readiness_source = _normalize(restore_no_dual_closeout_readiness_rs)
+    probe_source = _normalize(restore_no_dual_closeout_readiness_probe_rs)
+
+    observation_shape_ready = _has_all(
+        readiness_source,
+        "RestoreNoDualCloseoutObservation",
+        "RestoreNoDualCloseoutReadinessMaterializeRequest",
+        "RestoreNoDualCloseoutReadinessSummary",
+        "RestoreNoDualCloseoutObservationChecks",
+        "RestoreNoDualCloseoutStopLine",
+        "restore_no_dual_closeout_required_fields",
+        "restore_no_dual_closeout_non_claims",
+        "observation_present",
+        "observation_field_shape_ready",
+        "observation_nonclaims_preserved",
+        "queue_drain_no_dual_consumer_observation_ready",
+        "restore_executor_live_handoff_ready",
+        "same_effects_python_rollback_visibility_ready",
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready",
+    )
+    required_fields_ready = _has_all(
+        readiness_source,
+        '"user_id"',
+        '"job_id"',
+        '"rollback_event_id"',
+        '"rust_consumer_identity"',
+        '"python_consumer_identity"',
+        '"python_consumer_stopped"',
+        '"rust_consumer_single_owner"',
+        '"old_owner_queue_name"',
+        '"old_owner_domain_depth"',
+        '"rust_ready_queue_depth"',
+        '"rust_processing_queue_depth"',
+        '"same_effects_visibility_packet_ref"',
+        '"python_visible_upload_paths"',
+        '"async_job_closeout_writer"',
+        '"async_job_closeout_count"',
+        '"pre_rollback_async_job_status"',
+        '"post_rollback_async_job_status"',
+    )
+    observation_validation_ready = _has_all(
+        readiness_source,
+        "has_evidence(&observation.user_id)",
+        "has_evidence(&observation.job_id)",
+        "has_evidence(&observation.rollback_event_id)",
+        "has_evidence(&observation.rust_consumer_identity)",
+        "has_evidence(&observation.python_consumer_identity)",
+        "observation.python_consumer_stopped",
+        "observation.rust_consumer_single_owner",
+        "observation.old_owner_domain_depth == 0",
+        "observation.rust_ready_queue_depth == 0",
+        "observation.rust_processing_queue_depth == 0",
+        "has_evidence(&observation.same_effects_visibility_packet_ref)",
+        "!observation.python_visible_upload_paths.is_empty()",
+        'observation.async_job_closeout_writer == "rust"',
+        "observation.async_job_closeout_count == 1",
+        "status_before_rollback_ready",
+        "status_after_rollback_ready",
+    )
+    proof_dependency_ready = _has_all(
+        readiness_source,
+        "queue_drain_no_dual_consumer_observation_ref",
+        "restore_executor_live_handoff_ref",
+        "same_effects_visibility_packet_ref",
+        "has_evidence(&request.queue_drain_no_dual_consumer_observation_ref)",
+        "has_evidence(&request.restore_executor_live_handoff_ref)",
+        "has_evidence(&request.same_effects_visibility_packet_ref)",
+    )
+    false_handoff_gates_preserved = _has_all(
+        readiness_source,
+        "rollback_after_rust_restore_effects_ready: false",
+        "restore_runtime_handoff_ready: false",
+        "storage_artifact_handoff_ready: false",
+        "broad_public_api_cutover_ready: false",
+        "python_retirement_ready: false",
+    )
+    nonclaims_preserved = _has_all(
+        readiness_source,
+        "Restore no-dual / duplicate-closeout after rollback readiness is Rust materialized proof-shape evidence only",
+        "It does not prove rollback after Rust restore effects.",
+        "It does not prove restore executor live handoff.",
+        "It does not prove restore runtime handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove broad public /api cutover.",
+        "It does not prove Python retirement.",
+        "Current no-dual / duplicate-closeout observation is a partial prerequisite only, not final restore after-effects acceptance.",
+    )
+    probe_ready = _has_all(
+        probe_source,
+        "restore_no_dual_closeout_readiness_probe",
+        "--sample-observation",
+        "--queue-no-dual-proof",
+        "--executor-handoff-proof",
+        "--same-effects-visibility-proof",
+        "sample_observation_with_proofs_stays_below_handoff_and_retirement",
+        "compact_probe_json_round_trips_and_preserves_false_handoff_gates",
+        "restore_no_dual_closeout_readiness",
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready",
+        "queue_drain_no_dual_consumer_observation_ready",
+        "restore_executor_live_handoff_ready",
+        "same_effects_python_rollback_visibility_ready",
+        "rollback_after_rust_restore_effects_ready",
+        "restore_runtime_handoff_ready",
+        "storage_artifact_handoff_ready",
+        "broad_public_api_cutover_ready",
+        "python_retirement_ready",
+    )
+    readiness_ready = (
+        observation_shape_ready
+        and required_fields_ready
+        and observation_validation_ready
+        and proof_dependency_ready
+        and false_handoff_gates_preserved
+        and nonclaims_preserved
+        and probe_ready
+    )
+
+    return {
+        "restore_no_dual_closeout_readiness_ready": readiness_ready,
+        "observation_shape_ready": observation_shape_ready,
+        "required_fields_ready": required_fields_ready,
+        "observation_validation_ready": observation_validation_ready,
+        "proof_dependency_ready": proof_dependency_ready,
+        "false_handoff_gates_preserved": false_handoff_gates_preserved,
+        "nonclaims_preserved": nonclaims_preserved,
+        "probe_ready": probe_ready,
+        "readiness_ref": display_path(RESTORE_NO_DUAL_CLOSEOUT_READINESS_RS),
+        "probe_ref": display_path(RESTORE_NO_DUAL_CLOSEOUT_READINESS_PROBE_RS),
+        "rollback_after_rust_restore_effects_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Restore no-dual / duplicate-closeout after rollback readiness is "
+            "Rust proof-shape evidence only; it does not prove rollback after "
+            "Rust restore effects, restore executor live handoff, restore "
+            "runtime handoff, storage/artifact handoff, broad /api, or Python "
+            "retirement."
+        ),
+    }
+
+
 def build_summary(
     *,
     worker_owner_flip_guard_rs: str,
@@ -432,6 +592,8 @@ def build_summary(
     restore_closeout_plan_audit: str,
     same_effects_visibility_audit: str,
     acceptance_audit: str,
+    restore_no_dual_closeout_readiness_rs: str,
+    restore_no_dual_closeout_readiness_probe_rs: str,
     backend_rust_readme: str,
     verification_evidence: str,
     no_dual_closeout_observation_summary: dict[str, Any] | None = None,
@@ -456,6 +618,12 @@ def build_summary(
     live_observation = no_dual_closeout_live_observation_gates(
         no_dual_closeout_observation_summary
     )
+    readiness = restore_no_dual_closeout_readiness_gates(
+        restore_no_dual_closeout_readiness_rs=restore_no_dual_closeout_readiness_rs,
+        restore_no_dual_closeout_readiness_probe_rs=(
+            restore_no_dual_closeout_readiness_probe_rs
+        ),
+    )
 
     stop_line = {
         "queue_no_dual_sources_ready": all(queue_no_dual.values()),
@@ -466,6 +634,9 @@ def build_summary(
         "after_effects_acceptance_links_no_dual_closeout_ready": all(
             acceptance_shape.values()
         ),
+        "restore_no_dual_closeout_readiness_ready": readiness[
+            "restore_no_dual_closeout_readiness_ready"
+        ],
         "docs_index_ready": all(docs.values()),
     }
     stop_line["restore_no_dual_closeout_after_rollback_truth_ready"] = all(
@@ -491,6 +662,12 @@ def build_summary(
             "restore_no_dual_closeout_observation": display_path(
                 RESTORE_NO_DUAL_CLOSEOUT_OBSERVATION
             ),
+            "restore_no_dual_closeout_readiness_rs": display_path(
+                RESTORE_NO_DUAL_CLOSEOUT_READINESS_RS
+            ),
+            "restore_no_dual_closeout_readiness_probe_rs": display_path(
+                RESTORE_NO_DUAL_CLOSEOUT_READINESS_PROBE_RS
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -500,12 +677,17 @@ def build_summary(
             "same_effects_visibility_dependency": same_effects_visibility,
             "acceptance_shape": acceptance_shape,
             "no_dual_closeout_live_observation": live_observation,
+            "restore_no_dual_closeout_readiness": readiness,
             "docs": docs,
         },
+        "restore_no_dual_closeout_readiness": readiness,
         "stop_line": stop_line,
         "no_dual_closeout_after_rollback_gates": {
             "restore_no_dual_closeout_after_rollback_truth_ready": stop_line[
                 "restore_no_dual_closeout_after_rollback_truth_ready"
+            ],
+            "restore_no_dual_closeout_readiness_ready": readiness[
+                "restore_no_dual_closeout_readiness_ready"
             ],
             "no_dual_consumer_or_duplicate_closeout_after_rollback_shape_ready": stop_line[
                 "restore_no_dual_closeout_after_rollback_truth_ready"
@@ -526,6 +708,7 @@ def build_summary(
             "rollback_after_rust_restore_effects_ready": False,
             "restore_runtime_handoff_ready": False,
             "storage_artifact_handoff_ready": False,
+            "broad_public_api_cutover_ready": False,
             "python_retirement_ready": False,
         },
         "required_live_observation_fields": required_live_observation_fields(),
@@ -537,6 +720,7 @@ def build_summary(
             "It does not prove restore executor live handoff.",
             "It does not prove restore runtime handoff.",
             "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
             "It does not prove Python retirement.",
         ],
         "conclusion": (
@@ -573,6 +757,12 @@ def main() -> int:
         restore_closeout_plan_audit=_read(RESTORE_CLOSEOUT_PLAN_AUDIT),
         same_effects_visibility_audit=_read(RESTORE_SAME_EFFECTS_VISIBILITY_AUDIT),
         acceptance_audit=_read(RESTORE_AFTER_EFFECTS_ACCEPTANCE_AUDIT),
+        restore_no_dual_closeout_readiness_rs=_read(
+            RESTORE_NO_DUAL_CLOSEOUT_READINESS_RS
+        ),
+        restore_no_dual_closeout_readiness_probe_rs=_read(
+            RESTORE_NO_DUAL_CLOSEOUT_READINESS_PROBE_RS
+        ),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         no_dual_closeout_observation_summary=_read_json_if_exists(

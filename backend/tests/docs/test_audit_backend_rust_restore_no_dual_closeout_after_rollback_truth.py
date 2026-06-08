@@ -61,6 +61,14 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "scripts/audit_backend_rust_restore_after_effects_rollback_acceptance.py"
         ).read_text(),
+        "restore_no_dual_closeout_readiness_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/restore_no_dual_closeout_readiness.rs"
+        ).read_text(),
+        "restore_no_dual_closeout_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/restore_no_dual_closeout_readiness_probe.rs"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -80,11 +88,13 @@ def test_no_dual_closeout_after_rollback_shape_ready_but_live_gate_false():
         "duplicate_closeout_sources_ready": True,
         "same_effects_visibility_dependency_ready": True,
         "after_effects_acceptance_links_no_dual_closeout_ready": True,
+        "restore_no_dual_closeout_readiness_ready": True,
         "docs_index_ready": True,
         "restore_no_dual_closeout_after_rollback_truth_ready": True,
     }
     assert summary["no_dual_closeout_after_rollback_gates"] == {
         "restore_no_dual_closeout_after_rollback_truth_ready": True,
+        "restore_no_dual_closeout_readiness_ready": True,
         "no_dual_consumer_or_duplicate_closeout_after_rollback_shape_ready": True,
         "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
         "queue_drain_no_dual_consumer_observation_ready": False,
@@ -92,8 +102,46 @@ def test_no_dual_closeout_after_rollback_shape_ready_but_live_gate_false():
         "rollback_after_rust_restore_effects_ready": False,
         "restore_runtime_handoff_ready": False,
         "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
         "python_retirement_ready": False,
     }
+    assert summary["files"]["restore_no_dual_closeout_readiness_rs"] == (
+        "rust/crates/api-shell/src/restore_no_dual_closeout_readiness.rs"
+    )
+    assert summary["files"]["restore_no_dual_closeout_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/restore_no_dual_closeout_readiness_probe.rs"
+    )
+    assert summary["restore_no_dual_closeout_readiness"] == {
+        "restore_no_dual_closeout_readiness_ready": True,
+        "observation_shape_ready": True,
+        "required_fields_ready": True,
+        "observation_validation_ready": True,
+        "proof_dependency_ready": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": (
+            "rust/crates/api-shell/src/restore_no_dual_closeout_readiness.rs"
+        ),
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/restore_no_dual_closeout_readiness_probe.rs"
+        ),
+        "rollback_after_rust_restore_effects_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Restore no-dual / duplicate-closeout after rollback readiness is "
+            "Rust proof-shape evidence only; it does not prove rollback after "
+            "Rust restore effects, restore executor live handoff, restore "
+            "runtime handoff, storage/artifact handoff, broad /api, or Python "
+            "retirement."
+        ),
+    }
+    assert summary["checks"]["restore_no_dual_closeout_readiness"] == (
+        summary["restore_no_dual_closeout_readiness"]
+    )
     assert "async_job_closeout_count" in summary["required_live_observation_fields"]
     assert "same_effects_visibility_packet_ref" in summary["required_live_observation_fields"]
     assert any(
@@ -133,8 +181,10 @@ def _observation_summary(*, non_claims: list[str] | None = None, observation: di
         "non_claims": non_claims
         or [
             "It does not prove rollback after Rust restore effects.",
+            "It does not prove restore executor live handoff.",
             "It does not prove restore runtime handoff.",
             "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
             "It does not prove Python retirement.",
         ],
     }
@@ -162,6 +212,9 @@ def test_live_observation_can_satisfy_no_dual_duplicate_closeout_gate_only():
     ] is False
     assert summary["no_dual_closeout_after_rollback_gates"][
         "storage_artifact_handoff_ready"
+    ] is False
+    assert summary["no_dual_closeout_after_rollback_gates"][
+        "broad_public_api_cutover_ready"
     ] is False
 
 
@@ -317,3 +370,52 @@ def test_missing_rollback_policy_live_false_gate_fails_queue_gate():
         "restore_rollback_policy_audit_keeps_queue_drain_and_executor_handoff_false"
     ] is False
     assert summary["stop_line"]["queue_no_dual_sources_ready"] is False
+
+
+def test_readiness_source_must_keep_false_handoff_gates():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/restore_no_dual_closeout_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_no_dual_closeout_readiness_rs=readiness.replace(
+            "broad_public_api_cutover_ready: false",
+            "broad_public_api_cutover_ready: true",
+        ),
+    )
+
+    assert summary["checks"]["restore_no_dual_closeout_readiness"][
+        "false_handoff_gates_preserved"
+    ] is False
+    assert summary["restore_no_dual_closeout_readiness"][
+        "restore_no_dual_closeout_readiness_ready"
+    ] is False
+    assert summary["stop_line"]["restore_no_dual_closeout_readiness_ready"] is False
+    assert summary["stop_line"][
+        "restore_no_dual_closeout_after_rollback_truth_ready"
+    ] is False
+
+
+def test_readiness_probe_must_expose_required_proof_flags():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/restore_no_dual_closeout_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_no_dual_closeout_readiness_probe_rs=probe.replace(
+            "--executor-handoff-proof",
+            "--live-executor-reference",
+        ),
+    )
+
+    assert summary["checks"]["restore_no_dual_closeout_readiness"][
+        "probe_ready"
+    ] is False
+    assert summary["restore_no_dual_closeout_readiness"][
+        "restore_no_dual_closeout_readiness_ready"
+    ] is False
+    assert summary["stop_line"]["restore_no_dual_closeout_readiness_ready"] is False

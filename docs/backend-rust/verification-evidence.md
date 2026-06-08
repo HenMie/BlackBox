@@ -1336,7 +1336,8 @@ Result:
 - BLOCKED: `restore_executor_live_handoff_ready=false`.
 - BLOCKED: `rollback_after_rust_restore_effects_ready=false`.
 - BLOCKED: `restore_runtime_handoff_ready=false`,
-  `storage_artifact_handoff_ready=false`, and `python_retirement_ready=false`.
+  `storage_artifact_handoff_ready=false`,
+  `broad_public_api_cutover_ready=false`, and `python_retirement_ready=false`.
 
 Current packet materialization commands:
 
@@ -1367,6 +1368,7 @@ shape only:
 - it does **not** prove restore executor live handoff
 - it does **not** prove restore runtime handoff
 - it does **not** prove storage/artifact ownership handoff
+- it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
 ## Restore external storage sign-off proof shape
