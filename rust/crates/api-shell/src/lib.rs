@@ -38,6 +38,7 @@ pub mod character_read_contracts;
 pub mod character_update_preflight;
 pub mod character_write_contracts;
 pub mod cleanup_handoff_evidence;
+pub mod cleanup_partial_artifact_matrix;
 pub mod cleanup_plan;
 pub mod config;
 pub mod conversation_branch_switch_preflight;
@@ -353,6 +354,11 @@ pub use cleanup_handoff_evidence::{
     materialize_cleanup_partial_artifact_write_matrix,
     materialize_cleanup_partial_artifact_write_matrix_from_observations,
     materialize_cleanup_partial_artifact_write_observation,
+};
+
+pub use cleanup_partial_artifact_matrix::{
+    CleanupPartialArtifactEvidenceMatrixRequest,
+    materialize_cleanup_partial_artifact_evidence_matrix,
 };
 pub use cleanup_plan::{
     CleanupArtifactClass, CleanupArtifactScope, CleanupCandidateFile, CleanupCandidatePlan,
