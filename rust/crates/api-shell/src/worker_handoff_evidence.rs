@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     WorkerOwnerFlipGuardDecision, WorkerOwnerFlipGuardInput, evaluate_worker_owner_flip_guard,
+    reliable_queue_redis::{RedisReliableQueueClaimCyclePlan, RedisReliableQueueDepths},
 };
 
 pub const WORKER_HANDOFF_EVIDENCE_STOP_LINE: &str = "Worker handoff evidence is Phase 2 decision evidence only: it records Rust worker runtime evidence, reliable-queue or visibility-timeout evidence, retry/dead-letter evidence, Python old-consumer shutdown evidence, queue-drain observation with processing-deadline depth plus expired-processing requeue / claim-cycle evidence, no-dual-consumer observation, status closeout parity, in-flight rollback policy, and rollback-target evidence before any worker owner transfer; it does not stop Python workers, drain queues by itself, switch dequeue roles, wire reliable queues to production workers, execute jobs, transfer storage/artifact ownership, or retire Python.";
@@ -20,6 +21,24 @@ pub struct WorkerQueueDrainObservation {
     pub old_owner_queue_name: String,
     pub old_owner_domain_depth: u64,
     pub old_owner_domain_filter_evidence: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WorkerQueueDrainObservationBuildError {
+    NegativeRustReadyDepth,
+    NegativeRustProcessingDepth,
+    NegativeRustProcessingDeadlineDepth,
+    NegativeRustDeadLetterDepth,
+    OutstandingRustReadyMessages,
+    OutstandingRustProcessingMessages,
+    OutstandingRustProcessingDeadlines,
+    OutstandingOldOwnerMessages,
+    MissingOldOwnerQueueName,
+    MissingOldOwnerDomainFilterEvidence,
+    ExpiredProcessingRequeueNotChecked,
+    ClaimCycleAfterDrainSnapshot,
+    ClaimCycleQueueMismatch,
+    DuplicateQueueName,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +109,132 @@ pub fn evaluate_worker_handoff_evidence(
     }
 }
 
+pub fn materialize_worker_queue_drain_observation_from_reliable_queue(
+    depths: &RedisReliableQueueDepths,
+    claim_cycle: &RedisReliableQueueClaimCyclePlan,
+    old_owner_queue_name: impl Into<String>,
+    old_owner_domain_depth: u64,
+    old_owner_domain_filter_evidence: impl Into<String>,
+) -> Result<WorkerQueueDrainObservation, WorkerQueueDrainObservationBuildError> {
+    let ready_depth = non_negative_depth(
+        depths.ready_depth,
+        WorkerQueueDrainObservationBuildError::NegativeRustReadyDepth,
+    )?;
+    let processing_depth = non_negative_depth(
+        depths.processing_depth,
+        WorkerQueueDrainObservationBuildError::NegativeRustProcessingDepth,
+    )?;
+    let processing_deadline_depth = non_negative_depth(
+        depths.processing_deadline_depth,
+        WorkerQueueDrainObservationBuildError::NegativeRustProcessingDeadlineDepth,
+    )?;
+    non_negative_depth(
+        depths.dead_letter_depth,
+        WorkerQueueDrainObservationBuildError::NegativeRustDeadLetterDepth,
+    )?;
+
+    if ready_depth != 0 {
+        return Err(WorkerQueueDrainObservationBuildError::OutstandingRustReadyMessages);
+    }
+    if processing_depth != 0 {
+        return Err(WorkerQueueDrainObservationBuildError::OutstandingRustProcessingMessages);
+    }
+    if processing_deadline_depth != 0 {
+        return Err(WorkerQueueDrainObservationBuildError::OutstandingRustProcessingDeadlines);
+    }
+    if old_owner_domain_depth != 0 {
+        return Err(WorkerQueueDrainObservationBuildError::OutstandingOldOwnerMessages);
+    }
+    if claim_cycle.max_expired_requeues == 0 {
+        return Err(WorkerQueueDrainObservationBuildError::ExpiredProcessingRequeueNotChecked);
+    }
+    if claim_cycle.claimed_at_epoch_ms > depths.observed_at_epoch_ms
+        || claim_cycle.expired_requeue_batch.requeued_at_epoch_ms > depths.observed_at_epoch_ms
+    {
+        return Err(WorkerQueueDrainObservationBuildError::ClaimCycleAfterDrainSnapshot);
+    }
+    if !claim_cycle_matches_depth_lanes(depths, claim_cycle) {
+        return Err(WorkerQueueDrainObservationBuildError::ClaimCycleQueueMismatch);
+    }
+
+    let old_owner_queue_name = old_owner_queue_name.into();
+    if old_owner_queue_name.trim().is_empty() {
+        return Err(WorkerQueueDrainObservationBuildError::MissingOldOwnerQueueName);
+    }
+    let old_owner_domain_filter_evidence = old_owner_domain_filter_evidence.into();
+    if old_owner_domain_filter_evidence.trim().is_empty() {
+        return Err(WorkerQueueDrainObservationBuildError::MissingOldOwnerDomainFilterEvidence);
+    }
+
+    let observation = WorkerQueueDrainObservation {
+        rust_ready_queue_name: depths.ready_queue_name.clone(),
+        rust_ready_queue_depth: ready_depth,
+        rust_processing_queue_name: depths.processing_queue_name.clone(),
+        rust_processing_queue_depth: processing_depth,
+        rust_processing_deadline_set_name: depths.processing_deadline_set_name.clone(),
+        rust_processing_deadline_depth: processing_deadline_depth,
+        rust_dead_letter_queue_name: depths.dead_letter_queue_name.clone(),
+        rust_dead_letter_queue_depth_observed: true,
+        expired_processing_requeue_evidence: claim_cycle_requeue_evidence(claim_cycle),
+        old_owner_queue_name,
+        old_owner_domain_depth,
+        old_owner_domain_filter_evidence,
+    };
+    if !queue_lanes_are_partitioned(&observation) {
+        return Err(WorkerQueueDrainObservationBuildError::DuplicateQueueName);
+    }
+
+    Ok(observation)
+}
+
+fn non_negative_depth(
+    depth: i64,
+    error: WorkerQueueDrainObservationBuildError,
+) -> Result<u64, WorkerQueueDrainObservationBuildError> {
+    u64::try_from(depth).map_err(|_| error)
+}
+
+fn claim_cycle_matches_depth_lanes(
+    depths: &RedisReliableQueueDepths,
+    claim_cycle: &RedisReliableQueueClaimCyclePlan,
+) -> bool {
+    claim_cycle.expired_requeue_batch.ready_queue_name == depths.ready_queue_name
+        && claim_cycle.expired_requeue_batch.processing_queue_name == depths.processing_queue_name
+        && claim_cycle
+            .expired_requeue_batch
+            .processing_deadline_set_name
+            == depths.processing_deadline_set_name
+        && claim_cycle
+            .expired_requeue_batch
+            .requeued_messages
+            .iter()
+            .all(|requeued| {
+                requeued.ready_queue_name == depths.ready_queue_name
+                    && requeued.processing_queue_name == depths.processing_queue_name
+                    && requeued.processing_deadline_set_name == depths.processing_deadline_set_name
+            })
+        && claim_cycle.claim.as_ref().is_none_or(|claim| {
+            claim.source_queue_name == depths.ready_queue_name
+                && claim.processing_queue_name == depths.processing_queue_name
+        })
+}
+
+fn claim_cycle_requeue_evidence(claim_cycle: &RedisReliableQueueClaimCyclePlan) -> String {
+    let claim_state = if claim_cycle.claim.is_some() {
+        "claim observed"
+    } else {
+        "no claim observed"
+    };
+    format!(
+        "claim-cycle expired-processing requeue check at {}: max_expired_requeues={}, requeued_messages={}, processing_key={}, {}",
+        claim_cycle.expired_requeue_batch.requeued_at_epoch_ms,
+        claim_cycle.max_expired_requeues,
+        claim_cycle.expired_requeue_batch.requeued_messages.len(),
+        claim_cycle.processing_key,
+        claim_state
+    )
+}
+
 fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
@@ -151,10 +296,23 @@ fn queue_lanes_are_partitioned(observation: &WorkerQueueDrainObservation) -> boo
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::{
         WORKER_HANDOFF_EVIDENCE_STOP_LINE, WorkerHandoffEvidenceInput,
-        WorkerNoDualConsumerObservation, WorkerQueueDrainObservation, WorkerRollbackPolicyStrategy,
-        evaluate_worker_handoff_evidence, worker_rollback_policy_strategy,
+        WorkerNoDualConsumerObservation, WorkerQueueDrainObservation,
+        WorkerQueueDrainObservationBuildError, WorkerRollbackPolicyStrategy,
+        evaluate_worker_handoff_evidence,
+        materialize_worker_queue_drain_observation_from_reliable_queue,
+        worker_rollback_policy_strategy,
+    };
+    use crate::{
+        build_reliable_queue_message,
+        reliable_queue_redis::{
+            RedisReliableQueueClaimCyclePlan, build_redis_reliable_queue_claim_cycle_plan,
+            build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_depths,
+            build_redis_reliable_queue_expired_requeue_plan, default_redis_reliable_queue_names,
+        },
     };
 
     fn ready_input(domain: &str) -> WorkerHandoffEvidenceInput {
@@ -198,6 +356,158 @@ mod tests {
                 .to_string(),
             rollback_target_evidence: "Python rollback target verified".to_string(),
         }
+    }
+
+    fn claim_cycle_for_domain(
+        domain: &str,
+        observed_at_epoch_ms: i64,
+    ) -> RedisReliableQueueClaimCyclePlan {
+        let names = default_redis_reliable_queue_names(domain);
+        let expired = build_redis_reliable_queue_expired_requeue_plan(
+            &names,
+            format!(r#"{{"domain":"{domain}","idempotency_key":"expired"}}"#),
+            observed_at_epoch_ms - 1,
+        )
+        .expect("expired requeue plan should build");
+        let message = build_reliable_queue_message(
+            domain,
+            format!("rust.{domain}.execute"),
+            "job:typed-drain",
+            json!({"job_id":"typed-drain"}),
+            3,
+            observed_at_epoch_ms - 2,
+        )
+        .expect("message should build");
+        let claim = build_redis_reliable_queue_claim_plan(
+            &names,
+            serde_json::to_string(&message).expect("message should serialize"),
+            "rust-worker-typed-drain",
+            observed_at_epoch_ms - 1,
+            300_000,
+        )
+        .expect("claim plan should build");
+
+        build_redis_reliable_queue_claim_cycle_plan(
+            &names,
+            "rust-worker-typed-drain",
+            observed_at_epoch_ms - 1,
+            300_000,
+            8,
+            vec![expired],
+            Some(claim),
+        )
+        .expect("claim cycle should build")
+    }
+
+    #[test]
+    fn worker_handoff_materializes_queue_drain_from_reliable_queue_depths_and_claim_cycle() {
+        let names = default_redis_reliable_queue_names("backup_artifact_execute");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 2, 70_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_domain("backup_artifact_execute", 70_000);
+
+        let observation = materialize_worker_queue_drain_observation_from_reliable_queue(
+            &depths,
+            &claim_cycle,
+            "taskiq",
+            0,
+            "filtered TaskIQ payloads for app.services.backup:backup_user_task",
+        )
+        .expect("typed queue drain observation should materialize");
+
+        assert_eq!(observation.rust_ready_queue_name, names.ready_queue_name);
+        assert_eq!(
+            observation.rust_processing_deadline_set_name,
+            names.processing_deadline_set_name
+        );
+        assert!(observation.rust_dead_letter_queue_depth_observed);
+        assert!(
+            observation
+                .expired_processing_requeue_evidence
+                .contains("claim-cycle expired-processing requeue check")
+        );
+
+        let mut input = ready_input("backup_artifact_execute");
+        input.queue_drain_observation = observation;
+        let decision = evaluate_worker_handoff_evidence(input);
+
+        assert!(decision.worker_handoff_evidence_ready);
+        assert!(decision.owner_flip_decision.missing_evidence.is_empty());
+    }
+
+    #[test]
+    fn worker_handoff_typed_queue_drain_blocks_outstanding_ready_depth() {
+        let names = default_redis_reliable_queue_names("export_artifact_execute");
+        let depths = build_redis_reliable_queue_depths(&names, 1, 0, 0, 0, 70_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_domain("export_artifact_execute", 70_000);
+
+        let error = materialize_worker_queue_drain_observation_from_reliable_queue(
+            &depths,
+            &claim_cycle,
+            "taskiq",
+            0,
+            "filtered TaskIQ payloads for app.services.backup:export_user_task",
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            WorkerQueueDrainObservationBuildError::OutstandingRustReadyMessages
+        );
+    }
+
+    #[test]
+    fn worker_handoff_typed_queue_drain_requires_matching_claim_cycle_lanes() {
+        let names = default_redis_reliable_queue_names("backup_artifact_execute");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 70_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_domain("restore_executor", 70_000);
+
+        let error = materialize_worker_queue_drain_observation_from_reliable_queue(
+            &depths,
+            &claim_cycle,
+            "taskiq",
+            0,
+            "filtered TaskIQ payloads for app.services.backup:backup_user_task",
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            WorkerQueueDrainObservationBuildError::ClaimCycleQueueMismatch
+        );
+    }
+
+    #[test]
+    fn worker_handoff_typed_queue_drain_rejects_unchecked_expired_requeue_cycle() {
+        let names = default_redis_reliable_queue_names("backup_artifact_execute");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 70_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = build_redis_reliable_queue_claim_cycle_plan(
+            &names,
+            "rust-worker-typed-drain",
+            69_999,
+            300_000,
+            0,
+            Vec::new(),
+            None,
+        )
+        .expect("claim cycle should build");
+
+        let error = materialize_worker_queue_drain_observation_from_reliable_queue(
+            &depths,
+            &claim_cycle,
+            "taskiq",
+            0,
+            "filtered TaskIQ payloads for app.services.backup:backup_user_task",
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            WorkerQueueDrainObservationBuildError::ExpiredProcessingRequeueNotChecked
+        );
     }
 
     #[test]

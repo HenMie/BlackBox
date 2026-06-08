@@ -850,8 +850,11 @@ pub use user_profile_contracts::{
 };
 pub use worker_handoff_evidence::{
     WORKER_HANDOFF_EVIDENCE_STOP_LINE, WorkerHandoffEvidenceDecision, WorkerHandoffEvidenceInput,
-    WorkerNoDualConsumerObservation, WorkerQueueDrainObservation, WorkerRollbackPolicyStrategy,
-    evaluate_worker_handoff_evidence, worker_rollback_policy_strategy,
+    WorkerNoDualConsumerObservation, WorkerQueueDrainObservation,
+    WorkerQueueDrainObservationBuildError, WorkerRollbackPolicyStrategy,
+    evaluate_worker_handoff_evidence,
+    materialize_worker_queue_drain_observation_from_reliable_queue,
+    worker_rollback_policy_strategy,
 };
 pub use worker_owner_flip_guard::{
     WORKER_OWNER_FLIP_GUARD_STOP_LINE, WorkerOwnerFlipGuardDecision, WorkerOwnerFlipGuardInput,
