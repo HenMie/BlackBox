@@ -337,11 +337,13 @@ pub use character_write_contracts::{
     character_write_contracts,
 };
 pub use cleanup_handoff_evidence::{
-    CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CleanupArtifactClassEvidenceStatus,
-    CleanupArtifactWriteObservation, CleanupExternalStorageSignoffVerdict,
-    CleanupHandoffEvidenceDecision, CleanupHandoffEvidenceInput,
-    CleanupOldCleanupDisablementObservation, CleanupRollbackDiscoverabilityObservation,
-    evaluate_cleanup_handoff_evidence,
+    CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE,
+    CleanupArtifactClassEvidenceStatus, CleanupArtifactWriteObservation,
+    CleanupExternalStorageSignoffVerdict, CleanupHandoffEvidenceDecision,
+    CleanupHandoffEvidenceInput, CleanupOldCleanupDisablementObservation,
+    CleanupPartialArtifactWriteObservationContract, CleanupPartialArtifactWriteObservationRequest,
+    CleanupRollbackDiscoverabilityObservation, evaluate_cleanup_handoff_evidence,
+    materialize_cleanup_partial_artifact_write_observation,
 };
 pub use cleanup_plan::{
     CleanupArtifactClass, CleanupArtifactScope, CleanupCandidateFile, CleanupCandidatePlan,
