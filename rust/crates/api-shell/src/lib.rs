@@ -118,6 +118,7 @@ pub mod scheduler_owner_flip_guard;
 pub mod settings_model_policy;
 pub mod sticker_contracts;
 pub mod storage_approval_readiness;
+pub mod storage_artifact_blocker_readiness;
 pub mod storage_artifact_handoff_contracts;
 pub mod user_profile_contracts;
 pub mod worker_handoff_evidence;
@@ -946,6 +947,13 @@ pub use storage_approval_readiness::{
     STORAGE_APPROVAL_READINESS_STOP_LINE, StorageApprovalReadinessMaterializeRequest,
     StorageApprovalReadinessStopLine, StorageApprovalReadinessSummary, StorageApprovalVerdict,
     StorageApprovalVerdictGates, materialize_storage_approval_readiness_summary,
+};
+pub use storage_artifact_blocker_readiness::{
+    STORAGE_ARTIFACT_BLOCKER_READINESS_STOP_LINE, StorageArtifactBlockerPacketChecks,
+    StorageArtifactBlockerReadinessMaterializeRequest, StorageArtifactBlockerReadinessSummary,
+    StorageArtifactBlockerStopLine, StorageArtifactBlockerTruthPacket,
+    materialize_storage_artifact_blocker_readiness_summary, storage_artifact_blocker_non_claims,
+    storage_artifact_blocker_required_fields,
 };
 pub use storage_artifact_handoff_contracts::{
     STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY_STOP_LINE, StorageArtifactHandoffContract,
