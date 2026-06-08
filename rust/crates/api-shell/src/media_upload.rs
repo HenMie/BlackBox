@@ -10,9 +10,9 @@ use crate::media_asset::{
     validate_media_asset_create_request, validate_media_asset_delete_request,
 };
 use crate::media_storage_path::{
-    MediaFileDeleteRequest, MediaFileError, MediaFileWriteRequest,
-    MediaStoragePathMaterializeRequest, delete_media_file, materialize_media_storage_path,
-    media_filename_dangerous_extension, media_mime_type_allowed,
+    MediaFileDeleteRequest, MediaFileError, MediaFileVisibilityResponseContract,
+    MediaFileWriteRequest, MediaStoragePathMaterializeRequest, delete_media_file,
+    materialize_media_storage_path, media_filename_dangerous_extension, media_mime_type_allowed,
     media_relative_storage_path_is_safe, sanitize_media_filename, write_media_file,
 };
 use crate::message_media::{
@@ -101,6 +101,29 @@ pub struct MediaUploadPublicRoutePrepareResponseContract {
 }
 
 pub const MEDIA_UPLOAD_PUBLIC_ROUTE_PREPARE_STOP_LINE: &str = "Public media upload prepare is Rust-only route-family prep: it materializes a same-user storage path, validates byte/MIME/checksum/dimension metadata, and returns the internal upload composite request shape, but it does not parse multipart bodies, write files, write MediaAsset rows, move nginx/gateway ownership, transfer storage/artifact ownership, broaden /api, or retire Python.";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaUploadWriteVisibilityEvidenceRequest {
+    pub upload: MediaUploadCreateRequest,
+    pub upload_response: MediaUploadCreateResponseContract,
+    pub visibility: MediaFileVisibilityResponseContract,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaUploadWriteVisibilityEvidenceContract {
+    pub storage_path: String,
+    pub bytes_written: usize,
+    pub visible_byte_size: u64,
+    pub write_response_matches_upload: bool,
+    pub visibility_matches_write: bool,
+    pub rust_write_evidence_ready: bool,
+    pub rust_discover_or_serve_evidence_ready: bool,
+    pub same_artifact_checked: bool,
+    pub owner_boundary: String,
+    pub stop_line: String,
+}
+
+pub const MEDIA_UPLOAD_WRITE_VISIBILITY_EVIDENCE_STOP_LINE: &str = "Media upload write visibility evidence is Rust candidate-write evidence only: it binds one upload create response to the same Rust-visible storage file and byte count, but it does not parse multipart bodies, transfer public media route ownership, transfer generated-image runtime ownership, prove old-owner stop-writing, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GeneratedImageUploadMessageMediaLinkRequest {
@@ -987,6 +1010,68 @@ pub fn materialize_media_upload_public_route_prepare(
     })
 }
 
+pub fn materialize_media_upload_write_visibility_evidence(
+    request: &MediaUploadWriteVisibilityEvidenceRequest,
+) -> Result<MediaUploadWriteVisibilityEvidenceContract, MediaUploadError> {
+    let asset_request = validate_media_upload_create_request(&request.upload)?;
+    let response_asset = &request.upload_response.asset;
+    if response_asset.user_id != asset_request.user_id
+        || response_asset.filename != asset_request.filename
+        || response_asset.storage_path != asset_request.storage_path
+        || response_asset.mime_type != asset_request.mime_type
+        || response_asset.file_size != asset_request.file_size
+        || response_asset.checksum != asset_request.checksum
+        || response_asset.width != asset_request.width
+        || response_asset.height != asset_request.height
+    {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload write visibility evidence must describe the same upload asset"
+                .to_string(),
+        ));
+    }
+    if request.upload_response.bytes_written != request.upload.content_bytes.len() {
+        return Err(MediaUploadError::InvalidInput(
+            "bytes_written must match content_bytes length".to_string(),
+        ));
+    }
+    if !request.upload_response.rollback_on_db_failure {
+        return Err(MediaUploadError::InvalidInput(
+            "rollback_on_db_failure evidence is required".to_string(),
+        ));
+    }
+    if request.visibility.storage_path != request.upload.storage_path {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload visibility evidence must describe the same storage_path".to_string(),
+        ));
+    }
+    let visible_byte_size = request.visibility.byte_size.ok_or_else(|| {
+        MediaUploadError::InvalidInput("visible media byte_size is required".to_string())
+    })?;
+    if !request.visibility.exists
+        || !request.visibility.is_file
+        || visible_byte_size != request.upload_response.bytes_written as u64
+    {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload visibility evidence must show the same written file".to_string(),
+        ));
+    }
+
+    Ok(MediaUploadWriteVisibilityEvidenceContract {
+        storage_path: request.upload.storage_path.clone(),
+        bytes_written: request.upload_response.bytes_written,
+        visible_byte_size,
+        write_response_matches_upload: true,
+        visibility_matches_write: true,
+        rust_write_evidence_ready: true,
+        rust_discover_or_serve_evidence_ready: true,
+        same_artifact_checked: true,
+        owner_boundary:
+            "rust candidate-write media upload evidence below Python-owned public media route"
+                .to_string(),
+        stop_line: MEDIA_UPLOAD_WRITE_VISIBILITY_EVIDENCE_STOP_LINE.to_string(),
+    })
+}
+
 pub fn validate_media_upload_create_request(
     request: &MediaUploadCreateRequest,
 ) -> Result<MediaAssetCreateRequest, MediaUploadError> {
@@ -1230,16 +1315,21 @@ mod tests {
     use super::{
         GeneratedImageRollbackVisibilityPrepareRequest,
         GeneratedImageUploadMessageMediaLinkRequest, MediaUploadCreateRequest,
-        MediaUploadDeleteRequest, compute_media_upload_sha256_hex, delete_media_upload,
+        MediaUploadDeleteRequest, MediaUploadWriteVisibilityEvidenceRequest,
+        compute_media_upload_sha256_hex, delete_media_upload,
         materialize_generated_image_rollback_visibility_prepare,
         materialize_media_upload_delete_after_asset_response,
         materialize_media_upload_public_route_candidate_validation,
-        materialize_media_upload_public_route_prepare, resolve_media_upload_public_route_mime_type,
+        materialize_media_upload_public_route_prepare,
+        materialize_media_upload_write_visibility_evidence,
+        resolve_media_upload_public_route_mime_type,
         validate_generated_image_upload_message_media_link_request,
         validate_media_upload_create_request, validate_media_upload_delete_request,
         validate_media_upload_public_route_candidate,
     };
-    use crate::media_asset::MediaAssetDeleteResponseContract;
+    use crate::media_asset::{MediaAssetCreateResponseContract, MediaAssetDeleteResponseContract};
+    use crate::media_storage_path::MediaFileVisibilityResponseContract;
+    use chrono::{TimeZone, Utc};
     use uuid::Uuid;
 
     fn valid_request() -> MediaUploadCreateRequest {
@@ -1413,6 +1503,43 @@ mod tests {
         }
     }
 
+    fn valid_upload_response(
+        request: &MediaUploadCreateRequest,
+        bytes_written: usize,
+    ) -> super::MediaUploadCreateResponseContract {
+        super::MediaUploadCreateResponseContract {
+            asset: MediaAssetCreateResponseContract {
+                id: Uuid::parse_str("00000000-0000-0000-0000-000000000777").unwrap(),
+                user_id: request.user_id,
+                filename: request.filename.clone(),
+                storage_path: request.storage_path.clone(),
+                mime_type: request.mime_type.clone(),
+                file_size: request.file_size,
+                checksum: request.checksum.clone(),
+                width: request.width,
+                height: request.height,
+                created_at: Utc
+                    .with_ymd_and_hms(2026, 1, 1, 0, 0, 0)
+                    .single()
+                    .expect("valid test timestamp"),
+            },
+            bytes_written,
+            rollback_on_db_failure: true,
+        }
+    }
+
+    fn valid_visibility_response(
+        request: &MediaUploadCreateRequest,
+        byte_size: u64,
+    ) -> MediaFileVisibilityResponseContract {
+        MediaFileVisibilityResponseContract {
+            storage_path: request.storage_path.clone(),
+            exists: true,
+            is_file: true,
+            byte_size: Some(byte_size),
+        }
+    }
+
     #[test]
     fn validates_generated_image_upload_message_media_link_request() {
         validate_generated_image_upload_message_media_link_request(
@@ -1501,6 +1628,55 @@ mod tests {
                 .contains("does not prove post-handoff rollback visibility")
         );
         assert!(response.stop_line.contains("Python retirement"));
+    }
+
+    #[test]
+    fn materializes_media_upload_write_visibility_evidence_for_same_written_file() {
+        let request = valid_request();
+        let bytes_written = request.content_bytes.len();
+        let response = materialize_media_upload_write_visibility_evidence(
+            &MediaUploadWriteVisibilityEvidenceRequest {
+                upload: request.clone(),
+                upload_response: valid_upload_response(&request, bytes_written),
+                visibility: valid_visibility_response(&request, bytes_written as u64),
+            },
+        )
+        .expect("same Rust-written file should produce visibility evidence");
+
+        assert_eq!(response.storage_path, request.storage_path);
+        assert_eq!(response.bytes_written, bytes_written);
+        assert_eq!(response.visible_byte_size, bytes_written as u64);
+        assert!(response.write_response_matches_upload);
+        assert!(response.visibility_matches_write);
+        assert!(response.rust_write_evidence_ready);
+        assert!(response.rust_discover_or_serve_evidence_ready);
+        assert!(response.same_artifact_checked);
+        assert!(response.owner_boundary.contains("candidate-write"));
+        assert!(response.stop_line.contains("prove old-owner stop-writing"));
+        assert!(response.stop_line.contains("storage/artifact ownership"));
+    }
+
+    #[test]
+    fn rejects_media_upload_write_visibility_evidence_for_different_visible_file() {
+        let request = valid_request();
+        let bytes_written = request.content_bytes.len();
+        let mut visibility = valid_visibility_response(&request, bytes_written as u64);
+        visibility.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_other.png".to_string();
+
+        let error = materialize_media_upload_write_visibility_evidence(
+            &MediaUploadWriteVisibilityEvidenceRequest {
+                upload: request.clone(),
+                upload_response: valid_upload_response(&request, bytes_written),
+                visibility,
+            },
+        )
+        .expect_err("different visible file should fail the same-artifact evidence");
+
+        assert_eq!(
+            error.message(),
+            "media upload visibility evidence must describe the same storage_path"
+        );
     }
 
     #[test]
