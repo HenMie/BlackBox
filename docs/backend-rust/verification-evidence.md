@@ -2232,9 +2232,13 @@ to confirm `storage-migration-adr-template.md`,
 `phase5-decommission-blockers-20260329.md`,
 `prepare_backend_rust_tmp_drill_stack.py`, and `verification-evidence.md`
 still keep the current `blackbox-rust-drill` tmp stack scoped as operational
-context only rather than a truthful cleanup-handoff proof runner, even after
-the repo-side helper gained an optional Rust cleanup-owner candidate mount
-scaffold. The current cleanup flags are still precondition helpers only:
+context only rather than a truthful cleanup-handoff proof runner. The audit now
+also binds `cleanup_missing_primitives_readiness_probe.rs` and requires
+`cleanup_missing_primitives_readiness_probe_ready=true` as Rust blocker-shape
+evidence only; this proves neither cleanup handoff nor storage handoff nor
+Python retirement, even after the repo-side helper gained an optional Rust
+cleanup-owner candidate mount scaffold. The current cleanup flags are still
+precondition helpers only:
 `PYTHON_STORAGE_CLEANUP_ENABLED` remains default `True`, and
 `RUST_STORAGE_CLEANUP_OWNER_ENABLED` remains default `False`; enabling the Rust
 cleanup-owner switch in `candidate_write` can only support future owner-switch

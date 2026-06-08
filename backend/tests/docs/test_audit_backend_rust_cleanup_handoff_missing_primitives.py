@@ -58,6 +58,10 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "rust/crates/api-shell/src/cleanup_missing_primitives_readiness.rs"
         ).read_text(),
+        "cleanup_missing_primitives_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/cleanup_missing_primitives_readiness_probe.rs"
+        ).read_text(),
         "cleanup_partial_artifact_matrix_readiness_rs": (
             REPO_ROOT
             / "rust/crates/api-shell/src/cleanup_partial_artifact_matrix_readiness.rs"
@@ -110,12 +114,16 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "tmp_drill_helper_ready": True,
         "verification_evidence_ready": True,
         "cleanup_handoff_evidence_gate_ready": True,
+        "cleanup_missing_primitives_readiness_probe_ready": True,
         "cleanup_quarantine_rollback_drill_evidence_ready": True,
         "cleanup_partial_artifact_matrix_readiness_ready": True,
         "cleanup_handoff_missing_primitives_ready": True,
     }
     assert summary["files"]["cleanup_missing_primitives_readiness_rs"] == (
         "rust/crates/api-shell/src/cleanup_missing_primitives_readiness.rs"
+    )
+    assert summary["files"]["cleanup_missing_primitives_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/cleanup_missing_primitives_readiness_probe.rs"
     )
     assert summary["files"]["cleanup_partial_artifact_matrix_readiness_rs"] == (
         "rust/crates/api-shell/src/cleanup_partial_artifact_matrix_readiness.rs"
@@ -153,6 +161,40 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
     }
     assert summary["checks"]["cleanup_quarantine_rollback_drill_evidence"] == (
         summary["cleanup_quarantine_rollback_drill_evidence"]
+    )
+    assert summary["cleanup_missing_primitives_readiness_probe"] == {
+        "cleanup_missing_primitives_readiness_probe_ready": True,
+        "materializer_shape_ready": True,
+        "missing_primitives_truth_bound": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": (
+            "rust/crates/api-shell/src/cleanup_missing_primitives_readiness.rs"
+        ),
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/cleanup_missing_primitives_readiness_probe.rs"
+        ),
+        "cleanup_handoff_evidence_summary_ready": False,
+        "cleanup_authority_handoff_ready": False,
+        "old_python_cleanup_disabled_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "external_storage_signoff_verdict_ready": False,
+        "rollback_discoverability_after_real_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Cleanup missing-primitives readiness probe is Rust blocker-shape "
+            "evidence only; it does not prove cleanup authority handoff, old "
+            "Python cleanup disablement, storage/artifact handoff, route-owner "
+            "manifest storage flip, external storage sign-off, rollback "
+            "discoverability after real handoff, broad /api cutover, or Python "
+            "retirement."
+        ),
+    }
+    assert summary["checks"]["cleanup_missing_primitives_readiness_probe"] == (
+        summary["cleanup_missing_primitives_readiness_probe"]
     )
     assert summary["cleanup_partial_artifact_matrix_readiness"] == {
         "cleanup_partial_artifact_matrix_readiness_ready": True,
@@ -449,6 +491,106 @@ def test_cleanup_partial_artifact_matrix_readiness_rejects_missing_probe_gate():
     assert matrix_readiness["python_retirement_ready"] is False
     assert (
         summary["stop_line"]["cleanup_partial_artifact_matrix_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_cleanup_missing_primitives_readiness_probe_rejects_missing_bind_refs_parser():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/cleanup_missing_primitives_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_missing_primitives_readiness_probe_rs=probe.replace(
+            '"--bind-refs" => options.bind_refs = true',
+            '"--bind-audit-refs" => options.bind_refs = true',
+            1,
+        ),
+    )
+
+    probe_summary = summary["cleanup_missing_primitives_readiness_probe"]
+    assert probe_summary["probe_ready"] is False
+    assert (
+        probe_summary["cleanup_missing_primitives_readiness_probe_ready"]
+        is False
+    )
+    assert probe_summary["cleanup_authority_handoff_ready"] is False
+    assert probe_summary["storage_artifact_handoff_ready"] is False
+    assert probe_summary["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"][
+            "cleanup_missing_primitives_readiness_probe_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_cleanup_missing_primitives_readiness_probe_rejects_missing_bound_refs_test():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/cleanup_missing_primitives_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_missing_primitives_readiness_probe_rs=probe.replace(
+            "bound_refs_make_packet_ready_but_keep_handoff_false",
+            "bound_refs_make_packet_ready",
+            1,
+        ),
+    )
+
+    probe_summary = summary["cleanup_missing_primitives_readiness_probe"]
+    assert probe_summary["probe_ready"] is False
+    assert (
+        probe_summary["cleanup_missing_primitives_readiness_probe_ready"]
+        is False
+    )
+    assert probe_summary["cleanup_authority_handoff_ready"] is False
+    assert probe_summary["storage_artifact_handoff_ready"] is False
+    assert probe_summary["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"][
+            "cleanup_missing_primitives_readiness_probe_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_cleanup_missing_primitives_readiness_probe_rejects_false_handoff_gate_overclaim():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/cleanup_missing_primitives_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_missing_primitives_readiness_rs=readiness.replace(
+            "cleanup_handoff_evidence_summary_ready: false",
+            "cleanup_handoff_evidence_summary_ready: true",
+            1,
+        ),
+    )
+
+    probe_summary = summary["cleanup_missing_primitives_readiness_probe"]
+    assert probe_summary["false_handoff_gates_preserved"] is False
+    assert (
+        probe_summary["cleanup_missing_primitives_readiness_probe_ready"]
+        is False
+    )
+    assert probe_summary["cleanup_handoff_evidence_summary_ready"] is False
+    assert probe_summary["cleanup_authority_handoff_ready"] is False
+    assert probe_summary["storage_artifact_handoff_ready"] is False
+    assert probe_summary["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"][
+            "cleanup_missing_primitives_readiness_probe_ready"
+        ]
         is False
     )
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False

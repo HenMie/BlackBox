@@ -809,16 +809,20 @@ work:
    `route-owner-approval-packet-20260328.md`,
    `phase5-decommission-blockers-20260329.md`,
    `prepare_backend_rust_tmp_drill_stack.py`, and
-   `verification-evidence.md` so the repo explicitly records that the current
-   `blackbox-rust-drill` tmp stack still does **not** truthfully support a
-   cleanup-handoff proof runner, while the new optional Rust cleanup-owner
+   `verification-evidence.md`; it now also binds
+   `cleanup_missing_primitives_readiness_probe.rs` and requires
+   `cleanup_missing_primitives_readiness_probe_ready=true` as Rust
+   blocker-shape evidence only, so the repo explicitly records that the
+   current `blackbox-rust-drill` tmp stack still does **not** truthfully
+   support a cleanup-handoff proof runner. The new optional Rust cleanup-owner
    candidate mount scaffold and optional resolved compose storage visibility
    remain preparation-only context and scaffold-only compose shape rather than
    live owner-switch or docker inspect proof; generated-image rollback
    visibility prepare evidence is recorded as prep-only delete-request
    materialization rather than post-handoff rollback visibility proof, and so
    the exact five missing primitives plus ready-now next steps stay executable
-   and non-overclaiming.
+   and non-overclaiming. This is not cleanup handoff, not storage handoff, and
+   not Python retirement.
 27. `audit_backend_rust_media_owner_truth.py` now audits
    `backend/app/services/chat.py`,
    `backend/app/services/image_gen.py`,
