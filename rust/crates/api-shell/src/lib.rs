@@ -42,6 +42,7 @@ pub mod cleanup_handoff_evidence;
 pub mod cleanup_handoff_feasibility_readiness;
 pub mod cleanup_missing_primitives_readiness;
 pub mod cleanup_partial_artifact_matrix;
+pub mod cleanup_partial_artifact_matrix_readiness;
 pub mod cleanup_plan;
 pub mod config;
 pub mod conversation_branch_switch_preflight;
@@ -428,6 +429,16 @@ pub use cleanup_partial_artifact_matrix::{
     CleanupPartialArtifactEvidenceMatrixRequest,
     materialize_cleanup_partial_artifact_evidence_matrix,
     materialize_cleanup_partial_artifact_evidence_matrix_from_requests,
+};
+pub use cleanup_partial_artifact_matrix_readiness::{
+    CLEANUP_PARTIAL_ARTIFACT_MATRIX_READINESS_STOP_LINE,
+    CleanupPartialArtifactMatrixReadinessChecks,
+    CleanupPartialArtifactMatrixReadinessMaterializeRequest,
+    CleanupPartialArtifactMatrixReadinessStopLine, CleanupPartialArtifactMatrixReadinessSummary,
+    cleanup_partial_artifact_matrix_non_claims, cleanup_partial_artifact_matrix_required_classes,
+    cleanup_partial_artifact_matrix_required_missing_primitives,
+    current_cleanup_partial_artifact_evidence_matrix, current_restore_artifact_cleanup_evidence,
+    materialize_cleanup_partial_artifact_matrix_readiness_summary,
 };
 pub use cleanup_plan::{
     CleanupArtifactClass, CleanupArtifactScope, CleanupCandidateFile, CleanupCandidatePlan,
