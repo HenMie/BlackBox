@@ -27,6 +27,26 @@ def _load_module():
 def _rust_summary(**overrides):
     payload = {
         "generated_by": "blackbox-api-shell cleanup_retention_safety_field_evidence",
+        "unscoped_owner_scope_guard": {
+            "response": {
+                "executed": True,
+                "removed_count": 0,
+                "skipped_count": 1,
+                "cleanup": {
+                    "skipped": [
+                        {
+                            "filename": "2026-04-03.tar.gz",
+                            "reason": "missing_owner_scope",
+                        }
+                    ],
+                    "safety": {
+                        "owner_scope_enforced": False,
+                    },
+                },
+            },
+            "candidate_preserved": True,
+            "missing_owner_scope_skip": True,
+        },
         "response": {
             "artifact_class": "backup",
             "owner_user_id": "00000000-0000-0000-0000-00000000cea7",
@@ -76,6 +96,8 @@ def _rust_summary(**overrides):
             "ignored_non_archive_preserved": True,
             "outside_scope_candidate_preserved": True,
             "other_user_candidate_preserved": True,
+            "unscoped_candidate_preserved": True,
+            "unscoped_missing_owner_scope_skip": True,
             "stop_line_preserves_nonclaims": True,
         },
         "stop_line": {
@@ -112,6 +134,8 @@ def test_build_summary_records_partial_cleanup_authority_current_without_handoff
         "outside_scope_skip_count_positive": True,
         "outside_scope_candidate_preserved": True,
         "other_user_candidate_preserved": True,
+        "unscoped_candidate_preserved": True,
+        "unscoped_missing_owner_scope_skip": True,
         "nonclaims_preserved": True,
     }
     assert summary["stop_line"] == {
@@ -132,6 +156,8 @@ def test_build_summary_records_partial_cleanup_authority_current_without_handoff
         "removed_candidates_confined_to_scope": True,
         "owner_scope_enforced": True,
         "outside_scope_skip_count": 1,
+        "unscoped_candidate_preserved": True,
+        "unscoped_missing_owner_scope_skip": True,
     }
     assert current["old_python_cleaner_disabled"] == {
         "ready": False,
@@ -174,4 +200,29 @@ def test_build_summary_refuses_ready_when_outside_scope_skip_missing(tmp_path):
     ]["ready"] is False
     assert summary["cleanup_authority_current_summary"]["stop_line"][
         "cleanup_authority_current_ready"
+    ] is False
+
+
+def test_build_summary_refuses_ready_when_unscoped_owner_guard_missing(tmp_path):
+    module = _load_module()
+    rust_summary = _rust_summary()
+    rust_summary["checks"]["unscoped_missing_owner_scope_skip"] = False
+    rust_summary["unscoped_owner_scope_guard"]["missing_owner_scope_skip"] = False
+    rust_summary["stop_line"]["cleanup_retention_safety_field_evidence_ready"] = False
+
+    summary = module.build_summary(
+        rust_summary=rust_summary,
+        rust_summary_path=tmp_path / "rust-summary.json",
+        current_summary_path=tmp_path / "cleanup-authority-current" / "summary.json",
+        artifact_dir=tmp_path,
+        log_path=tmp_path / "commands.log",
+    )
+
+    assert summary["checks"]["unscoped_missing_owner_scope_skip"] is False
+    assert summary["stop_line"]["cleanup_retention_safety_field_evidence_ready"] is False
+    assert summary["cleanup_authority_current_summary"][
+        "path_and_same_user_confinement"
+    ]["unscoped_missing_owner_scope_skip"] is False
+    assert summary["cleanup_authority_current_summary"]["rust_cleanup_execution"][
+        "ready"
     ] is False

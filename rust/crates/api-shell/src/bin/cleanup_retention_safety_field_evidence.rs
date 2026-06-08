@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 
 use blackbox_api_shell::candidate_write::cleanup_retention_execute_response_from_report;
 use blackbox_api_shell::{
-    CleanupArtifactClass, CleanupCandidateFile, CleanupExecutionReport, cleanup_artifact_scope,
-    execute_cleanup_candidate_plan, plan_cleanup_candidates_for_scope,
+    CleanupArtifactClass, CleanupCandidateFile, CleanupCandidatePlan, CleanupExecutionReport,
+    CleanupSkipReason, cleanup_artifact_scope, execute_cleanup_candidate_plan,
+    plan_cleanup_candidates_for_scope,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -20,6 +21,7 @@ struct EvidencePaths {
     outside_scope_candidate: String,
     other_user_candidate: String,
     ignored_non_archive: String,
+    unscoped_candidate: String,
 }
 
 fn display_path(path: &Path) -> String {
@@ -83,12 +85,15 @@ fn main() -> Result<(), String> {
     let outside_dir = storage_root.join("outside-scope");
     let outside_scope_candidate = outside_dir.join("2026-04-00.tar.gz");
     let other_user_candidate = other_scope.directory.join("2026-04-01.tar.gz");
+    let unscoped_dir = storage_root.join("unscoped-backups");
+    let unscoped_candidate = unscoped_dir.join("2026-04-03.tar.gz");
 
     write_file(&scoped_removed, "old scoped backup\n")?;
     write_file(&scoped_retained, "new scoped backup\n")?;
     write_file(&ignored_non_archive, "ignore\n")?;
     write_file(&outside_scope_candidate, "outside user scope\n")?;
     write_file(&other_user_candidate, "other user backup\n")?;
+    write_file(&unscoped_candidate, "unscoped backup must survive\n")?;
 
     let mut plan = plan_cleanup_candidates_for_scope(&scope, 1)
         .map_err(|err| format!("plan scoped cleanup candidates: {err}"))?;
@@ -100,11 +105,32 @@ fn main() -> Result<(), String> {
         .map_err(|err| format!("execute scoped cleanup candidates: {err}"))?;
     let response = cleanup_retention_execute_response_from_report(report);
 
+    let unscoped_report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
+        artifact_class: CleanupArtifactClass::Backup,
+        directory: unscoped_dir.clone(),
+        directory_exists: true,
+        owner_user_id: None,
+        keep: 0,
+        retained_candidates: vec![],
+        removal_candidates: vec![CleanupCandidateFile {
+            filename: "2026-04-03.tar.gz".to_string(),
+            path: unscoped_candidate.clone(),
+        }],
+        ignored_non_archive_count: 0,
+    })
+    .map_err(|err| format!("execute unscoped cleanup candidate guard: {err}"))?;
+    let unscoped_missing_owner_scope_skip = unscoped_report
+        .skipped_candidate_reasons
+        .iter()
+        .any(|skipped| skipped.reason == CleanupSkipReason::MissingOwnerScope);
+    let unscoped_response = cleanup_retention_execute_response_from_report(unscoped_report);
+
     let removed_deleted = !scoped_removed.exists();
     let retained_preserved = scoped_retained.exists();
     let ignored_preserved = ignored_non_archive.exists();
     let outside_preserved = outside_scope_candidate.exists();
     let other_user_preserved = other_user_candidate.exists();
+    let unscoped_preserved = unscoped_candidate.exists();
     let safety = &response.cleanup.safety;
     let ready = response.executed
         && response.removed_count == 1
@@ -116,7 +142,12 @@ fn main() -> Result<(), String> {
         && retained_preserved
         && ignored_preserved
         && outside_preserved
-        && other_user_preserved;
+        && other_user_preserved
+        && unscoped_response.executed
+        && unscoped_response.removed_count == 0
+        && unscoped_response.skipped_count == 1
+        && unscoped_missing_owner_scope_skip
+        && unscoped_preserved;
 
     let summary = json!({
         "generated_by": "blackbox-api-shell cleanup_retention_safety_field_evidence",
@@ -131,8 +162,15 @@ fn main() -> Result<(), String> {
             outside_scope_candidate: display_path(&outside_scope_candidate),
             other_user_candidate: display_path(&other_user_candidate),
             ignored_non_archive: display_path(&ignored_non_archive),
+            unscoped_candidate: display_path(&unscoped_candidate),
         },
         "response": response.clone(),
+        "unscoped_owner_scope_guard": {
+            "response": unscoped_response.clone(),
+            "candidate_preserved": unscoped_preserved,
+            "missing_owner_scope_skip": unscoped_missing_owner_scope_skip,
+            "stop_line": "Unscoped cleanup execution evidence must skip deletion with missing_owner_scope; this is guard evidence only and not cleanup authority transfer."
+        },
         "checks": {
             "rust_cleanup_execution_ready": response.executed && response.removed_count == 1 && response.skipped_count == 1,
             "removed_candidates_confined_to_scope": safety.removed_candidates_confined_to_scope,
@@ -144,6 +182,8 @@ fn main() -> Result<(), String> {
             "ignored_non_archive_preserved": ignored_preserved,
             "outside_scope_candidate_preserved": outside_preserved,
             "other_user_candidate_preserved": other_user_preserved,
+            "unscoped_candidate_preserved": unscoped_preserved,
+            "unscoped_missing_owner_scope_skip": unscoped_missing_owner_scope_skip,
             "stop_line_preserves_nonclaims": response.stop_line.contains("does not disable Python cleanup")
                 && response.stop_line.contains("complete cleanup handoff")
                 && response.stop_line.contains("retire Python"),

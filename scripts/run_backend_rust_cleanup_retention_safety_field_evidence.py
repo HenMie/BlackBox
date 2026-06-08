@@ -139,6 +139,8 @@ def rust_safety_fields_ready(rust_summary: dict[str, Any]) -> bool:
         and checks.get("outside_scope_skip_count_positive") is True
         and checks.get("outside_scope_candidate_preserved") is True
         and checks.get("other_user_candidate_preserved") is True
+        and checks.get("unscoped_candidate_preserved") is True
+        and checks.get("unscoped_missing_owner_scope_skip") is True
         and checks.get("stop_line_preserves_nonclaims") is True
     )
 
@@ -183,6 +185,12 @@ def build_cleanup_authority_current_summary(
             "removed_candidates_confined_to_scope": safety.get("removed_candidates_confined_to_scope"),
             "owner_scope_enforced": safety.get("owner_scope_enforced"),
             "outside_scope_skip_count": safety.get("outside_scope_skip_count"),
+            "unscoped_candidate_preserved": _nested(
+                rust_summary, ("unscoped_owner_scope_guard", "candidate_preserved")
+            ),
+            "unscoped_missing_owner_scope_skip": _nested(
+                rust_summary, ("unscoped_owner_scope_guard", "missing_owner_scope_skip")
+            ),
         },
         "rollback_discoverability": {
             "ready": False,
@@ -236,6 +244,8 @@ def build_summary(
             "outside_scope_skip_count_positive": checks.get("outside_scope_skip_count_positive") is True,
             "outside_scope_candidate_preserved": checks.get("outside_scope_candidate_preserved") is True,
             "other_user_candidate_preserved": checks.get("other_user_candidate_preserved") is True,
+            "unscoped_candidate_preserved": checks.get("unscoped_candidate_preserved") is True,
+            "unscoped_missing_owner_scope_skip": checks.get("unscoped_missing_owner_scope_skip") is True,
             "nonclaims_preserved": nonclaims_preserved(current_summary["non_claims"]),
         },
         "stop_line": {
