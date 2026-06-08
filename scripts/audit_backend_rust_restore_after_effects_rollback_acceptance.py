@@ -40,6 +40,13 @@ RESTORE_EXTERNAL_STORAGE_SIGNOFF_AUDIT = (
 RESTORE_MANIFEST_STORAGE_FLIP_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_restore_manifest_storage_flip_truth.py"
 )
+RESTORE_AFTER_EFFECTS_ACCEPTANCE_READINESS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/restore_after_effects_acceptance_readiness.rs"
+)
+RESTORE_AFTER_EFFECTS_ACCEPTANCE_READINESS_PROBE_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/bin/restore_after_effects_acceptance_readiness_probe.rs"
+)
 RESTORE_EXECUTION_EFFECTS_LIVE_PACKET = (
     REPO_ROOT / ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
 )
@@ -625,6 +632,103 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
     }
 
 
+def restore_after_effects_acceptance_readiness_gates(
+    *,
+    restore_after_effects_acceptance_readiness_rs: str,
+    restore_after_effects_acceptance_readiness_probe_rs: str,
+) -> dict[str, Any]:
+    readiness_source = _normalize(restore_after_effects_acceptance_readiness_rs)
+    probe_source = _normalize(restore_after_effects_acceptance_readiness_probe_rs)
+
+    proof_row_shape_ready = _has_all(
+        readiness_source,
+        "RestoreAfterEffectsAcceptanceProofRow",
+        "RestoreAfterEffectsAcceptanceReadinessMaterializeRequest",
+        "RestoreAfterEffectsAcceptanceReadinessSummary",
+        "RestoreAfterEffectsAcceptanceProofChecks",
+        "RestoreAfterEffectsAcceptanceStopLine",
+        "required_proof_rows",
+        "missing_proof_rows",
+        "proof_shape_audit_coverage_ready",
+    )
+    required_rows_ready = _has_all(
+        readiness_source,
+        "official_restore_worker_image_proof",
+        "rust_restore_execution_effects_packet",
+        "same_effects_python_rollback_visibility",
+        "no_dual_consumer_or_duplicate_closeout_after_rollback",
+        "external_storage_signoff_for_restore_transfer",
+        "route_owner_manifest_restore_storage_flip",
+        "current_prerequisite_rows_ready",
+        "required_acceptance_rows_ready",
+    )
+    false_handoff_gates_preserved = _has_all(
+        readiness_source,
+        "rollback_after_rust_restore_effects_ready: false",
+        "uploads_extraction_owner_transfer_ready: false",
+        "restore_runtime_handoff_ready: false",
+        "storage_artifact_handoff_ready: false",
+        "broad_public_api_cutover_ready: false",
+        "python_retirement_ready: false",
+    )
+    nonclaims_preserved = _has_all(
+        readiness_source,
+        "Restore after-effects rollback acceptance readiness is Rust materialized proof-shape evidence only",
+        "It does not prove rollback after Rust restore effects.",
+        "It does not prove uploads extraction owner transfer.",
+        "It does not prove restore runtime handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove broad public /api cutover.",
+        "It does not prove Python retirement.",
+        "Current ready rows are partial prerequisites only, not final restore after-effects acceptance.",
+    )
+    probe_ready = _has_all(
+        probe_source,
+        "restore_after_effects_acceptance_readiness_probe",
+        "--sample-all-rows-ready",
+        "--no-proof-shape-audit-coverage",
+        "sample_all_rows_ready_stays_below_live_handoff_and_retirement",
+        "compact_probe_json_round_trips_and_preserves_false_handoff_gates",
+        "restore_after_effects_acceptance_readiness",
+        "rollback_after_rust_restore_effects_ready",
+        "uploads_extraction_owner_transfer_ready",
+        "storage_artifact_handoff_ready",
+        "python_retirement_ready",
+    )
+    readiness_ready = (
+        proof_row_shape_ready
+        and required_rows_ready
+        and false_handoff_gates_preserved
+        and nonclaims_preserved
+        and probe_ready
+    )
+
+    return {
+        "restore_after_effects_acceptance_readiness_ready": readiness_ready,
+        "proof_row_shape_ready": proof_row_shape_ready,
+        "required_rows_ready": required_rows_ready,
+        "false_handoff_gates_preserved": false_handoff_gates_preserved,
+        "nonclaims_preserved": nonclaims_preserved,
+        "probe_ready": probe_ready,
+        "readiness_ref": display_path(RESTORE_AFTER_EFFECTS_ACCEPTANCE_READINESS_RS),
+        "probe_ref": display_path(
+            RESTORE_AFTER_EFFECTS_ACCEPTANCE_READINESS_PROBE_RS
+        ),
+        "rollback_after_rust_restore_effects_ready": False,
+        "uploads_extraction_owner_transfer_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Restore after-effects acceptance readiness is Rust proof-shape "
+            "evidence only; it does not prove rollback after Rust restore "
+            "effects, uploads extraction owner transfer, restore runtime handoff, "
+            "storage/artifact handoff, broad /api, or Python retirement."
+        ),
+    }
+
+
 def build_summary(
     *,
     restore_handoff_evidence_rs: str,
@@ -632,6 +736,8 @@ def build_summary(
     restore_rollback_policy_audit: str,
     restore_stage_swap_parity_audit: str,
     restore_closeout_parity_audit: str,
+    restore_after_effects_acceptance_readiness_rs: str,
+    restore_after_effects_acceptance_readiness_probe_rs: str,
     backend_rust_readme: str,
     verification_evidence: str,
     restore_execution_effects_packet_summary: dict[str, Any] | None = None,
@@ -657,6 +763,14 @@ def build_summary(
     )
     proof_shape = required_proof_shape(current_evidence)
     proof_shape_coverage = audit_proof_shape_audit_coverage(current_evidence)
+    readiness = restore_after_effects_acceptance_readiness_gates(
+        restore_after_effects_acceptance_readiness_rs=(
+            restore_after_effects_acceptance_readiness_rs
+        ),
+        restore_after_effects_acceptance_readiness_probe_rs=(
+            restore_after_effects_acceptance_readiness_probe_rs
+        ),
+    )
 
     stop_line = {
         "restore_handoff_evaluator_requires_after_effects_acceptance": all(
@@ -669,6 +783,9 @@ def build_summary(
         "restore_after_effects_proof_shape_audit_coverage_ready": all(
             row["proof_shape_audit_indexed"] for row in proof_shape_coverage
         ),
+        "restore_after_effects_acceptance_readiness_ready": readiness[
+            "restore_after_effects_acceptance_readiness_ready"
+        ],
         "docs_index_ready": all(docs.values()),
     }
     stop_line["restore_after_effects_rollback_acceptance_shape_ready"] = all(
@@ -704,6 +821,12 @@ def build_summary(
             "restore_manifest_storage_flip_audit": display_path(
                 RESTORE_MANIFEST_STORAGE_FLIP_AUDIT
             ),
+            "restore_after_effects_acceptance_readiness_rs": display_path(
+                RESTORE_AFTER_EFFECTS_ACCEPTANCE_READINESS_RS
+            ),
+            "restore_after_effects_acceptance_readiness_probe_rs": display_path(
+                RESTORE_AFTER_EFFECTS_ACCEPTANCE_READINESS_PROBE_RS
+            ),
             "restore_execution_effects_live_packet": display_path(
                 RESTORE_EXECUTION_EFFECTS_LIVE_PACKET
             ),
@@ -726,8 +849,10 @@ def build_summary(
             "restore_handoff_evaluator": evaluator,
             "prerequisite_proof_surfaces": prerequisites,
             "proof_shape_audit_coverage": proof_shape_coverage,
+            "restore_after_effects_acceptance_readiness": readiness,
             "docs": docs,
         },
+        "restore_after_effects_acceptance_readiness": readiness,
         "current_proof_evidence": current_evidence,
         "required_proof_shape": proof_shape,
         "stop_line": stop_line,
@@ -760,11 +885,13 @@ def build_summary(
             "uploads_extraction_owner_transfer_ready": False,
             "restore_runtime_handoff_ready": False,
             "storage_artifact_handoff_ready": False,
+            "broad_public_api_cutover_ready": False,
             "python_retirement_ready": False,
         },
         "non_claims": [
             "This audit defines the accepted restore after-effects proof shape only.",
             "It indexes the required proof-shape audits/tests and dependency terms and can mark narrow current evidence rows ready.",
+            "Rust restore after-effects acceptance readiness is proof-shape evidence only.",
             "Current ready rows are partial prerequisites only, not final restore after-effects acceptance.",
             "It does not prove rollback after Rust restore effects.",
             "It does not prove uploads extraction owner transfer.",
@@ -781,9 +908,10 @@ def build_summary(
             "proof shape and indexes the matching proof-shape audits; "
             "coverage now also requires those audits to carry the dependency terms "
             "needed to bind execution effects, rollback visibility, sign-off, and manifest flip; "
+            "Rust restore after-effects acceptance readiness is bound as proof-shape evidence only; "
             "current packets can close partial prerequisite rows only; "
             "rollback-after-effects, uploads extraction owner transfer, "
-            "storage/artifact handoff, and Python retirement remain false."
+            "storage/artifact handoff, broad /api, and Python retirement remain false."
         ),
     }
 
@@ -804,6 +932,12 @@ def main() -> int:
         restore_rollback_policy_audit=_read(RESTORE_ROLLBACK_POLICY_AUDIT),
         restore_stage_swap_parity_audit=_read(RESTORE_STAGE_SWAP_PARITY_AUDIT),
         restore_closeout_parity_audit=_read(RESTORE_CLOSEOUT_PARITY_AUDIT),
+        restore_after_effects_acceptance_readiness_rs=_read(
+            RESTORE_AFTER_EFFECTS_ACCEPTANCE_READINESS_RS
+        ),
+        restore_after_effects_acceptance_readiness_probe_rs=_read(
+            RESTORE_AFTER_EFFECTS_ACCEPTANCE_READINESS_PROBE_RS
+        ),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         restore_execution_effects_packet_summary=_read_json_if_exists(

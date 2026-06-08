@@ -43,6 +43,14 @@ def _summary(module, **overrides):
         "restore_closeout_parity_audit": (
             REPO_ROOT / "scripts/audit_backend_rust_restore_closeout_plan_parity_truth.py"
         ).read_text(),
+        "restore_after_effects_acceptance_readiness_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/restore_after_effects_acceptance_readiness.rs"
+        ).read_text(),
+        "restore_after_effects_acceptance_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/restore_after_effects_acceptance_readiness_probe.rs"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -109,6 +117,7 @@ def test_restore_after_effects_acceptance_shape_ready_but_live_gates_false():
         "restore_prerequisite_proof_surfaces_ready": True,
         "restore_after_effects_required_proof_shape_ready": True,
         "restore_after_effects_proof_shape_audit_coverage_ready": True,
+        "restore_after_effects_acceptance_readiness_ready": True,
         "docs_index_ready": True,
         "restore_after_effects_rollback_acceptance_shape_ready": True,
     }
@@ -125,8 +134,44 @@ def test_restore_after_effects_acceptance_shape_ready_but_live_gates_false():
         "uploads_extraction_owner_transfer_ready": False,
         "restore_runtime_handoff_ready": False,
         "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
         "python_retirement_ready": False,
     }
+    assert summary["files"]["restore_after_effects_acceptance_readiness_rs"] == (
+        "rust/crates/api-shell/src/restore_after_effects_acceptance_readiness.rs"
+    )
+    assert summary["files"]["restore_after_effects_acceptance_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/restore_after_effects_acceptance_readiness_probe.rs"
+    )
+    assert summary["restore_after_effects_acceptance_readiness"] == {
+        "restore_after_effects_acceptance_readiness_ready": True,
+        "proof_row_shape_ready": True,
+        "required_rows_ready": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": (
+            "rust/crates/api-shell/src/restore_after_effects_acceptance_readiness.rs"
+        ),
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/restore_after_effects_acceptance_readiness_probe.rs"
+        ),
+        "rollback_after_rust_restore_effects_ready": False,
+        "uploads_extraction_owner_transfer_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Restore after-effects acceptance readiness is Rust proof-shape "
+            "evidence only; it does not prove rollback after Rust restore "
+            "effects, uploads extraction owner transfer, restore runtime handoff, "
+            "storage/artifact handoff, broad /api, or Python retirement."
+        ),
+    }
+    assert summary["checks"]["restore_after_effects_acceptance_readiness"] == (
+        summary["restore_after_effects_acceptance_readiness"]
+    )
     assert [(item["id"], item["status"]) for item in summary["required_proof_shape"]] == [
         ("official_restore_worker_image_proof", "missing"),
         ("rust_restore_execution_effects_packet", "missing"),
@@ -158,6 +203,10 @@ def test_restore_after_effects_acceptance_shape_ready_but_live_gates_false():
         "does not prove rollback after Rust restore effects" in claim
         for claim in summary["non_claims"]
     )
+    assert any(
+        "proof-shape evidence only" in claim for claim in summary["non_claims"]
+    )
+    assert "proof-shape evidence only" in summary["conclusion"]
     assert "remain false" in summary["conclusion"]
 
 
@@ -242,6 +291,73 @@ def test_docs_missing_command_fails_docs_index():
     assert summary["stop_line"]["docs_index_ready"] is False
 
 
+def test_restore_after_effects_acceptance_readiness_rejects_handoff_overclaim():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/restore_after_effects_acceptance_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_after_effects_acceptance_readiness_rs=readiness.replace(
+            "rollback_after_rust_restore_effects_ready: false",
+            "rollback_after_rust_restore_effects_ready: true",
+            1,
+        ),
+    )
+
+    readiness_summary = summary["restore_after_effects_acceptance_readiness"]
+    assert readiness_summary["false_handoff_gates_preserved"] is False
+    assert (
+        readiness_summary["restore_after_effects_acceptance_readiness_ready"]
+        is False
+    )
+    assert readiness_summary["rollback_after_rust_restore_effects_ready"] is False
+    assert readiness_summary["storage_artifact_handoff_ready"] is False
+    assert readiness_summary["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["restore_after_effects_acceptance_readiness_ready"]
+        is False
+    )
+    assert (
+        summary["stop_line"]["restore_after_effects_rollback_acceptance_shape_ready"]
+        is False
+    )
+
+
+def test_restore_after_effects_acceptance_readiness_rejects_missing_probe_gate():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/restore_after_effects_acceptance_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_after_effects_acceptance_readiness_probe_rs=probe.replace(
+            "sample_all_rows_ready_stays_below_live_handoff_and_retirement",
+            "sample_all_rows_ready",
+            1,
+        ),
+    )
+
+    readiness_summary = summary["restore_after_effects_acceptance_readiness"]
+    assert readiness_summary["probe_ready"] is False
+    assert (
+        readiness_summary["restore_after_effects_acceptance_readiness_ready"]
+        is False
+    )
+    assert readiness_summary["storage_artifact_handoff_ready"] is False
+    assert readiness_summary["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["restore_after_effects_acceptance_readiness_ready"]
+        is False
+    )
+    assert (
+        summary["stop_line"]["restore_after_effects_rollback_acceptance_shape_ready"]
+        is False
+    )
+
+
 def test_required_proof_shape_statuses_must_stay_missing_until_live_evidence():
     module = _load_module()
     proof_shape = module.required_proof_shape()
@@ -290,6 +406,7 @@ def test_current_packets_mark_partial_rows_ready_without_final_gate_claims():
     assert gates["uploads_extraction_owner_transfer_ready"] is False
     assert gates["restore_runtime_handoff_ready"] is False
     assert gates["storage_artifact_handoff_ready"] is False
+    assert gates["broad_public_api_cutover_ready"] is False
     assert gates["python_retirement_ready"] is False
     assert summary["stop_line"][
         "restore_after_effects_rollback_acceptance_shape_ready"
