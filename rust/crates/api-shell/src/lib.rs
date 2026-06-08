@@ -38,6 +38,7 @@ pub mod character_read_contracts;
 pub mod character_update_preflight;
 pub mod character_write_contracts;
 pub mod cleanup_handoff_evidence;
+pub mod cleanup_handoff_feasibility_readiness;
 pub mod cleanup_missing_primitives_readiness;
 pub mod cleanup_partial_artifact_matrix;
 pub mod cleanup_plan;
@@ -392,6 +393,15 @@ pub use cleanup_handoff_evidence::{
     materialize_cleanup_partial_artifact_write_matrix_from_observations,
     materialize_cleanup_partial_artifact_write_observation,
     materialize_cleanup_rollback_artifact_discoverability_observation,
+};
+pub use cleanup_handoff_feasibility_readiness::{
+    CLEANUP_HANDOFF_FEASIBILITY_READINESS_STOP_LINE, CleanupHandoffCurrentFeasibilityState,
+    CleanupHandoffFeasibilityReadinessChecks, CleanupHandoffFeasibilityReadinessMaterializeRequest,
+    CleanupHandoffFeasibilityReadinessStopLine, CleanupHandoffFeasibilityReadinessSummary,
+    CleanupHandoffFeasibilityTruthPacket, cleanup_handoff_feasibility_non_claims,
+    cleanup_handoff_feasibility_required_fields, current_cleanup_handoff_blocked_state,
+    current_cleanup_handoff_feasibility_truth_packet,
+    materialize_cleanup_handoff_feasibility_readiness_summary,
 };
 pub use cleanup_missing_primitives_readiness::{
     CLEANUP_MISSING_PRIMITIVES_READINESS_STOP_LINE, CleanupMissingPrimitiveRow,
