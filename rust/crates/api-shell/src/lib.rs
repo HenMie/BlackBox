@@ -98,6 +98,7 @@ pub mod public_api;
 pub mod public_route_family_contracts;
 pub mod reliable_queue;
 pub mod reliable_queue_redis;
+pub mod restore_after_effects_acceptance_readiness;
 pub mod restore_archive;
 pub mod restore_closeout_plan;
 pub mod restore_external_storage_signoff_readiness;
@@ -807,6 +808,16 @@ pub use reliable_queue_redis::{
     build_redis_reliable_queue_depths, build_redis_reliable_queue_enqueue_plan,
     build_redis_reliable_queue_expired_requeue_plan, build_redis_reliable_queue_failure_plan,
     default_redis_reliable_queue_names, validate_ack_matches_lease,
+};
+pub use restore_after_effects_acceptance_readiness::{
+    RESTORE_AFTER_EFFECTS_ACCEPTANCE_READINESS_STOP_LINE, RestoreAfterEffectsAcceptanceProofChecks,
+    RestoreAfterEffectsAcceptanceProofRow,
+    RestoreAfterEffectsAcceptanceReadinessMaterializeRequest,
+    RestoreAfterEffectsAcceptanceReadinessSummary, RestoreAfterEffectsAcceptanceStopLine,
+    current_restore_after_effects_acceptance_proof_rows,
+    materialize_restore_after_effects_acceptance_readiness_summary,
+    restore_after_effects_acceptance_non_claims,
+    restore_after_effects_acceptance_required_proof_rows,
 };
 pub use restore_archive::{
     RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE,
