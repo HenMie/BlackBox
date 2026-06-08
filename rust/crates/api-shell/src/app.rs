@@ -18,8 +18,8 @@ use serde_json::{Map, Value, json};
 
 use crate::candidate_write::{
     CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE, CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE,
-    CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
-    CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
+    CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE, CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
+    CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE, CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
     CandidateBackupRestoreVectorRebuildEnqueueRequest,
     CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateBackupStartRequest,
     CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
@@ -62,6 +62,7 @@ use crate::{
     CharacterMemoryToggleContractError, CharacterMemoryToggleState, CharacterReadContracts,
     CharacterUpdatePreflightError, CharacterUpdatePreflightRequest, CharacterWriteContracts,
     CleanupArtifactClassPrerequisiteMatrix, CleanupArtifactClassPrerequisiteMatrixRequest,
+    CleanupArtifactClassPrerequisitePacket, CleanupArtifactClassPrerequisitePacketRequest,
     CleanupHandoffEvidenceDecision, CleanupHandoffEvidenceInput,
     ConversationBranchSwitchPreflightError, ConversationBranchSwitchPreflightRequest,
     ConversationChatImportPreflightError, ConversationChatImportPreflightRequest,
@@ -177,6 +178,7 @@ use crate::{
     materialize_async_job_backup_status, materialize_async_job_backup_status_not_found_error,
     materialize_backup_start_response, materialize_character_not_found_error,
     materialize_cleanup_artifact_class_prerequisite_matrix,
+    materialize_cleanup_artifact_class_prerequisite_packet,
     materialize_conversation_message_not_found_error, materialize_conversation_not_found_error,
     materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
     materialize_export_history_response, materialize_export_start_response,
@@ -565,6 +567,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE,
             post(candidate_write_cleanup_handoff_evaluate),
+        )
+        .route(
+            CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
+            post(candidate_write_cleanup_prerequisite_packet),
         )
         .route(
             CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE,
@@ -1734,6 +1740,24 @@ async fn candidate_write_cleanup_handoff_evaluate(
         ));
     }
     Ok(Json(evaluate_cleanup_handoff_evidence(request)))
+}
+
+async fn candidate_write_cleanup_prerequisite_packet(
+    State(state): State<AppState>,
+    Json(request): Json<CleanupArtifactClassPrerequisitePacketRequest>,
+) -> Result<Json<CleanupArtifactClassPrerequisitePacket>, (StatusCode, Json<ErrorPayload>)> {
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "cleanup prerequisite packet is only exposed in candidate_write mode".to_string(),
+            ),
+        ));
+    }
+    materialize_cleanup_artifact_class_prerequisite_packet(request)
+        .map(Json)
+        .map_err(|err| {
+            map_candidate_write_error(CandidateWriteError::InvalidInput(err.to_string()))
+        })
 }
 
 async fn candidate_write_cleanup_prerequisite_matrix(
@@ -3535,8 +3559,8 @@ mod tests {
     use crate::candidate_write::CandidateWriteConfig;
     use crate::candidate_write::{
         CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE, CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE,
-        CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
-        CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE,
+        CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE, CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
+        CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE, CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE,
         CandidateBackupRestoreVectorRebuildEnqueueRequest,
         CandidateBackupRestoreVectorRebuildEnqueueResponse,
         CandidateBackupRestoreVectorRebuildQueuedJob, CandidateBackupStartRequest,
@@ -3676,58 +3700,62 @@ mod tests {
             .to_vec()
     }
 
-    fn cleanup_prerequisite_packet(artifact_class: &str) -> CleanupArtifactClassPrerequisitePacket {
-        materialize_cleanup_artifact_class_prerequisite_packet(
-            CleanupArtifactClassPrerequisitePacketRequest {
-                artifact_write_stop_writing:
-                    materialize_cleanup_artifact_write_stop_writing_observation(
-                        CleanupArtifactWriteStopWritingObservationRequest {
-                            artifact_class: artifact_class.to_string(),
-                            rust_write_evidence_ref: format!(
-                                "{artifact_class} Rust write evidence"
-                            ),
-                            rust_discover_or_serve_evidence_ref: format!(
-                                "{artifact_class} Rust discover/serve evidence"
-                            ),
-                            old_owner_stop_writing_evidence_ref: format!(
-                                "{artifact_class} old owner stop-writing evidence"
-                            ),
-                        },
-                    )
-                    .expect("write plus stop-writing contract should materialize"),
-                old_cleanup_disablement: materialize_cleanup_old_cleanup_disablement_observation(
-                    CleanupOldCleanupDisablementObservationRequest {
+    fn cleanup_prerequisite_packet_request(
+        artifact_class: &str,
+    ) -> CleanupArtifactClassPrerequisitePacketRequest {
+        CleanupArtifactClassPrerequisitePacketRequest {
+            artifact_write_stop_writing:
+                materialize_cleanup_artifact_write_stop_writing_observation(
+                    CleanupArtifactWriteStopWritingObservationRequest {
                         artifact_class: artifact_class.to_string(),
-                        old_cleanup_disabled_evidence_ref: format!(
-                            "{artifact_class} old-cleaner disablement evidence"
+                        rust_write_evidence_ref: format!("{artifact_class} Rust write evidence"),
+                        rust_discover_or_serve_evidence_ref: format!(
+                            "{artifact_class} Rust discover/serve evidence"
                         ),
-                        no_duplicate_deletion_or_orphan_evidence_ref: format!(
-                            "{artifact_class} duplicate/orphan safety evidence"
+                        old_owner_stop_writing_evidence_ref: format!(
+                            "{artifact_class} old owner stop-writing evidence"
                         ),
                     },
                 )
-                .expect("old-cleaner disablement contract should materialize"),
-                rollback_discoverability:
-                    materialize_cleanup_rollback_artifact_discoverability_observation(
-                        CleanupRollbackDiscoverabilityArtifactObservationRequest {
-                            artifact_class: artifact_class.to_string(),
-                            python_rollback_list_evidence_ref: format!(
-                                "{artifact_class} Python rollback list evidence"
-                            ),
-                            python_rollback_read_or_serve_evidence_ref: format!(
-                                "{artifact_class} Python rollback read/serve evidence"
-                            ),
-                            no_duplicate_deletion_or_orphan_evidence_ref: format!(
-                                "{artifact_class} rollback duplicate/orphan safety evidence"
-                            ),
-                            post_handoff_drill_evidence_ref: format!(
-                                "{artifact_class} post-handoff rollback drill evidence"
-                            ),
-                        },
-                    )
-                    .expect("rollback discoverability contract should materialize"),
-            },
-        )
+                .expect("write plus stop-writing contract should materialize"),
+            old_cleanup_disablement: materialize_cleanup_old_cleanup_disablement_observation(
+                CleanupOldCleanupDisablementObservationRequest {
+                    artifact_class: artifact_class.to_string(),
+                    old_cleanup_disabled_evidence_ref: format!(
+                        "{artifact_class} old-cleaner disablement evidence"
+                    ),
+                    no_duplicate_deletion_or_orphan_evidence_ref: format!(
+                        "{artifact_class} duplicate/orphan safety evidence"
+                    ),
+                },
+            )
+            .expect("old-cleaner disablement contract should materialize"),
+            rollback_discoverability:
+                materialize_cleanup_rollback_artifact_discoverability_observation(
+                    CleanupRollbackDiscoverabilityArtifactObservationRequest {
+                        artifact_class: artifact_class.to_string(),
+                        python_rollback_list_evidence_ref: format!(
+                            "{artifact_class} Python rollback list evidence"
+                        ),
+                        python_rollback_read_or_serve_evidence_ref: format!(
+                            "{artifact_class} Python rollback read/serve evidence"
+                        ),
+                        no_duplicate_deletion_or_orphan_evidence_ref: format!(
+                            "{artifact_class} rollback duplicate/orphan safety evidence"
+                        ),
+                        post_handoff_drill_evidence_ref: format!(
+                            "{artifact_class} post-handoff rollback drill evidence"
+                        ),
+                    },
+                )
+                .expect("rollback discoverability contract should materialize"),
+        }
+    }
+
+    fn cleanup_prerequisite_packet(artifact_class: &str) -> CleanupArtifactClassPrerequisitePacket {
+        materialize_cleanup_artifact_class_prerequisite_packet(cleanup_prerequisite_packet_request(
+            artifact_class,
+        ))
         .expect("same-class prerequisite packet should materialize")
     }
 
@@ -14706,6 +14734,114 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_materializes_candidate_write_cleanup_prerequisite_packet_without_handoff_claims()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = cleanup_prerequisite_packet_request("backup_artifact");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["artifact_class"], "backup_artifact");
+        assert_eq!(json["rust_write_ready"], true);
+        assert_eq!(json["rust_discover_or_serve_ready"], true);
+        assert_eq!(json["old_owner_stop_writing_ready"], true);
+        assert_eq!(json["old_cleanup_path_disabled_ready"], true);
+        assert_eq!(json["no_duplicate_deletion_or_orphan_ready"], true);
+        assert_eq!(
+            json["rollback_discoverability_after_real_handoff_ready"],
+            true
+        );
+        assert_eq!(json["artifact_class_cleanup_prerequisites_ready"], true);
+        assert_eq!(json["cleanup_handoff_ready"], false);
+        assert_eq!(json["storage_artifact_handoff_ready"], false);
+        assert!(
+            json["owner_boundary"]
+                .as_str()
+                .expect("owner boundary")
+                .contains("below global cleanup handoff authority")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("same-class evidence only")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("global cleanup handoff")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("storage/artifact handoff")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("broad /api cutover")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("Python retirement")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_candidate_write_cleanup_prerequisite_packet_mismatched_class() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let mut body = cleanup_prerequisite_packet_request("backup_artifact");
+        body.old_cleanup_disablement.observation.artifact_class = "export_artifact".to_string();
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            json["error"].as_str().expect("error string").contains(
+                "cleanup prerequisite packet observations must use the same artifact_class"
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn router_materializes_candidate_write_cleanup_prerequisite_matrix_without_handoff_claims()
      {
         let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
@@ -14925,6 +15061,37 @@ mod tests {
                 .as_str()
                 .expect("error string")
                 .contains("cleanup handoff evaluation is only exposed in candidate_write mode")
+        );
+
+        let packet_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&cleanup_prerequisite_packet_request(
+                            "backup_artifact",
+                        ))
+                        .expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(packet_response.status(), StatusCode::CONFLICT);
+        let packet_json: Value = serde_json::from_slice(
+            &to_bytes(packet_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            packet_json["error"]
+                .as_str()
+                .expect("error string")
+                .contains("cleanup prerequisite packet is only exposed in candidate_write mode")
         );
 
         let matrix_response = app
