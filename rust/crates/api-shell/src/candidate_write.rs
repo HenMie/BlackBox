@@ -40,7 +40,8 @@ use crate::backup_cron_schedule::{
 };
 use crate::cleanup_plan::{
     CleanupArtifactClass, CleanupCandidateFile, CleanupCandidatePlan, CleanupCandidatePlanPreview,
-    CleanupExecutionReport, CleanupSkipReason, CleanupSkippedCandidate, cleanup_artifact_scope,
+    CleanupExecutionReport, CleanupExecutionSafetyObservation, CleanupSkipReason,
+    CleanupSkippedCandidate, cleanup_artifact_scope, cleanup_execution_safety_observation,
     execute_cleanup_candidate_plan, plan_cleanup_candidates_for_scope,
     preview_cleanup_candidate_plan,
 };
@@ -1792,91 +1793,25 @@ fn cleanup_skipped_artifact(skipped: &CleanupSkippedCandidate) -> CandidateClean
     }
 }
 
-fn cleanup_removed_candidate_confined_to_scope(
-    report: &CleanupExecutionReport,
-    candidate: &CleanupCandidateFile,
-) -> bool {
-    let Some(parent) = candidate.path.parent() else {
-        return false;
-    };
-    match report.artifact_class {
-        CleanupArtifactClass::UploadMediaGeneratedImage => parent.starts_with(&report.directory),
-        _ => parent == report.directory,
-    }
-}
-
-fn cleanup_owner_scope_enforced(report: &CleanupExecutionReport) -> bool {
-    let Some(owner_user_id) = report.owner_user_id else {
-        return false;
-    };
-    let owner = owner_user_id.to_string();
-    match report.artifact_class {
-        CleanupArtifactClass::Backup | CleanupArtifactClass::Export => report
-            .directory
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name == owner),
-        CleanupArtifactClass::RestoreArtifact => report
-            .removed_candidates
-            .iter()
-            .chain(&report.skipped_candidates)
-            .all(|candidate| {
-                let stage_prefix = format!(".restore-stage-{owner}-");
-                let backup_prefix = format!(".restore-backup-{owner}-");
-                (candidate.filename.starts_with(&stage_prefix)
-                    || candidate.filename.starts_with(&backup_prefix))
-                    && candidate.filename.ends_with(".tar.gz")
-            }),
-        CleanupArtifactClass::UploadMediaGeneratedImage => report
-            .directory
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name == owner),
+fn candidate_cleanup_safety_observation_from_contract(
+    observation: CleanupExecutionSafetyObservation,
+) -> CandidateCleanupSafetyObservation {
+    CandidateCleanupSafetyObservation {
+        duplicate_deletion_observed: observation.duplicate_deletion_observed,
+        visibility_orphan_observed: observation.visibility_orphan_observed,
+        removed_candidate_paths_unique: observation.removed_candidate_paths_unique,
+        removed_candidates_confined_to_scope: observation.removed_candidates_confined_to_scope,
+        owner_scope_enforced: observation.owner_scope_enforced,
+        outside_scope_skip_count: observation.outside_scope_skip_count,
+        orphan_metadata_check_status: observation.orphan_metadata_check_status,
+        observation: "candidate_write cleanup summary only records executable filesystem-side safety observations, removed-path confinement, and same-user scope evidence; it does not prove DB metadata orphan absence, old-cleaner disablement, cleanup handoff, storage ownership transfer, broad /api cutover, or Python retirement".to_string(),
     }
 }
 
 fn cleanup_safety_observation(
     report: &CleanupExecutionReport,
 ) -> CandidateCleanupSafetyObservation {
-    let mut removed_paths = HashSet::new();
-    let removed_candidate_paths_unique = report
-        .removed_candidates
-        .iter()
-        .all(|candidate| removed_paths.insert(candidate.path.clone()));
-    let removed_candidates_confined_to_scope = report
-        .removed_candidates
-        .iter()
-        .all(|candidate| cleanup_removed_candidate_confined_to_scope(report, candidate));
-    let owner_scope_enforced = cleanup_owner_scope_enforced(report);
-    let outside_scope_skip_count = report
-        .skipped_candidate_reasons
-        .iter()
-        .filter(|skipped| {
-            matches!(
-                skipped.reason,
-                CleanupSkipReason::CandidatePathMismatch | CleanupSkipReason::OutsideDirectory
-            )
-        })
-        .count() as u64;
-    let orphan_metadata_check_status = match report.artifact_class {
-        CleanupArtifactClass::Backup | CleanupArtifactClass::Export => {
-            "not_applicable_filesystem_archive_retention"
-        }
-        CleanupArtifactClass::RestoreArtifact | CleanupArtifactClass::UploadMediaGeneratedImage => {
-            "not_checked_metadata_visibility_not_proven"
-        }
-    }
-    .to_string();
-    CandidateCleanupSafetyObservation {
-        duplicate_deletion_observed: !removed_candidate_paths_unique,
-        visibility_orphan_observed: false,
-        removed_candidate_paths_unique,
-        removed_candidates_confined_to_scope,
-        owner_scope_enforced,
-        outside_scope_skip_count,
-        orphan_metadata_check_status,
-        observation: "candidate_write cleanup summary only records executable filesystem-side safety observations, removed-path confinement, and same-user scope evidence; it does not prove DB metadata orphan absence, old-cleaner disablement, cleanup handoff, storage ownership transfer, broad /api cutover, or Python retirement".to_string(),
-    }
+    candidate_cleanup_safety_observation_from_contract(cleanup_execution_safety_observation(report))
 }
 
 fn cleanup_execution_summary(report: &CleanupExecutionReport) -> CandidateCleanupExecutionSummary {

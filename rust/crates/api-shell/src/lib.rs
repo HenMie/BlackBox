@@ -362,8 +362,9 @@ pub use cleanup_partial_artifact_matrix::{
 };
 pub use cleanup_plan::{
     CleanupArtifactClass, CleanupArtifactScope, CleanupCandidateFile, CleanupCandidatePlan,
-    CleanupExecutionReport, CleanupPlanError, CleanupSkipReason, CleanupSkippedCandidate,
-    cleanup_artifact_directory, cleanup_artifact_scope, execute_cleanup_candidate_plan,
+    CleanupExecutionReport, CleanupExecutionSafetyObservation, CleanupPlanError, CleanupSkipReason,
+    CleanupSkippedCandidate, cleanup_artifact_directory, cleanup_artifact_scope,
+    cleanup_execution_safety_observation, execute_cleanup_candidate_plan,
     plan_backup_cleanup_candidates, plan_cleanup_candidates_for_scope,
     plan_export_cleanup_candidates, remove_cleanup_candidate_file,
 };

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -7,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub const CLEANUP_RETENTION_PREVIEW_STOP_LINE: &str = "Rust cleanup retention preview is non-mutating Phase 3 prep only: it enumerates scoped backup/export .tar.gz, restore staging, and generated-image cleanup candidates with owner attribution and does not delete files, disable Python cleanup, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
+pub const CLEANUP_EXECUTION_SAFETY_OBSERVATION_STOP_LINE: &str = "Rust cleanup execution safety observation is filesystem-side retention execution evidence only: it records removed-path uniqueness, scope confinement, owner scope, outside-scope skips, and duplicate-delete signals; it does not prove DB metadata orphan absence, old-cleaner disablement, cleanup handoff, storage/artifact handoff, storage ownership transfer, broad /api cutover, or Python retirement.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -87,6 +89,21 @@ pub struct CleanupExecutionReport {
     pub skipped_candidates: Vec<CleanupCandidateFile>,
     pub skipped_candidate_reasons: Vec<CleanupSkippedCandidate>,
     pub ignored_non_archive_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupExecutionSafetyObservation {
+    pub duplicate_deletion_observed: bool,
+    pub no_duplicate_deletion_observed: bool,
+    pub visibility_orphan_observed: bool,
+    pub removed_candidate_paths_unique: bool,
+    pub removed_candidates_confined_to_scope: bool,
+    pub owner_scope_enforced: bool,
+    pub outside_scope_skip_count: u64,
+    pub filesystem_side_safety_ready: bool,
+    pub orphan_metadata_check_status: String,
+    pub observation: String,
+    pub stop_line: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -380,6 +397,99 @@ pub fn execute_cleanup_candidate_plan(
         skipped_candidate_reasons,
         ignored_non_archive_count: plan.ignored_non_archive_count,
     })
+}
+
+fn cleanup_removed_candidate_confined_to_scope(
+    report: &CleanupExecutionReport,
+    candidate: &CleanupCandidateFile,
+) -> bool {
+    let Some(parent) = candidate.path.parent() else {
+        return false;
+    };
+    match report.artifact_class {
+        CleanupArtifactClass::UploadMediaGeneratedImage => parent.starts_with(&report.directory),
+        _ => parent == report.directory,
+    }
+}
+
+fn cleanup_owner_scope_enforced(report: &CleanupExecutionReport) -> bool {
+    let Some(owner_user_id) = report.owner_user_id else {
+        return false;
+    };
+    let owner = owner_user_id.to_string();
+    match report.artifact_class {
+        CleanupArtifactClass::Backup | CleanupArtifactClass::Export => report
+            .directory
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name == owner),
+        CleanupArtifactClass::RestoreArtifact => report
+            .removed_candidates
+            .iter()
+            .chain(&report.skipped_candidates)
+            .all(|candidate| {
+                let stage_prefix = format!(".restore-stage-{owner}-");
+                let backup_prefix = format!(".restore-backup-{owner}-");
+                (candidate.filename.starts_with(&stage_prefix)
+                    || candidate.filename.starts_with(&backup_prefix))
+                    && candidate.filename.ends_with(".tar.gz")
+            }),
+        CleanupArtifactClass::UploadMediaGeneratedImage => report
+            .directory
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name == owner),
+    }
+}
+
+pub fn cleanup_execution_safety_observation(
+    report: &CleanupExecutionReport,
+) -> CleanupExecutionSafetyObservation {
+    let mut removed_paths = HashSet::new();
+    let removed_candidate_paths_unique = report
+        .removed_candidates
+        .iter()
+        .all(|candidate| removed_paths.insert(candidate.path.clone()));
+    let removed_candidates_confined_to_scope = report
+        .removed_candidates
+        .iter()
+        .all(|candidate| cleanup_removed_candidate_confined_to_scope(report, candidate));
+    let owner_scope_enforced = cleanup_owner_scope_enforced(report);
+    let outside_scope_skip_count = report
+        .skipped_candidate_reasons
+        .iter()
+        .filter(|skipped| {
+            matches!(
+                skipped.reason,
+                CleanupSkipReason::CandidatePathMismatch | CleanupSkipReason::OutsideDirectory
+            )
+        })
+        .count() as u64;
+    let orphan_metadata_check_status = match report.artifact_class {
+        CleanupArtifactClass::Backup | CleanupArtifactClass::Export => {
+            "not_applicable_filesystem_archive_retention"
+        }
+        CleanupArtifactClass::RestoreArtifact | CleanupArtifactClass::UploadMediaGeneratedImage => {
+            "not_checked_metadata_visibility_not_proven"
+        }
+    }
+    .to_string();
+    let no_duplicate_deletion_observed = removed_candidate_paths_unique;
+    CleanupExecutionSafetyObservation {
+        duplicate_deletion_observed: !no_duplicate_deletion_observed,
+        no_duplicate_deletion_observed,
+        visibility_orphan_observed: false,
+        removed_candidate_paths_unique,
+        removed_candidates_confined_to_scope,
+        owner_scope_enforced,
+        outside_scope_skip_count,
+        filesystem_side_safety_ready: removed_candidate_paths_unique
+            && removed_candidates_confined_to_scope
+            && owner_scope_enforced,
+        orphan_metadata_check_status,
+        observation: "Rust cleanup execution safety observation records executable filesystem-side safety observations, removed-path confinement, same-user scope evidence, and duplicate-delete signals; it does not prove DB metadata orphan absence, old-cleaner disablement, cleanup handoff, storage ownership transfer, broad /api cutover, or Python retirement".to_string(),
+        stop_line: CLEANUP_EXECUTION_SAFETY_OBSERVATION_STOP_LINE.to_string(),
+    }
 }
 
 fn collect_archive_candidates(
@@ -1416,6 +1526,110 @@ mod tests {
         assert!(fresh.exists());
 
         let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn cleanup_execution_safety_observation_records_filesystem_nonclaims() {
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let cleanup_dir = PathBuf::from(format!("/storage/backups/{user_id}"));
+        let report = CleanupExecutionReport {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: cleanup_dir.clone(),
+            owner_user_id: Some(user_id),
+            keep: 7,
+            retained_candidates: vec![CleanupCandidateFile {
+                filename: "2026-04-03.tar.gz".to_string(),
+                path: cleanup_dir.join("2026-04-03.tar.gz"),
+            }],
+            removed_candidates: vec![CleanupCandidateFile {
+                filename: "2026-04-01.tar.gz".to_string(),
+                path: cleanup_dir.join("2026-04-01.tar.gz"),
+            }],
+            skipped_candidates: vec![CleanupCandidateFile {
+                filename: "2026-04-02.tar.gz".to_string(),
+                path: cleanup_dir.join("nested/2026-04-02.tar.gz"),
+            }],
+            skipped_candidate_reasons: vec![CleanupSkippedCandidate {
+                candidate: CleanupCandidateFile {
+                    filename: "2026-04-02.tar.gz".to_string(),
+                    path: cleanup_dir.join("nested/2026-04-02.tar.gz"),
+                },
+                reason: CleanupSkipReason::OutsideDirectory,
+            }],
+            ignored_non_archive_count: 0,
+        };
+
+        let observation = cleanup_execution_safety_observation(&report);
+
+        assert!(!observation.duplicate_deletion_observed);
+        assert!(observation.no_duplicate_deletion_observed);
+        assert!(!observation.visibility_orphan_observed);
+        assert!(observation.removed_candidate_paths_unique);
+        assert!(observation.removed_candidates_confined_to_scope);
+        assert!(observation.owner_scope_enforced);
+        assert_eq!(observation.outside_scope_skip_count, 1);
+        assert!(observation.filesystem_side_safety_ready);
+        assert_eq!(
+            observation.orphan_metadata_check_status,
+            "not_applicable_filesystem_archive_retention"
+        );
+        assert!(
+            observation
+                .observation
+                .contains("does not prove DB metadata orphan absence")
+        );
+        assert_eq!(
+            observation.stop_line,
+            CLEANUP_EXECUTION_SAFETY_OBSERVATION_STOP_LINE
+        );
+        assert!(
+            observation.stop_line.contains("old-cleaner disablement")
+                && observation.stop_line.contains("cleanup handoff")
+                && observation.stop_line.contains("storage/artifact handoff")
+                && observation.stop_line.contains("broad /api cutover")
+                && observation.stop_line.contains("Python retirement"),
+            "safety observation must preserve cleanup non-claims"
+        );
+    }
+
+    #[test]
+    fn cleanup_execution_safety_observation_flags_duplicate_paths_without_orphan_overclaim() {
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let cleanup_dir = PathBuf::from(format!("/storage/uploads/{user_id}"));
+        let duplicate = CleanupCandidateFile {
+            filename: "00000001_generated_old.png".to_string(),
+            path: cleanup_dir.join("2026/04/00000001_generated_old.png"),
+        };
+        let report = CleanupExecutionReport {
+            artifact_class: CleanupArtifactClass::UploadMediaGeneratedImage,
+            directory: cleanup_dir,
+            owner_user_id: Some(user_id),
+            keep: 100,
+            retained_candidates: vec![],
+            removed_candidates: vec![duplicate.clone(), duplicate],
+            skipped_candidates: vec![],
+            skipped_candidate_reasons: vec![],
+            ignored_non_archive_count: 0,
+        };
+
+        let observation = cleanup_execution_safety_observation(&report);
+
+        assert!(observation.duplicate_deletion_observed);
+        assert!(!observation.no_duplicate_deletion_observed);
+        assert!(!observation.removed_candidate_paths_unique);
+        assert!(observation.removed_candidates_confined_to_scope);
+        assert!(observation.owner_scope_enforced);
+        assert!(!observation.filesystem_side_safety_ready);
+        assert!(!observation.visibility_orphan_observed);
+        assert_eq!(
+            observation.orphan_metadata_check_status,
+            "not_checked_metadata_visibility_not_proven"
+        );
+        assert!(
+            observation
+                .stop_line
+                .contains("does not prove DB metadata orphan absence")
+        );
     }
 
     #[test]
