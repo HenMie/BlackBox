@@ -109,6 +109,8 @@ pub const CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE: &str =
     "/_internal/candidate-write/cleanup/partial-artifact-write-observation";
 pub const CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_ROUTE: &str =
     "/_internal/candidate-write/cleanup/partial-artifact-write-matrix";
+pub const CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_EVIDENCE_MATRIX_ROUTE: &str =
+    "/_internal/candidate-write/cleanup/partial-artifact-evidence-matrix";
 pub const CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE: &str =
     "/_internal/candidate-write/cleanup/write-stop-observation";
 pub const CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE: &str =
