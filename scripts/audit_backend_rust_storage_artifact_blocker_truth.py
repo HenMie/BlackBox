@@ -30,6 +30,13 @@ BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_PROBE_RS = (
     REPO_ROOT
     / "rust/crates/api-shell/src/bin/backup_export_archive_storage_readiness_probe.rs"
 )
+MEDIA_GENERATED_IMAGE_STORAGE_READINESS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/media_generated_image_storage_readiness.rs"
+)
+MEDIA_GENERATED_IMAGE_STORAGE_READINESS_PROBE_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/bin/media_generated_image_storage_readiness_probe.rs"
+)
 EXPECTED_STORAGE_ARTIFACT_DOMAINS = (
     "export_artifact",
     "backup_artifact",
@@ -555,6 +562,159 @@ def backup_export_archive_storage_readiness_gates(
     }
 
 
+def media_generated_image_storage_readiness_gates(
+    *,
+    media_generated_image_storage_readiness_rs: str,
+    media_generated_image_storage_readiness_probe_rs: str,
+) -> dict[str, Any]:
+    readiness_source = _normalize(media_generated_image_storage_readiness_rs)
+    probe_source = _normalize(media_generated_image_storage_readiness_probe_rs)
+
+    media_upload_write_discover_ready = _has_all(
+        readiness_source,
+        "current_media_upload_write_visibility_evidence",
+        "materialize_media_upload_write_visibility_evidence",
+        "MEDIA_UPLOAD_WRITE_VISIBILITY_EVIDENCE_STOP_LINE",
+        "media_upload_evidence_ready",
+        "rust_write_evidence_ready",
+        "rust_discover_or_serve_evidence_ready",
+        "same_artifact_checked",
+    )
+    generated_image_write_link_discover_ready = _has_all(
+        readiness_source,
+        "current_generated_image_upload_link_visibility_evidence",
+        "materialize_generated_image_upload_link_visibility_evidence",
+        "GENERATED_IMAGE_UPLOAD_LINK_VISIBILITY_EVIDENCE_STOP_LINE",
+        "generated_image_evidence_ready",
+        "rust_generated_image_write_evidence_ready",
+        "rust_message_media_link_evidence_ready",
+        "rust_discover_or_serve_evidence_ready",
+        "same_artifact_checked",
+    )
+    cleanup_evidence_ready = _has_all(
+        readiness_source,
+        "current_upload_media_generated_image_cleanup_evidence",
+        "materialize_upload_media_generated_image_cleanup_evidence",
+        "UPLOAD_MEDIA_GENERATED_IMAGE_CLEANUP_EVIDENCE_STOP_LINE",
+        "upload_media_generated_image",
+        "partial_artifact_evidence_is_readiness_only",
+        "old_owner_stop_writing_evidence_ref",
+        "old_owner_stop_writing_ready",
+        "cleanup_handoff_ready",
+    )
+    rollback_prepare_ready = _has_all(
+        readiness_source,
+        "current_generated_image_rollback_visibility_prepare",
+        "materialize_generated_image_rollback_visibility_prepare",
+        "GENERATED_IMAGE_ROLLBACK_VISIBILITY_PREPARE_STOP_LINE",
+        "rollback_targets_just_created_asset",
+        "rollback_delete_request.asset_id",
+        "rollback_delete_request.storage_path",
+    )
+    media_generated_image_packet_ready = _has_all(
+        readiness_source,
+        "MediaGeneratedImageStorageReadinessMaterializeRequest",
+        "MediaGeneratedImageStorageReadinessSummary",
+        "media_generated_image_storage_packet_ready",
+        "media_upload_ref",
+        "media_storage_path_ref",
+        "media_asset_ref",
+        "message_media_ref",
+        "public_media_route_ref",
+        "cleanup_handoff_current_ref",
+        "storage_artifact_handoff_current_ref",
+        "storage_artifact_blocker_ref",
+    )
+    false_handoff_gates_preserved = _has_all(
+        readiness_source,
+        "generated_image_runtime_owner_ready: false",
+        "public_media_route_owner_ready: false",
+        "old_python_media_generated_image_stop_writing_ready: false",
+        "old_python_cleanup_disabled_ready: false",
+        "cleanup_handoff_ready: false",
+        "storage_artifact_handoff_ready: false",
+        "route_owner_manifest_storage_flip_ready: false",
+        "external_storage_signoff_verdict_ready: false",
+        "rollback_discoverability_after_real_handoff_ready: false",
+        "broad_public_api_cutover_ready: false",
+        "phase5_decommission_ready: false",
+        "python_retirement_ready: false",
+    )
+    nonclaims_preserved = _has_all(
+        readiness_source,
+        "Media/generated-image storage readiness is Rust materialized candidate-write evidence only",
+        "It does not transfer generated-image runtime ownership.",
+        "It does not transfer public media route ownership.",
+        "It does not prove old Python media/generated-image stop-writing.",
+        "It does not prove old Python cleanup disablement.",
+        "It does not prove cleanup handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove route-owner manifest storage flip.",
+        "It does not prove external storage approval or sign-off.",
+        "It does not prove rollback discoverability after real handoff.",
+        "It does not prove broad public /api cutover.",
+        "It does not prove Phase 5 decommission.",
+        "It does not prove Python retirement.",
+    )
+    probe_ready = _has_all(
+        probe_source,
+        "media_generated_image_storage_readiness_probe",
+        "--bind-evidence",
+        "--bind-refs",
+        "bound_evidence_and_refs_make_packet_ready_but_keep_handoff_false",
+        "compact_probe_json_round_trips_and_preserves_false_gates",
+        "media_generated_image_storage_packet_ready",
+        "generated_image_runtime_owner_ready",
+        "public_media_route_owner_ready",
+        "storage_artifact_handoff_ready",
+        "python_retirement_ready",
+    )
+    readiness_ready = (
+        media_upload_write_discover_ready
+        and generated_image_write_link_discover_ready
+        and cleanup_evidence_ready
+        and rollback_prepare_ready
+        and media_generated_image_packet_ready
+        and false_handoff_gates_preserved
+        and nonclaims_preserved
+        and probe_ready
+    )
+
+    return {
+        "media_generated_image_storage_readiness_ready": readiness_ready,
+        "media_upload_write_discover_ready": media_upload_write_discover_ready,
+        "generated_image_write_link_discover_ready": generated_image_write_link_discover_ready,
+        "upload_media_generated_image_cleanup_evidence_ready": cleanup_evidence_ready,
+        "generated_image_rollback_visibility_prepare_ready": rollback_prepare_ready,
+        "media_generated_image_storage_packet_ready": media_generated_image_packet_ready,
+        "false_handoff_gates_preserved": false_handoff_gates_preserved,
+        "nonclaims_preserved": nonclaims_preserved,
+        "probe_ready": probe_ready,
+        "readiness_ref": display_path(MEDIA_GENERATED_IMAGE_STORAGE_READINESS_RS),
+        "probe_ref": display_path(MEDIA_GENERATED_IMAGE_STORAGE_READINESS_PROBE_RS),
+        "generated_image_runtime_owner_ready": False,
+        "public_media_route_owner_ready": False,
+        "old_python_media_generated_image_stop_writing_ready": False,
+        "old_python_cleanup_disabled_ready": False,
+        "cleanup_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "external_storage_signoff_verdict_ready": False,
+        "rollback_discoverability_after_real_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "phase5_decommission_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Media/generated-image storage readiness is Rust candidate-write "
+            "evidence only; it does not transfer generated-image runtime "
+            "ownership, public media route ownership, old Python stop-writing, "
+            "old cleaner disablement, cleanup handoff, storage/artifact handoff, "
+            "route-owner manifest storage flip, external sign-off, rollback after "
+            "real handoff, broad /api, Phase 5, or Python retirement."
+        ),
+    }
+
+
 def restore_partial_prerequisites_from_handoff_matrix(
     handoff_matrix_summary: dict[str, Any] | None,
 ) -> dict[str, bool]:
@@ -637,6 +797,8 @@ def build_summary(
     verification_evidence: str,
     backup_export_archive_storage_readiness_rs: str,
     backup_export_archive_storage_readiness_probe_rs: str,
+    media_generated_image_storage_readiness_rs: str,
+    media_generated_image_storage_readiness_probe_rs: str,
     storage_artifact_handoff_summary: dict[str, Any] | None = None,
     handoff_matrix_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -657,6 +819,16 @@ def build_summary(
             ),
         )
     )
+    media_generated_image_storage_readiness = (
+        media_generated_image_storage_readiness_gates(
+            media_generated_image_storage_readiness_rs=(
+                media_generated_image_storage_readiness_rs
+            ),
+            media_generated_image_storage_readiness_probe_rs=(
+                media_generated_image_storage_readiness_probe_rs
+            ),
+        )
+    )
     restore_partial_prerequisites_current = (
         restore_partial_prerequisites_from_handoff_matrix(handoff_matrix_summary)
     )
@@ -669,6 +841,11 @@ def build_summary(
         "backup_export_archive_storage_readiness_ready": (
             backup_export_archive_storage_readiness[
                 "backup_export_archive_storage_readiness_ready"
+            ]
+        ),
+        "media_generated_image_storage_readiness_ready": (
+            media_generated_image_storage_readiness[
+                "media_generated_image_storage_readiness_ready"
             ]
         ),
     }
@@ -686,7 +863,11 @@ def build_summary(
             "verification map. The repo keeps storage compatibility, cleanup "
             "authority, media/image, backup/export archive readiness, export/restore, and approval-readiness stop "
             "lines decomposed as Python-owned blockers instead of drifting into owner-transfer or "
-            "decommission claims. The cleanup-handoff missing-primitives audit also keeps the optional Rust cleanup-owner candidate scaffold and optional resolved compose storage visibility nested as preparation-only context and scaffold-only compose shape rather than live docker inspect evidence or owner-switch proof."
+            "decommission claims. Media/generated-image storage readiness is "
+            "included as Rust candidate-write evidence only, below generated-image "
+            "runtime ownership, public media route ownership, storage/artifact "
+            "handoff, broad /api, Phase 5, and Python retirement. The "
+            "cleanup-handoff missing-primitives audit also keeps the optional Rust cleanup-owner candidate scaffold and optional resolved compose storage visibility nested as preparation-only context and scaffold-only compose shape rather than live docker inspect evidence or owner-switch proof."
         )
     else:
         conclusion = (
@@ -713,6 +894,12 @@ def build_summary(
             "backup_export_archive_storage_readiness_probe_rs": display_path(
                 BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_PROBE_RS
             ),
+            "media_generated_image_storage_readiness_rs": display_path(
+                MEDIA_GENERATED_IMAGE_STORAGE_READINESS_RS
+            ),
+            "media_generated_image_storage_readiness_probe_rs": display_path(
+                MEDIA_GENERATED_IMAGE_STORAGE_READINESS_PROBE_RS
+            ),
         },
         "checks": {
             "phase5_blockers": blockers,
@@ -723,10 +910,14 @@ def build_summary(
             "backup_export_archive_storage_readiness": (
                 backup_export_archive_storage_readiness
             ),
+            "media_generated_image_storage_readiness": (
+                media_generated_image_storage_readiness
+            ),
             "restore_artifact_partial_prerequisites_current": restore_partial_prerequisites_current,
         },
         "storage_artifact_handoff_current": storage_artifact_handoff_current,
         "backup_export_archive_storage_readiness": backup_export_archive_storage_readiness,
+        "media_generated_image_storage_readiness": media_generated_image_storage_readiness,
         "restore_artifact_partial_prerequisites_current": restore_partial_prerequisites_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
@@ -759,6 +950,12 @@ def main() -> int:
         ),
         backup_export_archive_storage_readiness_probe_rs=_read(
             BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_PROBE_RS
+        ),
+        media_generated_image_storage_readiness_rs=_read(
+            MEDIA_GENERATED_IMAGE_STORAGE_READINESS_RS
+        ),
+        media_generated_image_storage_readiness_probe_rs=_read(
+            MEDIA_GENERATED_IMAGE_STORAGE_READINESS_PROBE_RS
         ),
         storage_artifact_handoff_summary=_read_json_if_exists(
             STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY

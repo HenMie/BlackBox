@@ -44,6 +44,14 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "rust/crates/api-shell/src/bin/backup_export_archive_storage_readiness_probe.rs"
         ).read_text(),
+        "media_generated_image_storage_readiness_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/media_generated_image_storage_readiness.rs"
+        ).read_text(),
+        "media_generated_image_storage_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/media_generated_image_storage_readiness_probe.rs"
+        ).read_text(),
         "handoff_matrix_summary": None,
     }
     payload.update(overrides)
@@ -60,6 +68,7 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
         "readme_ready": True,
         "verification_evidence_ready": True,
         "backup_export_archive_storage_readiness_ready": True,
+        "media_generated_image_storage_readiness_ready": True,
         "storage_artifact_blocker_truth_ready": True,
     }
     assert summary["files"]["backup_export_archive_storage_readiness_rs"] == (
@@ -67,6 +76,12 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
     )
     assert summary["files"]["backup_export_archive_storage_readiness_probe_rs"] == (
         "rust/crates/api-shell/src/bin/backup_export_archive_storage_readiness_probe.rs"
+    )
+    assert summary["files"]["media_generated_image_storage_readiness_rs"] == (
+        "rust/crates/api-shell/src/media_generated_image_storage_readiness.rs"
+    )
+    assert summary["files"]["media_generated_image_storage_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/media_generated_image_storage_readiness_probe.rs"
     )
     assert summary["backup_export_archive_storage_readiness"] == {
         "backup_export_archive_storage_readiness_ready": True,
@@ -103,10 +118,51 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
     assert summary["checks"]["backup_export_archive_storage_readiness"] == (
         summary["backup_export_archive_storage_readiness"]
     )
+    assert summary["media_generated_image_storage_readiness"] == {
+        "media_generated_image_storage_readiness_ready": True,
+        "media_upload_write_discover_ready": True,
+        "generated_image_write_link_discover_ready": True,
+        "upload_media_generated_image_cleanup_evidence_ready": True,
+        "generated_image_rollback_visibility_prepare_ready": True,
+        "media_generated_image_storage_packet_ready": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": (
+            "rust/crates/api-shell/src/media_generated_image_storage_readiness.rs"
+        ),
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/media_generated_image_storage_readiness_probe.rs"
+        ),
+        "generated_image_runtime_owner_ready": False,
+        "public_media_route_owner_ready": False,
+        "old_python_media_generated_image_stop_writing_ready": False,
+        "old_python_cleanup_disabled_ready": False,
+        "cleanup_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "external_storage_signoff_verdict_ready": False,
+        "rollback_discoverability_after_real_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "phase5_decommission_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Media/generated-image storage readiness is Rust candidate-write "
+            "evidence only; it does not transfer generated-image runtime "
+            "ownership, public media route ownership, old Python stop-writing, "
+            "old cleaner disablement, cleanup handoff, storage/artifact handoff, "
+            "route-owner manifest storage flip, external sign-off, rollback after "
+            "real handoff, broad /api, Phase 5, or Python retirement."
+        ),
+    }
+    assert summary["checks"]["media_generated_image_storage_readiness"] == (
+        summary["media_generated_image_storage_readiness"]
+    )
     assert "storage/artifact blocker truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
     assert "backup/export archive readiness" in summary["conclusion"]
+    assert "media/generated-image storage readiness" in summary["conclusion"].lower()
     assert summary["storage_artifact_handoff_current"] == {
         "storage_artifact_handoff_current_ready": False,
         "all_storage_domains_handoff_ready": False,
@@ -288,6 +344,69 @@ def test_backup_export_archive_storage_readiness_rejects_missing_probe_gate():
     assert archive_readiness["python_retirement_ready"] is False
     assert (
         summary["stop_line"]["backup_export_archive_storage_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_media_generated_image_storage_readiness_rejects_handoff_overclaim():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT / "rust/crates/api-shell/src/media_generated_image_storage_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        media_generated_image_storage_readiness_rs=readiness.replace(
+            "generated_image_runtime_owner_ready: false",
+            "generated_image_runtime_owner_ready: true",
+            1,
+        ),
+    )
+
+    media_readiness = summary["media_generated_image_storage_readiness"]
+    assert media_readiness["false_handoff_gates_preserved"] is False
+    assert (
+        media_readiness["media_generated_image_storage_readiness_ready"]
+        is False
+    )
+    assert media_readiness["generated_image_runtime_owner_ready"] is False
+    assert media_readiness["public_media_route_owner_ready"] is False
+    assert media_readiness["storage_artifact_handoff_ready"] is False
+    assert media_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["media_generated_image_storage_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_media_generated_image_storage_readiness_rejects_missing_probe_gate():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/media_generated_image_storage_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        media_generated_image_storage_readiness_probe_rs=probe.replace(
+            "bound_evidence_and_refs_make_packet_ready_but_keep_handoff_false",
+            "bound_evidence_and_refs_make_packet_ready",
+            1,
+        ),
+    )
+
+    media_readiness = summary["media_generated_image_storage_readiness"]
+    assert media_readiness["probe_ready"] is False
+    assert (
+        media_readiness["media_generated_image_storage_readiness_ready"]
+        is False
+    )
+    assert media_readiness["generated_image_runtime_owner_ready"] is False
+    assert media_readiness["public_media_route_owner_ready"] is False
+    assert media_readiness["storage_artifact_handoff_ready"] is False
+    assert media_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["media_generated_image_storage_readiness_ready"]
         is False
     )
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
