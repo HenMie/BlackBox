@@ -4606,7 +4606,7 @@ mod tests {
         );
         assert_eq!(
             scheduler_handoff.visibility_timeout,
-            "n/a evidence packet; live scheduler uniqueness observation must include lock key, Redis SET PX NX acquisition evidence, duplicate probe current owner evidence, and remaining TTL evidence"
+            "n/a evidence packet; live scheduler uniqueness observation must include lock key, Redis SET PX NX acquisition evidence, duplicate probe current owner evidence, remaining TTL evidence, and owner-checked release evidence"
         );
         assert_eq!(
             scheduler_handoff.dead_letter,
