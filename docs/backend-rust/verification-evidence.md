@@ -2047,15 +2047,21 @@ Run
 `python3 scripts/audit_backend_rust_storage_compatibility_truth.py --artifacts-dir .omx/artifacts/storage-compatibility-truth-audit`
 to confirm `storage-mixed-old-new-artifact-drill-20260331.md`,
 `storage-migration-adr-template.md`,
-`route-owner-approval-packet-20260328.md`, and
+`route-owner-approval-packet-20260328.md`,
+`rust/crates/api-shell/src/storage_compatibility_readiness.rs`,
+`rust/crates/api-shell/src/bin/storage_compatibility_readiness_probe.rs`, and
 `phase5-decommission-blockers-20260329.md` still keep the mixed old/new
-storage drill grounded as compatibility-only support for the current
-Python-owned storage chain.
+storage drill grounded as compatibility-only Rust-materialized support for the
+current Python-owned storage chain. The stop line includes
+`storage_compatibility_rust_readiness_ready=true` while downstream ownership
+and decommission gates stay false.
 
 This verification maps storage compatibility truth only:
 
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove cleanup-handoff / old-cleaner-disablement proof
+- it does **not** prove external storage sign-off
+- it does **not** prove route-owner manifest storage flip
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement

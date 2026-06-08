@@ -23,6 +23,12 @@ PHASE5_BLOCKERS = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+STORAGE_COMPATIBILITY_READINESS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/storage_compatibility_readiness.rs"
+)
+STORAGE_COMPATIBILITY_READINESS_PROBE_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/bin/storage_compatibility_readiness_probe.rs"
+)
 STORAGE_COMPATIBILITY_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/storage-compatibility-current/summary.json"
 )
@@ -277,12 +283,17 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`storage-mixed-old-new-artifact-drill-20260331.md`",
             "`storage-migration-adr-template.md`",
             "`route-owner-approval-packet-20260328.md`",
+            "`storage_compatibility_readiness.rs`",
+            "`storage_compatibility_readiness_probe.rs`",
+            "storage_compatibility_rust_readiness_ready=true",
             "`phase5-decommission-blockers-20260329.md`",
         ),
         "keeps_storage_audit_nonclaims_explicit": _has_all(
             normalized,
             "The storage compatibility truth audit is **not** storage/artifact ownership handoff",
             "**not** cleanup-handoff proof",
+            "**not** external storage sign-off",
+            "**not** route-owner manifest storage flip",
             "**not** broad public `/api` cutover",
             "**not** Phase 5 decommission",
             "**not** Python retirement",
@@ -300,15 +311,150 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "storage-mixed-old-new-artifact-drill-20260331.md",
             "storage-migration-adr-template.md",
             "route-owner-approval-packet-20260328.md",
+            "storage_compatibility_rust_readiness_ready=true",
+            "rust/crates/api-shell/src/storage_compatibility_readiness.rs",
+            "rust/crates/api-shell/src/bin/storage_compatibility_readiness_probe.rs",
             "phase5-decommission-blockers-20260329.md",
         ),
         "keeps_storage_truth_stop_line": _has_all(
             section,
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove cleanup-handoff / old-cleaner-disablement proof",
+            "does **not** prove external storage sign-off",
+            "does **not** prove route-owner manifest storage flip",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
+        ),
+    }
+
+
+def storage_compatibility_readiness_gates(
+    *,
+    storage_compatibility_readiness_rs: str,
+    storage_compatibility_readiness_probe_rs: str,
+) -> dict[str, Any]:
+    readiness_source = _normalize(storage_compatibility_readiness_rs)
+    probe_source = _normalize(storage_compatibility_readiness_probe_rs)
+
+    materializer_shape_ready = _has_all(
+        readiness_source,
+        "STORAGE_COMPATIBILITY_READINESS_STOP_LINE",
+        "StorageCompatibilityTruthStopLine",
+        "StorageCompatibilityReadinessMaterializeRequest",
+        "StorageCompatibilityReadinessChecks",
+        "StorageCompatibilityReadyRef",
+        "StorageCompatibilityCleanupBoundaryRef",
+        "StorageCompatibilityReadinessStopLine",
+        "StorageCompatibilityReadinessSummary",
+        "materialize_storage_compatibility_readiness_summary",
+        "current_storage_compatibility_truth_stop_line",
+        "storage_compatibility_required_stop_line_fields",
+        "storage_compatibility_non_claims",
+    )
+    required_fields_ready = _has_all(
+        readiness_source,
+        "storage_mixed_drill_ready",
+        "storage_migration_adr_ready",
+        "route_owner_approval_packet_ready",
+        "storage_compatibility_truth_ready",
+        "REQUIRED_STOP_LINE_FIELDS",
+    )
+    refs_bound_ready = _has_all(
+        readiness_source,
+        "mixed_artifact_drill_ref",
+        "python_rollback_visibility_ref",
+        "python_cleanup_boundary_ref",
+        "storage_compatibility_audit_ref",
+        "storage_migration_adr_ref",
+        "route_owner_approval_packet_ref",
+        "has_evidence(&request.mixed_artifact_drill_ref)",
+        "has_evidence(&request.python_rollback_visibility_ref)",
+        "has_evidence(&request.python_cleanup_boundary_ref)",
+        "has_evidence(&request.storage_compatibility_audit_ref)",
+        "has_evidence(&request.storage_migration_adr_ref)",
+        "has_evidence(&request.route_owner_approval_packet_ref)",
+    )
+    python_boundary_ready = _has_all(
+        readiness_source,
+        "python_cleanup_boundary",
+        "cleanup_owner",
+        '"Python".to_string()',
+        "python_cleanup_boundary_bound",
+        "request.truth_stop_line.storage_migration_adr_ready",
+        "request.truth_stop_line.route_owner_approval_packet_ready",
+    )
+    false_handoff_gates_preserved = _has_all(
+        readiness_source,
+        "storage_artifact_handoff_ready: false",
+        "cleanup_handoff_ready: false",
+        "external_storage_signoff_verdict_ready: false",
+        "route_owner_manifest_storage_flip_ready: false",
+        "broad_public_api_cutover_ready: false",
+        "phase5_decommission_ready: false",
+        "python_retirement_ready: false",
+    )
+    nonclaims_preserved = _has_all(
+        readiness_source,
+        "Storage compatibility readiness is Rust materialized compatibility-only evidence",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove cleanup-handoff proof.",
+        "It does not prove external storage sign-off.",
+        "It does not prove route-owner manifest storage flip.",
+        "It does not prove broad public /api cutover.",
+        "It does not prove Phase 5 decommission.",
+        "It does not prove Python retirement.",
+    )
+    probe_ready = _has_all(
+        probe_source,
+        "storage_compatibility_readiness_probe",
+        "--bind-refs",
+        "probe_materializes_unbound_compatibility_without_handoff_claims",
+        "bound_refs_make_current_ready_but_keep_handoff_false",
+        "compact_probe_json_round_trips_and_preserves_false_gates",
+        "storage_compatibility_readiness",
+        "storage_compatibility_current_ready",
+        "storage_artifact_handoff_ready",
+        "cleanup_handoff_ready",
+        "route_owner_manifest_storage_flip_ready",
+        "broad_public_api_cutover_ready",
+        "phase5_decommission_ready",
+        "python_retirement_ready",
+    )
+    readiness_ready = (
+        materializer_shape_ready
+        and required_fields_ready
+        and refs_bound_ready
+        and python_boundary_ready
+        and false_handoff_gates_preserved
+        and nonclaims_preserved
+        and probe_ready
+    )
+
+    return {
+        "storage_compatibility_rust_readiness_ready": readiness_ready,
+        "materializer_shape_ready": materializer_shape_ready,
+        "required_fields_ready": required_fields_ready,
+        "refs_bound_ready": refs_bound_ready,
+        "python_boundary_ready": python_boundary_ready,
+        "false_handoff_gates_preserved": false_handoff_gates_preserved,
+        "nonclaims_preserved": nonclaims_preserved,
+        "probe_ready": probe_ready,
+        "readiness_ref": display_path(STORAGE_COMPATIBILITY_READINESS_RS),
+        "probe_ref": display_path(STORAGE_COMPATIBILITY_READINESS_PROBE_RS),
+        "storage_artifact_handoff_ready": False,
+        "cleanup_handoff_ready": False,
+        "external_storage_signoff_verdict_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "phase5_decommission_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Storage compatibility Rust readiness is compatibility-only "
+            "evidence; it does not prove storage/artifact handoff, cleanup "
+            "handoff, external storage signoff, route-owner manifest storage "
+            "flip, broad /api cutover, Phase 5 decommission, or Python "
+            "retirement."
         ),
     }
 
@@ -361,6 +507,8 @@ def storage_compatibility_current_summary_gates(
     nonclaims_preserved = (
         "It does not prove storage/artifact ownership handoff." in non_claims
         and "It does not prove cleanup-handoff proof." in non_claims
+        and "It does not prove external storage sign-off." in non_claims
+        and "It does not prove route-owner manifest storage flip." in non_claims
         and "It does not prove broad public /api cutover." in non_claims
         and "It does not prove Phase 5 decommission." in non_claims
         and "It does not prove Python retirement." in non_claims
@@ -392,6 +540,8 @@ def build_summary(
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    storage_compatibility_readiness_rs: str,
+    storage_compatibility_readiness_probe_rs: str,
     storage_compatibility_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     drill = audit_storage_mixed_drill(storage_mixed_drill)
@@ -404,6 +554,10 @@ def build_summary(
     storage_compatibility_current = storage_compatibility_current_summary_gates(
         storage_compatibility_summary
     )
+    storage_compatibility_rust_readiness = storage_compatibility_readiness_gates(
+        storage_compatibility_readiness_rs=storage_compatibility_readiness_rs,
+        storage_compatibility_readiness_probe_rs=storage_compatibility_readiness_probe_rs,
+    )
     stop_line = {
         "storage_mixed_drill_ready": all(drill.values()),
         "storage_migration_adr_ready": all(storage_adr.values()),
@@ -412,6 +566,11 @@ def build_summary(
         "phase5_blockers_ready": all(phase5.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
+        "storage_compatibility_rust_readiness_ready": (
+            storage_compatibility_rust_readiness[
+                "storage_compatibility_rust_readiness_ready"
+            ]
+        ),
     }
     stop_line["storage_compatibility_truth_ready"] = all(stop_line.values())
 
@@ -427,7 +586,8 @@ def build_summary(
             "route-owner manifest, Phase 5 blocker matrix, README index, and verification "
             "map. The repo keeps this evidence as compatibility-only support for a "
             "still-Python-owned storage chain; cleanup-handoff, artifact owner transfer, "
-            "broad public `/api` cutover, Phase 5 decommission, and Python retirement "
+            "external storage signoff, route-owner manifest storage flip, broad public "
+            "`/api` cutover, Phase 5 decommission, and Python retirement "
             "remain outside the current scope."
         )
     else:
@@ -445,6 +605,12 @@ def build_summary(
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "storage_compatibility_readiness_rs": display_path(
+                STORAGE_COMPATIBILITY_READINESS_RS
+            ),
+            "storage_compatibility_readiness_probe_rs": display_path(
+                STORAGE_COMPATIBILITY_READINESS_PROBE_RS
+            ),
             "storage_compatibility_current_summary": display_path(
                 STORAGE_COMPATIBILITY_CURRENT_SUMMARY
             ),
@@ -458,8 +624,10 @@ def build_summary(
             "backend_rust_readme": readme,
             "verification_evidence": verification,
             "storage_compatibility_current": storage_compatibility_current,
+            "storage_compatibility_rust_readiness": storage_compatibility_rust_readiness,
         },
         "storage_compatibility_current": storage_compatibility_current,
+        "storage_compatibility_rust_readiness": storage_compatibility_rust_readiness,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -484,6 +652,10 @@ def main() -> int:
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        storage_compatibility_readiness_rs=_read(STORAGE_COMPATIBILITY_READINESS_RS),
+        storage_compatibility_readiness_probe_rs=_read(
+            STORAGE_COMPATIBILITY_READINESS_PROBE_RS
+        ),
         storage_compatibility_summary=_read_json_if_exists(
             STORAGE_COMPATIBILITY_CURRENT_SUMMARY
         ),

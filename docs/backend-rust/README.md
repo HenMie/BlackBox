@@ -739,11 +739,15 @@ work:
 25. `audit_backend_rust_storage_compatibility_truth.py` now audits
    `storage-mixed-old-new-artifact-drill-20260331.md`,
    `storage-migration-adr-template.md`,
-   `route-owner-approval-packet-20260328.md`, and
-   `phase5-decommission-blockers-20260329.md` so the recorded mixed old/new
-   storage drill stays grounded as compatibility-only support for the current
-   Python-owned storage chain rather than drifting into cleanup-handoff,
-   artifact owner transfer, or decommission claims.
+   `route-owner-approval-packet-20260328.md`,
+   `storage_compatibility_readiness.rs`,
+   `storage_compatibility_readiness_probe.rs`, and
+   `phase5-decommission-blockers-20260329.md`; the audit requires
+   `storage_compatibility_rust_readiness_ready=true` so the recorded mixed
+   old/new storage drill stays grounded as compatibility-only Rust-materialized
+   support for the current Python-owned storage chain rather than drifting into
+   cleanup-handoff, external storage sign-off, route-owner manifest storage
+   flip, artifact owner transfer, or decommission claims.
 26. `audit_backend_rust_cleanup_authority_truth.py` now audits
    `backend/app/services/backup.py`,
    `backend/app/services/backup_catalog.py`,
@@ -2554,7 +2558,8 @@ work:
 - This audit is **not** full public `/api/v1/memory` route-family cutover, **not** storage/
   artifact ownership handoff, and **not** Python retirement.
 - The storage compatibility truth audit is **not** storage/artifact ownership
-  handoff, **not** cleanup-handoff proof, **not** broad public `/api`
+  handoff, **not** cleanup-handoff proof, **not** external storage sign-off,
+  **not** route-owner manifest storage flip, **not** broad public `/api`
   cutover, **not** Phase 5 decommission, and **not** Python retirement.
 - The cleanup-authority truth audit is **not** storage/artifact ownership
   handoff, **not** cleanup-handoff / old-cleaner-disablement proof completion,

@@ -43,6 +43,13 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "storage_compatibility_readiness_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/storage_compatibility_readiness.rs"
+        ).read_text(),
+        "storage_compatibility_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/storage_compatibility_readiness_probe.rs"
+        ).read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -50,28 +57,7 @@ def _summary(module, **overrides):
 
 def test_repo_storage_compatibility_truth_audit_is_ready():
     module = _load_module()
-
-    summary = module.build_summary(
-        storage_mixed_drill=(
-            REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
-        ).read_text(),
-        storage_migration_adr=(
-            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
-        ).read_text(),
-        route_owner_approval_packet=(
-            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
-        ).read_text(),
-        route_owner_manifest=(
-            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
-        ).read_text(),
-        phase5_blockers=(
-            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
-        ).read_text(),
-        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
-        verification_evidence=(
-            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
-        ).read_text(),
-    )
+    summary = _summary(module)
 
     assert summary["stop_line"] == {
         "storage_mixed_drill_ready": True,
@@ -81,6 +67,7 @@ def test_repo_storage_compatibility_truth_audit_is_ready():
         "phase5_blockers_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
+        "storage_compatibility_rust_readiness_ready": True,
         "storage_compatibility_truth_ready": True,
     }
     assert "storage mixed old/new artifact compatibility truth is now explicit and executable" in summary[
@@ -94,6 +81,43 @@ def test_repo_storage_compatibility_truth_audit_is_ready():
         "storage_compatibility_dependency_chain_ready": False,
         "storage_compatibility_nonclaims_preserved": False,
     }
+    assert summary["files"]["storage_compatibility_readiness_rs"] == (
+        "rust/crates/api-shell/src/storage_compatibility_readiness.rs"
+    )
+    assert summary["files"]["storage_compatibility_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/storage_compatibility_readiness_probe.rs"
+    )
+    assert summary["storage_compatibility_rust_readiness"] == {
+        "storage_compatibility_rust_readiness_ready": True,
+        "materializer_shape_ready": True,
+        "required_fields_ready": True,
+        "refs_bound_ready": True,
+        "python_boundary_ready": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": "rust/crates/api-shell/src/storage_compatibility_readiness.rs",
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/storage_compatibility_readiness_probe.rs"
+        ),
+        "storage_artifact_handoff_ready": False,
+        "cleanup_handoff_ready": False,
+        "external_storage_signoff_verdict_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "phase5_decommission_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Storage compatibility Rust readiness is compatibility-only "
+            "evidence; it does not prove storage/artifact handoff, cleanup "
+            "handoff, external storage signoff, route-owner manifest storage "
+            "flip, broad /api cutover, Phase 5 decommission, or Python "
+            "retirement."
+        ),
+    }
+    assert summary["checks"]["storage_compatibility_rust_readiness"] == summary[
+        "storage_compatibility_rust_readiness"
+    ]
 
 
 def _storage_compatibility_summary(
@@ -132,6 +156,8 @@ def _storage_compatibility_summary(
         or [
             "It does not prove storage/artifact ownership handoff.",
             "It does not prove cleanup-handoff proof.",
+            "It does not prove external storage sign-off.",
+            "It does not prove route-owner manifest storage flip.",
             "It does not prove broad public /api cutover.",
             "It does not prove Phase 5 decommission.",
             "It does not prove Python retirement.",
@@ -241,33 +267,64 @@ def test_storage_compatibility_summary_rejects_downstream_overclaim():
     assert summary["stop_line"]["storage_compatibility_truth_ready"] is True
 
 
+def test_storage_compatibility_readiness_source_preserves_false_handoff_gates():
+    module = _load_module()
+    readiness_source = (
+        REPO_ROOT / "rust/crates/api-shell/src/storage_compatibility_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_compatibility_readiness_rs=readiness_source.replace(
+            "storage_artifact_handoff_ready: false",
+            "storage_artifact_handoff_ready: true",
+            1,
+        ),
+    )
+
+    assert summary["storage_compatibility_rust_readiness"][
+        "false_handoff_gates_preserved"
+    ] is False
+    assert summary["storage_compatibility_rust_readiness"][
+        "storage_compatibility_rust_readiness_ready"
+    ] is False
+    assert summary["stop_line"]["storage_compatibility_rust_readiness_ready"] is False
+    assert summary["stop_line"]["storage_compatibility_truth_ready"] is False
+
+
+def test_storage_compatibility_probe_exposes_bind_refs_mode():
+    module = _load_module()
+    probe_source = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/storage_compatibility_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_compatibility_readiness_probe_rs=probe_source.replace(
+            "--bind-refs",
+            "--removed-bind-refs",
+        ),
+    )
+
+    assert summary["storage_compatibility_rust_readiness"]["probe_ready"] is False
+    assert summary["storage_compatibility_rust_readiness"][
+        "storage_compatibility_rust_readiness_ready"
+    ] is False
+    assert summary["stop_line"]["storage_compatibility_rust_readiness_ready"] is False
+    assert summary["stop_line"]["storage_compatibility_truth_ready"] is False
+
+
 def test_storage_drill_missing_python_cleanup_stop_line_fails_audit():
     module = _load_module()
     drill = (
         REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
     ).read_text()
 
-    summary = module.build_summary(
+    summary = _summary(
+        module,
         storage_mixed_drill=drill.replace(
             "Cleanup authority remains singular and Python-owned during the drill.",
             "Cleanup authority may move later during the drill.",
         ),
-        storage_migration_adr=(
-            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
-        ).read_text(),
-        route_owner_approval_packet=(
-            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
-        ).read_text(),
-        route_owner_manifest=(
-            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
-        ).read_text(),
-        phase5_blockers=(
-            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
-        ).read_text(),
-        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
-        verification_evidence=(
-            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
-        ).read_text(),
     )
 
     assert summary["stop_line"]["storage_mixed_drill_ready"] is False
@@ -280,27 +337,12 @@ def test_storage_adr_missing_cleaner_handoff_block_fails_audit():
         REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
     ).read_text()
 
-    summary = module.build_summary(
-        storage_mixed_drill=(
-            REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
-        ).read_text(),
+    summary = _summary(
+        module,
         storage_migration_adr=storage_adr.replace(
             "handoff blocked until cleaner-handoff proof exists",
             "handoff ready after compatibility proof exists",
         ),
-        route_owner_approval_packet=(
-            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
-        ).read_text(),
-        route_owner_manifest=(
-            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
-        ).read_text(),
-        phase5_blockers=(
-            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
-        ).read_text(),
-        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
-        verification_evidence=(
-            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
-        ).read_text(),
     )
 
     assert summary["stop_line"]["storage_migration_adr_ready"] is False
@@ -313,27 +355,12 @@ def test_route_owner_packet_missing_pending_storage_signoff_fails_audit():
         REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
     ).read_text()
 
-    summary = module.build_summary(
-        storage_mixed_drill=(
-            REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
-        ).read_text(),
-        storage_migration_adr=(
-            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
-        ).read_text(),
+    summary = _summary(
+        module,
         route_owner_approval_packet=packet.replace(
             "keeps the ADR pending until cleaner-handoff proof exists",
             "marks the ADR approved from compatibility drill evidence",
         ),
-        route_owner_manifest=(
-            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
-        ).read_text(),
-        phase5_blockers=(
-            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
-        ).read_text(),
-        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
-        verification_evidence=(
-            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
-        ).read_text(),
     )
 
     assert summary["stop_line"]["route_owner_approval_packet_ready"] is False
@@ -346,28 +373,13 @@ def test_route_owner_manifest_missing_python_storage_owner_boundary_fails_audit(
         REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
     ).read_text()
 
-    summary = module.build_summary(
-        storage_mixed_drill=(
-            REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
-        ).read_text(),
-        storage_migration_adr=(
-            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
-        ).read_text(),
-        route_owner_approval_packet=(
-            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
-        ).read_text(),
+    summary = _summary(
+        module,
         route_owner_manifest=manifest.replace(
             "storage/artifact ownership remains Python until storage ADR approval",
             "storage ownership is approved",
             1,
         ),
-        phase5_blockers=(
-            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
-        ).read_text(),
-        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
-        verification_evidence=(
-            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
-        ).read_text(),
     )
 
     assert summary["stop_line"]["route_owner_manifest_ready"] is False
@@ -380,16 +392,8 @@ def test_route_owner_manifest_collapsed_restore_import_row_fails_audit():
         REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
     ).read_text()
 
-    summary = module.build_summary(
-        storage_mixed_drill=(
-            REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
-        ).read_text(),
-        storage_migration_adr=(
-            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
-        ).read_text(),
-        route_owner_approval_packet=(
-            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
-        ).read_text(),
+    summary = _summary(
+        module,
         route_owner_manifest=manifest.replace(
             "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
             "restore worker/closeout) | Python | production | Python | Python | "
@@ -398,13 +402,6 @@ def test_route_owner_manifest_collapsed_restore_import_row_fails_audit():
             "Python | production | Python | Python | Python | Python | Python |",
             1,
         ),
-        phase5_blockers=(
-            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
-        ).read_text(),
-        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
-        verification_evidence=(
-            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
-        ).read_text(),
     )
 
     assert summary["stop_line"]["route_owner_manifest_ready"] is False
@@ -437,29 +434,12 @@ def test_readme_missing_storage_truth_audit_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
 
-    summary = module.build_summary(
-        storage_mixed_drill=(
-            REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
-        ).read_text(),
-        storage_migration_adr=(
-            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
-        ).read_text(),
-        route_owner_approval_packet=(
-            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
-        ).read_text(),
-        route_owner_manifest=(
-            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
-        ).read_text(),
-        phase5_blockers=(
-            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
-        ).read_text(),
+    summary = _summary(
+        module,
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_storage_compatibility_truth.py`",
             "`removed_storage_compatibility_truth.py`",
         ),
-        verification_evidence=(
-            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
-        ).read_text(),
     )
 
     assert summary["stop_line"]["readme_ready"] is False
@@ -472,23 +452,8 @@ def test_verification_missing_cleanup_nonclaim_fails_audit():
         REPO_ROOT / "docs/backend-rust/verification-evidence.md"
     ).read_text()
 
-    summary = module.build_summary(
-        storage_mixed_drill=(
-            REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
-        ).read_text(),
-        storage_migration_adr=(
-            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
-        ).read_text(),
-        route_owner_approval_packet=(
-            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
-        ).read_text(),
-        route_owner_manifest=(
-            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
-        ).read_text(),
-        phase5_blockers=(
-            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
-        ).read_text(),
-        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+    summary = _summary(
+        module,
         verification_evidence=verification.replace(
             "does **not** prove cleanup-handoff / old-cleaner-disablement proof",
             "does **not** prove cleanup state",

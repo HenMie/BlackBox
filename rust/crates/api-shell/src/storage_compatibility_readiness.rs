@@ -9,10 +9,11 @@ const REQUIRED_STOP_LINE_FIELDS: [&str; 4] = [
     "storage_compatibility_truth_ready",
 ];
 
-const STORAGE_COMPATIBILITY_NON_CLAIMS: [&str; 6] = [
+const STORAGE_COMPATIBILITY_NON_CLAIMS: [&str; 7] = [
     "It does not prove storage/artifact ownership handoff.",
     "It does not prove cleanup-handoff proof.",
     "It does not prove external storage sign-off.",
+    "It does not prove route-owner manifest storage flip.",
     "It does not prove broad public /api cutover.",
     "It does not prove Phase 5 decommission.",
     "It does not prove Python retirement.",
