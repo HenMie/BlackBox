@@ -31,6 +31,8 @@ ROLLBACK_DRY_RUN_TEMPLATE = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+API_SHELL_CLEANUP_PLAN_RS = REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs"
+API_SHELL_CANDIDATE_WRITE_RS = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
 CLEANUP_AUTHORITY_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/cleanup-authority-current/summary.json"
 )
@@ -116,6 +118,7 @@ def audit_python_cleanup_sources(
     backup_catalog: str,
     backup_service_tests: str,
     rust_candidate_write: str,
+    rust_cleanup_plan: str,
 ) -> dict[str, bool]:
     normalized_service = _normalize(backup_service)
     normalized_catalog = _normalize(backup_catalog)
@@ -134,6 +137,7 @@ def audit_python_cleanup_sources(
         )
     )
     normalized_candidate_write = _normalize(rust_candidate_write)
+    normalized_cleanup_plan = _normalize(rust_cleanup_plan)
     return {
         "python_runtime_routes_cleanup_through_default_enabled_scaffold": _has_all(
             normalized_settings,
@@ -211,12 +215,23 @@ def audit_python_cleanup_sources(
             "removed_candidates_confined_to_scope",
             "owner_scope_enforced",
             "outside_scope_skip_count",
-            "cleanup_removed_candidate_confined_to_scope",
-            "cleanup_owner_scope_enforced",
             "same-user scope evidence",
             "CleanupArtifactClass::RestoreArtifact => 1",
             "CleanupArtifactClass::UploadMediaGeneratedImage => 100",
             "does not disable Python cleanup",
+            "complete cleanup handoff",
+            "retire Python",
+        )
+        and _has_all(
+            normalized_cleanup_plan,
+            "pub fn execute_cleanup_candidate_plan",
+            "CleanupSkipReason::MissingOwnerScope",
+            "cleanup_removed_candidate_confined_to_scope",
+            "cleanup_owner_scope_enforced",
+            "filesystem_side_safety_ready",
+            "same-user scope evidence",
+            "disable Python cleanup",
+            "old-cleaner disablement",
             "complete cleanup handoff",
             "retire Python",
         ),
@@ -499,10 +514,15 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     rust_candidate_write: str,
+    rust_cleanup_plan: str,
     cleanup_authority_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     python_sources = audit_python_cleanup_sources(
-        backup_service, backup_catalog, backup_service_tests, rust_candidate_write
+        backup_service,
+        backup_catalog,
+        backup_service_tests,
+        rust_candidate_write,
+        rust_cleanup_plan,
     )
     storage_adr = audit_storage_migration_adr(storage_migration_adr)
     mixed_drill = audit_storage_mixed_drill(storage_mixed_drill)
@@ -565,6 +585,7 @@ def build_summary(
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
             "rust_candidate_write": display_path(REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"),
+            "rust_cleanup_plan": display_path(API_SHELL_CLEANUP_PLAN_RS),
             "cleanup_authority_current_summary": display_path(
                 CLEANUP_AUTHORITY_CURRENT_SUMMARY
             ),
@@ -611,7 +632,8 @@ def main() -> int:
         rollback_dry_run_template=_read(ROLLBACK_DRY_RUN_TEMPLATE),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
-        rust_candidate_write=_read(REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"),
+        rust_candidate_write=_read(API_SHELL_CANDIDATE_WRITE_RS),
+        rust_cleanup_plan=_read(API_SHELL_CLEANUP_PLAN_RS),
         cleanup_authority_summary=_read_json_if_exists(
             CLEANUP_AUTHORITY_CURRENT_SUMMARY
         ),

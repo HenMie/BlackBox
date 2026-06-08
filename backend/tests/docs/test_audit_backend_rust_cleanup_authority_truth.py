@@ -60,6 +60,9 @@ def _summary(module, **overrides):
         "rust_candidate_write": (
             REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
         ).read_text(),
+        "rust_cleanup_plan": (
+            REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs"
+        ).read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -353,6 +356,24 @@ def test_candidate_write_cleanup_execute_confinement_fields_missing_fails_audit(
         rust_candidate_write=candidate_write.replace(
             "removed_candidates_confined_to_scope",
             "removed_candidates_scope_field_removed",
+        ),
+    )
+
+    assert summary["stop_line"]["python_cleanup_sources_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_truth_ready"] is False
+
+
+def test_cleanup_plan_owner_scope_guard_missing_fails_audit():
+    module = _load_module()
+    cleanup_plan = (
+        REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        rust_cleanup_plan=cleanup_plan.replace(
+            "CleanupSkipReason::MissingOwnerScope",
+            "CleanupSkipReason::Missing",
         ),
     )
 
