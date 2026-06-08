@@ -14,6 +14,8 @@ pub const CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE: &str 
 
 pub const CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE: &str = "Cleanup old-cleaner disablement observation is class-scoped evidence only: it records one required artifact class with old cleanup disablement and duplicate-deletion/orphan-safety evidence refs while intentionally leaving all other artifact classes, rollback discoverability after a real handoff, external sign-off, cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven; it does not disable cleanup or delete files.";
 
+pub const CLEANUP_ARTIFACT_CLASS_PREREQUISITE_PACKET_STOP_LINE: &str = "Cleanup artifact-class prerequisite packet is same-class evidence only: it binds one required artifact class across Rust write/discover plus old-owner stop-writing, old-cleaner disablement, duplicate-deletion/orphan-safety, and rollback discoverability evidence while intentionally leaving all other artifact classes, external sign-off, global cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven; it does not disable cleanup, delete files, or flip storage ownership.";
+
 const REQUIRED_ARTIFACT_CLASSES: [&str; 4] = [
     "backup_artifact",
     "export_artifact",
@@ -140,6 +142,32 @@ pub struct CleanupOldCleanupDisablementObservationContract {
     pub observation: CleanupOldCleanupDisablementObservation,
     pub old_cleanup_path_disabled_ready: bool,
     pub no_duplicate_deletion_or_orphan_ready: bool,
+    pub cleanup_handoff_ready: bool,
+    pub storage_artifact_handoff_ready: bool,
+    pub owner_boundary: String,
+    pub stop_line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupArtifactClassPrerequisitePacketRequest {
+    pub artifact_write_stop_writing: CleanupArtifactWriteStopWritingObservationContract,
+    pub old_cleanup_disablement: CleanupOldCleanupDisablementObservationContract,
+    pub rollback_discoverability: CleanupRollbackDiscoverabilityArtifactObservationContract,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupArtifactClassPrerequisitePacket {
+    pub artifact_class: String,
+    pub artifact_write_observation: CleanupArtifactWriteObservation,
+    pub old_cleanup_disablement_observation: CleanupOldCleanupDisablementObservation,
+    pub rollback_discoverability_observation: CleanupRollbackDiscoverabilityArtifactObservation,
+    pub rust_write_ready: bool,
+    pub rust_discover_or_serve_ready: bool,
+    pub old_owner_stop_writing_ready: bool,
+    pub old_cleanup_path_disabled_ready: bool,
+    pub no_duplicate_deletion_or_orphan_ready: bool,
+    pub rollback_discoverability_after_real_handoff_ready: bool,
+    pub artifact_class_cleanup_prerequisites_ready: bool,
     pub cleanup_handoff_ready: bool,
     pub storage_artifact_handoff_ready: bool,
     pub owner_boundary: String,
@@ -422,6 +450,45 @@ pub fn materialize_cleanup_old_cleanup_disablement_observation(
     })
 }
 
+pub fn materialize_cleanup_artifact_class_prerequisite_packet(
+    request: CleanupArtifactClassPrerequisitePacketRequest,
+) -> Result<CleanupArtifactClassPrerequisitePacket, &'static str> {
+    validate_cleanup_artifact_write_stop_writing_contract(&request.artifact_write_stop_writing)?;
+    validate_cleanup_old_cleanup_disablement_contract(&request.old_cleanup_disablement)?;
+    validate_cleanup_rollback_discoverability_contract(&request.rollback_discoverability)?;
+
+    let artifact_class = request
+        .artifact_write_stop_writing
+        .observation
+        .artifact_class
+        .clone();
+    if request.old_cleanup_disablement.observation.artifact_class != artifact_class
+        || request.rollback_discoverability.observation.artifact_class != artifact_class
+    {
+        return Err("cleanup prerequisite packet observations must use the same artifact_class");
+    }
+
+    Ok(CleanupArtifactClassPrerequisitePacket {
+        artifact_class,
+        artifact_write_observation: request.artifact_write_stop_writing.observation,
+        old_cleanup_disablement_observation: request.old_cleanup_disablement.observation,
+        rollback_discoverability_observation: request.rollback_discoverability.observation,
+        rust_write_ready: true,
+        rust_discover_or_serve_ready: true,
+        old_owner_stop_writing_ready: true,
+        old_cleanup_path_disabled_ready: true,
+        no_duplicate_deletion_or_orphan_ready: true,
+        rollback_discoverability_after_real_handoff_ready: true,
+        artifact_class_cleanup_prerequisites_ready: true,
+        cleanup_handoff_ready: false,
+        storage_artifact_handoff_ready: false,
+        owner_boundary:
+            "Same-class cleanup prerequisite evidence below global cleanup handoff authority"
+                .to_string(),
+        stop_line: CLEANUP_ARTIFACT_CLASS_PREREQUISITE_PACKET_STOP_LINE.to_string(),
+    })
+}
+
 pub fn materialize_cleanup_partial_artifact_write_matrix(
     request: CleanupPartialArtifactWriteMatrixRequest,
 ) -> Result<CleanupPartialArtifactWriteMatrixContract, &'static str> {
@@ -541,6 +608,93 @@ fn validate_cleanup_partial_artifact_write_contract(
     if partial_observation.stop_line != CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE {
         return Err(
             "partial observation stop_line must match cleanup partial observation stop line",
+        );
+    }
+
+    Ok(())
+}
+
+fn validate_cleanup_artifact_write_stop_writing_contract(
+    contract: &CleanupArtifactWriteStopWritingObservationContract,
+) -> Result<(), &'static str> {
+    let observation = &contract.observation;
+    if !is_required_artifact_class(&observation.artifact_class) {
+        return Err("artifact_class must be a required cleanup artifact class");
+    }
+    if !has_evidence(&observation.rust_write_evidence_ref) || !contract.rust_write_ready {
+        return Err("write-stop observation rust write evidence must be ready");
+    }
+    if !has_evidence(&observation.rust_discover_or_serve_evidence_ref)
+        || !contract.rust_discover_or_serve_ready
+    {
+        return Err("write-stop observation rust discover/serve evidence must be ready");
+    }
+    if !has_evidence(&observation.old_owner_stop_writing_evidence_ref)
+        || !contract.old_owner_stop_writing_ready
+    {
+        return Err("write-stop observation old-owner stop-writing evidence must be ready");
+    }
+    if contract.cleanup_handoff_ready || contract.storage_artifact_handoff_ready {
+        return Err("write-stop observation must not claim cleanup or storage handoff readiness");
+    }
+    if contract.stop_line != CLEANUP_ARTIFACT_WRITE_STOP_WRITING_OBSERVATION_STOP_LINE {
+        return Err("write-stop observation stop_line must match cleanup write-stop stop line");
+    }
+
+    Ok(())
+}
+
+fn validate_cleanup_old_cleanup_disablement_contract(
+    contract: &CleanupOldCleanupDisablementObservationContract,
+) -> Result<(), &'static str> {
+    let observation = &contract.observation;
+    if !is_required_artifact_class(&observation.artifact_class) {
+        return Err("artifact_class must be a required cleanup artifact class");
+    }
+    if !has_evidence(&observation.old_cleanup_disabled_evidence_ref)
+        || !contract.old_cleanup_path_disabled_ready
+    {
+        return Err("old-cleaner disablement evidence must be ready");
+    }
+    if !has_evidence(&observation.no_duplicate_deletion_or_orphan_evidence_ref)
+        || !contract.no_duplicate_deletion_or_orphan_ready
+    {
+        return Err("old-cleaner duplicate/orphan safety evidence must be ready");
+    }
+    if contract.cleanup_handoff_ready || contract.storage_artifact_handoff_ready {
+        return Err(
+            "old-cleaner disablement observation must not claim cleanup or storage handoff readiness",
+        );
+    }
+    if contract.stop_line != CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE {
+        return Err(
+            "old-cleaner disablement observation stop_line must match cleanup disablement stop line",
+        );
+    }
+
+    Ok(())
+}
+
+fn validate_cleanup_rollback_discoverability_contract(
+    contract: &CleanupRollbackDiscoverabilityArtifactObservationContract,
+) -> Result<(), &'static str> {
+    let observation = &contract.observation;
+    if !is_required_artifact_class(&observation.artifact_class) {
+        return Err("artifact_class must be a required cleanup artifact class");
+    }
+    if !contract.rollback_discoverability_after_real_handoff_ready
+        || !rollback_artifact_discoverability_observed(observation)
+    {
+        return Err("rollback discoverability observation evidence must be ready");
+    }
+    if contract.cleanup_handoff_ready || contract.storage_artifact_handoff_ready {
+        return Err(
+            "rollback discoverability observation must not claim cleanup or storage handoff readiness",
+        );
+    }
+    if contract.stop_line != CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE {
+        return Err(
+            "rollback discoverability observation stop_line must match cleanup rollback stop line",
         );
     }
 
@@ -776,18 +930,24 @@ fn has_evidence(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
+        CLEANUP_ARTIFACT_CLASS_PREREQUISITE_PACKET_STOP_LINE,
         CLEANUP_ARTIFACT_WRITE_STOP_WRITING_OBSERVATION_STOP_LINE,
         CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE,
         CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE,
         CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE,
         CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE,
-        CleanupArtifactWriteObservation, CleanupArtifactWriteStopWritingObservationRequest,
-        CleanupExternalStorageSignoffVerdict, CleanupHandoffEvidenceInput,
-        CleanupOldCleanupDisablementObservation, CleanupOldCleanupDisablementObservationRequest,
-        CleanupPartialArtifactWriteMatrixRequest, CleanupPartialArtifactWriteObservationRequest,
+        CleanupArtifactClassPrerequisitePacketRequest, CleanupArtifactWriteObservation,
+        CleanupArtifactWriteStopWritingObservationContract,
+        CleanupArtifactWriteStopWritingObservationRequest, CleanupExternalStorageSignoffVerdict,
+        CleanupHandoffEvidenceInput, CleanupOldCleanupDisablementObservation,
+        CleanupOldCleanupDisablementObservationContract,
+        CleanupOldCleanupDisablementObservationRequest, CleanupPartialArtifactWriteMatrixRequest,
+        CleanupPartialArtifactWriteObservationRequest,
         CleanupRollbackDiscoverabilityArtifactObservation,
+        CleanupRollbackDiscoverabilityArtifactObservationContract,
         CleanupRollbackDiscoverabilityArtifactObservationRequest,
         CleanupRollbackDiscoverabilityObservation, evaluate_cleanup_handoff_evidence,
+        materialize_cleanup_artifact_class_prerequisite_packet,
         materialize_cleanup_artifact_write_stop_writing_observation,
         materialize_cleanup_old_cleanup_disablement_observation,
         materialize_cleanup_partial_artifact_write_matrix,
@@ -877,6 +1037,64 @@ mod tests {
             rust_write_evidence_ref: format!("{artifact_class} Rust write evidence"),
             rust_discover_or_serve_evidence_ref: format!("{artifact_class} Rust discover evidence"),
         }
+    }
+
+    fn write_stop_contract(
+        artifact_class: &str,
+    ) -> CleanupArtifactWriteStopWritingObservationContract {
+        materialize_cleanup_artifact_write_stop_writing_observation(
+            CleanupArtifactWriteStopWritingObservationRequest {
+                artifact_class: artifact_class.to_string(),
+                rust_write_evidence_ref: format!("{artifact_class} Rust write evidence"),
+                rust_discover_or_serve_evidence_ref: format!(
+                    "{artifact_class} Rust discover/serve evidence"
+                ),
+                old_owner_stop_writing_evidence_ref: format!(
+                    "{artifact_class} old owner stop-writing evidence"
+                ),
+            },
+        )
+        .expect("write plus stop-writing contract should materialize")
+    }
+
+    fn old_cleanup_disablement_contract(
+        artifact_class: &str,
+    ) -> CleanupOldCleanupDisablementObservationContract {
+        materialize_cleanup_old_cleanup_disablement_observation(
+            CleanupOldCleanupDisablementObservationRequest {
+                artifact_class: artifact_class.to_string(),
+                old_cleanup_disabled_evidence_ref: format!(
+                    "{artifact_class} old-cleaner disablement evidence"
+                ),
+                no_duplicate_deletion_or_orphan_evidence_ref: format!(
+                    "{artifact_class} duplicate/orphan safety evidence"
+                ),
+            },
+        )
+        .expect("old-cleaner disablement contract should materialize")
+    }
+
+    fn rollback_discoverability_contract(
+        artifact_class: &str,
+    ) -> CleanupRollbackDiscoverabilityArtifactObservationContract {
+        materialize_cleanup_rollback_artifact_discoverability_observation(
+            CleanupRollbackDiscoverabilityArtifactObservationRequest {
+                artifact_class: artifact_class.to_string(),
+                python_rollback_list_evidence_ref: format!(
+                    "{artifact_class} Python rollback list evidence"
+                ),
+                python_rollback_read_or_serve_evidence_ref: format!(
+                    "{artifact_class} Python rollback read/serve evidence"
+                ),
+                no_duplicate_deletion_or_orphan_evidence_ref: format!(
+                    "{artifact_class} rollback duplicate/orphan safety evidence"
+                ),
+                post_handoff_drill_evidence_ref: format!(
+                    "{artifact_class} post-handoff rollback drill evidence"
+                ),
+            },
+        )
+        .expect("rollback discoverability contract should materialize")
     }
 
     fn ready_input() -> CleanupHandoffEvidenceInput {
@@ -1506,6 +1724,248 @@ mod tests {
         .expect_err("post-handoff drill evidence should be required");
 
         assert_eq!(error, "post_handoff_drill_evidence_ref is required");
+    }
+
+    #[test]
+    fn materializes_class_scoped_prerequisite_packet_without_handoff_claims() {
+        let packet = materialize_cleanup_artifact_class_prerequisite_packet(
+            CleanupArtifactClassPrerequisitePacketRequest {
+                artifact_write_stop_writing: write_stop_contract("export_artifact"),
+                old_cleanup_disablement: old_cleanup_disablement_contract("export_artifact"),
+                rollback_discoverability: rollback_discoverability_contract("export_artifact"),
+            },
+        )
+        .expect("same-class prerequisite packet should materialize");
+
+        assert_eq!(packet.artifact_class, "export_artifact");
+        assert_eq!(
+            packet.artifact_write_observation.artifact_class,
+            "export_artifact"
+        );
+        assert_eq!(
+            packet.old_cleanup_disablement_observation.artifact_class,
+            "export_artifact"
+        );
+        assert_eq!(
+            packet.rollback_discoverability_observation.artifact_class,
+            "export_artifact"
+        );
+        assert!(packet.rust_write_ready);
+        assert!(packet.rust_discover_or_serve_ready);
+        assert!(packet.old_owner_stop_writing_ready);
+        assert!(packet.old_cleanup_path_disabled_ready);
+        assert!(packet.no_duplicate_deletion_or_orphan_ready);
+        assert!(packet.rollback_discoverability_after_real_handoff_ready);
+        assert!(packet.artifact_class_cleanup_prerequisites_ready);
+        assert!(!packet.cleanup_handoff_ready);
+        assert!(!packet.storage_artifact_handoff_ready);
+        assert!(
+            packet
+                .owner_boundary
+                .contains("below global cleanup handoff authority")
+        );
+        assert_eq!(
+            packet.stop_line,
+            CLEANUP_ARTIFACT_CLASS_PREREQUISITE_PACKET_STOP_LINE
+        );
+        assert!(packet.stop_line.contains("same-class evidence only"));
+        assert!(packet.stop_line.contains("all other artifact classes"));
+        assert!(packet.stop_line.contains("external sign-off"));
+        assert!(packet.stop_line.contains("global cleanup handoff"));
+        assert!(packet.stop_line.contains("storage/artifact handoff"));
+        assert!(packet.stop_line.contains("broad /api cutover"));
+        assert!(packet.stop_line.contains("Python retirement"));
+        assert!(packet.stop_line.contains("does not disable cleanup"));
+        assert!(packet.stop_line.contains("delete files"));
+        assert!(packet.stop_line.contains("flip storage ownership"));
+
+        let decision = evaluate_cleanup_handoff_evidence(CleanupHandoffEvidenceInput {
+            domain: "cleanup_authority".to_string(),
+            artifact_write_observations: vec![packet.artifact_write_observation],
+            old_cleanup_path_disabled_observations: vec![
+                packet.old_cleanup_disablement_observation,
+            ],
+            old_cleanup_path_disabled_evidence_ref: String::new(),
+            rollback_discoverability_after_real_handoff:
+                CleanupRollbackDiscoverabilityObservation {
+                    python_rollback_list_evidence_ref: String::new(),
+                    python_rollback_read_or_serve_evidence_ref: String::new(),
+                    no_duplicate_deletion_or_orphan_evidence_ref: String::new(),
+                    same_artifacts_checked: false,
+                    artifact_class_observations: vec![packet.rollback_discoverability_observation],
+                },
+            external_storage_signoff_verdict: CleanupExternalStorageSignoffVerdict {
+                approved: false,
+                approver_ref: String::new(),
+                evidence_ref: String::new(),
+            },
+        });
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"Rust write/discover proof for every artifact class is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"old owner stop-writing proof for every artifact class is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"old cleanup path disablement proof is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"rollback discoverability after real handoff proof is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"external storage sign-off verdict is missing")
+        );
+        let export_status = decision
+            .artifact_class_evidence
+            .iter()
+            .find(|status| status.artifact_class == "export_artifact")
+            .expect("export status should be present");
+        assert!(export_status.rust_write_ready);
+        assert!(export_status.rust_discover_or_serve_ready);
+        assert!(export_status.old_owner_stop_writing_ready);
+        assert!(export_status.old_cleanup_path_disabled_ready);
+        assert!(export_status.no_duplicate_deletion_or_orphan_ready);
+        assert!(export_status.rollback_discoverability_after_real_handoff_ready);
+        assert!(export_status.artifact_class_cleanup_handoff_ready);
+        let backup_status = decision
+            .artifact_class_evidence
+            .iter()
+            .find(|status| status.artifact_class == "backup_artifact")
+            .expect("backup status should be present");
+        assert!(!backup_status.artifact_class_cleanup_handoff_ready);
+    }
+
+    #[test]
+    fn rejects_class_scoped_prerequisite_packet_with_mismatched_artifact_classes() {
+        let error = materialize_cleanup_artifact_class_prerequisite_packet(
+            CleanupArtifactClassPrerequisitePacketRequest {
+                artifact_write_stop_writing: write_stop_contract("backup_artifact"),
+                old_cleanup_disablement: old_cleanup_disablement_contract("export_artifact"),
+                rollback_discoverability: rollback_discoverability_contract("backup_artifact"),
+            },
+        )
+        .expect_err("mismatched old-cleaner class should fail");
+        assert_eq!(
+            error,
+            "cleanup prerequisite packet observations must use the same artifact_class"
+        );
+
+        let error = materialize_cleanup_artifact_class_prerequisite_packet(
+            CleanupArtifactClassPrerequisitePacketRequest {
+                artifact_write_stop_writing: write_stop_contract("restore_artifact"),
+                old_cleanup_disablement: old_cleanup_disablement_contract("restore_artifact"),
+                rollback_discoverability: rollback_discoverability_contract(
+                    "upload_media_generated_image",
+                ),
+            },
+        )
+        .expect_err("mismatched rollback class should fail");
+        assert_eq!(
+            error,
+            "cleanup prerequisite packet observations must use the same artifact_class"
+        );
+    }
+
+    #[test]
+    fn rejects_class_scoped_prerequisite_packet_with_tampered_component_claims() {
+        let mut handoff_claim = write_stop_contract("backup_artifact");
+        handoff_claim.cleanup_handoff_ready = true;
+        let error = materialize_cleanup_artifact_class_prerequisite_packet(
+            CleanupArtifactClassPrerequisitePacketRequest {
+                artifact_write_stop_writing: handoff_claim,
+                old_cleanup_disablement: old_cleanup_disablement_contract("backup_artifact"),
+                rollback_discoverability: rollback_discoverability_contract("backup_artifact"),
+            },
+        )
+        .expect_err("write-stop handoff claim should fail");
+        assert_eq!(
+            error,
+            "write-stop observation must not claim cleanup or storage handoff readiness"
+        );
+
+        let mut stale_write_stop_line = write_stop_contract("backup_artifact");
+        stale_write_stop_line.stop_line = "stale write-stop stop line".to_string();
+        let error = materialize_cleanup_artifact_class_prerequisite_packet(
+            CleanupArtifactClassPrerequisitePacketRequest {
+                artifact_write_stop_writing: stale_write_stop_line,
+                old_cleanup_disablement: old_cleanup_disablement_contract("backup_artifact"),
+                rollback_discoverability: rollback_discoverability_contract("backup_artifact"),
+            },
+        )
+        .expect_err("write-stop stale stop line should fail");
+        assert_eq!(
+            error,
+            "write-stop observation stop_line must match cleanup write-stop stop line"
+        );
+
+        let mut missing_disablement = old_cleanup_disablement_contract("backup_artifact");
+        missing_disablement.old_cleanup_path_disabled_ready = false;
+        let error = materialize_cleanup_artifact_class_prerequisite_packet(
+            CleanupArtifactClassPrerequisitePacketRequest {
+                artifact_write_stop_writing: write_stop_contract("backup_artifact"),
+                old_cleanup_disablement: missing_disablement,
+                rollback_discoverability: rollback_discoverability_contract("backup_artifact"),
+            },
+        )
+        .expect_err("missing old-cleaner ready flag should fail");
+        assert_eq!(error, "old-cleaner disablement evidence must be ready");
+
+        let mut stale_old_cleanup_stop_line = old_cleanup_disablement_contract("backup_artifact");
+        stale_old_cleanup_stop_line.stop_line = "stale old-cleaner stop line".to_string();
+        let error = materialize_cleanup_artifact_class_prerequisite_packet(
+            CleanupArtifactClassPrerequisitePacketRequest {
+                artifact_write_stop_writing: write_stop_contract("backup_artifact"),
+                old_cleanup_disablement: stale_old_cleanup_stop_line,
+                rollback_discoverability: rollback_discoverability_contract("backup_artifact"),
+            },
+        )
+        .expect_err("old-cleaner stale stop line should fail");
+        assert_eq!(
+            error,
+            "old-cleaner disablement observation stop_line must match cleanup disablement stop line"
+        );
+
+        let mut missing_rollback = rollback_discoverability_contract("backup_artifact");
+        missing_rollback.rollback_discoverability_after_real_handoff_ready = false;
+        let error = materialize_cleanup_artifact_class_prerequisite_packet(
+            CleanupArtifactClassPrerequisitePacketRequest {
+                artifact_write_stop_writing: write_stop_contract("backup_artifact"),
+                old_cleanup_disablement: old_cleanup_disablement_contract("backup_artifact"),
+                rollback_discoverability: missing_rollback,
+            },
+        )
+        .expect_err("missing rollback ready flag should fail");
+        assert_eq!(
+            error,
+            "rollback discoverability observation evidence must be ready"
+        );
+
+        let mut stale_rollback_stop_line = rollback_discoverability_contract("backup_artifact");
+        stale_rollback_stop_line.stop_line = "stale rollback stop line".to_string();
+        let error = materialize_cleanup_artifact_class_prerequisite_packet(
+            CleanupArtifactClassPrerequisitePacketRequest {
+                artifact_write_stop_writing: write_stop_contract("backup_artifact"),
+                old_cleanup_disablement: old_cleanup_disablement_contract("backup_artifact"),
+                rollback_discoverability: stale_rollback_stop_line,
+            },
+        )
+        .expect_err("rollback stale stop line should fail");
+        assert_eq!(
+            error,
+            "rollback discoverability observation stop_line must match cleanup rollback stop line"
+        );
     }
 
     #[test]
