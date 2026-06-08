@@ -1140,6 +1140,11 @@ Result:
 - BLOCKED: `repo_target_build_ready=false`. Docker build was skipped after the
   registry metadata preflight failed, so external registry/network
   unavailability is not misclassified as a repo-target build failure.
+- PASS: `restore_worker_repo_target_readiness_ready=true`; the existing Rust
+  materializer/probe pair `restore_worker_repo_target_readiness.rs` and
+  `restore_worker_repo_target_readiness_probe.rs` is bound as Rust
+  proof-shape evidence only and keeps restore runtime handoff, storage/artifact
+  handoff, broad public `/api`, and Python retirement false.
 - BLOCKED: `official_restore_worker_image_proof_ready=false`,
   `restore_runtime_handoff_ready=false`, `storage_artifact_handoff_ready=false`,
   and `python_retirement_ready=false`.

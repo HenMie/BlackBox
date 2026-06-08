@@ -280,9 +280,13 @@ work:
    `Client.Timeout exceeded while awaiting headers`. Current repo truth is therefore
    `rust_builder_registry_metadata_ready=false`,
    `repo_target_build_ready=false` and
-   `official_restore_worker_image_proof_ready=false`; this blocker record is
-   not restore runtime handoff, not storage/artifact handoff, not broad public
-   `/api` cutover, and not Python retirement.
+   `official_restore_worker_image_proof_ready=false`. The existing Rust
+   materializer/probe pair `restore_worker_repo_target_readiness.rs` and
+   `restore_worker_repo_target_readiness_probe.rs` is now bound by the audit as
+   `restore_worker_repo_target_readiness_ready=true`, but that is Rust
+   proof-shape evidence only; this blocker record is not restore runtime
+   handoff, not storage/artifact handoff, not broad public `/api` cutover, and
+   not Python retirement.
 3d-b. `materialize_backend_rust_phase_e_current_packets.py` now recreates the
    ignored fixed current evidence inputs consumed by restore/media/storage
    audits: `.omx/artifacts/restore-handoff-current/summary.json` and

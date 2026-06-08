@@ -33,6 +33,14 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "restore_worker_repo_target_readiness_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/restore_worker_repo_target_readiness.rs"
+        ).read_text(),
+        "restore_worker_repo_target_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/restore_worker_repo_target_readiness_probe.rs"
+        ).read_text(),
         "repo_target_live_probe_summary": None,
     }
     payload.update(overrides)
@@ -46,6 +54,7 @@ def test_restore_worker_repo_target_probe_truth_ready_but_build_false():
     assert summary["stop_line"] == {
         "repo_target_runtime_shape_ready": True,
         "repo_target_build_probe_recorded": True,
+        "restore_worker_repo_target_readiness_ready": True,
         "restore_worker_repo_target_probe_truth_ready": True,
         "rust_builder_registry_metadata_ready": False,
         "repo_target_build_ready": False,
@@ -56,6 +65,38 @@ def test_restore_worker_repo_target_probe_truth_ready_but_build_false():
         "python_retirement_ready": False,
     }
     assert "blocked before Docker build" in summary["conclusion"]
+
+
+    assert summary["files"]["restore_worker_repo_target_readiness_rs"] == (
+        "rust/crates/api-shell/src/restore_worker_repo_target_readiness.rs"
+    )
+    assert summary["files"]["restore_worker_repo_target_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/restore_worker_repo_target_readiness_probe.rs"
+    )
+    assert summary["checks"]["restore_worker_repo_target_readiness"] == {
+        "restore_worker_repo_target_readiness_ready": True,
+        "materializer_shape_ready": True,
+        "required_packet_fields_bound": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": (
+            "rust/crates/api-shell/src/restore_worker_repo_target_readiness.rs"
+        ),
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/restore_worker_repo_target_readiness_probe.rs"
+        ),
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Restore worker repo-target readiness is Rust proof-shape evidence "
+            "only; it does not execute restore/import, prove restore runtime "
+            "handoff, transfer storage/artifact ownership, broaden /api, or "
+            "retire Python."
+        ),
+    }
 
 
 def test_current_live_probe_summary_can_satisfy_official_image_proof_only():
@@ -153,6 +194,56 @@ def test_compose_restore_target_knob_drift_fails_runtime_shape():
         "compose_uses_restore_worker_build_target_and_image_knob"
     ] is False
     assert summary["stop_line"]["repo_target_runtime_shape_ready"] is False
+    assert summary["stop_line"]["restore_worker_repo_target_probe_truth_ready"] is False
+
+
+def test_restore_worker_repo_target_readiness_rejects_missing_probe_gate():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/restore_worker_repo_target_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_worker_repo_target_readiness_probe_rs=probe.replace(
+            "sample_packet_with_refs_stays_below_handoff_and_retirement",
+            "sample_packet_with_refs_sets_image_proof",
+            1,
+        ),
+    )
+
+    readiness = summary["checks"]["restore_worker_repo_target_readiness"]
+    assert readiness["probe_ready"] is False
+    assert readiness["restore_worker_repo_target_readiness_ready"] is False
+    assert readiness["restore_runtime_handoff_ready"] is False
+    assert readiness["storage_artifact_handoff_ready"] is False
+    assert readiness["python_retirement_ready"] is False
+    assert summary["stop_line"]["restore_worker_repo_target_readiness_ready"] is False
+    assert summary["stop_line"]["restore_worker_repo_target_probe_truth_ready"] is False
+
+
+def test_restore_worker_repo_target_readiness_rejects_false_handoff_gate_overclaim():
+    module = _load_module()
+    readiness_source = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/restore_worker_repo_target_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_worker_repo_target_readiness_rs=readiness_source.replace(
+            "restore_runtime_handoff_ready: false",
+            "restore_runtime_handoff_ready: true",
+            1,
+        ),
+    )
+
+    readiness = summary["checks"]["restore_worker_repo_target_readiness"]
+    assert readiness["false_handoff_gates_preserved"] is False
+    assert readiness["restore_worker_repo_target_readiness_ready"] is False
+    assert readiness["restore_runtime_handoff_ready"] is False
+    assert readiness["storage_artifact_handoff_ready"] is False
+    assert readiness["python_retirement_ready"] is False
+    assert summary["stop_line"]["restore_worker_repo_target_readiness_ready"] is False
     assert summary["stop_line"]["restore_worker_repo_target_probe_truth_ready"] is False
 
 

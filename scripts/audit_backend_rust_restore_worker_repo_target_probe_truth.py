@@ -17,6 +17,13 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 RESTORE_WORKER_REPO_TARGET_LIVE_PROBE = (
     REPO_ROOT / ".omx/artifacts/restore-worker-repo-target-live-probe/summary.json"
 )
+RESTORE_WORKER_REPO_TARGET_READINESS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/restore_worker_repo_target_readiness.rs"
+)
+RESTORE_WORKER_REPO_TARGET_READINESS_PROBE_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/bin/restore_worker_repo_target_readiness_probe.rs"
+)
 
 
 def now_utc_compact() -> str:
@@ -161,6 +168,10 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "`rust_builder_registry_metadata_ready=false`",
             "`repo_target_build_ready=false`",
             "`official_restore_worker_image_proof_ready=false`",
+            "`restore_worker_repo_target_readiness.rs`",
+            "`restore_worker_repo_target_readiness_probe.rs`",
+            "`restore_worker_repo_target_readiness_ready=true`",
+            "Rust proof-shape evidence only",
             "not restore runtime handoff",
             "not storage/artifact handoff",
             "not Python retirement",
@@ -179,6 +190,10 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "rust_builder_registry_metadata_ready",
             "repo_target_build_ready",
             "official_restore_worker_image_proof_ready",
+            "restore_worker_repo_target_readiness.rs",
+            "restore_worker_repo_target_readiness_probe.rs",
+            "restore_worker_repo_target_readiness_ready=true",
+            "Rust proof-shape evidence only",
             "restore_runtime_handoff_ready",
             "storage_artifact_handoff_ready",
             "python_retirement_ready",
@@ -231,6 +246,102 @@ def repo_target_live_probe_gates(
     }
 
 
+def restore_worker_repo_target_readiness_gates(
+    *,
+    restore_worker_repo_target_readiness_rs: str,
+    restore_worker_repo_target_readiness_probe_rs: str,
+) -> dict[str, Any]:
+    readiness_source = _normalize(restore_worker_repo_target_readiness_rs)
+    probe_source = _normalize(restore_worker_repo_target_readiness_probe_rs)
+
+    materializer_shape_ready = _has_all(
+        readiness_source,
+        "RESTORE_WORKER_REPO_TARGET_READINESS_STOP_LINE",
+        "RestoreWorkerRepoTargetProbePacket",
+        "RestoreWorkerRepoTargetReadinessMaterializeRequest",
+        "RestoreWorkerRepoTargetReadinessSummary",
+        "materialize_restore_worker_repo_target_readiness_summary",
+        "restore_worker_repo_target_readiness_truth_ready",
+        "restore_worker_repo_target_probe_shape_ready",
+        "official_restore_worker_image_proof_ready",
+    )
+    required_packet_fields_bound = _has_all(
+        readiness_source,
+        "REQUIRED_REPO_TARGET_PACKET_FIELDS",
+        "image_tag",
+        "compose_project",
+        "rust_builder_image",
+        "restore_worker_repo_target_runner_ready",
+        "rust_builder_registry_metadata_ready",
+        "repo_target_build_ready",
+        "repo_target_stack_prepared",
+        "repo_target_compose_started",
+        "repo_target_live_probe_ready",
+        "official_restore_worker_image_proof_ready",
+        "repo_target_probe_packet_field_shape_ready",
+    )
+    false_handoff_gates_preserved = _has_all(
+        readiness_source,
+        "restore_runtime_handoff_ready: false",
+        "storage_artifact_handoff_ready: false",
+        "broad_public_api_cutover_ready: false",
+        "python_retirement_ready: false",
+    )
+    nonclaims_preserved = _has_all(
+        readiness_source,
+        "It does not execute restore/import work.",
+        "It does not prove restore/import status closeout handoff.",
+        "It does not prove rollback after Rust restore effects.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove broad public /api cutover.",
+        "It does not prove Python retirement.",
+    )
+    probe_ready = _has_all(
+        probe_source,
+        "restore_worker_repo_target_readiness_probe",
+        '"--compact" => options.compact = true',
+        '"--sample-probe-packet" => options.sample_probe_packet = true',
+        '"--runtime-shape-ref" => options.runtime_shape_ref = true',
+        '"--build-probe-record-ref" => options.build_probe_record_ref = true',
+        "probe_materializes_repo_target_pending_without_handoff_claims",
+        "sample_packet_requires_runtime_shape_and_build_probe_refs",
+        "sample_packet_with_refs_stays_below_handoff_and_retirement",
+        "compact_probe_json_round_trips_and_preserves_false_handoff_gates",
+        "official_restore_worker_image_proof_ready",
+        "restore_runtime_handoff_ready",
+        "storage_artifact_handoff_ready",
+        "python_retirement_ready",
+    )
+    readiness_ready = (
+        materializer_shape_ready
+        and required_packet_fields_bound
+        and false_handoff_gates_preserved
+        and nonclaims_preserved
+        and probe_ready
+    )
+
+    return {
+        "restore_worker_repo_target_readiness_ready": readiness_ready,
+        "materializer_shape_ready": materializer_shape_ready,
+        "required_packet_fields_bound": required_packet_fields_bound,
+        "false_handoff_gates_preserved": false_handoff_gates_preserved,
+        "nonclaims_preserved": nonclaims_preserved,
+        "probe_ready": probe_ready,
+        "readiness_ref": display_path(RESTORE_WORKER_REPO_TARGET_READINESS_RS),
+        "probe_ref": display_path(RESTORE_WORKER_REPO_TARGET_READINESS_PROBE_RS),
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Restore worker repo-target readiness is Rust proof-shape evidence "
+            "only; it does not execute restore/import, prove restore runtime "
+            "handoff, transfer storage/artifact ownership, broaden /api, or "
+            "retire Python."
+        ),
+    }
+
+
 def build_summary(
     *,
     dockerfile: str,
@@ -238,6 +349,8 @@ def build_summary(
     docker_entrypoint: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    restore_worker_repo_target_readiness_rs: str,
+    restore_worker_repo_target_readiness_probe_rs: str,
     repo_target_live_probe_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     runtime_shape = audit_repo_target_runtime_shape(
@@ -247,14 +360,30 @@ def build_summary(
     )
     docs = audit_docs(backend_rust_readme, verification_evidence)
     live_probe = repo_target_live_probe_gates(repo_target_live_probe_summary)
+    readiness = restore_worker_repo_target_readiness_gates(
+        restore_worker_repo_target_readiness_rs=(
+            restore_worker_repo_target_readiness_rs
+        ),
+        restore_worker_repo_target_readiness_probe_rs=(
+            restore_worker_repo_target_readiness_probe_rs
+        ),
+    )
 
     repo_target_runtime_shape_ready = all(runtime_shape.values())
     repo_target_build_probe_recorded = all(docs.values())
+    restore_worker_repo_target_readiness_ready = readiness[
+        "restore_worker_repo_target_readiness_ready"
+    ]
     stop_line = {
         "repo_target_runtime_shape_ready": repo_target_runtime_shape_ready,
         "repo_target_build_probe_recorded": repo_target_build_probe_recorded,
+        "restore_worker_repo_target_readiness_ready": (
+            restore_worker_repo_target_readiness_ready
+        ),
         "restore_worker_repo_target_probe_truth_ready": (
-            repo_target_runtime_shape_ready and repo_target_build_probe_recorded
+            repo_target_runtime_shape_ready
+            and repo_target_build_probe_recorded
+            and restore_worker_repo_target_readiness_ready
         ),
         "rust_builder_registry_metadata_ready": live_probe[
             "rust_builder_registry_metadata_ready"
@@ -315,12 +444,19 @@ def build_summary(
             "restore_worker_repo_target_live_probe": display_path(
                 RESTORE_WORKER_REPO_TARGET_LIVE_PROBE
             ),
+            "restore_worker_repo_target_readiness_rs": display_path(
+                RESTORE_WORKER_REPO_TARGET_READINESS_RS
+            ),
+            "restore_worker_repo_target_readiness_probe_rs": display_path(
+                RESTORE_WORKER_REPO_TARGET_READINESS_PROBE_RS
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
         "checks": {
             "repo_target_runtime_shape": runtime_shape,
             "repo_target_live_probe": live_probe,
+            "restore_worker_repo_target_readiness": readiness,
             "docs": docs,
         },
         "stop_line": stop_line,
@@ -345,6 +481,12 @@ def main() -> int:
         docker_entrypoint=_read(DOCKER_ENTRYPOINT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        restore_worker_repo_target_readiness_rs=_read(
+            RESTORE_WORKER_REPO_TARGET_READINESS_RS
+        ),
+        restore_worker_repo_target_readiness_probe_rs=_read(
+            RESTORE_WORKER_REPO_TARGET_READINESS_PROBE_RS
+        ),
         repo_target_live_probe_summary=_read_json_if_exists(
             RESTORE_WORKER_REPO_TARGET_LIVE_PROBE
         ),
