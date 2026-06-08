@@ -32,6 +32,12 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 STORAGE_APPROVAL_CURRENT_VERDICT = (
     REPO_ROOT / ".omx/artifacts/storage-approval-current/summary.json"
 )
+STORAGE_APPROVAL_READINESS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/storage_approval_readiness.rs"
+)
+STORAGE_APPROVAL_READINESS_PROBE_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/bin/storage_approval_readiness_probe.rs"
+)
 
 
 def now_utc_compact() -> str:
@@ -341,6 +347,9 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_cleanup_authority_live_evidence.py`",
             "`phase5-decommission-blockers-20260329.md`",
             "`audit_backend_rust_cleanup_authority_live_evidence.py` now audits that recorded field evidence across the storage ADR, route-owner packet, Phase 5 blocker matrix, README, and verification map",
+            "`storage_approval_readiness.rs`",
+            "`storage_approval_readiness_probe.rs`",
+            "storage_approval_rust_readiness_ready=true",
             "reviewer-facing cleanup-authority stop line plus recorded live worker-backed cleanup execution both stay explicitly Python-owned",
             "same-stack degraded-at-probe truth plus the later repaired live boot/repair context",
             ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
@@ -353,6 +362,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "The storage approval-readiness truth audit is **not** storage/artifact ownership handoff",
             "**not** external approver sign-off",
             "**not** cleanup-handoff / old-cleaner-disablement proof completion",
+            "**not** broad `/api` cutover",
             "**not** Phase 5 decommission",
             "**not** Python retirement",
         ),
@@ -366,6 +376,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "indexes_storage_approval_truth_command": _has_all(
             normalized,
             "python3 scripts/audit_backend_rust_storage_approval_readiness_truth.py --artifacts-dir .omx/artifacts/storage-approval-readiness-truth-audit",
+            "storage_approval_rust_readiness_ready=true",
+            "rust/crates/api-shell/src/storage_approval_readiness.rs",
+            "rust/crates/api-shell/src/bin/storage_approval_readiness_probe.rs",
             "storage-migration-adr-template.md",
             "route-owner-approval-packet-20260328.md",
             "cleanup-authority-live-field-evidence-20260407.md",
@@ -390,6 +403,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove external approver sign-off",
             "does **not** prove cleanup-handoff / old-cleaner-disablement proof completion",
+            "does **not** prove broad public `/api` cutover",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
         ),
@@ -454,6 +468,7 @@ def storage_approval_verdict_gates(
     )
     nonclaims_preserved = (
         "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove live cleanup handoff." in non_claims
         and "It does not prove broad public /api cutover." in non_claims
         and "It does not prove Python retirement." in non_claims
     )
@@ -471,6 +486,123 @@ def storage_approval_verdict_gates(
     }
 
 
+def storage_approval_readiness_gates(
+    *,
+    storage_approval_readiness_rs: str,
+    storage_approval_readiness_probe_rs: str,
+) -> dict[str, Any]:
+    readiness_source = _normalize(storage_approval_readiness_rs)
+    probe_source = _normalize(storage_approval_readiness_probe_rs)
+
+    verdict_shape_ready = _has_all(
+        readiness_source,
+        "StorageApprovalVerdict",
+        "StorageApprovalReadinessMaterializeRequest",
+        "StorageApprovalReadinessSummary",
+        "StorageApprovalVerdictGates",
+        "StorageApprovalReadinessStopLine",
+        "materialize_storage_approval_readiness_summary",
+        "storage_approval_verdict_ready",
+        "storage_approval_verdict_field_shape_ready",
+        "storage_approval_verdict_nonclaims_preserved",
+        "cleanup_handoff_evidence_summary_ready",
+        "route_owner_manifest_storage_flip_ready",
+    )
+    required_fields_ready = _has_all(
+        readiness_source,
+        "external_storage_approver_identity",
+        "verdict",
+        "verdict_date",
+        "approved_artifact_classes",
+        "cleanup_handoff_summary_ref",
+        "route_owner_manifest_storage_flip_ref",
+        "storage_migration_adr_approval_ref",
+        "remaining_preconditions",
+        "owner_handoff_claimed",
+    )
+    approved_artifact_classes_ready = _has_all(
+        readiness_source,
+        '"backup_artifact"',
+        '"export_artifact"',
+        '"restore_artifact"',
+        '"upload_media_generated_image"',
+        "REQUIRED_APPROVED_ARTIFACT_CLASSES",
+        "missing_approved_artifact_classes",
+        "missing_classes.is_empty()",
+    )
+    verdict_validation_ready = _has_all(
+        readiness_source,
+        "has_evidence(&verdict.external_storage_approver_identity)",
+        'verdict.verdict == "approved"',
+        "has_evidence(&verdict.verdict_date)",
+        "has_evidence(&verdict.cleanup_handoff_summary_ref)",
+        "has_evidence(&verdict.route_owner_manifest_storage_flip_ref)",
+        "has_evidence(&verdict.storage_migration_adr_approval_ref)",
+        "verdict.remaining_preconditions.is_empty()",
+        "!verdict.owner_handoff_claimed",
+    )
+    false_handoff_gates_preserved = _has_all(
+        readiness_source,
+        "storage_artifact_handoff_ready: false",
+        "broad_api_cutover_ready: false",
+        "python_retirement_ready: false",
+    )
+    nonclaims_preserved = _has_all(
+        readiness_source,
+        "Storage approval readiness is approval-chain evidence only",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove live cleanup handoff.",
+        "It does not prove broad public /api cutover.",
+        "It does not prove Python retirement.",
+    )
+    probe_ready = _has_all(
+        probe_source,
+        "storage_approval_readiness_probe",
+        "--sample-verdict",
+        "probe_materializes_approver_pending_without_handoff_claims",
+        "sample_verdict_probe_stays_approval_only",
+        "compact_probe_json_round_trips_and_preserves_stop_lines",
+        "storage_approval_readiness",
+        "storage_approval_verdict_ready",
+        "cleanup_handoff_evidence_summary_ready",
+        "route_owner_manifest_storage_flip_ready",
+        "storage_artifact_handoff_ready",
+        "broad_api_cutover_ready",
+        "python_retirement_ready",
+    )
+    readiness_ready = (
+        verdict_shape_ready
+        and required_fields_ready
+        and approved_artifact_classes_ready
+        and verdict_validation_ready
+        and false_handoff_gates_preserved
+        and nonclaims_preserved
+        and probe_ready
+    )
+
+    return {
+        "storage_approval_rust_readiness_ready": readiness_ready,
+        "verdict_shape_ready": verdict_shape_ready,
+        "required_fields_ready": required_fields_ready,
+        "approved_artifact_classes_ready": approved_artifact_classes_ready,
+        "verdict_validation_ready": verdict_validation_ready,
+        "false_handoff_gates_preserved": false_handoff_gates_preserved,
+        "nonclaims_preserved": nonclaims_preserved,
+        "probe_ready": probe_ready,
+        "readiness_ref": display_path(STORAGE_APPROVAL_READINESS_RS),
+        "probe_ref": display_path(STORAGE_APPROVAL_READINESS_PROBE_RS),
+        "storage_artifact_handoff_ready": False,
+        "live_cleanup_handoff_ready": False,
+        "broad_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Storage approval Rust readiness is approval-chain evidence only; "
+            "it does not prove storage/artifact handoff, live cleanup handoff, "
+            "broad /api cutover, or Python retirement."
+        ),
+    }
+
+
 def build_summary(
     *,
     storage_migration_adr: str,
@@ -480,6 +612,8 @@ def build_summary(
     live_field_evidence: str,
     cleanup_authority_truth: str,
     cleanup_authority_live_evidence_audit: str,
+    storage_approval_readiness_rs: str,
+    storage_approval_readiness_probe_rs: str,
     backend_rust_readme: str,
     verification_evidence: str,
     storage_approval_summary: dict[str, Any] | None = None,
@@ -498,6 +632,10 @@ def build_summary(
     storage_approval_current_verdict = storage_approval_verdict_gates(
         storage_approval_summary
     )
+    storage_approval_rust_readiness = storage_approval_readiness_gates(
+        storage_approval_readiness_rs=storage_approval_readiness_rs,
+        storage_approval_readiness_probe_rs=storage_approval_readiness_probe_rs,
+    )
 
     stop_line = {
         "storage_migration_adr_ready": all(adr.values()),
@@ -509,6 +647,9 @@ def build_summary(
         "cleanup_authority_live_evidence_audit_ready": all(
             live_evidence_audit.values()
         ),
+        "storage_approval_rust_readiness_ready": storage_approval_rust_readiness[
+            "storage_approval_rust_readiness_ready"
+        ],
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
     }
@@ -557,6 +698,10 @@ def build_summary(
             "storage_approval_current_verdict": display_path(
                 STORAGE_APPROVAL_CURRENT_VERDICT
             ),
+            "storage_approval_readiness_rs": display_path(STORAGE_APPROVAL_READINESS_RS),
+            "storage_approval_readiness_probe_rs": display_path(
+                STORAGE_APPROVAL_READINESS_PROBE_RS
+            ),
         },
         "checks": {
             "storage_migration_adr": adr,
@@ -569,9 +714,11 @@ def build_summary(
             "backend_rust_readme": readme,
             "verification_evidence": verification,
             "storage_approval_current_verdict": storage_approval_current_verdict,
+            "storage_approval_rust_readiness": storage_approval_rust_readiness,
         },
         "stop_line": stop_line,
         "storage_approval_current_verdict": storage_approval_current_verdict,
+        "storage_approval_rust_readiness": storage_approval_rust_readiness,
         "conclusion": conclusion,
     }
 
@@ -597,6 +744,8 @@ def main() -> int:
         cleanup_authority_live_evidence_audit=_read(
             CLEANUP_AUTHORITY_LIVE_EVIDENCE_AUDIT
         ),
+        storage_approval_readiness_rs=_read(STORAGE_APPROVAL_READINESS_RS),
+        storage_approval_readiness_probe_rs=_read(STORAGE_APPROVAL_READINESS_PROBE_RS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         storage_approval_summary=_read_json_if_exists(STORAGE_APPROVAL_CURRENT_VERDICT),

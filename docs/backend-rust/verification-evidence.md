@@ -2761,6 +2761,14 @@ approval-ready plus approver-pending state, with cleanup authority still
 frozen as a Python-owned stop line and the recorded live worker-backed cleanup
 execution still framed as present-state Python ownership only, rather than
 drifting into handoff claims.
+The same audit now also binds the executable Rust approval-chain
+materializer/probe pair
+`rust/crates/api-shell/src/storage_approval_readiness.rs` and
+`rust/crates/api-shell/src/bin/storage_approval_readiness_probe.rs`; the
+expected Rust readiness stop line is
+`storage_approval_rust_readiness_ready=true`, while the materializer and probe
+still keep storage/artifact handoff, live cleanup handoff, broad `/api`
+cutover, and Python retirement false.
 This verification also keeps the reviewer-facing storage signoff chain honest
 about the same `blackbox-rust-drill` tmp stack still having degraded postgres
 and API siblings during that probe, while the later same-stack repaired live
@@ -2779,6 +2787,7 @@ This verification maps storage approval-readiness truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove external approver sign-off
 - it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
+- it does **not** prove broad public `/api` cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure

@@ -1071,11 +1071,15 @@ work:
    `cleanup-authority-live-field-evidence-20260407.md`,
    `audit_backend_rust_cleanup_authority_truth.py`,
    `audit_backend_rust_cleanup_authority_live_evidence.py`, and
-   `phase5-decommission-blockers-20260329.md` so storage migration stays
-   grounded as approval-ready plus approver-pending state while the
-   reviewer-facing cleanup-authority stop line plus recorded live worker-backed
-   cleanup execution both stay explicitly Python-owned, rather than drifting
-   into owner handoff, completed cleanup proof, or decommission claims.
+   `phase5-decommission-blockers-20260329.md`; it also binds the Rust
+   approval-chain materializer/probe pair `storage_approval_readiness.rs` and
+   `storage_approval_readiness_probe.rs` so
+   `storage_approval_rust_readiness_ready=true` becomes an executable stop line.
+   Storage migration stays grounded as approval-ready plus approver-pending
+   state while the reviewer-facing cleanup-authority stop line plus recorded
+   live worker-backed cleanup execution both stay explicitly Python-owned,
+   rather than drifting into owner handoff, completed cleanup proof, broad
+   `/api` cutover, or decommission claims.
 29a. `cleanup-authority-live-field-evidence-20260407.md` now records a live
    worker-container probe proving `cleanup_old_backups` /
    `cleanup_old_exports` still execute from Python `app.services.backup_catalog`
@@ -2689,8 +2693,8 @@ work:
   and **not** Python retirement.
 - The storage approval-readiness truth audit is **not** storage/artifact
   ownership handoff, **not** external approver sign-off, **not**
-  cleanup-handoff / old-cleaner-disablement proof completion, **not** Phase 5
-  decommission, and **not** Python retirement.
+  cleanup-handoff / old-cleaner-disablement proof completion, **not** broad
+  `/api` cutover, **not** Phase 5 decommission, and **not** Python retirement.
 - The storage/artifact blocker truth audit is **not** storage/artifact
   ownership handoff, **not** cleanup-handoff / old-cleaner-disablement proof
   completion, **not** media/image runtime or storage ownership handoff, **not**

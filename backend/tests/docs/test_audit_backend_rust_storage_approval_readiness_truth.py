@@ -45,6 +45,13 @@ def _summary(module, **overrides):
         "cleanup_authority_live_evidence_audit": (
             REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_live_evidence.py"
         ).read_text(),
+        "storage_approval_readiness_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/storage_approval_readiness.rs"
+        ).read_text(),
+        "storage_approval_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/storage_approval_readiness_probe.rs"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -67,6 +74,7 @@ def test_repo_storage_approval_readiness_truth_audit_is_ready():
         "live_field_evidence_ready": True,
         "cleanup_authority_truth_ready": True,
         "cleanup_authority_live_evidence_audit_ready": True,
+        "storage_approval_rust_readiness_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
         "storage_approval_readiness_truth_ready": True,
@@ -79,6 +87,38 @@ def test_repo_storage_approval_readiness_truth_audit_is_ready():
         "storage_approval_verdict_field_shape_ready": False,
         "storage_approval_verdict_nonclaims_preserved": False,
     }
+    assert summary["files"]["storage_approval_readiness_rs"] == (
+        "rust/crates/api-shell/src/storage_approval_readiness.rs"
+    )
+    assert summary["files"]["storage_approval_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/storage_approval_readiness_probe.rs"
+    )
+    assert summary["storage_approval_rust_readiness"] == {
+        "storage_approval_rust_readiness_ready": True,
+        "verdict_shape_ready": True,
+        "required_fields_ready": True,
+        "approved_artifact_classes_ready": True,
+        "verdict_validation_ready": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": "rust/crates/api-shell/src/storage_approval_readiness.rs",
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/storage_approval_readiness_probe.rs"
+        ),
+        "storage_artifact_handoff_ready": False,
+        "live_cleanup_handoff_ready": False,
+        "broad_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Storage approval Rust readiness is approval-chain evidence only; "
+            "it does not prove storage/artifact handoff, live cleanup handoff, "
+            "broad /api cutover, or Python retirement."
+        ),
+    }
+    assert summary["checks"]["storage_approval_rust_readiness"] == summary[
+        "storage_approval_rust_readiness"
+    ]
 
 
 def _storage_approval_summary(
@@ -118,6 +158,7 @@ def _storage_approval_summary(
         "non_claims": non_claims
         or [
             "It does not prove storage/artifact ownership handoff.",
+            "It does not prove live cleanup handoff.",
             "It does not prove broad public /api cutover.",
             "It does not prove Python retirement.",
         ],
@@ -152,6 +193,52 @@ def test_storage_approval_current_verdict_rejects_owner_handoff_claim():
     assert summary["storage_approval_current_verdict"][
         "storage_approval_verdict_ready"
     ] is False
+
+
+def test_storage_approval_readiness_source_preserves_false_handoff_gates():
+    module = _load_module()
+    readiness_source = (
+        REPO_ROOT / "rust/crates/api-shell/src/storage_approval_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_approval_readiness_rs=readiness_source.replace(
+            "storage_artifact_handoff_ready: false",
+            "storage_artifact_handoff_ready: true",
+            1,
+        ),
+    )
+
+    assert summary["storage_approval_rust_readiness"][
+        "false_handoff_gates_preserved"
+    ] is False
+    assert summary["storage_approval_rust_readiness"][
+        "storage_approval_rust_readiness_ready"
+    ] is False
+    assert summary["stop_line"]["storage_approval_rust_readiness_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
+def test_storage_approval_probe_exposes_sample_verdict_mode():
+    module = _load_module()
+    probe_source = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/storage_approval_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_approval_readiness_probe_rs=probe_source.replace(
+            "--sample-verdict",
+            "--removed-sample-verdict",
+        ),
+    )
+
+    assert summary["storage_approval_rust_readiness"]["probe_ready"] is False
+    assert summary["storage_approval_rust_readiness"][
+        "storage_approval_rust_readiness_ready"
+    ] is False
+    assert summary["stop_line"]["storage_approval_rust_readiness_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
 
 
 def test_storage_approval_current_verdict_requires_nonclaims():
