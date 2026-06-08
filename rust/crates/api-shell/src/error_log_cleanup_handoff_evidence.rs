@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ERROR_LOG_CLEANUP_RUNTIME_DOMAIN, WorkerOwnerFlipGuardDecision, WorkerOwnerFlipGuardInput,
-    evaluate_worker_owner_flip_guard,
+    evaluate_worker_owner_flip_guard, worker_rollback_policy_strategy,
 };
 
 pub const ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE: &str = "Error-log cleanup handoff evidence is Phase 2 decision evidence only: it records Rust admin trigger evidence, Rust maintenance worker runtime evidence, visibility-timeout or queue-lease evidence, retry/dead-letter evidence, Python admin old-emitter shutdown evidence, Python TaskIQ old-consumer shutdown evidence, queue-drain observation with processing-deadline depth plus expired-processing requeue / claim-cycle evidence, no-dual-consumer observation, deleted-count/status closeout parity, in-flight rollback policy, and Python rollback-target evidence before any maintenance_error_log_cleanup owner transfer; it does not disable Python gates, stop Python workers, drain queues by itself, switch broad admin ownership, wire reliable queues to production workers, execute cleanup, transfer scheduler ownership, broaden /api, or retire Python.";
@@ -86,7 +86,8 @@ pub fn evaluate_error_log_cleanup_handoff_evidence(
         queue_drain_observed: queue_drain_observed(&input.queue_drain_observation),
         no_dual_consumer_observed: no_dual_consumer_observed(&input.no_dual_consumer_observation),
         status_closeout_parity_proven: has_evidence(&input.status_closeout_parity_evidence),
-        in_flight_rollback_policy_recorded: has_evidence(&input.in_flight_rollback_policy_evidence),
+        in_flight_rollback_policy_recorded: has_evidence(&input.in_flight_rollback_policy_evidence)
+            && worker_rollback_policy_strategy(&input.in_flight_rollback_policy_evidence).is_some(),
         rollback_target_verified: has_evidence(&input.rollback_target_evidence),
     };
     let owner_flip_decision = evaluate_worker_owner_flip_guard(guard_input);
@@ -119,6 +120,7 @@ fn queue_drain_observed(observation: &ErrorLogCleanupQueueDrainObservation) -> b
         && observation.rust_processing_deadline_depth == 0
         && observation.rust_dead_letter_queue_depth_observed
         && observation.python_cleanup_task_depth == 0
+        && queue_lanes_are_partitioned(observation)
 }
 
 fn no_dual_consumer_observed(observation: &ErrorLogCleanupNoDualConsumerObservation) -> bool {
@@ -128,6 +130,22 @@ fn no_dual_consumer_observed(observation: &ErrorLogCleanupNoDualConsumerObservat
         && observation.python_worker_stopped
         && observation.rust_worker_single_owner
         && observation.same_retention_envelope_checked
+        && observation.rust_maintenance_worker_identity.trim()
+            != observation.python_taskiq_worker_identity.trim()
+}
+
+fn queue_lanes_are_partitioned(observation: &ErrorLogCleanupQueueDrainObservation) -> bool {
+    let queue_names = [
+        observation.rust_ready_queue_name.trim(),
+        observation.rust_processing_queue_name.trim(),
+        observation.rust_processing_deadline_set_name.trim(),
+        observation.rust_dead_letter_queue_name.trim(),
+        observation.python_taskiq_queue_name.trim(),
+    ];
+
+    queue_names.iter().enumerate().all(|(index, name)| {
+        !name.is_empty() && !queue_names[index + 1..].iter().any(|other| other == name)
+    })
 }
 
 #[cfg(test)]
@@ -287,6 +305,82 @@ mod tests {
                 .missing_evidence
                 .iter()
                 .all(|evidence| *evidence != "Python old-consumer shutdown proof is missing")
+        );
+    }
+
+    #[test]
+    fn error_log_cleanup_handoff_blocks_old_owner_queue_aliasing_rust_lanes() {
+        let mut input = ready_input();
+        input.queue_drain_observation.python_taskiq_queue_name =
+            input.queue_drain_observation.rust_ready_queue_name.clone();
+
+        let decision = evaluate_error_log_cleanup_handoff_evidence(input);
+
+        assert!(!decision.error_log_cleanup_handoff_evidence_ready);
+        assert!(decision.missing_evidence.is_empty());
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"queue drain observation is missing")
+        );
+    }
+
+    #[test]
+    fn error_log_cleanup_handoff_blocks_overlapping_rust_queue_lanes() {
+        let mut input = ready_input();
+        input.queue_drain_observation.rust_processing_queue_name =
+            input.queue_drain_observation.rust_ready_queue_name.clone();
+
+        let decision = evaluate_error_log_cleanup_handoff_evidence(input);
+
+        assert!(!decision.error_log_cleanup_handoff_evidence_ready);
+        assert!(decision.missing_evidence.is_empty());
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"queue drain observation is missing")
+        );
+    }
+
+    #[test]
+    fn error_log_cleanup_handoff_blocks_shared_consumer_identity() {
+        let mut input = ready_input();
+        input
+            .no_dual_consumer_observation
+            .python_taskiq_worker_identity = input
+            .no_dual_consumer_observation
+            .rust_maintenance_worker_identity
+            .clone();
+
+        let decision = evaluate_error_log_cleanup_handoff_evidence(input);
+
+        assert!(!decision.error_log_cleanup_handoff_evidence_ready);
+        assert!(decision.missing_evidence.is_empty());
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"no-dual-consumer evidence is missing")
+        );
+    }
+
+    #[test]
+    fn error_log_cleanup_handoff_blocks_vague_rollback_policy_text() {
+        let mut input = ready_input();
+        input.in_flight_rollback_policy_evidence =
+            "operator recorded rollback notes for active cleanup work".to_string();
+
+        let decision = evaluate_error_log_cleanup_handoff_evidence(input);
+
+        assert!(!decision.error_log_cleanup_handoff_evidence_ready);
+        assert!(decision.missing_evidence.is_empty());
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"in-flight rollback policy is not recorded")
         );
     }
 
