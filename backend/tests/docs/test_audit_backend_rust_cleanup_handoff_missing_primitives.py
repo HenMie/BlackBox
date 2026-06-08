@@ -688,6 +688,11 @@ def _cleanup_authority_current_summary(
         "ready": True,
         "evidence_ref": "cleanup-authority/evidence.json",
     }
+    confinement_evidence = {
+        **evidence,
+        "unscoped_candidate_preserved": True,
+        "unscoped_missing_owner_scope_skip": True,
+    }
     stop_line = {
         "cleanup_authority_truth_ready": True,
         "storage_compatibility_current_ready": True,
@@ -700,7 +705,7 @@ def _cleanup_authority_current_summary(
         "old_python_cleaner_disabled": old_python_cleaner_disabled or dict(evidence),
         "rust_cleanup_execution": dict(evidence),
         "path_and_same_user_confinement": path_and_same_user_confinement
-        or dict(evidence),
+        or confinement_evidence,
         "rollback_discoverability": dict(evidence),
         "stop_line": stop_line,
         "non_claims": non_claims
@@ -746,6 +751,49 @@ def test_cleanup_authority_current_summary_rejects_missing_old_cleaner_evidence(
 
     assert summary["cleanup_authority_current_summary"][
         "old_python_cleaner_disabled_ready"
+    ] is False
+    assert summary["cleanup_authority_current_summary"][
+        "cleanup_authority_current_ready"
+    ] is False
+
+
+def test_cleanup_authority_current_summary_rejects_confinement_without_unscoped_guard():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_authority_summary=_cleanup_authority_current_summary(
+            path_and_same_user_confinement={
+                "ready": True,
+                "evidence_ref": "cleanup-authority/confinement.json",
+                "unscoped_candidate_preserved": True,
+                "unscoped_missing_owner_scope_skip": False,
+            }
+        ),
+    )
+
+    assert summary["cleanup_authority_current_summary"][
+        "path_and_same_user_confinement_ready"
+    ] is False
+    assert summary["cleanup_authority_current_summary"][
+        "cleanup_authority_current_ready"
+    ] is False
+
+
+def test_cleanup_authority_current_summary_rejects_confinement_missing_unscoped_guard():
+    module = _load_module()
+    summary = _summary(
+        module,
+        cleanup_authority_summary=_cleanup_authority_current_summary(
+            path_and_same_user_confinement={
+                "ready": True,
+                "evidence_ref": "cleanup-authority/confinement.json",
+                "unscoped_candidate_preserved": True,
+            }
+        ),
+    )
+
+    assert summary["cleanup_authority_current_summary"][
+        "path_and_same_user_confinement_ready"
     ] is False
     assert summary["cleanup_authority_current_summary"][
         "cleanup_authority_current_ready"

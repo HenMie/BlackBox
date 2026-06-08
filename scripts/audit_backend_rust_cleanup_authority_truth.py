@@ -434,6 +434,17 @@ def _evidence_ref_ready(status: Any) -> bool:
     )
 
 
+def _cleanup_confinement_ready(status: Any) -> bool:
+    if not _evidence_ref_ready(status):
+        return False
+    if not isinstance(status, dict):
+        return False
+    return (
+        status.get("unscoped_candidate_preserved") is True
+        and status.get("unscoped_missing_owner_scope_skip") is True
+    )
+
+
 def cleanup_authority_current_summary_gates(
     cleanup_authority_summary: dict[str, Any] | None,
 ) -> dict[str, bool]:
@@ -454,7 +465,7 @@ def cleanup_authority_current_summary_gates(
     rust_execution_ready = _evidence_ref_ready(
         cleanup_authority_summary.get("rust_cleanup_execution")
     )
-    confinement_ready = _evidence_ref_ready(
+    confinement_ready = _cleanup_confinement_ready(
         cleanup_authority_summary.get("path_and_same_user_confinement")
     )
     rollback_ready = _evidence_ref_ready(
