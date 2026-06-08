@@ -129,8 +129,12 @@ pub const CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE: &str =
     "/_internal/candidate-write/cleanup/rollback-discoverability-observation";
 pub const CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE: &str =
     "/_internal/candidate-write/cleanup/prerequisite-packet";
+pub const CANDIDATE_CLEANUP_PREREQUISITE_PACKET_MATERIALIZE_ROUTE: &str =
+    "/_internal/candidate-write/cleanup/prerequisite-packet/materialize";
 pub const CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE: &str =
     "/_internal/candidate-write/cleanup/prerequisite-matrix";
+pub const CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_MATERIALIZE_ROUTE: &str =
+    "/_internal/candidate-write/cleanup/prerequisite-matrix/materialize";
 pub const CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE: &str =
     "/_internal/candidate-write/cleanup/handoff/evaluate";
 const DEFAULT_BACKUP_CLEANUP_KEEP: usize = 7;

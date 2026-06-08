@@ -24,9 +24,11 @@ use crate::candidate_write::{
     CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_EVIDENCE_MATRIX_ROUTE,
     CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_ROUTE,
     CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE,
-    CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE, CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
-    CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE, CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
-    CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
+    CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_MATERIALIZE_ROUTE,
+    CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE,
+    CANDIDATE_CLEANUP_PREREQUISITE_PACKET_MATERIALIZE_ROUTE,
+    CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE, CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE,
+    CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
     CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
     CANDIDATE_CLEANUP_UPLOAD_MEDIA_GENERATED_IMAGE_EVIDENCE_ROUTE,
     CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
@@ -73,8 +75,11 @@ use crate::{
     CharacterMemoryRecallConfigPayload, CharacterMemoryRecallContractError,
     CharacterMemoryToggleContractError, CharacterMemoryToggleState, CharacterReadContracts,
     CharacterUpdatePreflightError, CharacterUpdatePreflightRequest, CharacterWriteContracts,
-    CleanupArtifactClassPrerequisiteMatrix, CleanupArtifactClassPrerequisiteMatrixRequest,
-    CleanupArtifactClassPrerequisitePacket, CleanupArtifactClassPrerequisitePacketRequest,
+    CleanupArtifactClassPrerequisiteMatrix,
+    CleanupArtifactClassPrerequisiteMatrixMaterializeRequest,
+    CleanupArtifactClassPrerequisiteMatrixRequest, CleanupArtifactClassPrerequisitePacket,
+    CleanupArtifactClassPrerequisitePacketMaterializeRequest,
+    CleanupArtifactClassPrerequisitePacketRequest,
     CleanupArtifactWriteStopWritingObservationContract,
     CleanupArtifactWriteStopWritingObservationRequest, CleanupHandoffEvidenceDecision,
     CleanupHandoffEvidenceInput, CleanupOldCleanupDisablementObservationContract,
@@ -204,7 +209,9 @@ use crate::{
     materialize_async_job_backup_status, materialize_async_job_backup_status_not_found_error,
     materialize_backup_artifact_cleanup_evidence, materialize_backup_start_response,
     materialize_character_not_found_error, materialize_cleanup_artifact_class_prerequisite_matrix,
+    materialize_cleanup_artifact_class_prerequisite_matrix_from_requests,
     materialize_cleanup_artifact_class_prerequisite_packet,
+    materialize_cleanup_artifact_class_prerequisite_packet_from_requests,
     materialize_cleanup_artifact_write_stop_writing_observation,
     materialize_cleanup_old_cleanup_disablement_observation,
     materialize_cleanup_partial_artifact_evidence_matrix,
@@ -651,8 +658,16 @@ pub fn build_router(state: AppState) -> Router {
             post(candidate_write_cleanup_prerequisite_packet),
         )
         .route(
+            CANDIDATE_CLEANUP_PREREQUISITE_PACKET_MATERIALIZE_ROUTE,
+            post(candidate_write_cleanup_prerequisite_packet_materialize),
+        )
+        .route(
             CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE,
             post(candidate_write_cleanup_prerequisite_matrix),
+        )
+        .route(
+            CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_MATERIALIZE_ROUTE,
+            post(candidate_write_cleanup_prerequisite_matrix_materialize),
         )
         .route(
             MEMORY_VECTOR_CLEAR_PREFLIGHT_ROUTE,
@@ -2052,6 +2067,25 @@ async fn candidate_write_cleanup_prerequisite_packet(
         })
 }
 
+async fn candidate_write_cleanup_prerequisite_packet_materialize(
+    State(state): State<AppState>,
+    Json(request): Json<CleanupArtifactClassPrerequisitePacketMaterializeRequest>,
+) -> Result<Json<CleanupArtifactClassPrerequisitePacket>, (StatusCode, Json<ErrorPayload>)> {
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "cleanup prerequisite packet materialization is only exposed in candidate_write mode"
+                    .to_string(),
+            ),
+        ));
+    }
+    materialize_cleanup_artifact_class_prerequisite_packet_from_requests(request)
+        .map(Json)
+        .map_err(|err| {
+            map_candidate_write_error(CandidateWriteError::InvalidInput(err.to_string()))
+        })
+}
+
 async fn candidate_write_cleanup_prerequisite_matrix(
     State(state): State<AppState>,
     Json(request): Json<CleanupArtifactClassPrerequisiteMatrixRequest>,
@@ -2064,6 +2098,25 @@ async fn candidate_write_cleanup_prerequisite_matrix(
         ));
     }
     materialize_cleanup_artifact_class_prerequisite_matrix(request)
+        .map(Json)
+        .map_err(|err| {
+            map_candidate_write_error(CandidateWriteError::InvalidInput(err.to_string()))
+        })
+}
+
+async fn candidate_write_cleanup_prerequisite_matrix_materialize(
+    State(state): State<AppState>,
+    Json(request): Json<CleanupArtifactClassPrerequisiteMatrixMaterializeRequest>,
+) -> Result<Json<CleanupArtifactClassPrerequisiteMatrix>, (StatusCode, Json<ErrorPayload>)> {
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "cleanup prerequisite matrix materialization is only exposed in candidate_write mode"
+                    .to_string(),
+            ),
+        ));
+    }
+    materialize_cleanup_artifact_class_prerequisite_matrix_from_requests(request)
         .map(Json)
         .map_err(|err| {
             map_candidate_write_error(CandidateWriteError::InvalidInput(err.to_string()))
@@ -3857,7 +3910,10 @@ mod tests {
         CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_EVIDENCE_MATRIX_ROUTE,
         CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_ROUTE,
         CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE,
-        CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE, CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
+        CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_MATERIALIZE_ROUTE,
+        CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE,
+        CANDIDATE_CLEANUP_PREREQUISITE_PACKET_MATERIALIZE_ROUTE,
+        CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
         CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE,
         CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
         CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
@@ -3920,7 +3976,9 @@ mod tests {
     use crate::{
         BACKUP_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, BackupArtifactCleanupEvidenceContract,
         BackupArtifactCleanupEvidenceRequest, BackupListFileContract,
+        CleanupArtifactClassPrerequisiteMatrixMaterializeRequest,
         CleanupArtifactClassPrerequisiteMatrixRequest, CleanupArtifactClassPrerequisitePacket,
+        CleanupArtifactClassPrerequisitePacketMaterializeRequest,
         CleanupArtifactClassPrerequisitePacketRequest,
         CleanupArtifactWriteStopWritingObservationRequest,
         CleanupOldCleanupDisablementObservationRequest,
@@ -4304,6 +4362,20 @@ mod tests {
         }
     }
 
+    fn cleanup_prerequisite_packet_materialize_request(
+        artifact_class: &str,
+    ) -> CleanupArtifactClassPrerequisitePacketMaterializeRequest {
+        CleanupArtifactClassPrerequisitePacketMaterializeRequest {
+            artifact_write_stop_writing: cleanup_write_stop_observation_request(artifact_class),
+            old_cleanup_disablement: cleanup_old_cleanup_disablement_observation_request(
+                artifact_class,
+            ),
+            rollback_discoverability: cleanup_rollback_discoverability_observation_request(
+                artifact_class,
+            ),
+        }
+    }
+
     fn cleanup_prerequisite_packet(artifact_class: &str) -> CleanupArtifactClassPrerequisitePacket {
         materialize_cleanup_artifact_class_prerequisite_packet(cleanup_prerequisite_packet_request(
             artifact_class,
@@ -4321,6 +4393,21 @@ mod tests {
             ]
             .into_iter()
             .map(cleanup_prerequisite_packet)
+            .collect(),
+        }
+    }
+
+    fn cleanup_prerequisite_matrix_materialize_request()
+    -> CleanupArtifactClassPrerequisiteMatrixMaterializeRequest {
+        CleanupArtifactClassPrerequisiteMatrixMaterializeRequest {
+            prerequisite_packets: [
+                "backup_artifact",
+                "export_artifact",
+                "restore_artifact",
+                "upload_media_generated_image",
+            ]
+            .into_iter()
+            .map(cleanup_prerequisite_packet_materialize_request)
             .collect(),
         }
     }
@@ -16557,6 +16644,111 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_materializes_candidate_write_cleanup_prerequisite_packet_from_source_requests_without_handoff_claims()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = cleanup_prerequisite_packet_materialize_request("backup_artifact");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_PREREQUISITE_PACKET_MATERIALIZE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["artifact_class"], "backup_artifact");
+        assert_eq!(json["rust_write_ready"], true);
+        assert_eq!(json["rust_discover_or_serve_ready"], true);
+        assert_eq!(json["old_owner_stop_writing_ready"], true);
+        assert_eq!(json["old_cleanup_path_disabled_ready"], true);
+        assert_eq!(json["no_duplicate_deletion_or_orphan_ready"], true);
+        assert_eq!(
+            json["rollback_discoverability_after_real_handoff_ready"],
+            true
+        );
+        assert_eq!(json["artifact_class_cleanup_prerequisites_ready"], true);
+        assert_eq!(json["cleanup_handoff_ready"], false);
+        assert_eq!(json["storage_artifact_handoff_ready"], false);
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("same-class evidence only")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("global cleanup handoff")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("storage/artifact handoff")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("broad /api cutover")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("Python retirement")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_candidate_write_cleanup_prerequisite_packet_materialize_bad_source_evidence()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let mut body = cleanup_prerequisite_packet_materialize_request("backup_artifact");
+        body.old_cleanup_disablement
+            .old_cleanup_disabled_evidence_ref = " ".to_string();
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_PREREQUISITE_PACKET_MATERIALIZE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            json["error"]
+                .as_str()
+                .expect("error string")
+                .contains("old_cleanup_disabled_evidence_ref is required")
+        );
+    }
+
+    #[tokio::test]
     async fn router_rejects_candidate_write_cleanup_prerequisite_packet_mismatched_class() {
         let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
         let mut body = cleanup_prerequisite_packet_request("backup_artifact");
@@ -16598,6 +16790,99 @@ mod tests {
                 axum::http::Request::builder()
                     .method(Method::POST)
                     .uri(CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["required_artifact_classes"],
+            serde_json::json!([
+                "backup_artifact",
+                "export_artifact",
+                "restore_artifact",
+                "upload_media_generated_image"
+            ])
+        );
+        assert_eq!(json["all_artifact_class_cleanup_prerequisites_ready"], true);
+        assert_eq!(json["external_storage_signoff_ready"], false);
+        assert_eq!(json["route_owner_manifest_storage_flip_ready"], false);
+        assert_eq!(json["storage_migration_adr_approval_ready"], false);
+        assert_eq!(json["cleanup_handoff_ready"], false);
+        assert_eq!(json["storage_artifact_handoff_ready"], false);
+        assert_eq!(
+            json["missing_handoff_gates"],
+            serde_json::json!([
+                "external_storage_signoff_verdict",
+                "route_owner_manifest_storage_flip",
+                "storage_migration_adr_approval"
+            ])
+        );
+        assert!(
+            json["artifact_class_evidence"]
+                .as_array()
+                .expect("artifact evidence array")
+                .iter()
+                .all(|status| status["rust_write_ready"] == true
+                    && status["rust_discover_or_serve_ready"] == true
+                    && status["old_owner_stop_writing_ready"] == true
+                    && status["old_cleanup_path_disabled_ready"] == true
+                    && status["no_duplicate_deletion_or_orphan_ready"] == true
+                    && status["rollback_discoverability_after_real_handoff_ready"] == true
+                    && status["artifact_class_cleanup_handoff_ready"] == true)
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("all-class prerequisite evidence only")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("global cleanup handoff")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("storage/artifact handoff")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("broad /api cutover")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("Python retirement")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_candidate_write_cleanup_prerequisite_matrix_from_source_requests_without_handoff_claims()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = cleanup_prerequisite_matrix_materialize_request();
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_MATERIALIZE_ROUTE)
                     .header("content-type", "application/json")
                     .body(Body::from(
                         serde_json::to_string(&body).expect("request should serialize"),
@@ -17219,6 +17504,70 @@ mod tests {
                 .as_str()
                 .expect("error string")
                 .contains("cleanup prerequisite packet is only exposed in candidate_write mode")
+        );
+
+        let packet_materialize_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_PREREQUISITE_PACKET_MATERIALIZE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&cleanup_prerequisite_packet_materialize_request(
+                            "backup_artifact",
+                        ))
+                        .expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(packet_materialize_response.status(), StatusCode::CONFLICT);
+        let packet_materialize_json: Value = serde_json::from_slice(
+            &to_bytes(packet_materialize_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            packet_materialize_json["error"]
+                .as_str()
+                .expect("error string")
+                .contains(
+                    "cleanup prerequisite packet materialization is only exposed in candidate_write mode"
+                )
+        );
+
+        let matrix_materialize_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_MATERIALIZE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&cleanup_prerequisite_matrix_materialize_request())
+                            .expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(matrix_materialize_response.status(), StatusCode::CONFLICT);
+        let matrix_materialize_json: Value = serde_json::from_slice(
+            &to_bytes(matrix_materialize_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            matrix_materialize_json["error"]
+                .as_str()
+                .expect("error string")
+                .contains(
+                    "cleanup prerequisite matrix materialization is only exposed in candidate_write mode"
+                )
         );
 
         let matrix_response = app
