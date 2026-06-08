@@ -411,6 +411,28 @@ def test_route_owner_manifest_collapsed_restore_import_row_fails_audit():
     assert summary["stop_line"]["storage_compatibility_truth_ready"] is False
 
 
+def test_phase5_storage_blocker_missing_python_owner_truth_fails_audit():
+    module = _load_module()
+    phase5 = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        phase5_blockers=phase5.replace(
+            "backups, exports, restore side effects, and cleanup authority are still Python-owned",
+            "backups, exports, restore side effects, and cleanup authority can move to Rust",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["phase5_blockers"][
+        "keeps_storage_blocker_python_owned"
+    ] is False
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_compatibility_truth_ready"] is False
+
+
 def test_readme_missing_storage_truth_audit_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()

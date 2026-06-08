@@ -121,6 +121,7 @@ pub mod sticker_contracts;
 pub mod storage_approval_readiness;
 pub mod storage_artifact_blocker_readiness;
 pub mod storage_artifact_handoff_contracts;
+pub mod storage_compatibility_readiness;
 pub mod user_profile_contracts;
 pub mod worker_handoff_evidence;
 pub mod worker_owner_flip_guard;
@@ -973,6 +974,15 @@ pub use storage_artifact_handoff_contracts::{
     materialize_storage_artifact_handoff_current_summary,
     materialize_storage_artifact_handoff_current_summary_from_current_contracts,
     storage_artifact_handoff_contracts,
+};
+pub use storage_compatibility_readiness::{
+    STORAGE_COMPATIBILITY_READINESS_STOP_LINE, StorageCompatibilityCleanupBoundaryRef,
+    StorageCompatibilityReadinessChecks, StorageCompatibilityReadinessMaterializeRequest,
+    StorageCompatibilityReadinessStopLine, StorageCompatibilityReadinessSummary,
+    StorageCompatibilityReadyRef, StorageCompatibilityTruthStopLine,
+    current_storage_compatibility_truth_stop_line,
+    materialize_storage_compatibility_readiness_summary, storage_compatibility_non_claims,
+    storage_compatibility_required_stop_line_fields,
 };
 pub use user_profile_contracts::{
     UserProfileConstraintsContract, UserProfileContracts, UserProfileCreateContract,
