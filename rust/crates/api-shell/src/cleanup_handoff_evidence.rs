@@ -141,11 +141,19 @@ pub fn evaluate_cleanup_handoff_evidence(
     if input.domain != "cleanup_authority" {
         missing_evidence.push("domain must be cleanup_authority");
     }
+    if !artifact_write_observation_classes_unique(&input.artifact_write_observations) {
+        missing_evidence.push("artifact write evidence artifact classes must be unique");
+    }
     if !artifact_write_observations_complete(&input.artifact_write_observations) {
         missing_evidence.push("Rust write/discover proof for every artifact class is missing");
     }
     if !artifact_stop_writing_observations_complete(&input.artifact_write_observations) {
         missing_evidence.push("old owner stop-writing proof for every artifact class is missing");
+    }
+    if !old_cleanup_disablement_observation_classes_unique(
+        &input.old_cleanup_path_disabled_observations,
+    ) {
+        missing_evidence.push("old cleanup disablement artifact classes must be unique");
     }
     if !old_cleanup_disablement_observations_complete(&input.old_cleanup_path_disabled_observations)
     {
@@ -377,6 +385,20 @@ fn artifact_class_evidence_status(
         .collect()
 }
 
+fn artifact_write_observation_classes_unique(
+    observations: &[CleanupArtifactWriteObservation],
+) -> bool {
+    let mut seen_classes = BTreeSet::new();
+    for observation in observations {
+        if is_required_artifact_class(&observation.artifact_class)
+            && !seen_classes.insert(observation.artifact_class.as_str())
+        {
+            return false;
+        }
+    }
+    true
+}
+
 fn artifact_write_observations_complete(observations: &[CleanupArtifactWriteObservation]) -> bool {
     let mut complete_classes = BTreeSet::new();
     for observation in observations {
@@ -406,6 +428,20 @@ fn artifact_stop_writing_observations_complete(
     REQUIRED_ARTIFACT_CLASSES
         .iter()
         .all(|artifact_class| complete_classes.contains(artifact_class))
+}
+
+fn old_cleanup_disablement_observation_classes_unique(
+    observations: &[CleanupOldCleanupDisablementObservation],
+) -> bool {
+    let mut seen_classes = BTreeSet::new();
+    for observation in observations {
+        if is_required_artifact_class(&observation.artifact_class)
+            && !seen_classes.insert(observation.artifact_class.as_str())
+        {
+            return false;
+        }
+    }
+    true
 }
 
 fn old_cleanup_disablement_observations_complete(
@@ -1120,6 +1156,40 @@ mod tests {
             decision
                 .missing_evidence
                 .contains(&"old cleanup path disablement proof is missing")
+        );
+    }
+
+    #[test]
+    fn cleanup_handoff_evidence_rejects_duplicate_artifact_write_classes() {
+        let mut input = ready_input();
+        input
+            .artifact_write_observations
+            .push(artifact_observation("backup_artifact"));
+
+        let decision = evaluate_cleanup_handoff_evidence(input);
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"artifact write evidence artifact classes must be unique")
+        );
+    }
+
+    #[test]
+    fn cleanup_handoff_evidence_rejects_duplicate_old_cleanup_disablement_classes() {
+        let mut input = ready_input();
+        input
+            .old_cleanup_path_disabled_observations
+            .push(old_cleanup_disablement_observation("restore_artifact"));
+
+        let decision = evaluate_cleanup_handoff_evidence(input);
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"old cleanup disablement artifact classes must be unique")
         );
     }
 
