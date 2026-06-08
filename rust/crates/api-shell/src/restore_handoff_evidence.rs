@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    WorkerHandoffEvidenceDecision, WorkerHandoffEvidenceInput, evaluate_worker_handoff_evidence,
+    WorkerHandoffEvidenceDecision, WorkerHandoffEvidenceInput, WorkerNoDualConsumerObservation,
+    WorkerQueueDrainObservationBuildError, evaluate_worker_handoff_evidence,
+    materialize_worker_queue_drain_observation_from_reliable_queue,
+    reliable_queue_redis::{RedisReliableQueueClaimCyclePlan, RedisReliableQueueDepths},
 };
 
 pub const RESTORE_HANDOFF_EVIDENCE_STOP_LINE: &str = "Restore handoff evidence is Phase 3 decision evidence only: it combines restore_executor worker handoff evidence with restore/import stage-and-swap parity, import/restore closeout handoff, uploads extraction owner transfer, rollback after Rust restore effects, external storage sign-off, and route-owner manifest storage flip evidence before any restore runtime or storage/artifact owner transfer; it does not stop Python workers, drain queues, run restore/import, mutate uploads, flip route-owner manifest fields, complete storage/artifact handoff, broaden /api, or retire Python.";
@@ -105,18 +108,66 @@ pub fn evaluate_restore_handoff_evidence(
     }
 }
 
+pub fn build_restore_executor_worker_handoff_evidence_from_reliable_queue(
+    depths: &RedisReliableQueueDepths,
+    claim_cycle: &RedisReliableQueueClaimCyclePlan,
+    old_owner_queue_name: impl Into<String>,
+    old_owner_domain_depth: u64,
+    old_owner_domain_filter_evidence: impl Into<String>,
+    rust_worker_runtime_evidence: impl Into<String>,
+    reliable_queue_or_visibility_timeout_evidence: impl Into<String>,
+    retry_dead_letter_policy_evidence: impl Into<String>,
+    python_old_consumer_shutdown_evidence: impl Into<String>,
+    no_dual_consumer_observation: WorkerNoDualConsumerObservation,
+    status_closeout_parity_evidence: impl Into<String>,
+    in_flight_rollback_policy_evidence: impl Into<String>,
+    rollback_target_evidence: impl Into<String>,
+) -> Result<WorkerHandoffEvidenceInput, WorkerQueueDrainObservationBuildError> {
+    let queue_drain_observation = materialize_worker_queue_drain_observation_from_reliable_queue(
+        depths,
+        claim_cycle,
+        old_owner_queue_name,
+        old_owner_domain_depth,
+        old_owner_domain_filter_evidence,
+    )?;
+
+    Ok(WorkerHandoffEvidenceInput {
+        domain: "restore_executor".to_string(),
+        rust_worker_runtime_evidence: rust_worker_runtime_evidence.into(),
+        reliable_queue_or_visibility_timeout_evidence:
+            reliable_queue_or_visibility_timeout_evidence.into(),
+        retry_dead_letter_policy_evidence: retry_dead_letter_policy_evidence.into(),
+        python_old_consumer_shutdown_evidence: python_old_consumer_shutdown_evidence.into(),
+        queue_drain_observation,
+        no_dual_consumer_observation,
+        status_closeout_parity_evidence: status_closeout_parity_evidence.into(),
+        in_flight_rollback_policy_evidence: in_flight_rollback_policy_evidence.into(),
+        rollback_target_evidence: rollback_target_evidence.into(),
+    })
+}
+
 fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::{
         RESTORE_HANDOFF_EVIDENCE_STOP_LINE, RestoreHandoffEvidenceInput,
-        RestoreSpecificHandoffEvidence, evaluate_restore_handoff_evidence,
+        RestoreSpecificHandoffEvidence,
+        build_restore_executor_worker_handoff_evidence_from_reliable_queue,
+        evaluate_restore_handoff_evidence,
     };
     use crate::{
         WorkerHandoffEvidenceInput, WorkerNoDualConsumerObservation, WorkerQueueDrainObservation,
+        WorkerQueueDrainObservationBuildError, build_reliable_queue_message,
+        reliable_queue_redis::{
+            RedisReliableQueueClaimCyclePlan, build_redis_reliable_queue_claim_cycle_plan,
+            build_redis_reliable_queue_claim_plan, build_redis_reliable_queue_depths,
+            build_redis_reliable_queue_expired_requeue_plan, default_redis_reliable_queue_names,
+        },
     };
 
     fn ready_worker_input(domain: &str) -> WorkerHandoffEvidenceInput {
@@ -174,12 +225,233 @@ mod tests {
         }
     }
 
+    fn ready_no_dual_observation() -> WorkerNoDualConsumerObservation {
+        WorkerNoDualConsumerObservation {
+            rust_consumer_identity: "blackbox-rust-restore-worker".to_string(),
+            python_consumer_identity: "blackbox-taskiq-worker".to_string(),
+            python_consumer_stopped: true,
+            rust_consumer_single_owner: true,
+            evidence_ref: "compose ps and queue inspection".to_string(),
+        }
+    }
+
     fn ready_input() -> RestoreHandoffEvidenceInput {
         RestoreHandoffEvidenceInput {
             domain: "restore_artifact".to_string(),
             worker_handoff_evidence: ready_worker_input("restore_executor"),
             restore_specific_evidence: ready_restore_evidence(),
         }
+    }
+
+    fn claim_cycle_for_restore_executor(
+        observed_at_epoch_ms: i64,
+    ) -> RedisReliableQueueClaimCyclePlan {
+        let names = default_redis_reliable_queue_names("restore_executor");
+        let expired = build_redis_reliable_queue_expired_requeue_plan(
+            &names,
+            r#"{"domain":"restore_executor","idempotency_key":"expired"}"#.to_string(),
+            observed_at_epoch_ms - 1,
+        )
+        .expect("expired requeue plan should build");
+        let message = build_reliable_queue_message(
+            "restore_executor",
+            "rust.restore.execute",
+            "restore:typed-drain",
+            json!({"job_id":"restore-typed-drain","filename":"typed-drain.zip"}),
+            3,
+            observed_at_epoch_ms - 2,
+        )
+        .expect("message should build");
+        let claim = build_redis_reliable_queue_claim_plan(
+            &names,
+            serde_json::to_string(&message).expect("message should serialize"),
+            "rust-restore-worker-typed-drain",
+            observed_at_epoch_ms - 1,
+            300_000,
+        )
+        .expect("claim plan should build");
+
+        build_redis_reliable_queue_claim_cycle_plan(
+            &names,
+            "rust-restore-worker-typed-drain",
+            observed_at_epoch_ms - 1,
+            300_000,
+            8,
+            vec![expired],
+            Some(claim),
+        )
+        .expect("claim cycle should build")
+    }
+
+    #[test]
+    fn restore_handoff_materializes_worker_handoff_from_typed_reliable_queue_drain() {
+        let names = default_redis_reliable_queue_names("restore_executor");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 1, 70_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_restore_executor(70_000);
+
+        let worker_handoff_evidence =
+            build_restore_executor_worker_handoff_evidence_from_reliable_queue(
+                &depths,
+                &claim_cycle,
+                "taskiq",
+                0,
+                "filtered taskiq payloads for app.services.backup:restore_user_task",
+                "restore worker started",
+                "restore reliable queue lease observed",
+                "restore retry/dead-letter drill",
+                "Python restore worker stopped",
+                ready_no_dual_observation(),
+                "AsyncJob restore closeout parity",
+                "drain: active Rust restore queue before rollback",
+                "Python restore rollback target verified",
+            )
+            .expect("typed restore worker handoff evidence should materialize");
+
+        assert_eq!(worker_handoff_evidence.domain, "restore_executor");
+        assert_eq!(
+            worker_handoff_evidence
+                .queue_drain_observation
+                .rust_ready_queue_name,
+            names.ready_queue_name
+        );
+        assert!(
+            worker_handoff_evidence
+                .queue_drain_observation
+                .expired_processing_requeue_evidence
+                .contains("claim-cycle expired-processing requeue check")
+        );
+
+        let decision = evaluate_restore_handoff_evidence(RestoreHandoffEvidenceInput {
+            domain: "restore_artifact".to_string(),
+            worker_handoff_evidence,
+            restore_specific_evidence: ready_restore_evidence(),
+        });
+
+        assert!(decision.restore_handoff_evidence_ready);
+        assert!(decision.worker_handoff_evidence_ready);
+        assert!(decision.missing_evidence.is_empty());
+    }
+
+    #[test]
+    fn restore_handoff_typed_worker_drain_blocks_outstanding_ready_depth() {
+        let names = default_redis_reliable_queue_names("restore_executor");
+        let depths = build_redis_reliable_queue_depths(&names, 1, 0, 0, 0, 70_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_restore_executor(70_000);
+
+        let error = build_restore_executor_worker_handoff_evidence_from_reliable_queue(
+            &depths,
+            &claim_cycle,
+            "taskiq",
+            0,
+            "filtered taskiq payloads for app.services.backup:restore_user_task",
+            "restore worker started",
+            "restore reliable queue lease observed",
+            "restore retry/dead-letter drill",
+            "Python restore worker stopped",
+            ready_no_dual_observation(),
+            "AsyncJob restore closeout parity",
+            "drain: active Rust restore queue before rollback",
+            "Python restore rollback target verified",
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            WorkerQueueDrainObservationBuildError::OutstandingRustReadyMessages
+        );
+    }
+
+    #[test]
+    fn restore_handoff_typed_worker_drain_rejects_mismatched_claim_cycle_lanes() {
+        let names = default_redis_reliable_queue_names("restore_executor");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 70_000)
+            .expect("depth snapshot should build");
+        let mismatched_names = default_redis_reliable_queue_names("backup_artifact_execute");
+        let mismatched_claim_cycle = build_redis_reliable_queue_claim_cycle_plan(
+            &mismatched_names,
+            "rust-restore-worker-typed-drain",
+            69_999,
+            300_000,
+            8,
+            vec![
+                build_redis_reliable_queue_expired_requeue_plan(
+                    &mismatched_names,
+                    r#"{"domain":"backup_artifact_execute","idempotency_key":"expired"}"#
+                        .to_string(),
+                    69_999,
+                )
+                .expect("expired requeue plan should build"),
+            ],
+            None,
+        )
+        .expect("claim cycle should build");
+
+        let error = build_restore_executor_worker_handoff_evidence_from_reliable_queue(
+            &depths,
+            &mismatched_claim_cycle,
+            "taskiq",
+            0,
+            "filtered taskiq payloads for app.services.backup:restore_user_task",
+            "restore worker started",
+            "restore reliable queue lease observed",
+            "restore retry/dead-letter drill",
+            "Python restore worker stopped",
+            ready_no_dual_observation(),
+            "AsyncJob restore closeout parity",
+            "drain: active Rust restore queue before rollback",
+            "Python restore rollback target verified",
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            WorkerQueueDrainObservationBuildError::ClaimCycleQueueMismatch
+        );
+    }
+
+    #[test]
+    fn restore_handoff_typed_worker_drain_still_requires_restore_specific_evidence() {
+        let names = default_redis_reliable_queue_names("restore_executor");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 70_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_restore_executor(70_000);
+        let worker_handoff_evidence =
+            build_restore_executor_worker_handoff_evidence_from_reliable_queue(
+                &depths,
+                &claim_cycle,
+                "taskiq",
+                0,
+                "filtered taskiq payloads for app.services.backup:restore_user_task",
+                "restore worker started",
+                "restore reliable queue lease observed",
+                "restore retry/dead-letter drill",
+                "Python restore worker stopped",
+                ready_no_dual_observation(),
+                "AsyncJob restore closeout parity",
+                "drain: active Rust restore queue before rollback",
+                "Python restore rollback target verified",
+            )
+            .expect("typed restore worker handoff evidence should materialize");
+        let mut restore_specific_evidence = ready_restore_evidence();
+        restore_specific_evidence
+            .external_storage_signoff_evidence
+            .clear();
+
+        let decision = evaluate_restore_handoff_evidence(RestoreHandoffEvidenceInput {
+            domain: "restore_artifact".to_string(),
+            worker_handoff_evidence,
+            restore_specific_evidence,
+        });
+
+        assert!(!decision.restore_handoff_evidence_ready);
+        assert!(decision.worker_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"external storage sign-off verdict is missing")
+        );
     }
 
     #[test]

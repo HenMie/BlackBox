@@ -799,7 +799,9 @@ pub use restore_closeout_plan::{
 };
 pub use restore_handoff_evidence::{
     RESTORE_HANDOFF_EVIDENCE_STOP_LINE, RestoreHandoffEvidenceDecision,
-    RestoreHandoffEvidenceInput, RestoreSpecificHandoffEvidence, evaluate_restore_handoff_evidence,
+    RestoreHandoffEvidenceInput, RestoreSpecificHandoffEvidence,
+    build_restore_executor_worker_handoff_evidence_from_reliable_queue,
+    evaluate_restore_handoff_evidence,
 };
 pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
