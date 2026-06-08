@@ -111,6 +111,8 @@ pub const CANDIDATE_CLEANUP_EXPORT_ARTIFACT_EVIDENCE_ROUTE: &str =
     "/_internal/candidate-write/cleanup/export-artifact-evidence";
 pub const CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE: &str =
     "/_internal/candidate-write/cleanup/restore-artifact-evidence";
+pub const CANDIDATE_CLEANUP_UPLOAD_MEDIA_GENERATED_IMAGE_EVIDENCE_ROUTE: &str =
+    "/_internal/candidate-write/cleanup/upload-media-generated-image-evidence";
 pub const CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE: &str =
     "/_internal/candidate-write/cleanup/partial-artifact-write-observation";
 pub const CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_ROUTE: &str =

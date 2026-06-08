@@ -27,6 +27,7 @@ use crate::candidate_write::{
     CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE, CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
     CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
     CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
+    CANDIDATE_CLEANUP_UPLOAD_MEDIA_GENERATED_IMAGE_EVIDENCE_ROUTE,
     CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
     CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
     CandidateBackupRestoreVectorRebuildEnqueueRequest,
@@ -175,7 +176,9 @@ use crate::{
     RuntimeSchedulerMetricsPayload, RuntimeStatePayload, SchedulerHandoffEvidenceDecision,
     SchedulerHandoffEvidenceInput, SettingsModelPresetValidationContracts,
     SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
-    StickerContracts, StorageArtifactHandoffContracts, UserProfileContracts,
+    StickerContracts, StorageArtifactHandoffContracts,
+    UploadMediaGeneratedImageCleanupEvidenceContract,
+    UploadMediaGeneratedImageCleanupEvidenceRequest, UserProfileContracts,
     WorkerHandoffEvidenceDecision, WorkerHandoffEvidenceInput, apply_character_memory_toggle_patch,
     apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
     backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
@@ -226,7 +229,8 @@ use crate::{
     materialize_provider_model_policy_lookup, materialize_provider_validation_plan,
     materialize_provider_validation_result, materialize_restore_artifact_cleanup_evidence,
     materialize_restore_backup_not_found_detail, materialize_restore_start_response,
-    materialize_settings_model_preset_validation, memory_rebuild_contract_catalog,
+    materialize_settings_model_preset_validation,
+    materialize_upload_media_generated_image_cleanup_evidence, memory_rebuild_contract_catalog,
     memory_rebuild_http_error_contracts, memory_rebuild_runtime_start_gate,
     memory_route_family_contracts, memory_table_fill_http_error_contracts,
     message_history_read_contracts, model_preset_contracts, model_preset_http_error_contracts,
@@ -601,6 +605,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE,
             post(candidate_write_cleanup_restore_artifact_evidence),
+        )
+        .route(
+            CANDIDATE_CLEANUP_UPLOAD_MEDIA_GENERATED_IMAGE_EVIDENCE_ROUTE,
+            post(candidate_write_cleanup_upload_media_generated_image_evidence),
         )
         .route(
             CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE,
@@ -1845,6 +1853,24 @@ async fn candidate_write_cleanup_restore_artifact_evidence(
         .map_err(|err| {
             map_candidate_write_error(CandidateWriteError::InvalidInput(err.to_string()))
         })
+}
+
+async fn candidate_write_cleanup_upload_media_generated_image_evidence(
+    State(state): State<AppState>,
+    Json(request): Json<UploadMediaGeneratedImageCleanupEvidenceRequest>,
+) -> Result<Json<UploadMediaGeneratedImageCleanupEvidenceContract>, (StatusCode, Json<ErrorPayload>)>
+{
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "cleanup upload/media/generated-image evidence is only exposed in candidate_write mode"
+                    .to_string(),
+            ),
+        ));
+    }
+    materialize_upload_media_generated_image_cleanup_evidence(&request)
+        .map(Json)
+        .map_err(map_media_upload_error)
 }
 
 async fn candidate_write_cleanup_handoff_evaluate(
@@ -3809,6 +3835,7 @@ mod tests {
         CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE,
         CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
         CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
+        CANDIDATE_CLEANUP_UPLOAD_MEDIA_GENERATED_IMAGE_EVIDENCE_ROUTE,
         CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
         CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE,
         CandidateBackupRestoreVectorRebuildEnqueueRequest,
@@ -3876,13 +3903,15 @@ mod tests {
         CleanupPartialArtifactWriteObservationRequest,
         CleanupRollbackDiscoverabilityArtifactObservationRequest,
         EXPORT_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, ExportArtifactCleanupEvidenceContract,
-        ExportArtifactCleanupEvidenceRequest, RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE,
+        ExportArtifactCleanupEvidenceRequest, GeneratedImageUploadLinkVisibilityEvidenceContract,
+        MediaUploadWriteVisibilityEvidenceContract, RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE,
         RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE, RestoreArchivePreflight,
         RestoreArtifactCleanupEvidenceContract, RestoreArtifactCleanupEvidenceRequest,
         RestoreImportNormalizationPlan, RestoreImportTableRows,
         RestoreUploadRollbackDiscoverabilityPlan,
         UPLOAD_MEDIA_GENERATED_IMAGE_CLEANUP_EVIDENCE_STOP_LINE,
         UploadMediaGeneratedImageCleanupEvidenceContract,
+        UploadMediaGeneratedImageCleanupEvidenceRequest,
         materialize_cleanup_artifact_class_prerequisite_packet,
         materialize_cleanup_artifact_write_stop_writing_observation,
         materialize_cleanup_old_cleanup_disablement_observation,
@@ -4045,6 +4074,53 @@ mod tests {
                 existing_upload_file_entries: vec!["uploads/old.txt".to_string()],
                 upload_stage_would_replace_existing: true,
                 stop_line: RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE.to_string(),
+            },
+        }
+    }
+
+    fn upload_media_generated_image_cleanup_evidence_request()
+    -> UploadMediaGeneratedImageCleanupEvidenceRequest {
+        UploadMediaGeneratedImageCleanupEvidenceRequest {
+            media_upload_evidence: MediaUploadWriteVisibilityEvidenceContract {
+                storage_path:
+                    "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.png"
+                        .to_string(),
+                bytes_written: 33,
+                visible_byte_size: 33,
+                write_response_matches_upload: true,
+                visibility_matches_write: true,
+                rust_write_evidence_ready: true,
+                rust_discover_or_serve_evidence_ready: true,
+                same_artifact_checked: true,
+                owner_boundary:
+                    "rust candidate-write media upload evidence below Python-owned public media route"
+                        .to_string(),
+                stop_line: crate::MEDIA_UPLOAD_WRITE_VISIBILITY_EVIDENCE_STOP_LINE.to_string(),
+            },
+            generated_image_evidence: GeneratedImageUploadLinkVisibilityEvidenceContract {
+                storage_path:
+                    "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_generated_abcdef12.png"
+                        .to_string(),
+                media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000777")
+                    .expect("valid media asset id"),
+                message_media_id: Uuid::parse_str("00000000-0000-0000-0000-000000000888")
+                    .expect("valid message media id"),
+                message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000789")
+                    .expect("valid message id"),
+                bytes_written: 33,
+                visible_byte_size: 33,
+                upload_response_matches_request: true,
+                link_targets_created_asset: true,
+                visibility_matches_write: true,
+                rust_generated_image_write_evidence_ready: true,
+                rust_message_media_link_evidence_ready: true,
+                rust_discover_or_serve_evidence_ready: true,
+                same_artifact_checked: true,
+                owner_boundary:
+                    "rust candidate-write generated-image upload/link evidence below Python-owned runtime"
+                        .to_string(),
+                stop_line: crate::GENERATED_IMAGE_UPLOAD_LINK_VISIBILITY_EVIDENCE_STOP_LINE
+                    .to_string(),
             },
         }
     }
@@ -15728,6 +15804,108 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_materializes_candidate_write_cleanup_upload_media_generated_image_evidence_without_handoff_claims()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = upload_media_generated_image_cleanup_evidence_request();
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_UPLOAD_MEDIA_GENERATED_IMAGE_EVIDENCE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["media_upload_write_ready"], true);
+        assert_eq!(json["media_upload_discover_or_serve_ready"], true);
+        assert_eq!(json["generated_image_write_ready"], true);
+        assert_eq!(json["generated_image_message_media_link_ready"], true);
+        assert_eq!(json["generated_image_discover_or_serve_ready"], true);
+        assert_eq!(json["cleanup_handoff_ready"], false);
+        assert_eq!(
+            json["partial_observation"]["observation"]["artifact_class"],
+            "upload_media_generated_image"
+        );
+        assert!(
+            json["partial_observation"]["observation"]["rust_write_evidence_ref"]
+                .as_str()
+                .expect("write evidence ref")
+                .contains("generated_image")
+        );
+        assert_eq!(
+            json["partial_observation"]["observation"]["old_owner_stop_writing_evidence_ref"],
+            ""
+        );
+        assert_eq!(
+            json["partial_observation"]["old_owner_stop_writing_ready"],
+            false
+        );
+        assert_eq!(json["partial_observation"]["cleanup_handoff_ready"], false);
+        assert!(
+            json["owner_boundary"]
+                .as_str()
+                .expect("owner boundary")
+                .contains("Python storage cleanup authority")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("storage/artifact handoff")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("Python retirement")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_candidate_write_cleanup_upload_media_generated_image_evidence_missing_generated_discoverability()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let mut body = upload_media_generated_image_cleanup_evidence_request();
+        body.generated_image_evidence
+            .rust_discover_or_serve_evidence_ready = false;
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_UPLOAD_MEDIA_GENERATED_IMAGE_EVIDENCE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(json["error"].as_str().expect("error string").contains(
+            "generated-image cleanup evidence requires Rust write, link, and discover evidence"
+        ));
+    }
+
+    #[tokio::test]
     async fn router_materializes_candidate_write_cleanup_partial_artifact_evidence_matrix_without_handoff_claims()
      {
         let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
@@ -16590,6 +16768,45 @@ mod tests {
                 .expect("error string")
                 .contains(
                     "cleanup restore artifact evidence is only exposed in candidate_write mode"
+                )
+        );
+
+        let upload_media_generated_image_evidence_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_UPLOAD_MEDIA_GENERATED_IMAGE_EVIDENCE_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(
+                            &upload_media_generated_image_cleanup_evidence_request(),
+                        )
+                        .expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(
+            upload_media_generated_image_evidence_response.status(),
+            StatusCode::CONFLICT
+        );
+        let upload_media_generated_image_evidence_json: Value = serde_json::from_slice(
+            &to_bytes(
+                upload_media_generated_image_evidence_response.into_body(),
+                usize::MAX,
+            )
+            .await
+            .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            upload_media_generated_image_evidence_json["error"]
+                .as_str()
+                .expect("error string")
+                .contains(
+                    "cleanup upload/media/generated-image evidence is only exposed in candidate_write mode"
                 )
         );
 
