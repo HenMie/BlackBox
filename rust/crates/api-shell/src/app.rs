@@ -17,9 +17,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::candidate_write::{
-    CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE, CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE,
-    CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE, CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
-    CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE, CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
+    CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE,
+    CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE,
+    CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE, CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
+    CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
+    CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
     CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE,
     CandidateBackupRestoreVectorRebuildEnqueueRequest,
     CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateBackupStartRequest,
@@ -66,7 +68,8 @@ use crate::{
     CleanupArtifactClassPrerequisitePacket, CleanupArtifactClassPrerequisitePacketRequest,
     CleanupArtifactWriteStopWritingObservationContract,
     CleanupArtifactWriteStopWritingObservationRequest, CleanupHandoffEvidenceDecision,
-    CleanupHandoffEvidenceInput, ConversationBranchSwitchPreflightError,
+    CleanupHandoffEvidenceInput, CleanupOldCleanupDisablementObservationContract,
+    CleanupOldCleanupDisablementObservationRequest, ConversationBranchSwitchPreflightError,
     ConversationBranchSwitchPreflightRequest, ConversationChatImportPreflightError,
     ConversationChatImportPreflightRequest, ConversationCreatePreflightError,
     ConversationCreatePreflightRequest, ConversationDeletePreflightError,
@@ -182,6 +185,7 @@ use crate::{
     materialize_cleanup_artifact_class_prerequisite_matrix,
     materialize_cleanup_artifact_class_prerequisite_packet,
     materialize_cleanup_artifact_write_stop_writing_observation,
+    materialize_cleanup_old_cleanup_disablement_observation,
     materialize_conversation_message_not_found_error, materialize_conversation_not_found_error,
     materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
     materialize_export_history_response, materialize_export_start_response,
@@ -574,6 +578,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
             post(candidate_write_cleanup_write_stop_observation),
+        )
+        .route(
+            CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE,
+            post(candidate_write_cleanup_old_cleanup_disablement_observation),
         )
         .route(
             CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
@@ -1765,6 +1773,26 @@ async fn candidate_write_cleanup_write_stop_observation(
         ));
     }
     materialize_cleanup_artifact_write_stop_writing_observation(request)
+        .map(Json)
+        .map_err(|err| {
+            map_candidate_write_error(CandidateWriteError::InvalidInput(err.to_string()))
+        })
+}
+
+async fn candidate_write_cleanup_old_cleanup_disablement_observation(
+    State(state): State<AppState>,
+    Json(request): Json<CleanupOldCleanupDisablementObservationRequest>,
+) -> Result<Json<CleanupOldCleanupDisablementObservationContract>, (StatusCode, Json<ErrorPayload>)>
+{
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "cleanup old-cleaner disablement observation is only exposed in candidate_write mode"
+                    .to_string(),
+            ),
+        ));
+    }
+    materialize_cleanup_old_cleanup_disablement_observation(request)
         .map(Json)
         .map_err(|err| {
             map_candidate_write_error(CandidateWriteError::InvalidInput(err.to_string()))
@@ -3587,9 +3615,11 @@ mod tests {
     };
     use crate::candidate_write::CandidateWriteConfig;
     use crate::candidate_write::{
-        CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE, CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE,
-        CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE, CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
-        CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE, CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
+        CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE,
+        CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE,
+        CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE, CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
+        CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
+        CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
         CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE,
         CandidateBackupRestoreVectorRebuildEnqueueRequest,
         CandidateBackupRestoreVectorRebuildEnqueueResponse,
@@ -3745,6 +3775,20 @@ mod tests {
         }
     }
 
+    fn cleanup_old_cleanup_disablement_observation_request(
+        artifact_class: &str,
+    ) -> CleanupOldCleanupDisablementObservationRequest {
+        CleanupOldCleanupDisablementObservationRequest {
+            artifact_class: artifact_class.to_string(),
+            old_cleanup_disabled_evidence_ref: format!(
+                "{artifact_class} old-cleaner disablement evidence"
+            ),
+            no_duplicate_deletion_or_orphan_evidence_ref: format!(
+                "{artifact_class} duplicate/orphan safety evidence"
+            ),
+        }
+    }
+
     fn cleanup_prerequisite_packet_request(
         artifact_class: &str,
     ) -> CleanupArtifactClassPrerequisitePacketRequest {
@@ -3755,15 +3799,7 @@ mod tests {
                 )
                 .expect("write plus stop-writing contract should materialize"),
             old_cleanup_disablement: materialize_cleanup_old_cleanup_disablement_observation(
-                CleanupOldCleanupDisablementObservationRequest {
-                    artifact_class: artifact_class.to_string(),
-                    old_cleanup_disabled_evidence_ref: format!(
-                        "{artifact_class} old-cleaner disablement evidence"
-                    ),
-                    no_duplicate_deletion_or_orphan_evidence_ref: format!(
-                        "{artifact_class} duplicate/orphan safety evidence"
-                    ),
-                },
+                cleanup_old_cleanup_disablement_observation_request(artifact_class),
             )
             .expect("old-cleaner disablement contract should materialize"),
             rollback_discoverability:
@@ -14866,6 +14902,101 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_materializes_candidate_write_cleanup_old_cleanup_disablement_without_handoff_claims()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = cleanup_old_cleanup_disablement_observation_request("export_artifact");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["observation"]["artifact_class"], "export_artifact");
+        assert_eq!(json["old_cleanup_path_disabled_ready"], true);
+        assert_eq!(json["no_duplicate_deletion_or_orphan_ready"], true);
+        assert_eq!(json["cleanup_handoff_ready"], false);
+        assert_eq!(json["storage_artifact_handoff_ready"], false);
+        assert!(
+            json["owner_boundary"]
+                .as_str()
+                .expect("owner boundary")
+                .contains("below cleanup handoff authority")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("all other artifact classes")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("rollback discoverability")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("storage/artifact handoff")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("Python retirement")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_candidate_write_cleanup_old_cleanup_disablement_blank_evidence() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let mut body = cleanup_old_cleanup_disablement_observation_request("restore_artifact");
+        body.old_cleanup_disabled_evidence_ref = " ".to_string();
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            json["error"]
+                .as_str()
+                .expect("error string")
+                .contains("old_cleanup_disabled_evidence_ref is required")
+        );
+    }
+
+    #[tokio::test]
     async fn router_materializes_candidate_write_cleanup_prerequisite_packet_without_handoff_claims()
      {
         let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
@@ -15224,6 +15355,39 @@ mod tests {
                 .as_str()
                 .expect("error string")
                 .contains("cleanup write-stop observation is only exposed in candidate_write mode")
+        );
+
+        let old_cleanup_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(
+                            &cleanup_old_cleanup_disablement_observation_request("backup_artifact"),
+                        )
+                        .expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(old_cleanup_response.status(), StatusCode::CONFLICT);
+        let old_cleanup_json: Value = serde_json::from_slice(
+            &to_bytes(old_cleanup_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            old_cleanup_json["error"]
+                .as_str()
+                .expect("error string")
+                .contains(
+                    "cleanup old-cleaner disablement observation is only exposed in candidate_write mode"
+                )
         );
 
         let packet_response = app
