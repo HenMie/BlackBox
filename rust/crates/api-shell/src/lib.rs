@@ -100,6 +100,7 @@ pub mod reliable_queue;
 pub mod reliable_queue_redis;
 pub mod restore_archive;
 pub mod restore_closeout_plan;
+pub mod restore_external_storage_signoff_readiness;
 pub mod restore_handoff_evidence;
 pub mod restore_manifest_storage_flip_readiness;
 pub mod runtime_domain_ownership;
@@ -821,6 +822,16 @@ pub use restore_archive::{
 pub use restore_closeout_plan::{
     RestoreJobCloseoutPlan, RestoreRuntimeCloseoutPlan, plan_restore_job_closeout,
     plan_restore_runtime_closeout, plan_restore_runtime_closeout_for_task,
+};
+pub use restore_external_storage_signoff_readiness::{
+    RESTORE_EXTERNAL_STORAGE_SIGNOFF_READINESS_STOP_LINE,
+    RestoreExternalStorageSignoffDependencyChecks,
+    RestoreExternalStorageSignoffReadinessMaterializeRequest,
+    RestoreExternalStorageSignoffReadinessSummary, RestoreExternalStorageSignoffStopLine,
+    RestoreExternalStorageSignoffVerdict, RestoreExternalStorageSignoffVerdictChecks,
+    current_restore_external_storage_signoff_dependency_rows,
+    materialize_restore_external_storage_signoff_readiness_summary,
+    restore_external_storage_signoff_non_claims, restore_external_storage_signoff_required_fields,
 };
 pub use restore_handoff_evidence::{
     RESTORE_HANDOFF_EVIDENCE_STOP_LINE, RestoreHandoffEvidenceDecision,
