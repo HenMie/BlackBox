@@ -63,6 +63,10 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "rust/crates/api-shell/src/bin/cleanup_handoff_feasibility_readiness_probe.rs"
         ).read_text(),
+        "cleanup_handoff_current_summary_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/cleanup_handoff_current_summary_probe.rs"
+        ).read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -147,6 +151,7 @@ def test_repo_cleanup_handoff_feasibility_truth_audit_is_ready():
         "phase5_blockers_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
+        "cleanup_handoff_current_summary_probe_ready": True,
         "cleanup_handoff_feasibility_rust_readiness_ready": True,
         "cleanup_handoff_feasibility_truth_ready": True,
     }
@@ -169,6 +174,16 @@ def test_repo_cleanup_handoff_feasibility_truth_audit_is_ready():
     assert summary["files"]["cleanup_handoff_feasibility_readiness_probe_rs"] == (
         "rust/crates/api-shell/src/bin/cleanup_handoff_feasibility_readiness_probe.rs"
     )
+    assert summary["files"]["cleanup_handoff_current_summary_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/cleanup_handoff_current_summary_probe.rs"
+    )
+    assert summary["checks"]["cleanup_handoff_current_summary_probe"] == {
+        "probe_materializes_typed_cleanup_handoff_current_summary": True,
+        "probe_binds_required_artifact_classes_and_evidence_refs": True,
+        "probe_exposes_downstream_ref_options_without_claiming_live_handoff": True,
+        "probe_compact_json_round_trips_to_typed_summary": True,
+        "probe_has_no_live_io_or_python_runtime_integration": True,
+    }
     assert summary["cleanup_handoff_feasibility_rust_readiness"] == {
         "cleanup_handoff_feasibility_rust_readiness_ready": True,
         "materializer_shape_ready": True,
@@ -204,6 +219,49 @@ def test_repo_cleanup_handoff_feasibility_truth_audit_is_ready():
     assert summary["checks"]["cleanup_handoff_feasibility_rust_readiness"] == summary[
         "cleanup_handoff_feasibility_rust_readiness"
     ]
+
+
+def test_cleanup_handoff_current_summary_probe_missing_false_live_gate_fails_audit():
+    module = _load_module()
+    probe_source = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/cleanup_handoff_current_summary_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_handoff_current_summary_probe_rs=probe_source.replace(
+            "!summary.stop_line.live_cleanup_handoff_ready",
+            "summary.stop_line.live_cleanup_handoff_ready",
+        ),
+    )
+
+    assert summary["checks"]["cleanup_handoff_current_summary_probe"][
+        "probe_exposes_downstream_ref_options_without_claiming_live_handoff"
+    ] is False
+    assert summary["stop_line"]["cleanup_handoff_current_summary_probe_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_cleanup_handoff_current_summary_probe_missing_compact_roundtrip_fails_audit():
+    module = _load_module()
+    probe_source = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/cleanup_handoff_current_summary_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_handoff_current_summary_probe_rs=probe_source.replace(
+            "compact_probe_json_round_trips_to_current_summary",
+            "compact_probe_json_roundtrip_removed",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["cleanup_handoff_current_summary_probe"][
+        "probe_compact_json_round_trips_to_typed_summary"
+    ] is False
+    assert summary["stop_line"]["cleanup_handoff_current_summary_probe_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
 
 
 def test_cleanup_handoff_current_summary_is_evidence_only_not_base_stop_line():

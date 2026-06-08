@@ -33,6 +33,10 @@ CLEANUP_HANDOFF_FEASIBILITY_READINESS_PROBE_RS = (
     REPO_ROOT
     / "rust/crates/api-shell/src/bin/cleanup_handoff_feasibility_readiness_probe.rs"
 )
+CLEANUP_HANDOFF_CURRENT_SUMMARY_PROBE_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/bin/cleanup_handoff_current_summary_probe.rs"
+)
 CLEANUP_HANDOFF_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/cleanup-handoff-current/summary.json"
 )
@@ -248,6 +252,74 @@ def cleanup_handoff_current_summary_gates(
         "route_owner_manifest_storage_flip_ready": manifest_ready,
         "storage_migration_adr_approval_ready": adr_ready,
         "cleanup_handoff_nonclaims_preserved": nonclaims_preserved,
+    }
+
+
+def audit_cleanup_handoff_current_summary_probe_source(source: str) -> dict[str, bool]:
+    normalized = _normalize(source)
+    return {
+        "probe_materializes_typed_cleanup_handoff_current_summary": _has_all(
+            normalized,
+            "cleanup_handoff_current_summary_probe [--compact]",
+            "CleanupHandoffCurrentSummary",
+            "CleanupHandoffCurrentSummaryMaterializeRequest",
+            "materialize_cleanup_artifact_class_prerequisite_matrix_from_requests",
+            "materialize_cleanup_handoff_current_summary(",
+            "fn materialize_probe_summary(",
+            "fn materialize_probe_summary_json(",
+            "serde_json::to_string_pretty(&summary)",
+            "serde_json::to_string(&summary)",
+        ),
+        "probe_binds_required_artifact_classes_and_evidence_refs": _has_all(
+            normalized,
+            "const REQUIRED_ARTIFACT_CLASSES: [&str; 4] = [",
+            '"backup_artifact"',
+            '"export_artifact"',
+            '"restore_artifact"',
+            '"upload_media_generated_image"',
+            "DEFAULT_EVIDENCE_PREFIX",
+            "prerequisite_packet_request(",
+            "rust_write_evidence_ref",
+            "rust_discover_or_serve_evidence_ref",
+            "old_owner_stop_writing_evidence_ref",
+            "old_cleanup_disabled_evidence_ref",
+            "no_duplicate_deletion_or_orphan_evidence_ref",
+            "post_handoff_drill_evidence_ref",
+        ),
+        "probe_exposes_downstream_ref_options_without_claiming_live_handoff": _has_all(
+            normalized,
+            "--rollback-discoverability-ref",
+            "--external-storage-signoff-ref",
+            "--route-owner-manifest-storage-flip-ref",
+            "--storage-migration-adr-approval-ref",
+            "probe_materializes_blocked_summary_without_live_handoff_claims",
+            "probe_marks_evidence_ready_only_when_all_refs_are_present",
+            "!summary.stop_line.live_cleanup_handoff_ready",
+            "!summary.stop_line.storage_artifact_handoff_ready",
+            "!summary.stop_line.broad_api_cutover_ready",
+            "!summary.stop_line.python_retirement_ready",
+            "It does not prove live cleanup handoff.",
+            "It does not prove Python retirement.",
+            "does not execute cleanup",
+        ),
+        "probe_compact_json_round_trips_to_typed_summary": _has_all(
+            normalized,
+            "compact_probe_json_round_trips_to_current_summary",
+            "options.compact = true",
+            "let summary: blackbox_api_shell::CleanupHandoffCurrentSummary =",
+            "serde_json::from_str(&json).expect(\"summary json should parse\")",
+            "value[\"artifact_class_evidence\"][\"backup_artifact\"][\"rust_write_ready\"]",
+            "value[\"stop_line\"][\"cleanup_handoff_evidence_ready\"]",
+            "value[\"stop_line\"][\"live_cleanup_handoff_ready\"]",
+            "value[\"stop_line\"][\"python_retirement_ready\"]",
+        ),
+        "probe_has_no_live_io_or_python_runtime_integration": (
+            "redis::" not in source
+            and "sqlx" not in source
+            and "PgPool" not in source
+            and "TaskIQ" not in source
+            and "docker" not in source.lower()
+        ),
     }
 
 
@@ -518,7 +590,11 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`rust/crates/api-shell/src/candidate_write.rs`",
             "`cleanup_handoff_feasibility_readiness.rs`",
             "`cleanup_handoff_feasibility_readiness_probe.rs`",
+            "`cleanup_handoff_current_summary_probe.rs`",
             "cleanup_handoff_feasibility_rust_readiness_ready=true",
+            "cleanup handoff current summary probe materializes typed prerequisite evidence",
+            "compact JSON",
+            "does not prove live cleanup handoff",
             "`storage-migration-adr-template.md`",
             "`storage-mixed-old-new-artifact-drill-20260331.md`",
             "`route-owner-manifest-v0.md`",
@@ -562,6 +638,10 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "cleanup_handoff_feasibility_rust_readiness_ready=true",
             "rust/crates/api-shell/src/cleanup_handoff_feasibility_readiness.rs",
             "rust/crates/api-shell/src/bin/cleanup_handoff_feasibility_readiness_probe.rs",
+            "rust/crates/api-shell/src/bin/cleanup_handoff_current_summary_probe.rs",
+            "cleanup handoff current summary probe materializes typed prerequisite evidence",
+            "compact JSON",
+            "does not prove live cleanup handoff",
             "storage-migration-adr-template.md",
             "storage-mixed-old-new-artifact-drill-20260331.md",
             "route-owner-manifest-v0.md",
@@ -584,6 +664,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         ),
         "keeps_cleanup_handoff_feasibility_nonclaims_explicit": _has_all(
             section,
+            "records cleanup handoff current summary probe serialization",
+            "does **not** prove live cleanup handoff",
             "does **not** prove cleanup-handoff / old-cleaner-disablement proof completion",
             "does **not** prove cleanup-handoff owner path",
             "does **not** prove storage/artifact ownership handoff",
@@ -754,6 +836,7 @@ def build_summary(
     rust_candidate_write: str,
     cleanup_handoff_feasibility_readiness_rs: str,
     cleanup_handoff_feasibility_readiness_probe_rs: str,
+    cleanup_handoff_current_summary_probe_rs: str,
     cleanup_handoff_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     rust_planner = audit_rust_cleanup_planner(rust_cleanup_planner)
@@ -769,6 +852,11 @@ def build_summary(
     verification = audit_verification_evidence(verification_evidence)
     cleanup_handoff_current = cleanup_handoff_current_summary_gates(
         cleanup_handoff_summary
+    )
+    cleanup_handoff_current_summary_probe = (
+        audit_cleanup_handoff_current_summary_probe_source(
+            cleanup_handoff_current_summary_probe_rs
+        )
     )
     cleanup_handoff_feasibility_rust_readiness = (
         cleanup_handoff_feasibility_readiness_gates(
@@ -787,6 +875,9 @@ def build_summary(
         "phase5_blockers_ready": all(blockers.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
+        "cleanup_handoff_current_summary_probe_ready": all(
+            cleanup_handoff_current_summary_probe.values()
+        ),
         "cleanup_handoff_feasibility_rust_readiness_ready": (
             cleanup_handoff_feasibility_rust_readiness[
                 "cleanup_handoff_feasibility_rust_readiness_ready"
@@ -839,6 +930,9 @@ def build_summary(
             "cleanup_handoff_feasibility_readiness_probe_rs": display_path(
                 CLEANUP_HANDOFF_FEASIBILITY_READINESS_PROBE_RS
             ),
+            "cleanup_handoff_current_summary_probe_rs": display_path(
+                CLEANUP_HANDOFF_CURRENT_SUMMARY_PROBE_RS
+            ),
             "cleanup_handoff_current_summary": display_path(
                 CLEANUP_HANDOFF_CURRENT_SUMMARY
             ),
@@ -854,6 +948,7 @@ def build_summary(
             "backend_rust_readme": readme,
             "verification_evidence": verification,
             "cleanup_handoff_current": cleanup_handoff_current,
+            "cleanup_handoff_current_summary_probe": cleanup_handoff_current_summary_probe,
             "cleanup_handoff_feasibility_rust_readiness": (
                 cleanup_handoff_feasibility_rust_readiness
             ),
@@ -895,6 +990,9 @@ def main() -> int:
         ),
         cleanup_handoff_feasibility_readiness_probe_rs=_read(
             CLEANUP_HANDOFF_FEASIBILITY_READINESS_PROBE_RS
+        ),
+        cleanup_handoff_current_summary_probe_rs=_read(
+            CLEANUP_HANDOFF_CURRENT_SUMMARY_PROBE_RS
         ),
         cleanup_handoff_summary=_read_json_if_exists(CLEANUP_HANDOFF_CURRENT_SUMMARY),
     )

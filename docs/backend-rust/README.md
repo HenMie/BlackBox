@@ -775,6 +775,7 @@ work:
    `rust/crates/api-shell/src/candidate_write.rs`,
    `cleanup_handoff_feasibility_readiness.rs`,
    `cleanup_handoff_feasibility_readiness_probe.rs`,
+   `cleanup_handoff_current_summary_probe.rs`,
    `storage-migration-adr-template.md`,
    `storage-mixed-old-new-artifact-drill-20260331.md`,
    `route-owner-manifest-v0.md`, and
@@ -805,7 +806,11 @@ work:
    context rather than live docker inspect evidence, the optional resolved compose
    storage visibility remains scaffold-only compose shape rather than live
    docker inspect evidence, and therefore there is still no truthful live
-   cleanup-handoff proof runner.
+   cleanup-handoff proof runner. The cleanup handoff current summary probe
+   materializes typed prerequisite evidence and compact JSON for audit capture
+   only; even when all downstream reference options are supplied it does not
+   prove live cleanup handoff and keeps storage/artifact handoff, broad `/api`,
+   and Python retirement false.
 26b. `audit_backend_rust_cleanup_handoff_missing_primitives.py` now audits
    `storage-migration-adr-template.md`,
    `storage-mixed-old-new-artifact-drill-20260331.md`,

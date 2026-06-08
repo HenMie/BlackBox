@@ -2181,6 +2181,7 @@ to confirm `backend/app/config.py`, `backend/app/services/backup.py`,
 `rust/crates/api-shell/src/candidate_write.rs`,
 `rust/crates/api-shell/src/cleanup_handoff_feasibility_readiness.rs`,
 `rust/crates/api-shell/src/bin/cleanup_handoff_feasibility_readiness_probe.rs`,
+`rust/crates/api-shell/src/bin/cleanup_handoff_current_summary_probe.rs`,
 `storage-migration-adr-template.md`,
 `storage-mixed-old-new-artifact-drill-20260331.md`,
 `route-owner-manifest-v0.md`,
@@ -2207,7 +2208,11 @@ shape rather than live docker inspect evidence, and the optional live docker
 inspect shared-storage mount evidence is mount evidence only rather than
 artifact-write proof, Python stop-writing proof, rollback proof,
 cleanup-handoff completion, or storage/artifact ownership transfer. No truthful
-live cleanup-handoff proof runner can be claimed yet.
+live cleanup-handoff proof runner can be claimed yet. The cleanup handoff
+current summary probe materializes typed prerequisite evidence and compact JSON
+for audit capture only; even with downstream reference options present it does
+not prove live cleanup handoff and keeps storage/artifact handoff, broad `/api`,
+and Python retirement false.
 The same audit now also binds the existing Rust cleanup-handoff feasibility
 readiness materializer/probe; the expected stop line is
 `cleanup_handoff_feasibility_rust_readiness_ready=true`, while
@@ -2225,6 +2230,7 @@ runner can be claimed yet.
 
 This verification maps cleanup-handoff feasibility truth only:
 
+- it records cleanup handoff current summary probe serialization; it does **not** prove live cleanup handoff
 - it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
 - it does **not** prove cleanup-handoff owner path
 - it does **not** prove storage/artifact ownership handoff
