@@ -12025,6 +12025,258 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_drills_cleanup_quarantine_rollback_for_restore_artifacts() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let other_user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000222").expect("uuid should parse");
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-restore-route-{}",
+            Uuid::new_v4()
+        ));
+        let uploads_dir = storage_root.join("uploads");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        let stale_stage = uploads_dir.join(format!(".restore-stage-{user_id}-2026-04-01.tar.gz"));
+        let fresh_backup = uploads_dir.join(format!(".restore-backup-{user_id}-2026-04-02.tar.gz"));
+        let other_stage =
+            uploads_dir.join(format!(".restore-stage-{other_user_id}-2026-04-01.tar.gz"));
+        for (dir, payload) in [
+            (&stale_stage, b"stale" as &[u8]),
+            (&fresh_backup, b"fresh" as &[u8]),
+            (&other_stage, b"other" as &[u8]),
+        ] {
+            fs::create_dir_all(dir).expect("restore stage dir should exist");
+            fs::write(dir.join("payload.txt"), payload).expect("restore payload should write");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        fs::write(
+            uploads_dir.join(format!(".restore-stage-{user_id}-not-a-dir.tar.gz")),
+            b"not a directory",
+        )
+        .expect("ignored restore-like file should write");
+
+        let quarantine_target = storage_root
+            .join(".cleanup-quarantine")
+            .join(user_id.to_string())
+            .join("restore_artifact")
+            .join(stale_stage.file_name().expect("filename"));
+        let app = build_router({
+            let mut state = state_with_storage_path(storage_root.to_str().expect("utf8 path"));
+            state.ownership_mode = RuntimeMode::CandidateWrite;
+            state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            state
+        });
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "artifact_class": "restore_artifact",
+            "keep": 1,
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["artifact_class"], "restore_artifact");
+        assert_eq!(json["owner_user_id"], user_id.to_string());
+        assert_eq!(json["keep"], 1);
+        assert_eq!(json["rollback_drill_ready"], true);
+        assert_eq!(json["quarantined_count"], 1);
+        assert_eq!(json["restored_count"], 1);
+        assert_eq!(json["skipped_count"], 0);
+        assert_eq!(json["retained_count"], 1);
+        assert_eq!(json["ignored_non_archive_count"], 2);
+        assert_eq!(json["old_python_cleaner_disabled"], false);
+        assert_eq!(json["cleanup_handoff"], false);
+        assert_eq!(json["storage_artifact_handoff"], false);
+        assert_eq!(json["broad_api_cutover"], false);
+        assert_eq!(json["phase5_decommission"], false);
+        assert_eq!(json["python_retirement"], false);
+        assert_eq!(
+            json["quarantined_candidates"][0]["original"]["filename"],
+            stale_stage
+                .file_name()
+                .expect("filename")
+                .to_string_lossy()
+                .to_string()
+        );
+        assert_eq!(
+            json["restored_candidates"][0]["filename"],
+            stale_stage
+                .file_name()
+                .expect("filename")
+                .to_string_lossy()
+                .to_string()
+        );
+        let stop_line = json["stop_line"]
+            .as_str()
+            .expect("stop line should be string");
+        for expected_non_claim in [
+            "does not disable Python cleanup",
+            "old-cleaner disablement",
+            "cleanup handoff",
+            "storage/artifact handoff",
+            "broad /api cutover",
+            "Phase 5 decommission",
+            "Python retirement",
+        ] {
+            assert!(
+                stop_line.contains(expected_non_claim),
+                "stop line should preserve non-claim: {expected_non_claim}"
+            );
+        }
+
+        assert!(
+            stale_stage.join("payload.txt").exists(),
+            "rollback drill should restore the stale restore stage directory"
+        );
+        assert!(fresh_backup.join("payload.txt").exists());
+        assert!(other_stage.join("payload.txt").exists());
+        assert!(
+            !quarantine_target.exists(),
+            "quarantine copy should be restored"
+        );
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
+    async fn router_drills_cleanup_quarantine_rollback_for_generated_images() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let other_user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000222").expect("uuid should parse");
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-generated-route-{}",
+            Uuid::new_v4()
+        ));
+        let generated_dir = storage_root
+            .join("uploads")
+            .join(user_id.to_string())
+            .join("2026")
+            .join("04");
+        let other_generated_dir = storage_root
+            .join("uploads")
+            .join(other_user_id.to_string())
+            .join("2026")
+            .join("04");
+        fs::create_dir_all(&generated_dir).expect("generated dir should exist");
+        fs::create_dir_all(&other_generated_dir).expect("other generated dir should exist");
+        let stale_generated = generated_dir.join("11111111_generated_old.png");
+        let fresh_generated = generated_dir.join("22222222_generated_new.webp");
+        let plain_upload = generated_dir.join("33333333_plain.png");
+        let other_generated = other_generated_dir.join("44444444_generated_other.png");
+        fs::write(&stale_generated, b"stale").expect("stale generated image should write");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        fs::write(&fresh_generated, b"fresh").expect("fresh generated image should write");
+        fs::write(&plain_upload, b"plain").expect("plain upload should write");
+        fs::write(&other_generated, b"other").expect("other generated image should write");
+
+        let quarantine_target = storage_root
+            .join(".cleanup-quarantine")
+            .join(user_id.to_string())
+            .join("upload_media_generated_image")
+            .join("2026")
+            .join("04")
+            .join("11111111_generated_old.png");
+        let app = build_router({
+            let mut state = state_with_storage_path(storage_root.to_str().expect("utf8 path"));
+            state.ownership_mode = RuntimeMode::CandidateWrite;
+            state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            state
+        });
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "artifact_class": "upload_media_generated_image",
+            "keep": 1,
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["artifact_class"], "upload_media_generated_image");
+        assert_eq!(json["owner_user_id"], user_id.to_string());
+        assert_eq!(json["keep"], 1);
+        assert_eq!(json["rollback_drill_ready"], true);
+        assert_eq!(json["quarantined_count"], 1);
+        assert_eq!(json["restored_count"], 1);
+        assert_eq!(json["skipped_count"], 0);
+        assert_eq!(json["retained_count"], 1);
+        assert_eq!(json["ignored_non_archive_count"], 1);
+        assert_eq!(json["old_python_cleaner_disabled"], false);
+        assert_eq!(json["cleanup_handoff"], false);
+        assert_eq!(json["storage_artifact_handoff"], false);
+        assert_eq!(json["broad_api_cutover"], false);
+        assert_eq!(json["phase5_decommission"], false);
+        assert_eq!(json["python_retirement"], false);
+        assert_eq!(
+            json["quarantined_candidates"][0]["original"]["filename"],
+            "11111111_generated_old.png"
+        );
+        assert_eq!(
+            json["restored_candidates"][0]["filename"],
+            "11111111_generated_old.png"
+        );
+        let stop_line = json["stop_line"]
+            .as_str()
+            .expect("stop line should be string");
+        for expected_non_claim in [
+            "does not disable Python cleanup",
+            "old-cleaner disablement",
+            "cleanup handoff",
+            "storage/artifact handoff",
+            "broad /api cutover",
+            "Phase 5 decommission",
+            "Python retirement",
+        ] {
+            assert!(
+                stop_line.contains(expected_non_claim),
+                "stop line should preserve non-claim: {expected_non_claim}"
+            );
+        }
+
+        assert!(
+            stale_generated.exists(),
+            "rollback drill should restore the stale generated image"
+        );
+        assert!(fresh_generated.exists());
+        assert!(plain_upload.exists());
+        assert!(other_generated.exists());
+        assert!(
+            !quarantine_target.exists(),
+            "quarantine copy should be restored"
+        );
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
     async fn router_rejects_cleanup_quarantine_rollback_drill_outside_candidate_write_mode() {
         let user_id =
             Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
