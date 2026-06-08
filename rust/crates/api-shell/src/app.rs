@@ -14068,6 +14068,7 @@ mod tests {
                 "observed_single_owner": false,
                 "evidence_ref": ""
             },
+            "owner_checked_release_evidence": "",
             "python_old_emitter_shutdown_evidence": "",
             "no_dual_scheduler_observation": {
                 "lock_key": "",
@@ -14618,6 +14619,7 @@ mod tests {
                 "observed_single_owner": true,
                 "evidence_ref": "Redis SET PX NX + duplicate probe artifact"
             },
+            "owner_checked_release_evidence": "Redis release script GET owner matches before DEL artifact",
             "python_old_emitter_shutdown_evidence": "Python cron emitter disabled and container restarted",
             "no_dual_scheduler_observation": {
                 "lock_key": "rust:scheduler-lock:backup_cron:daily-2026-05-22:1779382583",

@@ -5,7 +5,7 @@ use crate::{
     evaluate_scheduler_owner_flip_guard, scheduler_lock::SchedulerLeaseDecision,
 };
 
-pub const SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE: &str = "Scheduler handoff evidence is Phase 2 decision evidence only: it records job-semantics approval evidence, Rust scheduler runtime evidence, live scheduler uniqueness observation with Redis SET PX NX acquisition plus duplicate-probe owner evidence, Python old-emitter shutdown evidence, no-dual-scheduler observation bound to the same schedule key and lock key, rollback behavior, in-flight duplicate rollback policy, and rollback-target evidence before any backup/moments/diary Rust scheduler owner transfer; it does not acquire production cron locks, dispatch scheduled jobs, replace Python TaskIQ scheduler, prove live duplicate suppression, disable Python emitters, transfer scheduler ownership, transfer artifact or auto-generation ownership, or retire Python.";
+pub const SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE: &str = "Scheduler handoff evidence is Phase 2 decision evidence only: it records job-semantics approval evidence, Rust scheduler runtime evidence, live scheduler uniqueness observation with Redis SET PX NX acquisition plus duplicate-probe owner evidence and owner-checked release evidence, Python old-emitter shutdown evidence, no-dual-scheduler observation bound to the same schedule key and lock key, rollback behavior, in-flight duplicate rollback policy, and rollback-target evidence before any backup/moments/diary Rust scheduler owner transfer; it does not acquire production cron locks, dispatch scheduled jobs, replace Python TaskIQ scheduler, prove live duplicate suppression, disable Python emitters, transfer scheduler ownership, transfer artifact or auto-generation ownership, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchedulerUniquenessObservation {
@@ -62,6 +62,7 @@ pub struct SchedulerHandoffEvidenceInput {
     pub job_semantics_approval_evidence: String,
     pub rust_scheduler_runtime_evidence: String,
     pub live_scheduler_uniqueness_observation: SchedulerUniquenessObservation,
+    pub owner_checked_release_evidence: String,
     pub python_old_emitter_shutdown_evidence: String,
     pub no_dual_scheduler_observation: SchedulerNoDualObservation,
     pub rollback_behavior_evidence: String,
@@ -87,7 +88,7 @@ pub fn evaluate_scheduler_handoff_evidence(
         live_scheduler_uniqueness_proven: scheduler_uniqueness_observed_for_domain(
             &input.domain,
             &input.live_scheduler_uniqueness_observation,
-        ),
+        ) && has_evidence(&input.owner_checked_release_evidence),
         python_old_emitter_shutdown_proven: has_evidence(
             &input.python_old_emitter_shutdown_evidence,
         ),
@@ -301,6 +302,8 @@ mod tests {
             rust_scheduler_runtime_evidence: "rust scheduler role started with cron domain enabled"
                 .to_string(),
             live_scheduler_uniqueness_observation,
+            owner_checked_release_evidence:
+                "Redis release script GET owner matches before DEL artifact".to_string(),
             python_old_emitter_shutdown_evidence:
                 "Python cron emitter disabled and container restarted".to_string(),
             no_dual_scheduler_observation,
@@ -364,6 +367,22 @@ mod tests {
         input
             .live_scheduler_uniqueness_observation
             .duplicate_probe_remaining_ttl_ms = 0;
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"live scheduler uniqueness proof is missing")
+        );
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_requires_owner_checked_release_evidence() {
+        let mut input = ready_input("backup_cron");
+        input.owner_checked_release_evidence.clear();
 
         let decision = evaluate_scheduler_handoff_evidence(input);
 
@@ -674,6 +693,7 @@ mod tests {
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("live scheduler uniqueness"));
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("Redis SET PX NX acquisition"));
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("duplicate-probe owner evidence"));
+        assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("owner-checked release evidence"));
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("Python old-emitter shutdown"));
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("no-dual-scheduler"));
         assert!(SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE.contains("same schedule key and lock key"));
