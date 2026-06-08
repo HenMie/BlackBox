@@ -37,6 +37,13 @@ MEDIA_GENERATED_IMAGE_STORAGE_READINESS_PROBE_RS = (
     REPO_ROOT
     / "rust/crates/api-shell/src/bin/media_generated_image_storage_readiness_probe.rs"
 )
+STORAGE_ARTIFACT_BLOCKER_READINESS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/storage_artifact_blocker_readiness.rs"
+)
+STORAGE_ARTIFACT_BLOCKER_READINESS_PROBE_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/bin/storage_artifact_blocker_readiness_probe.rs"
+)
 EXPECTED_STORAGE_ARTIFACT_DOMAINS = (
     "export_artifact",
     "backup_artifact",
@@ -715,6 +722,113 @@ def media_generated_image_storage_readiness_gates(
     }
 
 
+def storage_artifact_blocker_readiness_gates(
+    *,
+    storage_artifact_blocker_readiness_rs: str,
+    storage_artifact_blocker_readiness_probe_rs: str,
+) -> dict[str, Any]:
+    readiness_source = _normalize(storage_artifact_blocker_readiness_rs)
+    probe_source = _normalize(storage_artifact_blocker_readiness_probe_rs)
+
+    blocker_packet_shape_ready = _has_all(
+        readiness_source,
+        "StorageArtifactBlockerTruthPacket",
+        "StorageArtifactBlockerReadinessMaterializeRequest",
+        "StorageArtifactBlockerReadinessSummary",
+        "StorageArtifactBlockerPacketChecks",
+        "StorageArtifactBlockerStopLine",
+        "required_blocker_packet_fields",
+        "storage_artifact_blocker_packet_ready",
+        "repo_facing_blocker_truth_ready",
+        "handoff_blocked_context_ready",
+        "restore_partial_prerequisites_context_ready",
+        "audit_refs_bound",
+    )
+    current_blocker_truth_fields_ready = _has_all(
+        readiness_source,
+        "phase5_blockers_ready",
+        "route_owner_manifest_ready",
+        "readme_ready",
+        "verification_evidence_ready",
+        "storage_artifact_handoff_current_ready",
+        "all_storage_domains_handoff_ready",
+        "handoff_dependency_chain_ready",
+        "rollback_discoverability_ready",
+        "storage_artifact_nonclaims_preserved",
+        "restore_artifact_partial_prerequisites_ready",
+        "rust_restore_execution_effects_packet_ready",
+        "same_effects_python_rollback_visibility_ready",
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready",
+        "storage_artifact_handoff_still_blocked",
+        "restore_partial_prereq_nonclaims_preserved",
+    )
+    false_handoff_gates_preserved = _has_all(
+        readiness_source,
+        "storage_artifact_handoff_ready: false",
+        "cleanup_handoff_ready: false",
+        "route_owner_manifest_storage_flip_ready: false",
+        "storage_approval_verdict_ready: false",
+        "rollback_discoverability_after_real_handoff_ready: false",
+        "broad_public_api_cutover_ready: false",
+        "python_retirement_ready: false",
+    )
+    nonclaims_preserved = _has_all(
+        readiness_source,
+        "Storage/artifact blocker readiness is Rust materialized proof-shape evidence only",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove cleanup handoff.",
+        "It does not prove route-owner manifest storage flip.",
+        "It does not prove external storage approval or sign-off.",
+        "It does not prove rollback discoverability after real handoff.",
+        "It does not prove broad public /api cutover.",
+        "It does not prove Python retirement.",
+    )
+    probe_ready = _has_all(
+        probe_source,
+        "storage_artifact_blocker_readiness_probe",
+        "--sample-blocker-packet",
+        "sample_blocker_packet_stays_below_handoff_and_retirement",
+        "compact_probe_json_round_trips_and_preserves_false_gates",
+        "storage_artifact_blocker_packet_ready",
+        "storage_artifact_handoff_ready",
+        "cleanup_handoff_ready",
+        "route_owner_manifest_storage_flip_ready",
+        "storage_approval_verdict_ready",
+        "python_retirement_ready",
+    )
+    readiness_ready = (
+        blocker_packet_shape_ready
+        and current_blocker_truth_fields_ready
+        and false_handoff_gates_preserved
+        and nonclaims_preserved
+        and probe_ready
+    )
+
+    return {
+        "storage_artifact_blocker_readiness_ready": readiness_ready,
+        "blocker_packet_shape_ready": blocker_packet_shape_ready,
+        "current_blocker_truth_fields_ready": current_blocker_truth_fields_ready,
+        "false_handoff_gates_preserved": false_handoff_gates_preserved,
+        "nonclaims_preserved": nonclaims_preserved,
+        "probe_ready": probe_ready,
+        "readiness_ref": display_path(STORAGE_ARTIFACT_BLOCKER_READINESS_RS),
+        "probe_ref": display_path(STORAGE_ARTIFACT_BLOCKER_READINESS_PROBE_RS),
+        "storage_artifact_handoff_ready": False,
+        "cleanup_handoff_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "storage_approval_verdict_ready": False,
+        "rollback_discoverability_after_real_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Storage/artifact blocker readiness is Rust blocker-packet evidence "
+            "only; it does not prove storage/artifact handoff, cleanup handoff, "
+            "route-owner manifest storage flip, external sign-off, rollback "
+            "after real handoff, broad /api, or Python retirement."
+        ),
+    }
+
+
 def restore_partial_prerequisites_from_handoff_matrix(
     handoff_matrix_summary: dict[str, Any] | None,
 ) -> dict[str, bool]:
@@ -799,6 +913,8 @@ def build_summary(
     backup_export_archive_storage_readiness_probe_rs: str,
     media_generated_image_storage_readiness_rs: str,
     media_generated_image_storage_readiness_probe_rs: str,
+    storage_artifact_blocker_readiness_rs: str,
+    storage_artifact_blocker_readiness_probe_rs: str,
     storage_artifact_handoff_summary: dict[str, Any] | None = None,
     handoff_matrix_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -829,6 +945,12 @@ def build_summary(
             ),
         )
     )
+    storage_artifact_blocker_readiness = storage_artifact_blocker_readiness_gates(
+        storage_artifact_blocker_readiness_rs=storage_artifact_blocker_readiness_rs,
+        storage_artifact_blocker_readiness_probe_rs=(
+            storage_artifact_blocker_readiness_probe_rs
+        ),
+    )
     restore_partial_prerequisites_current = (
         restore_partial_prerequisites_from_handoff_matrix(handoff_matrix_summary)
     )
@@ -846,6 +968,11 @@ def build_summary(
         "media_generated_image_storage_readiness_ready": (
             media_generated_image_storage_readiness[
                 "media_generated_image_storage_readiness_ready"
+            ]
+        ),
+        "storage_artifact_blocker_readiness_ready": (
+            storage_artifact_blocker_readiness[
+                "storage_artifact_blocker_readiness_ready"
             ]
         ),
     }
@@ -866,7 +993,11 @@ def build_summary(
             "decommission claims. Media/generated-image storage readiness is "
             "included as Rust candidate-write evidence only, below generated-image "
             "runtime ownership, public media route ownership, storage/artifact "
-            "handoff, broad /api, Phase 5, and Python retirement. The "
+            "handoff, broad /api, Phase 5, and Python retirement. Storage/artifact "
+            "blocker readiness is included as Rust blocker-packet evidence only, "
+            "below storage/artifact handoff, cleanup handoff, manifest flip, "
+            "external sign-off, rollback after real handoff, broad /api, and "
+            "Python retirement. The "
             "cleanup-handoff missing-primitives audit also keeps the optional Rust cleanup-owner candidate scaffold and optional resolved compose storage visibility nested as preparation-only context and scaffold-only compose shape rather than live docker inspect evidence or owner-switch proof."
         )
     else:
@@ -900,6 +1031,12 @@ def build_summary(
             "media_generated_image_storage_readiness_probe_rs": display_path(
                 MEDIA_GENERATED_IMAGE_STORAGE_READINESS_PROBE_RS
             ),
+            "storage_artifact_blocker_readiness_rs": display_path(
+                STORAGE_ARTIFACT_BLOCKER_READINESS_RS
+            ),
+            "storage_artifact_blocker_readiness_probe_rs": display_path(
+                STORAGE_ARTIFACT_BLOCKER_READINESS_PROBE_RS
+            ),
         },
         "checks": {
             "phase5_blockers": blockers,
@@ -913,11 +1050,15 @@ def build_summary(
             "media_generated_image_storage_readiness": (
                 media_generated_image_storage_readiness
             ),
+            "storage_artifact_blocker_readiness": (
+                storage_artifact_blocker_readiness
+            ),
             "restore_artifact_partial_prerequisites_current": restore_partial_prerequisites_current,
         },
         "storage_artifact_handoff_current": storage_artifact_handoff_current,
         "backup_export_archive_storage_readiness": backup_export_archive_storage_readiness,
         "media_generated_image_storage_readiness": media_generated_image_storage_readiness,
+        "storage_artifact_blocker_readiness": storage_artifact_blocker_readiness,
         "restore_artifact_partial_prerequisites_current": restore_partial_prerequisites_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
@@ -956,6 +1097,12 @@ def main() -> int:
         ),
         media_generated_image_storage_readiness_probe_rs=_read(
             MEDIA_GENERATED_IMAGE_STORAGE_READINESS_PROBE_RS
+        ),
+        storage_artifact_blocker_readiness_rs=_read(
+            STORAGE_ARTIFACT_BLOCKER_READINESS_RS
+        ),
+        storage_artifact_blocker_readiness_probe_rs=_read(
+            STORAGE_ARTIFACT_BLOCKER_READINESS_PROBE_RS
         ),
         storage_artifact_handoff_summary=_read_json_if_exists(
             STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY

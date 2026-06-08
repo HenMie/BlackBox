@@ -52,6 +52,14 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "rust/crates/api-shell/src/bin/media_generated_image_storage_readiness_probe.rs"
         ).read_text(),
+        "storage_artifact_blocker_readiness_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/storage_artifact_blocker_readiness.rs"
+        ).read_text(),
+        "storage_artifact_blocker_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/storage_artifact_blocker_readiness_probe.rs"
+        ).read_text(),
         "handoff_matrix_summary": None,
     }
     payload.update(overrides)
@@ -69,6 +77,7 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
         "verification_evidence_ready": True,
         "backup_export_archive_storage_readiness_ready": True,
         "media_generated_image_storage_readiness_ready": True,
+        "storage_artifact_blocker_readiness_ready": True,
         "storage_artifact_blocker_truth_ready": True,
     }
     assert summary["files"]["backup_export_archive_storage_readiness_rs"] == (
@@ -82,6 +91,12 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
     )
     assert summary["files"]["media_generated_image_storage_readiness_probe_rs"] == (
         "rust/crates/api-shell/src/bin/media_generated_image_storage_readiness_probe.rs"
+    )
+    assert summary["files"]["storage_artifact_blocker_readiness_rs"] == (
+        "rust/crates/api-shell/src/storage_artifact_blocker_readiness.rs"
+    )
+    assert summary["files"]["storage_artifact_blocker_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/storage_artifact_blocker_readiness_probe.rs"
     )
     assert summary["backup_export_archive_storage_readiness"] == {
         "backup_export_archive_storage_readiness_ready": True,
@@ -158,11 +173,42 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
     assert summary["checks"]["media_generated_image_storage_readiness"] == (
         summary["media_generated_image_storage_readiness"]
     )
+    assert summary["storage_artifact_blocker_readiness"] == {
+        "storage_artifact_blocker_readiness_ready": True,
+        "blocker_packet_shape_ready": True,
+        "current_blocker_truth_fields_ready": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": (
+            "rust/crates/api-shell/src/storage_artifact_blocker_readiness.rs"
+        ),
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/storage_artifact_blocker_readiness_probe.rs"
+        ),
+        "storage_artifact_handoff_ready": False,
+        "cleanup_handoff_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "storage_approval_verdict_ready": False,
+        "rollback_discoverability_after_real_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Storage/artifact blocker readiness is Rust blocker-packet evidence "
+            "only; it does not prove storage/artifact handoff, cleanup handoff, "
+            "route-owner manifest storage flip, external sign-off, rollback "
+            "after real handoff, broad /api, or Python retirement."
+        ),
+    }
+    assert summary["checks"]["storage_artifact_blocker_readiness"] == (
+        summary["storage_artifact_blocker_readiness"]
+    )
     assert "storage/artifact blocker truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
     assert "backup/export archive readiness" in summary["conclusion"]
     assert "media/generated-image storage readiness" in summary["conclusion"].lower()
+    assert "blocker-packet evidence only" in summary["conclusion"]
     assert summary["storage_artifact_handoff_current"] == {
         "storage_artifact_handoff_current_ready": False,
         "all_storage_domains_handoff_ready": False,
@@ -407,6 +453,61 @@ def test_media_generated_image_storage_readiness_rejects_missing_probe_gate():
     assert media_readiness["python_retirement_ready"] is False
     assert (
         summary["stop_line"]["media_generated_image_storage_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_storage_artifact_blocker_readiness_rejects_handoff_overclaim():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT / "rust/crates/api-shell/src/storage_artifact_blocker_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_artifact_blocker_readiness_rs=readiness.replace(
+            "storage_artifact_handoff_ready: false",
+            "storage_artifact_handoff_ready: true",
+            1,
+        ),
+    )
+
+    blocker_readiness = summary["storage_artifact_blocker_readiness"]
+    assert blocker_readiness["false_handoff_gates_preserved"] is False
+    assert blocker_readiness["storage_artifact_blocker_readiness_ready"] is False
+    assert blocker_readiness["storage_artifact_handoff_ready"] is False
+    assert blocker_readiness["cleanup_handoff_ready"] is False
+    assert blocker_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["storage_artifact_blocker_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_storage_artifact_blocker_readiness_rejects_missing_probe_gate():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/storage_artifact_blocker_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_artifact_blocker_readiness_probe_rs=probe.replace(
+            "sample_blocker_packet_stays_below_handoff_and_retirement",
+            "sample_blocker_packet_is_ready",
+            1,
+        ),
+    )
+
+    blocker_readiness = summary["storage_artifact_blocker_readiness"]
+    assert blocker_readiness["probe_ready"] is False
+    assert blocker_readiness["storage_artifact_blocker_readiness_ready"] is False
+    assert blocker_readiness["storage_artifact_handoff_ready"] is False
+    assert blocker_readiness["cleanup_handoff_ready"] is False
+    assert blocker_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["storage_artifact_blocker_readiness_ready"]
         is False
     )
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
