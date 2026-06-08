@@ -19,6 +19,7 @@ use serde_json::{Map, Value, json};
 use crate::candidate_write::{
     CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE,
     CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE,
+    CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE,
     CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE, CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
     CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
     CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
@@ -70,7 +71,8 @@ use crate::{
     CleanupArtifactWriteStopWritingObservationContract,
     CleanupArtifactWriteStopWritingObservationRequest, CleanupHandoffEvidenceDecision,
     CleanupHandoffEvidenceInput, CleanupOldCleanupDisablementObservationContract,
-    CleanupOldCleanupDisablementObservationRequest,
+    CleanupOldCleanupDisablementObservationRequest, CleanupPartialArtifactWriteObservationContract,
+    CleanupPartialArtifactWriteObservationRequest,
     CleanupRollbackDiscoverabilityArtifactObservationContract,
     CleanupRollbackDiscoverabilityArtifactObservationRequest,
     ConversationBranchSwitchPreflightError, ConversationBranchSwitchPreflightRequest,
@@ -190,6 +192,7 @@ use crate::{
     materialize_cleanup_artifact_class_prerequisite_packet,
     materialize_cleanup_artifact_write_stop_writing_observation,
     materialize_cleanup_old_cleanup_disablement_observation,
+    materialize_cleanup_partial_artifact_write_observation,
     materialize_cleanup_rollback_artifact_discoverability_observation,
     materialize_conversation_message_not_found_error, materialize_conversation_not_found_error,
     materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
@@ -579,6 +582,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE,
             post(candidate_write_cleanup_handoff_evaluate),
+        )
+        .route(
+            CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE,
+            post(candidate_write_cleanup_partial_artifact_write_observation),
         )
         .route(
             CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
@@ -1764,6 +1771,26 @@ async fn candidate_write_cleanup_handoff_evaluate(
         ));
     }
     Ok(Json(evaluate_cleanup_handoff_evidence(request)))
+}
+
+async fn candidate_write_cleanup_partial_artifact_write_observation(
+    State(state): State<AppState>,
+    Json(request): Json<CleanupPartialArtifactWriteObservationRequest>,
+) -> Result<Json<CleanupPartialArtifactWriteObservationContract>, (StatusCode, Json<ErrorPayload>)>
+{
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "cleanup partial artifact write observation is only exposed in candidate_write mode"
+                    .to_string(),
+            ),
+        ));
+    }
+    materialize_cleanup_partial_artifact_write_observation(request)
+        .map(Json)
+        .map_err(|err| {
+            map_candidate_write_error(CandidateWriteError::InvalidInput(err.to_string()))
+        })
 }
 
 async fn candidate_write_cleanup_write_stop_observation(
@@ -3648,6 +3675,7 @@ mod tests {
     use crate::candidate_write::{
         CANDIDATE_CLEANUP_HANDOFF_EVALUATE_ROUTE,
         CANDIDATE_CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_ROUTE,
+        CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE,
         CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE, CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
         CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
         CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
@@ -3729,6 +3757,7 @@ mod tests {
         CleanupArtifactClassPrerequisitePacketRequest,
         CleanupArtifactWriteStopWritingObservationRequest,
         CleanupOldCleanupDisablementObservationRequest,
+        CleanupPartialArtifactWriteObservationRequest,
         CleanupRollbackDiscoverabilityArtifactObservationRequest,
         materialize_cleanup_artifact_class_prerequisite_packet,
         materialize_cleanup_artifact_write_stop_writing_observation,
@@ -3790,6 +3819,18 @@ mod tests {
         CandidateWriteDomain::ALL
             .map(CandidateWriteDomain::as_str)
             .to_vec()
+    }
+
+    fn cleanup_partial_artifact_write_observation_request(
+        artifact_class: &str,
+    ) -> CleanupPartialArtifactWriteObservationRequest {
+        CleanupPartialArtifactWriteObservationRequest {
+            artifact_class: artifact_class.to_string(),
+            rust_write_evidence_ref: format!("{artifact_class} Rust write evidence"),
+            rust_discover_or_serve_evidence_ref: format!(
+                "{artifact_class} Rust discover/serve evidence"
+            ),
+        }
     }
 
     fn cleanup_write_stop_observation_request(
@@ -14844,6 +14885,99 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_materializes_candidate_write_cleanup_partial_artifact_write_without_handoff_claims()
+     {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let body = cleanup_partial_artifact_write_observation_request("backup_artifact");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["observation"]["artifact_class"], "backup_artifact");
+        assert_eq!(json["rust_write_ready"], true);
+        assert_eq!(json["rust_discover_or_serve_ready"], true);
+        assert_eq!(json["old_owner_stop_writing_ready"], false);
+        assert_eq!(json["cleanup_handoff_ready"], false);
+        assert_eq!(
+            json["observation"]["old_owner_stop_writing_evidence_ref"],
+            ""
+        );
+        assert!(
+            json["owner_boundary"]
+                .as_str()
+                .expect("owner boundary")
+                .contains("Python cleanup authority")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("old-owner stop-writing")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("storage/artifact handoff")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("Python retirement")
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_candidate_write_cleanup_partial_artifact_write_blank_evidence() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let mut body = cleanup_partial_artifact_write_observation_request("export_artifact");
+        body.rust_discover_or_serve_evidence_ref = " ".to_string();
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&body).expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            json["error"]
+                .as_str()
+                .expect("error string")
+                .contains("rust_discover_or_serve_evidence_ref is required")
+        );
+    }
+
+    #[tokio::test]
     async fn router_materializes_candidate_write_cleanup_write_stop_observation_without_handoff_claims()
      {
         let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
@@ -15464,6 +15598,39 @@ mod tests {
                 .as_str()
                 .expect("error string")
                 .contains("cleanup handoff evaluation is only exposed in candidate_write mode")
+        );
+
+        let partial_write_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_string(&cleanup_partial_artifact_write_observation_request(
+                            "backup_artifact",
+                        ))
+                        .expect("request should serialize"),
+                    ))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(partial_write_response.status(), StatusCode::CONFLICT);
+        let partial_write_json: Value = serde_json::from_slice(
+            &to_bytes(partial_write_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            partial_write_json["error"]
+                .as_str()
+                .expect("error string")
+                .contains(
+                    "cleanup partial artifact write observation is only exposed in candidate_write mode"
+                )
         );
 
         let write_stop_response = app
