@@ -101,6 +101,7 @@ pub mod reliable_queue_redis;
 pub mod restore_archive;
 pub mod restore_closeout_plan;
 pub mod restore_handoff_evidence;
+pub mod restore_manifest_storage_flip_readiness;
 pub mod runtime_domain_ownership;
 pub mod runtime_job_queue_contracts;
 pub mod scheduler_domains;
@@ -826,6 +827,18 @@ pub use restore_handoff_evidence::{
     RestoreHandoffEvidenceInput, RestoreSpecificHandoffEvidence,
     build_restore_executor_worker_handoff_evidence_from_reliable_queue,
     evaluate_restore_handoff_evidence,
+};
+pub use restore_manifest_storage_flip_readiness::{
+    RESTORE_MANIFEST_STORAGE_FLIP_READINESS_STOP_LINE, RestoreManifestStorageFlipDependencyChecks,
+    RestoreManifestStorageFlipDependencyRow, RestoreManifestStorageFlipPacket,
+    RestoreManifestStorageFlipPacketChecks, RestoreManifestStorageFlipPacketStopLine,
+    RestoreManifestStorageFlipReadinessMaterializeRequest,
+    RestoreManifestStorageFlipReadinessSummary, RestoreManifestStorageFlipStopLine,
+    current_restore_manifest_storage_flip_dependency_rows,
+    materialize_restore_manifest_storage_flip_readiness_summary,
+    restore_manifest_storage_flip_non_claims,
+    restore_manifest_storage_flip_required_dependency_rows,
+    restore_manifest_storage_flip_required_fields,
 };
 pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
