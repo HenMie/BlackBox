@@ -207,16 +207,26 @@ pub fn materialize_cleanup_partial_artifact_write_observation(
 pub fn materialize_cleanup_partial_artifact_write_matrix(
     request: CleanupPartialArtifactWriteMatrixRequest,
 ) -> Result<CleanupPartialArtifactWriteMatrixContract, &'static str> {
-    let mut seen_artifact_classes = BTreeSet::new();
     let mut partial_observations = Vec::new();
 
     for observation_request in request.artifact_observations {
-        if !seen_artifact_classes.insert(observation_request.artifact_class.clone()) {
-            return Err("artifact_class must be unique in cleanup partial artifact write matrix");
-        }
         partial_observations.push(materialize_cleanup_partial_artifact_write_observation(
             observation_request,
         )?);
+    }
+
+    materialize_cleanup_partial_artifact_write_matrix_from_observations(partial_observations)
+}
+
+pub fn materialize_cleanup_partial_artifact_write_matrix_from_observations(
+    partial_observations: Vec<CleanupPartialArtifactWriteObservationContract>,
+) -> Result<CleanupPartialArtifactWriteMatrixContract, &'static str> {
+    let mut seen_artifact_classes = BTreeSet::new();
+    for partial_observation in &partial_observations {
+        validate_cleanup_partial_artifact_write_contract(partial_observation)?;
+        if !seen_artifact_classes.insert(partial_observation.observation.artifact_class.clone()) {
+            return Err("artifact_class must be unique in cleanup partial artifact write matrix");
+        }
     }
 
     let missing_artifact_classes = REQUIRED_ARTIFACT_CLASSES
@@ -284,6 +294,39 @@ pub fn materialize_cleanup_partial_artifact_write_matrix(
             "Rust partial artifact write/discover matrix below Python cleanup authority".to_string(),
         stop_line: CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE.to_string(),
     })
+}
+
+fn validate_cleanup_partial_artifact_write_contract(
+    partial_observation: &CleanupPartialArtifactWriteObservationContract,
+) -> Result<(), &'static str> {
+    let observation = &partial_observation.observation;
+    if !is_required_artifact_class(&observation.artifact_class) {
+        return Err("artifact_class must be a required cleanup artifact class");
+    }
+    if !has_evidence(&observation.rust_write_evidence_ref) || !partial_observation.rust_write_ready
+    {
+        return Err("partial observation rust write evidence must be ready");
+    }
+    if !has_evidence(&observation.rust_discover_or_serve_evidence_ref)
+        || !partial_observation.rust_discover_or_serve_ready
+    {
+        return Err("partial observation rust discover/serve evidence must be ready");
+    }
+    if has_evidence(&observation.old_owner_stop_writing_evidence_ref)
+        || partial_observation.old_owner_stop_writing_ready
+    {
+        return Err("partial observation must not include old-owner stop-writing proof");
+    }
+    if partial_observation.cleanup_handoff_ready {
+        return Err("partial observation must not claim cleanup handoff readiness");
+    }
+    if partial_observation.stop_line != CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE {
+        return Err(
+            "partial observation stop_line must match cleanup partial observation stop line",
+        );
+    }
+
+    Ok(())
 }
 
 fn artifact_class_evidence_status(
@@ -412,6 +455,7 @@ mod tests {
         CleanupOldCleanupDisablementObservation, CleanupPartialArtifactWriteMatrixRequest,
         CleanupPartialArtifactWriteObservationRequest, CleanupRollbackDiscoverabilityObservation,
         evaluate_cleanup_handoff_evidence, materialize_cleanup_partial_artifact_write_matrix,
+        materialize_cleanup_partial_artifact_write_matrix_from_observations,
         materialize_cleanup_partial_artifact_write_observation,
     };
 
@@ -899,6 +943,92 @@ mod tests {
         assert!(!upload_status.artifact_class_cleanup_handoff_ready);
         assert!(!matrix.cleanup_handoff_ready);
         assert!(!matrix.storage_artifact_handoff_ready);
+    }
+
+    #[test]
+    fn materializes_partial_artifact_write_matrix_from_existing_partial_observations() {
+        let partial_observations = required_artifact_classes()
+            .into_iter()
+            .map(|artifact_class| {
+                materialize_cleanup_partial_artifact_write_observation(partial_observation_request(
+                    artifact_class,
+                ))
+                .expect("partial cleanup observation should materialize")
+            })
+            .collect();
+
+        let matrix = materialize_cleanup_partial_artifact_write_matrix_from_observations(
+            partial_observations,
+        )
+        .expect("complete existing partial observations should aggregate");
+
+        assert!(matrix.rust_write_matrix_ready);
+        assert!(matrix.missing_artifact_classes.is_empty());
+        assert_eq!(matrix.partial_observations.len(), 4);
+        assert!(!matrix.old_owner_stop_writing_ready);
+        assert!(!matrix.old_cleanup_path_disabled_ready);
+        assert!(!matrix.rollback_discoverability_after_real_handoff_ready);
+        assert!(!matrix.external_storage_signoff_ready);
+        assert!(!matrix.cleanup_handoff_ready);
+        assert!(!matrix.storage_artifact_handoff_ready);
+        assert!(
+            matrix
+                .artifact_class_evidence
+                .iter()
+                .all(|status| !status.artifact_class_cleanup_handoff_ready)
+        );
+        assert_eq!(
+            matrix.stop_line,
+            CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE
+        );
+    }
+
+    #[test]
+    fn partial_artifact_write_matrix_from_existing_observations_rejects_handoff_smuggling() {
+        let mut stop_writing_claim = materialize_cleanup_partial_artifact_write_observation(
+            partial_observation_request("backup_artifact"),
+        )
+        .expect("partial cleanup observation should materialize");
+        stop_writing_claim
+            .observation
+            .old_owner_stop_writing_evidence_ref =
+            "Python owner stopped writing backup artifacts".to_string();
+        let error = materialize_cleanup_partial_artifact_write_matrix_from_observations(vec![
+            stop_writing_claim,
+        ])
+        .expect_err("old-owner stop-writing evidence should not enter the partial matrix");
+        assert_eq!(
+            error,
+            "partial observation must not include old-owner stop-writing proof"
+        );
+
+        let mut cleanup_handoff_claim = materialize_cleanup_partial_artifact_write_observation(
+            partial_observation_request("export_artifact"),
+        )
+        .expect("partial cleanup observation should materialize");
+        cleanup_handoff_claim.cleanup_handoff_ready = true;
+        let error = materialize_cleanup_partial_artifact_write_matrix_from_observations(vec![
+            cleanup_handoff_claim,
+        ])
+        .expect_err("cleanup handoff readiness should not enter the partial matrix");
+        assert_eq!(
+            error,
+            "partial observation must not claim cleanup handoff readiness"
+        );
+
+        let mut stale_stop_line = materialize_cleanup_partial_artifact_write_observation(
+            partial_observation_request("restore_artifact"),
+        )
+        .expect("partial cleanup observation should materialize");
+        stale_stop_line.stop_line = "stale stop line".to_string();
+        let error = materialize_cleanup_partial_artifact_write_matrix_from_observations(vec![
+            stale_stop_line,
+        ])
+        .expect_err("stale partial stop line should not enter the matrix");
+        assert_eq!(
+            error,
+            "partial observation stop_line must match cleanup partial observation stop line"
+        );
     }
 
     #[test]

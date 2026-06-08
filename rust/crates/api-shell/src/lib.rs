@@ -351,6 +351,7 @@ pub use cleanup_handoff_evidence::{
     CleanupPartialArtifactWriteObservationContract, CleanupPartialArtifactWriteObservationRequest,
     CleanupRollbackDiscoverabilityObservation, evaluate_cleanup_handoff_evidence,
     materialize_cleanup_partial_artifact_write_matrix,
+    materialize_cleanup_partial_artifact_write_matrix_from_observations,
     materialize_cleanup_partial_artifact_write_observation,
 };
 pub use cleanup_plan::{
