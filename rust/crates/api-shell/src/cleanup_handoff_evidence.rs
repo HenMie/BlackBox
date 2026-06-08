@@ -10,6 +10,8 @@ pub const CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE: &str = "Cleanup parti
 
 pub const CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE: &str = "Cleanup rollback artifact discoverability observation is class-scoped rollback evidence only: it records one required artifact class with Python rollback list/read-or-serve, duplicate-deletion/orphan-safety, same-artifact, and post-handoff drill evidence refs while intentionally leaving cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven.";
 
+pub const CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE: &str = "Cleanup old-cleaner disablement observation is class-scoped evidence only: it records one required artifact class with old cleanup disablement and duplicate-deletion/orphan-safety evidence refs while intentionally leaving all other artifact classes, rollback discoverability after a real handoff, external sign-off, cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven; it does not disable cleanup or delete files.";
+
 const REQUIRED_ARTIFACT_CLASSES: [&str; 4] = [
     "backup_artifact",
     "export_artifact",
@@ -102,6 +104,24 @@ pub struct CleanupOldCleanupDisablementObservation {
     pub artifact_class: String,
     pub old_cleanup_disabled_evidence_ref: String,
     pub no_duplicate_deletion_or_orphan_evidence_ref: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupOldCleanupDisablementObservationRequest {
+    pub artifact_class: String,
+    pub old_cleanup_disabled_evidence_ref: String,
+    pub no_duplicate_deletion_or_orphan_evidence_ref: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupOldCleanupDisablementObservationContract {
+    pub observation: CleanupOldCleanupDisablementObservation,
+    pub old_cleanup_path_disabled_ready: bool,
+    pub no_duplicate_deletion_or_orphan_ready: bool,
+    pub cleanup_handoff_ready: bool,
+    pub storage_artifact_handoff_ready: bool,
+    pub owner_boundary: String,
+    pub stop_line: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -311,6 +331,37 @@ pub fn materialize_cleanup_rollback_artifact_discoverability_observation(
         owner_boundary: "Python rollback discoverability evidence below cleanup handoff authority"
             .to_string(),
         stop_line: CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE.to_string(),
+    })
+}
+
+pub fn materialize_cleanup_old_cleanup_disablement_observation(
+    request: CleanupOldCleanupDisablementObservationRequest,
+) -> Result<CleanupOldCleanupDisablementObservationContract, &'static str> {
+    if !is_required_artifact_class(&request.artifact_class) {
+        return Err("artifact_class must be a required cleanup artifact class");
+    }
+    if !has_evidence(&request.old_cleanup_disabled_evidence_ref) {
+        return Err("old_cleanup_disabled_evidence_ref is required");
+    }
+    if !has_evidence(&request.no_duplicate_deletion_or_orphan_evidence_ref) {
+        return Err("no_duplicate_deletion_or_orphan_evidence_ref is required");
+    }
+
+    Ok(CleanupOldCleanupDisablementObservationContract {
+        observation: CleanupOldCleanupDisablementObservation {
+            artifact_class: request.artifact_class,
+            old_cleanup_disabled_evidence_ref: request.old_cleanup_disabled_evidence_ref,
+            no_duplicate_deletion_or_orphan_evidence_ref: request
+                .no_duplicate_deletion_or_orphan_evidence_ref,
+        },
+        old_cleanup_path_disabled_ready: true,
+        no_duplicate_deletion_or_orphan_ready: true,
+        cleanup_handoff_ready: false,
+        storage_artifact_handoff_ready: false,
+        owner_boundary:
+            "Class-scoped old-cleaner disablement evidence below cleanup handoff authority"
+                .to_string(),
+        stop_line: CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE.to_string(),
     })
 }
 
@@ -668,15 +719,18 @@ fn has_evidence(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE,
+        CLEANUP_HANDOFF_EVIDENCE_STOP_LINE, CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE,
+        CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE,
         CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE,
         CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE,
         CleanupArtifactWriteObservation, CleanupExternalStorageSignoffVerdict,
         CleanupHandoffEvidenceInput, CleanupOldCleanupDisablementObservation,
-        CleanupPartialArtifactWriteMatrixRequest, CleanupPartialArtifactWriteObservationRequest,
+        CleanupOldCleanupDisablementObservationRequest, CleanupPartialArtifactWriteMatrixRequest,
+        CleanupPartialArtifactWriteObservationRequest,
         CleanupRollbackDiscoverabilityArtifactObservation,
         CleanupRollbackDiscoverabilityArtifactObservationRequest,
         CleanupRollbackDiscoverabilityObservation, evaluate_cleanup_handoff_evidence,
+        materialize_cleanup_old_cleanup_disablement_observation,
         materialize_cleanup_partial_artifact_write_matrix,
         materialize_cleanup_partial_artifact_write_matrix_from_observations,
         materialize_cleanup_partial_artifact_write_observation,
@@ -1050,6 +1104,141 @@ mod tests {
         assert!(observation.stop_line.contains("post-handoff drill"));
         assert!(observation.stop_line.contains("storage/artifact handoff"));
         assert!(observation.stop_line.contains("Python retirement"));
+    }
+
+    #[test]
+    fn materializes_class_scoped_old_cleanup_disablement_without_handoff_claims() {
+        let old_cleanup = materialize_cleanup_old_cleanup_disablement_observation(
+            CleanupOldCleanupDisablementObservationRequest {
+                artifact_class: "export_artifact".to_string(),
+                old_cleanup_disabled_evidence_ref:
+                    "export old Python cleanup path disabled in handoff window".to_string(),
+                no_duplicate_deletion_or_orphan_evidence_ref:
+                    "export disabled-cleaner window had no duplicate deletion or orphaned metadata"
+                        .to_string(),
+            },
+        )
+        .expect("class-scoped old-cleaner disablement should materialize");
+
+        assert_eq!(old_cleanup.observation.artifact_class, "export_artifact");
+        assert!(old_cleanup.old_cleanup_path_disabled_ready);
+        assert!(old_cleanup.no_duplicate_deletion_or_orphan_ready);
+        assert!(!old_cleanup.cleanup_handoff_ready);
+        assert!(!old_cleanup.storage_artifact_handoff_ready);
+        assert!(
+            old_cleanup
+                .owner_boundary
+                .contains("below cleanup handoff authority")
+        );
+        assert_eq!(
+            old_cleanup.stop_line,
+            CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE
+        );
+        assert!(old_cleanup.stop_line.contains("all other artifact classes"));
+        assert!(old_cleanup.stop_line.contains("rollback discoverability"));
+        assert!(old_cleanup.stop_line.contains("storage/artifact handoff"));
+        assert!(old_cleanup.stop_line.contains("Python retirement"));
+        assert!(old_cleanup.stop_line.contains("does not disable cleanup"));
+        assert!(old_cleanup.stop_line.contains("delete files"));
+
+        let decision = evaluate_cleanup_handoff_evidence(CleanupHandoffEvidenceInput {
+            domain: "cleanup_authority".to_string(),
+            artifact_write_observations: required_artifact_classes()
+                .into_iter()
+                .map(artifact_observation)
+                .collect(),
+            old_cleanup_path_disabled_observations: vec![old_cleanup.observation],
+            old_cleanup_path_disabled_evidence_ref: String::new(),
+            rollback_discoverability_after_real_handoff:
+                CleanupRollbackDiscoverabilityObservation {
+                    python_rollback_list_evidence_ref: String::new(),
+                    python_rollback_read_or_serve_evidence_ref: String::new(),
+                    no_duplicate_deletion_or_orphan_evidence_ref: String::new(),
+                    same_artifacts_checked: false,
+                    artifact_class_observations: Vec::new(),
+                },
+            external_storage_signoff_verdict: CleanupExternalStorageSignoffVerdict {
+                approved: false,
+                approver_ref: String::new(),
+                evidence_ref: String::new(),
+            },
+        });
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"old cleanup path disablement proof is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"rollback discoverability after real handoff proof is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"external storage sign-off verdict is missing")
+        );
+        let export_status = decision
+            .artifact_class_evidence
+            .iter()
+            .find(|status| status.artifact_class == "export_artifact")
+            .expect("export status should be present");
+        assert!(export_status.old_cleanup_path_disabled_ready);
+        assert!(export_status.no_duplicate_deletion_or_orphan_ready);
+        assert!(!export_status.rollback_discoverability_after_real_handoff_ready);
+        assert!(!export_status.artifact_class_cleanup_handoff_ready);
+        let backup_status = decision
+            .artifact_class_evidence
+            .iter()
+            .find(|status| status.artifact_class == "backup_artifact")
+            .expect("backup status should be present");
+        assert!(!backup_status.old_cleanup_path_disabled_ready);
+        assert!(!backup_status.no_duplicate_deletion_or_orphan_ready);
+        assert!(!backup_status.artifact_class_cleanup_handoff_ready);
+    }
+
+    #[test]
+    fn rejects_class_scoped_old_cleanup_disablement_for_unknown_class_or_blank_refs() {
+        let wrong_class = materialize_cleanup_old_cleanup_disablement_observation(
+            CleanupOldCleanupDisablementObservationRequest {
+                artifact_class: "unknown".to_string(),
+                old_cleanup_disabled_evidence_ref: "disabled".to_string(),
+                no_duplicate_deletion_or_orphan_evidence_ref: "safe".to_string(),
+            },
+        )
+        .expect_err("unknown artifact class should fail");
+        assert_eq!(
+            wrong_class,
+            "artifact_class must be a required cleanup artifact class"
+        );
+
+        let blank_disabled = materialize_cleanup_old_cleanup_disablement_observation(
+            CleanupOldCleanupDisablementObservationRequest {
+                artifact_class: "backup_artifact".to_string(),
+                old_cleanup_disabled_evidence_ref: " ".to_string(),
+                no_duplicate_deletion_or_orphan_evidence_ref: "safe".to_string(),
+            },
+        )
+        .expect_err("blank disablement evidence should fail");
+        assert_eq!(
+            blank_disabled,
+            "old_cleanup_disabled_evidence_ref is required"
+        );
+
+        let blank_duplicate_safety = materialize_cleanup_old_cleanup_disablement_observation(
+            CleanupOldCleanupDisablementObservationRequest {
+                artifact_class: "backup_artifact".to_string(),
+                old_cleanup_disabled_evidence_ref: "disabled".to_string(),
+                no_duplicate_deletion_or_orphan_evidence_ref: String::new(),
+            },
+        )
+        .expect_err("blank duplicate/orphan evidence should fail");
+        assert_eq!(
+            blank_duplicate_safety,
+            "no_duplicate_deletion_or_orphan_evidence_ref is required"
+        );
     }
 
     #[test]

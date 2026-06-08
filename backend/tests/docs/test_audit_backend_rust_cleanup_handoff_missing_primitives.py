@@ -931,6 +931,23 @@ def test_cleanup_handoff_evidence_gate_missing_old_cleanup_matrix_fails_audit():
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 
+def test_cleanup_handoff_evidence_gate_missing_old_cleanup_materializer_fails_audit():
+    module = _load_module()
+    cleanup_source = (
+        REPO_ROOT / "rust/crates/api-shell/src/cleanup_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_handoff_evidence_rs=cleanup_source.replace(
+            "materialize_cleanup_old_cleanup_disablement_observation",
+            "removed_cleanup_old_cleanup_disablement_observation",
+        ),
+    )
+
+    assert summary["stop_line"]["cleanup_handoff_evidence_gate_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
 def test_cleanup_handoff_evidence_gate_missing_per_artifact_status_fails_audit():
     module = _load_module()
     cleanup_source = (
