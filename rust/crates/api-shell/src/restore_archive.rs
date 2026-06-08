@@ -11,6 +11,11 @@ use tar::Archive;
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::cleanup_handoff_evidence::{
+    CleanupPartialArtifactWriteObservationContract, CleanupPartialArtifactWriteObservationRequest,
+    materialize_cleanup_partial_artifact_write_observation,
+};
+
 const RESTORE_IMPORT_TABLES: &[&str] = &[
     "user_profiles",
     "prompt_templates",
@@ -124,6 +129,32 @@ pub struct RestoreUploadRollbackDiscoverabilityPlan {
     pub upload_stage_would_replace_existing: bool,
     pub stop_line: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreArtifactCleanupEvidenceRequest {
+    pub archive_filename: String,
+    pub archive_size_bytes: i64,
+    pub preflight: RestoreArchivePreflight,
+    pub rollback_discoverability: RestoreUploadRollbackDiscoverabilityPlan,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreArtifactCleanupEvidenceContract {
+    pub partial_observation: CleanupPartialArtifactWriteObservationContract,
+    pub archive_filename: String,
+    pub archive_size_bytes: i64,
+    pub import_table_count: usize,
+    pub upload_file_count: usize,
+    pub rollback_existing_upload_count: usize,
+    pub rust_write_ready: bool,
+    pub rust_discover_or_serve_ready: bool,
+    pub cleanup_handoff_ready: bool,
+    pub rollback_discoverability_stop_line: String,
+    pub owner_boundary: String,
+    pub stop_line: String,
+}
+
+pub const RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE: &str = "Restore artifact cleanup evidence is Rust evidence-matrix prep only: it records one Rust-visible restore archive with import preflight and upload rollback-discoverability planning as restore_artifact write/discover evidence while intentionally leaving restore/import execution, old-owner stop-writing, old-cleaner disablement, real post-handoff rollback discoverability, external sign-off, cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum RestoreArchiveInspectionError {
@@ -542,6 +573,70 @@ pub fn plan_restore_upload_rollback_discoverability(
     })
 }
 
+pub fn materialize_restore_artifact_cleanup_evidence(
+    request: &RestoreArtifactCleanupEvidenceRequest,
+) -> Result<RestoreArtifactCleanupEvidenceContract, &'static str> {
+    if !request.archive_filename.ends_with(".tar.gz") {
+        return Err("restore artifact archive_filename must end with .tar.gz");
+    }
+    if request.archive_size_bytes <= 0 {
+        return Err("restore artifact archive_size_bytes must be positive");
+    }
+    if request.preflight.import_table_rows.is_empty()
+        && request.preflight.upload_file_entries.is_empty()
+    {
+        return Err("restore artifact preflight must include import tables or upload files");
+    }
+    if request.rollback_discoverability.stop_line != RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE {
+        return Err("restore artifact rollback discoverability stop_line mismatch");
+    }
+    if request.rollback_discoverability.archive_upload_file_entries
+        != request.preflight.upload_file_entries
+    {
+        return Err("restore artifact rollback archive uploads must match preflight uploads");
+    }
+
+    let import_table_count = request.preflight.import_table_rows.len();
+    let upload_file_count = request.preflight.upload_file_entries.len();
+    let rollback_existing_upload_count = request
+        .rollback_discoverability
+        .existing_upload_file_entries
+        .len();
+    let partial_observation = materialize_cleanup_partial_artifact_write_observation(
+        CleanupPartialArtifactWriteObservationRequest {
+            artifact_class: "restore_artifact".to_string(),
+            rust_write_evidence_ref: format!(
+                "restore_archive:{}:{}",
+                request.archive_filename, request.archive_size_bytes
+            ),
+            rust_discover_or_serve_evidence_ref: format!(
+                "restore_preflight:{}:tables={}:uploads={}:existing_uploads={}",
+                request.archive_filename,
+                import_table_count,
+                upload_file_count,
+                rollback_existing_upload_count
+            ),
+        },
+    )?;
+
+    Ok(RestoreArtifactCleanupEvidenceContract {
+        partial_observation,
+        archive_filename: request.archive_filename.clone(),
+        archive_size_bytes: request.archive_size_bytes,
+        import_table_count,
+        upload_file_count,
+        rollback_existing_upload_count,
+        rust_write_ready: true,
+        rust_discover_or_serve_ready: true,
+        cleanup_handoff_ready: false,
+        rollback_discoverability_stop_line: request.rollback_discoverability.stop_line.clone(),
+        owner_boundary:
+            "Rust restore archive preflight evidence below Python restore/storage cleanup authority"
+                .to_string(),
+        stop_line: RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE.to_string(),
+    })
+}
+
 fn restore_uploads_from_backup(
     backup_dir: &Path,
     uploads_dir: &Path,
@@ -669,11 +764,13 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        RESTORE_IMPORT_TABLES, RestoreArchiveInspection, RestoreArchiveInspectionError,
-        RestoreArchivePreflight, RestoreImportNormalizationPlan, RestoreImportPlan,
+        RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, RESTORE_IMPORT_TABLES,
+        RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,
+        RestoreArtifactCleanupEvidenceRequest, RestoreImportNormalizationPlan, RestoreImportPlan,
         RestoreImportTableRows, RestoreStickerTagMigrationPlan,
         RestoreUploadRollbackDiscoverabilityPlan, RestoreUploadStageResult,
-        inspect_restore_archive, plan_restore_archive_preflight, plan_restore_import_from_archive,
+        inspect_restore_archive, materialize_restore_artifact_cleanup_evidence,
+        plan_restore_archive_preflight, plan_restore_import_from_archive,
         plan_restore_upload_rollback_discoverability, stage_restore_upload_files,
     };
 
@@ -1106,6 +1203,191 @@ mod tests {
             b"old-nested"
         );
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn materializes_restore_artifact_cleanup_evidence_as_partial_matrix_entry() {
+        let path = temp_archive_path("restore-artifact-evidence.tar.gz");
+        let character_id = Uuid::new_v4();
+        write_archive(
+            &path,
+            &[
+                (
+                    "data.json",
+                    serde_json::to_vec(&json!({
+                        "ai_characters": [{"id": character_id.to_string()}],
+                        "messages": [{"id": Uuid::new_v4().to_string()}],
+                    }))
+                    .expect("json bytes"),
+                ),
+                ("uploads/user/new-image.png", b"new-image".to_vec()),
+            ],
+        );
+        let root = path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+        let preflight = plan_restore_archive_preflight(&path, &uploads_dir)
+            .expect("preflight should parse archive");
+        let rollback_discoverability =
+            plan_restore_upload_rollback_discoverability(&path, &uploads_dir)
+                .expect("rollback discoverability should plan");
+
+        let evidence =
+            materialize_restore_artifact_cleanup_evidence(&RestoreArtifactCleanupEvidenceRequest {
+                archive_filename: "restore-artifact-evidence.tar.gz".to_string(),
+                archive_size_bytes: fs::metadata(&path)
+                    .expect("archive metadata should exist")
+                    .len() as i64,
+                preflight,
+                rollback_discoverability,
+            })
+            .expect("restore artifact evidence should materialize");
+
+        assert_eq!(
+            evidence.archive_filename,
+            "restore-artifact-evidence.tar.gz"
+        );
+        assert!(evidence.archive_size_bytes > 0);
+        assert_eq!(evidence.import_table_count, 2);
+        assert_eq!(evidence.upload_file_count, 1);
+        assert_eq!(evidence.rollback_existing_upload_count, 1);
+        assert!(evidence.rust_write_ready);
+        assert!(evidence.rust_discover_or_serve_ready);
+        assert!(!evidence.cleanup_handoff_ready);
+        assert_eq!(
+            evidence.partial_observation.observation.artifact_class,
+            "restore_artifact"
+        );
+        assert!(
+            evidence
+                .partial_observation
+                .observation
+                .rust_write_evidence_ref
+                .contains("restore_archive:restore-artifact-evidence.tar.gz")
+        );
+        assert!(
+            evidence
+                .partial_observation
+                .observation
+                .rust_discover_or_serve_evidence_ref
+                .contains("restore_preflight:restore-artifact-evidence.tar.gz:tables=2")
+        );
+        assert!(
+            evidence
+                .partial_observation
+                .observation
+                .old_owner_stop_writing_evidence_ref
+                .is_empty()
+        );
+        assert!(!evidence.partial_observation.old_owner_stop_writing_ready);
+        assert!(!evidence.partial_observation.cleanup_handoff_ready);
+        assert_eq!(
+            evidence.rollback_discoverability_stop_line,
+            super::RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE
+        );
+        assert!(
+            evidence
+                .rollback_discoverability_stop_line
+                .contains("does not execute restore/import")
+        );
+        assert!(
+            evidence
+                .owner_boundary
+                .contains("Python restore/storage cleanup authority")
+        );
+        assert_eq!(
+            evidence.stop_line,
+            RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE
+        );
+        assert!(evidence.stop_line.contains("restore/import execution"));
+        assert!(evidence.stop_line.contains("old-owner stop-writing"));
+        assert!(evidence.stop_line.contains("storage/artifact handoff"));
+        assert!(evidence.stop_line.contains("Python retirement"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rejects_restore_artifact_cleanup_evidence_without_valid_archive_or_preflight() {
+        let base_preflight = RestoreArchivePreflight {
+            data_json_tables: vec!["messages".to_string()],
+            upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+            import_table_rows: vec![RestoreImportTableRows {
+                table_name: "messages".to_string(),
+                row_count: 1,
+            }],
+            rebuild_character_ids: vec![],
+            has_user_metadata: false,
+            has_user_profiles: false,
+            keep_existing_user_profiles: true,
+            normalization: empty_normalization_plan(),
+            upload_stage_would_replace_existing: true,
+        };
+        let base_rollback = RestoreUploadRollbackDiscoverabilityPlan {
+            archive_upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+            existing_upload_file_entries: vec!["uploads/old.txt".to_string()],
+            upload_stage_would_replace_existing: true,
+            stop_line: super::RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE.to_string(),
+        };
+        let base_request = RestoreArtifactCleanupEvidenceRequest {
+            archive_filename: "restore-artifact.tar.gz".to_string(),
+            archive_size_bytes: 2048,
+            preflight: base_preflight,
+            rollback_discoverability: base_rollback,
+        };
+
+        let mut wrong_extension = base_request.clone();
+        wrong_extension.archive_filename = "restore-artifact.zip".to_string();
+        let wrong_extension_error = materialize_restore_artifact_cleanup_evidence(&wrong_extension)
+            .expect_err("non tarball restore archive should fail");
+        assert_eq!(
+            wrong_extension_error,
+            "restore artifact archive_filename must end with .tar.gz"
+        );
+
+        let mut empty_file = base_request.clone();
+        empty_file.archive_size_bytes = 0;
+        let empty_file_error = materialize_restore_artifact_cleanup_evidence(&empty_file)
+            .expect_err("empty restore archive should fail");
+        assert_eq!(
+            empty_file_error,
+            "restore artifact archive_size_bytes must be positive"
+        );
+
+        let mut empty_preflight = base_request.clone();
+        empty_preflight.preflight.import_table_rows.clear();
+        empty_preflight.preflight.upload_file_entries.clear();
+        empty_preflight
+            .rollback_discoverability
+            .archive_upload_file_entries
+            .clear();
+        let empty_preflight_error = materialize_restore_artifact_cleanup_evidence(&empty_preflight)
+            .expect_err("restore evidence should require preflight signals");
+        assert_eq!(
+            empty_preflight_error,
+            "restore artifact preflight must include import tables or upload files"
+        );
+
+        let mut stop_line_mismatch = base_request.clone();
+        stop_line_mismatch.rollback_discoverability.stop_line = "handoff complete".to_string();
+        let stop_line_error = materialize_restore_artifact_cleanup_evidence(&stop_line_mismatch)
+            .expect_err("wrong rollback stop line should fail");
+        assert_eq!(
+            stop_line_error,
+            "restore artifact rollback discoverability stop_line mismatch"
+        );
+
+        let mut upload_mismatch = base_request;
+        upload_mismatch
+            .rollback_discoverability
+            .archive_upload_file_entries
+            .push("uploads/user/extra.png".to_string());
+        let upload_mismatch_error = materialize_restore_artifact_cleanup_evidence(&upload_mismatch)
+            .expect_err("rollback/preflight upload mismatch should fail");
+        assert_eq!(
+            upload_mismatch_error,
+            "restore artifact rollback archive uploads must match preflight uploads"
+        );
     }
 
     #[cfg(unix)]

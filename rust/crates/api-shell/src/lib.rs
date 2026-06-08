@@ -761,10 +761,15 @@ pub use reliable_queue_redis::{
     default_redis_reliable_queue_names, validate_ack_matches_lease,
 };
 pub use restore_archive::{
+    RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE,
     RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,
+    RestoreArtifactCleanupEvidenceContract, RestoreArtifactCleanupEvidenceRequest,
     RestoreImportNormalizationPlan, RestoreImportPlan, RestoreImportTableRows,
-    RestoreStickerTagMigrationPlan, RestoreUploadStageResult, inspect_restore_archive,
-    plan_restore_archive_preflight, plan_restore_import_from_archive, stage_restore_upload_files,
+    RestoreStickerTagMigrationPlan, RestoreUploadRollbackDiscoverabilityPlan,
+    RestoreUploadStageResult, inspect_restore_archive,
+    materialize_restore_artifact_cleanup_evidence, plan_restore_archive_preflight,
+    plan_restore_import_from_archive, plan_restore_upload_rollback_discoverability,
+    stage_restore_upload_files,
 };
 pub use restore_closeout_plan::{
     RestoreJobCloseoutPlan, RestoreRuntimeCloseoutPlan, plan_restore_job_closeout,
