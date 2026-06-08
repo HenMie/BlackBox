@@ -105,6 +105,7 @@ pub mod restore_execution_effects_packet_readiness;
 pub mod restore_external_storage_signoff_readiness;
 pub mod restore_handoff_evidence;
 pub mod restore_manifest_storage_flip_readiness;
+pub mod restore_no_dual_closeout_readiness;
 pub mod restore_same_effects_visibility_readiness;
 pub mod runtime_domain_ownership;
 pub mod runtime_job_queue_contracts;
@@ -872,6 +873,13 @@ pub use restore_manifest_storage_flip_readiness::{
     restore_manifest_storage_flip_non_claims,
     restore_manifest_storage_flip_required_dependency_rows,
     restore_manifest_storage_flip_required_fields,
+};
+pub use restore_no_dual_closeout_readiness::{
+    RESTORE_NO_DUAL_CLOSEOUT_READINESS_STOP_LINE, RestoreNoDualCloseoutObservation,
+    RestoreNoDualCloseoutObservationChecks, RestoreNoDualCloseoutReadinessMaterializeRequest,
+    RestoreNoDualCloseoutReadinessSummary, RestoreNoDualCloseoutStopLine,
+    materialize_restore_no_dual_closeout_readiness_summary, restore_no_dual_closeout_non_claims,
+    restore_no_dual_closeout_required_fields,
 };
 pub use restore_same_effects_visibility_readiness::{
     RESTORE_SAME_EFFECTS_VISIBILITY_READINESS_STOP_LINE, RestoreSameEffectsQueuedRebuildJob,
