@@ -38,6 +38,7 @@ pub enum SchedulerNoDualObservationBuildError {
     UniquenessObservationMissing,
     MissingRustSchedulerIdentity,
     MissingPythonSchedulerIdentity,
+    SharedSchedulerIdentity,
     MissingEvidenceRef,
     PythonEmitterStillRunning,
     RustSchedulerNotSingleOwner,
@@ -186,6 +187,9 @@ pub fn build_scheduler_no_dual_observation(
     if python_scheduler_identity.trim().is_empty() {
         return Err(SchedulerNoDualObservationBuildError::MissingPythonSchedulerIdentity);
     }
+    if rust_scheduler_identity.trim() == python_scheduler_identity.trim() {
+        return Err(SchedulerNoDualObservationBuildError::SharedSchedulerIdentity);
+    }
     let evidence_ref = evidence_ref.into();
     if evidence_ref.trim().is_empty() {
         return Err(SchedulerNoDualObservationBuildError::MissingEvidenceRef);
@@ -251,6 +255,8 @@ fn no_dual_scheduler_observed(
         && has_evidence(&observation.evidence_ref)
         && observation.lock_key == uniqueness.lock_key
         && observation.schedule_key == uniqueness.schedule_key
+        && observation.rust_scheduler_identity.trim()
+            != observation.python_scheduler_identity.trim()
         && observation.python_emitter_stopped
         && observation.rust_scheduler_single_owner
         && observation.same_schedule_key_checked
@@ -599,9 +605,51 @@ mod tests {
     }
 
     #[test]
+    fn scheduler_no_dual_observation_builder_rejects_shared_scheduler_identity() {
+        let uniqueness = ready_input("moments_cron").live_scheduler_uniqueness_observation;
+
+        let error = build_scheduler_no_dual_observation(
+            &uniqueness,
+            "blackbox-rust-scheduler-1",
+            "blackbox-rust-scheduler-1",
+            true,
+            true,
+            true,
+            "compose/ps plus schedule_key emission log comparison",
+        )
+        .expect_err("Rust and Python scheduler identities must be distinct");
+
+        assert_eq!(
+            error,
+            SchedulerNoDualObservationBuildError::SharedSchedulerIdentity
+        );
+    }
+
+    #[test]
     fn scheduler_handoff_evidence_blocks_dual_scheduler_windows() {
         let mut input = ready_input("moments_cron");
         input.no_dual_scheduler_observation.python_emitter_stopped = false;
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"no-dual-scheduler evidence is missing")
+        );
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_blocks_shared_scheduler_identity() {
+        let mut input = ready_input("backup_cron");
+        input
+            .no_dual_scheduler_observation
+            .python_scheduler_identity = input
+            .no_dual_scheduler_observation
+            .rust_scheduler_identity
+            .clone();
 
         let decision = evaluate_scheduler_handoff_evidence(input);
 
