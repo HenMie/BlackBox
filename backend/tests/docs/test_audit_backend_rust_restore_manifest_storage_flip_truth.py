@@ -47,6 +47,14 @@ def _summary(module, **overrides):
         "broad_api_readiness_audit": (
             REPO_ROOT / "scripts/audit_backend_rust_broad_api_readiness_gate_truth.py"
         ).read_text(),
+        "restore_manifest_storage_flip_readiness_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/restore_manifest_storage_flip_readiness.rs"
+        ).read_text(),
+        "restore_manifest_storage_flip_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/restore_manifest_storage_flip_readiness_probe.rs"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -66,6 +74,7 @@ def _common_nonclaims():
         "It does not prove uploads extraction owner transfer.",
         "It does not prove restore runtime handoff.",
         "It does not prove storage/artifact ownership handoff.",
+        "It does not prove broad public /api cutover.",
         "It does not prove Python retirement.",
     ]
 
@@ -101,8 +110,10 @@ def _no_dual_closeout_summary():
         },
         "non_claims": [
             "It does not prove rollback after Rust restore effects.",
+            "It does not prove restore executor live handoff.",
             "It does not prove restore runtime handoff.",
             "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
             "It does not prove Python retirement.",
         ],
     }
@@ -116,11 +127,13 @@ def test_restore_manifest_storage_flip_shape_ready_but_live_gate_false():
         "route_owner_manifest_restore_storage_owner_current_truth_ready": True,
         "restore_contract_and_handoff_manifest_flip_gate_ready": True,
         "manifest_flip_dependency_chain_ready": True,
+        "restore_manifest_storage_flip_readiness_ready": True,
         "docs_index_ready": True,
         "restore_manifest_storage_flip_truth_ready": True,
     }
     assert summary["restore_manifest_storage_flip_gates"] == {
         "restore_manifest_storage_flip_truth_ready": True,
+        "restore_manifest_storage_flip_readiness_ready": True,
         "route_owner_manifest_restore_storage_flip_shape_ready": True,
         "route_owner_manifest_restore_storage_flip_ready": False,
         "external_storage_signoff_for_restore_transfer_ready": False,
@@ -135,6 +148,45 @@ def test_restore_manifest_storage_flip_shape_ready_but_live_gate_false():
         "broad_public_api_cutover_ready": False,
         "python_retirement_ready": False,
     }
+    assert summary["files"]["restore_manifest_storage_flip_readiness_rs"] == (
+        "rust/crates/api-shell/src/restore_manifest_storage_flip_readiness.rs"
+    )
+    assert summary["files"]["restore_manifest_storage_flip_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/restore_manifest_storage_flip_readiness_probe.rs"
+    )
+    assert summary["restore_manifest_storage_flip_readiness"] == {
+        "restore_manifest_storage_flip_readiness_ready": True,
+        "manifest_flip_shape_ready": True,
+        "required_fields_ready": True,
+        "packet_validation_ready": True,
+        "dependency_rows_ready": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": (
+            "rust/crates/api-shell/src/restore_manifest_storage_flip_readiness.rs"
+        ),
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/restore_manifest_storage_flip_readiness_probe.rs"
+        ),
+        "route_owner_manifest_restore_storage_flip_ready": False,
+        "external_storage_signoff_for_restore_transfer_ready": False,
+        "rollback_after_rust_restore_effects_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Restore route-owner manifest storage-flip readiness is Rust "
+            "proof-shape evidence only; it does not prove route-owner "
+            "manifest storage flip, external storage sign-off, rollback after "
+            "Rust restore effects, restore runtime handoff, storage/artifact "
+            "handoff, broad /api, or Python retirement."
+        ),
+    }
+    assert summary["checks"]["restore_manifest_storage_flip_readiness"] == (
+        summary["restore_manifest_storage_flip_readiness"]
+    )
     assert "storage_artifact_owner" in summary["required_manifest_flip_fields"]
     assert "restore_execution_effects_packet_ref" in summary["required_manifest_flip_fields"]
     assert "same_effects_visibility_packet_ref" in summary["required_manifest_flip_fields"]
@@ -464,3 +516,54 @@ def test_missing_false_manifest_flip_live_gate_fails_docs_index():
         "verification_indexes_restore_manifest_flip_command_and_false_live_gates"
     ] is False
     assert summary["stop_line"]["docs_index_ready"] is False
+
+
+def test_readiness_source_must_keep_false_handoff_gates():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/restore_manifest_storage_flip_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_manifest_storage_flip_readiness_rs=readiness.replace(
+            "broad_public_api_cutover_ready: false",
+            "broad_public_api_cutover_ready: true",
+        ),
+    )
+
+    assert summary["checks"]["restore_manifest_storage_flip_readiness"][
+        "false_handoff_gates_preserved"
+    ] is False
+    assert summary["restore_manifest_storage_flip_readiness"][
+        "restore_manifest_storage_flip_readiness_ready"
+    ] is False
+    assert summary["stop_line"][
+        "restore_manifest_storage_flip_readiness_ready"
+    ] is False
+    assert summary["stop_line"]["restore_manifest_storage_flip_truth_ready"] is False
+
+
+def test_readiness_probe_must_expose_sample_accepted_packet_flag():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/restore_manifest_storage_flip_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_manifest_storage_flip_readiness_probe_rs=probe.replace(
+            "--sample-accepted-packet",
+            "--sample-manifest-packet",
+        ),
+    )
+
+    assert summary["checks"]["restore_manifest_storage_flip_readiness"][
+        "probe_ready"
+    ] is False
+    assert summary["restore_manifest_storage_flip_readiness"][
+        "restore_manifest_storage_flip_readiness_ready"
+    ] is False
+    assert summary["stop_line"][
+        "restore_manifest_storage_flip_readiness_ready"
+    ] is False

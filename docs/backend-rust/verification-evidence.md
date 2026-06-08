@@ -1432,7 +1432,12 @@ Fresh verification command:
 Result:
 
 - PASS: `restore_manifest_storage_flip_truth_ready=true`.
+- PASS: `restore_manifest_storage_flip_readiness_ready=true`.
 - PASS: `route_owner_manifest_restore_storage_flip_shape_ready=true`.
+- RUST READINESS MATERIALIZER:
+  `rust/crates/api-shell/src/restore_manifest_storage_flip_readiness.rs`.
+- RUST READINESS PROBE:
+  `rust/crates/api-shell/src/bin/restore_manifest_storage_flip_readiness_probe.rs`.
 - REQUIRED MANIFEST FLIP FIELDS: `route_family`, `traffic_owner`,
   `db_write_owner`, `job_emitter_owner`, `scheduler_owner`,
   `storage_artifact_owner`, `rollback_target`, `accepted_evidence_refs`,

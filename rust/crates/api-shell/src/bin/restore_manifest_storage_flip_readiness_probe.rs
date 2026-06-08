@@ -179,6 +179,12 @@ mod tests {
                 .stop_line
                 .route_owner_manifest_restore_storage_flip_ready
         );
+        assert!(
+            !summary
+                .stop_line
+                .external_storage_signoff_for_restore_transfer_ready
+        );
+        assert!(!summary.stop_line.rollback_after_rust_restore_effects_ready);
         assert!(!summary.stop_line.restore_runtime_handoff_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
@@ -221,6 +227,14 @@ mod tests {
         );
         assert_eq!(
             value["stop_line"]["route_owner_manifest_restore_storage_flip_ready"],
+            false
+        );
+        assert_eq!(
+            value["stop_line"]["external_storage_signoff_for_restore_transfer_ready"],
+            false
+        );
+        assert_eq!(
+            value["stop_line"]["rollback_after_rust_restore_effects_ready"],
             false
         );
         assert_eq!(value["stop_line"]["storage_artifact_handoff_ready"], false);

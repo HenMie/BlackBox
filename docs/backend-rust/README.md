@@ -505,7 +505,11 @@ work:
    approver accepted. It also defines the future manifest update fields: route
    family, all owner dimensions, rollback target, accepted evidence refs,
    those proof refs/observations, approval ref, audit command, and stop line. This
-   proves only `route_owner_manifest_restore_storage_flip_shape_ready=true`;
+   also binds the Rust materialized proof-shape sources
+   `restore_manifest_storage_flip_readiness.rs` and
+   `restore_manifest_storage_flip_readiness_probe.rs`, proving
+   `restore_manifest_storage_flip_readiness_ready=true`. This proves only
+   `route_owner_manifest_restore_storage_flip_shape_ready=true`;
    it can also report partial current dependency rows ready from the same
    current packets:
    `partial_restore_signoff_dependency_rows_ready=true` with
