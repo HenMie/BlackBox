@@ -105,6 +105,8 @@ pub const CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE: &str =
     "/_internal/candidate-write/cleanup/retention-preview";
 pub const CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE: &str =
     "/_internal/candidate-write/cleanup/retention-execute";
+pub const CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE: &str =
+    "/_internal/candidate-write/cleanup/write-stop-observation";
 pub const CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE: &str =
     "/_internal/candidate-write/cleanup/prerequisite-packet";
 pub const CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE: &str =
