@@ -55,6 +55,14 @@ def _summary(module, **overrides):
         "rust_candidate_write": (
             REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
         ).read_text(),
+        "cleanup_handoff_feasibility_readiness_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/cleanup_handoff_feasibility_readiness.rs"
+        ).read_text(),
+        "cleanup_handoff_feasibility_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/cleanup_handoff_feasibility_readiness_probe.rs"
+        ).read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -139,6 +147,7 @@ def test_repo_cleanup_handoff_feasibility_truth_audit_is_ready():
         "phase5_blockers_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
+        "cleanup_handoff_feasibility_rust_readiness_ready": True,
         "cleanup_handoff_feasibility_truth_ready": True,
     }
     assert "cleanup-handoff feasibility truth is now explicit and executable" in (
@@ -154,6 +163,47 @@ def test_repo_cleanup_handoff_feasibility_truth_audit_is_ready():
         "storage_migration_adr_approval_ready": False,
         "cleanup_handoff_nonclaims_preserved": False,
     }
+    assert summary["files"]["cleanup_handoff_feasibility_readiness_rs"] == (
+        "rust/crates/api-shell/src/cleanup_handoff_feasibility_readiness.rs"
+    )
+    assert summary["files"]["cleanup_handoff_feasibility_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/cleanup_handoff_feasibility_readiness_probe.rs"
+    )
+    assert summary["cleanup_handoff_feasibility_rust_readiness"] == {
+        "cleanup_handoff_feasibility_rust_readiness_ready": True,
+        "materializer_shape_ready": True,
+        "feasibility_packet_fields_ready": True,
+        "refs_bound_ready": True,
+        "blocked_state_ready": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": (
+            "rust/crates/api-shell/src/cleanup_handoff_feasibility_readiness.rs"
+        ),
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/cleanup_handoff_feasibility_readiness_probe.rs"
+        ),
+        "cleanup_authority_handoff_ready": False,
+        "old_python_cleanup_disabled_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "external_storage_signoff_verdict_ready": False,
+        "rollback_discoverability_after_real_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "phase5_decommission_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Cleanup-handoff feasibility Rust readiness is feasibility-only "
+            "evidence; it does not prove cleanup handoff, old Python cleaner "
+            "disablement, storage/artifact handoff, route-owner manifest "
+            "storage flip, external signoff, rollback after real handoff, "
+            "broad /api cutover, Phase 5 decommission, or Python retirement."
+        ),
+    }
+    assert summary["checks"]["cleanup_handoff_feasibility_rust_readiness"] == summary[
+        "cleanup_handoff_feasibility_rust_readiness"
+    ]
 
 
 def test_cleanup_handoff_current_summary_is_evidence_only_not_base_stop_line():
@@ -179,6 +229,57 @@ def test_cleanup_handoff_current_summary_is_evidence_only_not_base_stop_line():
         "cleanup_handoff_nonclaims_preserved": True,
     }
     assert summary["stop_line"]["rust_cleanup_planner_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_cleanup_handoff_feasibility_readiness_preserves_false_handoff_gates():
+    module = _load_module()
+    readiness_source = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/cleanup_handoff_feasibility_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_handoff_feasibility_readiness_rs=readiness_source.replace(
+            "cleanup_authority_handoff_ready: false",
+            "cleanup_authority_handoff_ready: true",
+            1,
+        ),
+    )
+
+    assert summary["cleanup_handoff_feasibility_rust_readiness"][
+        "false_handoff_gates_preserved"
+    ] is False
+    assert summary["cleanup_handoff_feasibility_rust_readiness"][
+        "cleanup_handoff_feasibility_rust_readiness_ready"
+    ] is False
+    assert summary["stop_line"][
+        "cleanup_handoff_feasibility_rust_readiness_ready"
+    ] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_cleanup_handoff_feasibility_probe_exposes_bound_readiness_modes():
+    module = _load_module()
+    probe_source = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/cleanup_handoff_feasibility_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_handoff_feasibility_readiness_probe_rs=probe_source.replace(
+            "--bind-blocked-state",
+            "--removed-bind-blocked-state",
+        ),
+    )
+
+    assert summary["cleanup_handoff_feasibility_rust_readiness"]["probe_ready"] is False
+    assert summary["cleanup_handoff_feasibility_rust_readiness"][
+        "cleanup_handoff_feasibility_rust_readiness_ready"
+    ] is False
+    assert summary["stop_line"][
+        "cleanup_handoff_feasibility_rust_readiness_ready"
+    ] is False
     assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
 
 

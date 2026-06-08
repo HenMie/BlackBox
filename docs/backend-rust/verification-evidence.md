@@ -2155,6 +2155,8 @@ to confirm `backend/app/config.py`, `backend/app/services/backup.py`,
 `backend/app/services/backup_catalog.py`,
 `rust/crates/api-shell/src/cleanup_plan.rs`,
 `rust/crates/api-shell/src/candidate_write.rs`,
+`rust/crates/api-shell/src/cleanup_handoff_feasibility_readiness.rs`,
+`rust/crates/api-shell/src/bin/cleanup_handoff_feasibility_readiness_probe.rs`,
 `storage-migration-adr-template.md`,
 `storage-mixed-old-new-artifact-drill-20260331.md`,
 `route-owner-manifest-v0.md`,
@@ -2182,6 +2184,13 @@ inspect shared-storage mount evidence is mount evidence only rather than
 artifact-write proof, Python stop-writing proof, rollback proof,
 cleanup-handoff completion, or storage/artifact ownership transfer. No truthful
 live cleanup-handoff proof runner can be claimed yet.
+The same audit now also binds the existing Rust cleanup-handoff feasibility
+readiness materializer/probe; the expected stop line is
+`cleanup_handoff_feasibility_rust_readiness_ready=true`, while
+cleanup authority handoff, old Python cleanup disablement, storage/artifact
+handoff, route-owner manifest storage flip, external signoff, rollback after a
+real handoff, broad `/api` cutover, Phase 5 decommission, and Python retirement
+remain false.
 `backup.py` now routes Python cleanup through `cleanup_old_backups_if_enabled`
 and `cleanup_old_exports_if_enabled`,
 `storage-mixed-old-new-artifact-drill-20260331.md` still says it does **not**
@@ -2195,6 +2204,7 @@ This verification maps cleanup-handoff feasibility truth only:
 - it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
 - it does **not** prove cleanup-handoff owner path
 - it does **not** prove storage/artifact ownership handoff
+- it does **not** prove broad public `/api` cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure

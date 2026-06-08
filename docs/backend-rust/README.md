@@ -765,6 +765,8 @@ work:
    `backend/app/services/backup_catalog.py`,
    `rust/crates/api-shell/src/cleanup_plan.rs`,
    `rust/crates/api-shell/src/candidate_write.rs`,
+   `cleanup_handoff_feasibility_readiness.rs`,
+   `cleanup_handoff_feasibility_readiness_probe.rs`,
    `storage-migration-adr-template.md`,
    `storage-mixed-old-new-artifact-drill-20260331.md`,
    `route-owner-manifest-v0.md`, and
@@ -785,6 +787,12 @@ work:
    cleanup handoff evaluator now requires
    per-artifact old-cleanup disablement plus no-duplicate-deletion/orphan
    evidence; aggregate cleanup-disablement prose alone cannot pass the gate. The
+   Rust cleanup-handoff feasibility readiness materializer/probe now bind that
+   blocked-state packet as `cleanup_handoff_feasibility_rust_readiness_ready=true`
+   while keeping cleanup authority handoff, old Python cleanup disablement,
+   storage/artifact handoff, route-owner manifest storage flip, external
+   signoff, rollback after real handoff, broad `/api` cutover, Phase 5
+   decommission, and Python retirement false. The
    optional Rust cleanup-owner candidate scaffold remains preparation-only
    context rather than live docker inspect evidence, the optional resolved compose
    storage visibility remains scaffold-only compose shape rather than live
@@ -2564,7 +2572,8 @@ work:
   storage/artifact ownership, broaden `/api`, or retire Python.
 - The cleanup-handoff feasibility truth audit is **not** cleanup-handoff /
   old-cleaner-disablement proof completion, **not** storage/artifact ownership
-  handoff, **not** Phase 5 decommission, and **not** Python retirement.
+  handoff, **not** broad `/api` cutover, **not** Phase 5 decommission, and
+  **not** Python retirement.
 - The cleanup-handoff missing-primitives audit is **not** cleanup-handoff /
   old-cleaner-disablement proof completion, **not** a live Rust cleanup owner
   switch, **not** storage/artifact ownership handoff, **not** Phase 5
