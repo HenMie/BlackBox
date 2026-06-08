@@ -89,6 +89,17 @@ pub struct CleanupRollbackDiscoverabilityObservation {
     pub python_rollback_read_or_serve_evidence_ref: String,
     pub no_duplicate_deletion_or_orphan_evidence_ref: String,
     pub same_artifacts_checked: bool,
+    #[serde(default)]
+    pub artifact_class_observations: Vec<CleanupRollbackDiscoverabilityArtifactObservation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CleanupRollbackDiscoverabilityArtifactObservation {
+    pub artifact_class: String,
+    pub python_rollback_list_evidence_ref: String,
+    pub python_rollback_read_or_serve_evidence_ref: String,
+    pub no_duplicate_deletion_or_orphan_evidence_ref: String,
+    pub same_artifacts_checked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +117,7 @@ pub struct CleanupArtifactClassEvidenceStatus {
     pub old_owner_stop_writing_ready: bool,
     pub old_cleanup_path_disabled_ready: bool,
     pub no_duplicate_deletion_or_orphan_ready: bool,
+    pub rollback_discoverability_after_real_handoff_ready: bool,
     pub artifact_class_cleanup_handoff_ready: bool,
 }
 
@@ -169,6 +181,21 @@ pub fn evaluate_cleanup_handoff_evidence(
     {
         missing_evidence.push("old cleanup path disablement proof is missing");
     }
+    if !rollback_discoverability_observation_classes_required(
+        &input
+            .rollback_discoverability_after_real_handoff
+            .artifact_class_observations,
+    ) {
+        missing_evidence
+            .push("rollback discoverability artifact classes must be required cleanup classes");
+    }
+    if !rollback_discoverability_observation_classes_unique(
+        &input
+            .rollback_discoverability_after_real_handoff
+            .artifact_class_observations,
+    ) {
+        missing_evidence.push("rollback discoverability artifact classes must be unique");
+    }
     if !rollback_discoverability_observed(&input.rollback_discoverability_after_real_handoff) {
         missing_evidence.push("rollback discoverability after real handoff proof is missing");
     }
@@ -184,9 +211,12 @@ pub fn evaluate_cleanup_handoff_evidence(
         artifact_class_evidence: artifact_class_evidence_status(
             &input.artifact_write_observations,
             &input.old_cleanup_path_disabled_observations,
+            &input
+                .rollback_discoverability_after_real_handoff
+                .artifact_class_observations,
         ),
         current_owner: "Python storage/artifact cleanup authority",
-        required_rollback_policy: "prove Python rollback can list/read/serve the same Rust-produced artifacts without duplicate deletion or orphaned metadata before cleanup authority is transferred",
+        required_rollback_policy: "prove Python rollback can list/read/serve the same Rust-produced artifacts for every required artifact class without duplicate deletion or orphaned metadata before cleanup authority is transferred",
         old_cleanup_path_disabled_evidence_ref: input.old_cleanup_path_disabled_evidence_ref,
         stop_line: CLEANUP_HANDOFF_EVIDENCE_STOP_LINE,
     }
@@ -350,6 +380,7 @@ fn validate_cleanup_partial_artifact_write_contract(
 fn artifact_class_evidence_status(
     artifact_write_observations: &[CleanupArtifactWriteObservation],
     old_cleanup_observations: &[CleanupOldCleanupDisablementObservation],
+    rollback_observations: &[CleanupRollbackDiscoverabilityArtifactObservation],
 ) -> Vec<CleanupArtifactClassEvidenceStatus> {
     REQUIRED_ARTIFACT_CLASSES
         .iter()
@@ -378,6 +409,11 @@ fn artifact_class_evidence_status(
                     observation.artifact_class == *artifact_class
                         && has_evidence(&observation.no_duplicate_deletion_or_orphan_evidence_ref)
                 });
+            let rollback_discoverability_after_real_handoff_ready =
+                rollback_observations.iter().any(|observation| {
+                    observation.artifact_class == *artifact_class
+                        && rollback_artifact_discoverability_observed(observation)
+                });
             CleanupArtifactClassEvidenceStatus {
                 artifact_class: (*artifact_class).to_string(),
                 rust_write_ready,
@@ -385,11 +421,13 @@ fn artifact_class_evidence_status(
                 old_owner_stop_writing_ready,
                 old_cleanup_path_disabled_ready,
                 no_duplicate_deletion_or_orphan_ready,
+                rollback_discoverability_after_real_handoff_ready,
                 artifact_class_cleanup_handoff_ready: rust_write_ready
                     && rust_discover_or_serve_ready
                     && old_owner_stop_writing_ready
                     && old_cleanup_path_disabled_ready
-                    && no_duplicate_deletion_or_orphan_ready,
+                    && no_duplicate_deletion_or_orphan_ready
+                    && rollback_discoverability_after_real_handoff_ready,
             }
         })
         .collect()
@@ -494,6 +532,62 @@ fn rollback_discoverability_observed(
         && has_evidence(&observation.python_rollback_read_or_serve_evidence_ref)
         && has_evidence(&observation.no_duplicate_deletion_or_orphan_evidence_ref)
         && observation.same_artifacts_checked
+        && rollback_discoverability_observation_classes_required(
+            &observation.artifact_class_observations,
+        )
+        && rollback_discoverability_observation_classes_unique(
+            &observation.artifact_class_observations,
+        )
+        && rollback_discoverability_artifact_observations_complete(
+            &observation.artifact_class_observations,
+        )
+}
+
+fn rollback_discoverability_observation_classes_required(
+    observations: &[CleanupRollbackDiscoverabilityArtifactObservation],
+) -> bool {
+    observations
+        .iter()
+        .all(|observation| is_required_artifact_class(&observation.artifact_class))
+}
+
+fn rollback_discoverability_observation_classes_unique(
+    observations: &[CleanupRollbackDiscoverabilityArtifactObservation],
+) -> bool {
+    let mut seen_classes = BTreeSet::new();
+    for observation in observations {
+        if is_required_artifact_class(&observation.artifact_class)
+            && !seen_classes.insert(observation.artifact_class.as_str())
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn rollback_discoverability_artifact_observations_complete(
+    observations: &[CleanupRollbackDiscoverabilityArtifactObservation],
+) -> bool {
+    let mut complete_classes = BTreeSet::new();
+    for observation in observations {
+        if is_required_artifact_class(&observation.artifact_class)
+            && rollback_artifact_discoverability_observed(observation)
+        {
+            complete_classes.insert(observation.artifact_class.as_str());
+        }
+    }
+    REQUIRED_ARTIFACT_CLASSES
+        .iter()
+        .all(|artifact_class| complete_classes.contains(artifact_class))
+}
+
+fn rollback_artifact_discoverability_observed(
+    observation: &CleanupRollbackDiscoverabilityArtifactObservation,
+) -> bool {
+    has_evidence(&observation.python_rollback_list_evidence_ref)
+        && has_evidence(&observation.python_rollback_read_or_serve_evidence_ref)
+        && has_evidence(&observation.no_duplicate_deletion_or_orphan_evidence_ref)
+        && observation.same_artifacts_checked
 }
 
 fn external_storage_signoff_approved(verdict: &CleanupExternalStorageSignoffVerdict) -> bool {
@@ -515,8 +609,10 @@ mod tests {
         CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE, CleanupArtifactWriteObservation,
         CleanupExternalStorageSignoffVerdict, CleanupHandoffEvidenceInput,
         CleanupOldCleanupDisablementObservation, CleanupPartialArtifactWriteMatrixRequest,
-        CleanupPartialArtifactWriteObservationRequest, CleanupRollbackDiscoverabilityObservation,
-        evaluate_cleanup_handoff_evidence, materialize_cleanup_partial_artifact_write_matrix,
+        CleanupPartialArtifactWriteObservationRequest,
+        CleanupRollbackDiscoverabilityArtifactObservation,
+        CleanupRollbackDiscoverabilityObservation, evaluate_cleanup_handoff_evidence,
+        materialize_cleanup_partial_artifact_write_matrix,
         materialize_cleanup_partial_artifact_write_matrix_from_observations,
         materialize_cleanup_partial_artifact_write_observation,
     };
@@ -557,6 +653,40 @@ mod tests {
         ]
     }
 
+    fn rollback_artifact_observation(
+        artifact_class: &str,
+    ) -> CleanupRollbackDiscoverabilityArtifactObservation {
+        CleanupRollbackDiscoverabilityArtifactObservation {
+            artifact_class: artifact_class.to_string(),
+            python_rollback_list_evidence_ref: format!(
+                "{artifact_class} Python rollback listed same Rust artifact"
+            ),
+            python_rollback_read_or_serve_evidence_ref: format!(
+                "{artifact_class} Python rollback read/served same Rust artifact"
+            ),
+            no_duplicate_deletion_or_orphan_evidence_ref: format!(
+                "{artifact_class} no duplicate deletion or orphaned metadata"
+            ),
+            same_artifacts_checked: true,
+        }
+    }
+
+    fn rollback_observation() -> CleanupRollbackDiscoverabilityObservation {
+        CleanupRollbackDiscoverabilityObservation {
+            python_rollback_list_evidence_ref: "Python rollback listed same Rust artifacts"
+                .to_string(),
+            python_rollback_read_or_serve_evidence_ref:
+                "Python rollback read and served same Rust artifacts".to_string(),
+            no_duplicate_deletion_or_orphan_evidence_ref:
+                "no duplicate deletion or orphaned metadata".to_string(),
+            same_artifacts_checked: true,
+            artifact_class_observations: required_artifact_classes()
+                .into_iter()
+                .map(rollback_artifact_observation)
+                .collect(),
+        }
+    }
+
     fn partial_observation_request(
         artifact_class: &str,
     ) -> CleanupPartialArtifactWriteObservationRequest {
@@ -579,16 +709,7 @@ mod tests {
                 .map(old_cleanup_disablement_observation)
                 .collect(),
             old_cleanup_path_disabled_evidence_ref: String::new(),
-            rollback_discoverability_after_real_handoff:
-                CleanupRollbackDiscoverabilityObservation {
-                    python_rollback_list_evidence_ref: "Python rollback listed same Rust artifacts"
-                        .to_string(),
-                    python_rollback_read_or_serve_evidence_ref:
-                        "Python rollback read and served same Rust artifacts".to_string(),
-                    no_duplicate_deletion_or_orphan_evidence_ref:
-                        "no duplicate deletion or orphaned metadata".to_string(),
-                    same_artifacts_checked: true,
-                },
+            rollback_discoverability_after_real_handoff: rollback_observation(),
             external_storage_signoff_verdict: CleanupExternalStorageSignoffVerdict {
                 approved: true,
                 approver_ref: "storage approver".to_string(),
@@ -702,6 +823,9 @@ mod tests {
                     python_rollback_read_or_serve_evidence_ref: String::new(),
                     no_duplicate_deletion_or_orphan_evidence_ref: String::new(),
                     same_artifacts_checked: false,
+                    artifact_class_observations: vec![rollback_artifact_observation(
+                        "backup_artifact",
+                    )],
                 },
             external_storage_signoff_verdict: CleanupExternalStorageSignoffVerdict {
                 approved: false,
@@ -723,6 +847,7 @@ mod tests {
         assert!(backup_status.old_owner_stop_writing_ready);
         assert!(backup_status.old_cleanup_path_disabled_ready);
         assert!(backup_status.no_duplicate_deletion_or_orphan_ready);
+        assert!(backup_status.rollback_discoverability_after_real_handoff_ready);
         assert!(backup_status.artifact_class_cleanup_handoff_ready);
         let upload_status = decision
             .artifact_class_evidence
@@ -794,6 +919,7 @@ mod tests {
                     python_rollback_read_or_serve_evidence_ref: String::new(),
                     no_duplicate_deletion_or_orphan_evidence_ref: String::new(),
                     same_artifacts_checked: false,
+                    artifact_class_observations: Vec::new(),
                 },
             external_storage_signoff_verdict: CleanupExternalStorageSignoffVerdict {
                 approved: false,
@@ -946,6 +1072,7 @@ mod tests {
                     python_rollback_read_or_serve_evidence_ref: String::new(),
                     no_duplicate_deletion_or_orphan_evidence_ref: String::new(),
                     same_artifacts_checked: false,
+                    artifact_class_observations: Vec::new(),
                 },
             external_storage_signoff_verdict: CleanupExternalStorageSignoffVerdict {
                 approved: false,
@@ -1139,6 +1266,7 @@ mod tests {
                     python_rollback_read_or_serve_evidence_ref: String::new(),
                     no_duplicate_deletion_or_orphan_evidence_ref: String::new(),
                     same_artifacts_checked: false,
+                    artifact_class_observations: Vec::new(),
                 },
             external_storage_signoff_verdict: CleanupExternalStorageSignoffVerdict {
                 approved: false,
@@ -1183,6 +1311,59 @@ mod tests {
                 .missing_evidence
                 .contains(&"old cleanup path disablement proof is missing")
         );
+    }
+
+    #[test]
+    fn cleanup_handoff_evidence_rejects_aggregate_rollback_without_class_matrix() {
+        let mut input = ready_input();
+        input
+            .rollback_discoverability_after_real_handoff
+            .artifact_class_observations
+            .clear();
+
+        let decision = evaluate_cleanup_handoff_evidence(input);
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"rollback discoverability after real handoff proof is missing")
+        );
+        assert!(decision.artifact_class_evidence.iter().all(|status| {
+            !status.rollback_discoverability_after_real_handoff_ready
+                && !status.artifact_class_cleanup_handoff_ready
+        }));
+    }
+
+    #[test]
+    fn cleanup_handoff_evidence_rejects_incomplete_rollback_class_matrix() {
+        let mut input = ready_input();
+        input
+            .rollback_discoverability_after_real_handoff
+            .artifact_class_observations
+            .retain(|observation| observation.artifact_class != "upload_media_generated_image");
+
+        let decision = evaluate_cleanup_handoff_evidence(input);
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"rollback discoverability after real handoff proof is missing")
+        );
+        let backup_status = decision
+            .artifact_class_evidence
+            .iter()
+            .find(|status| status.artifact_class == "backup_artifact")
+            .expect("backup status should be present");
+        assert!(backup_status.rollback_discoverability_after_real_handoff_ready);
+        let upload_status = decision
+            .artifact_class_evidence
+            .iter()
+            .find(|status| status.artifact_class == "upload_media_generated_image")
+            .expect("upload/generated-image status should be present");
+        assert!(!upload_status.rollback_discoverability_after_real_handoff_ready);
+        assert!(!upload_status.artifact_class_cleanup_handoff_ready);
     }
 
     #[test]
@@ -1248,6 +1429,40 @@ mod tests {
             decision
                 .missing_evidence
                 .contains(&"old cleanup disablement artifact classes must be unique")
+        );
+    }
+
+    #[test]
+    fn cleanup_handoff_evidence_rejects_unknown_rollback_classes() {
+        let mut input = ready_input();
+        input
+            .rollback_discoverability_after_real_handoff
+            .artifact_class_observations
+            .push(rollback_artifact_observation("unexpected_artifact_class"));
+
+        let decision = evaluate_cleanup_handoff_evidence(input);
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(decision.missing_evidence.contains(
+            &"rollback discoverability artifact classes must be required cleanup classes"
+        ));
+    }
+
+    #[test]
+    fn cleanup_handoff_evidence_rejects_duplicate_rollback_classes() {
+        let mut input = ready_input();
+        input
+            .rollback_discoverability_after_real_handoff
+            .artifact_class_observations
+            .push(rollback_artifact_observation("restore_artifact"));
+
+        let decision = evaluate_cleanup_handoff_evidence(input);
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"rollback discoverability artifact classes must be unique")
         );
     }
 

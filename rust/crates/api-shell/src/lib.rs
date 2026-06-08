@@ -350,8 +350,8 @@ pub use cleanup_handoff_evidence::{
     CleanupOldCleanupDisablementObservation, CleanupPartialArtifactWriteMatrixArtifactStatus,
     CleanupPartialArtifactWriteMatrixContract, CleanupPartialArtifactWriteMatrixRequest,
     CleanupPartialArtifactWriteObservationContract, CleanupPartialArtifactWriteObservationRequest,
-    CleanupRollbackDiscoverabilityObservation, evaluate_cleanup_handoff_evidence,
-    materialize_cleanup_partial_artifact_write_matrix,
+    CleanupRollbackDiscoverabilityArtifactObservation, CleanupRollbackDiscoverabilityObservation,
+    evaluate_cleanup_handoff_evidence, materialize_cleanup_partial_artifact_write_matrix,
     materialize_cleanup_partial_artifact_write_matrix_from_observations,
     materialize_cleanup_partial_artifact_write_observation,
 };
