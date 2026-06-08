@@ -39,11 +39,13 @@ use crate::backup_cron_schedule::{
     build_backup_cron_schedule_plan,
 };
 use crate::cleanup_plan::{
-    CleanupArtifactClass, CleanupCandidateFile, CleanupCandidatePlan, CleanupCandidatePlanPreview,
-    CleanupExecutionReport, CleanupExecutionSafetyObservation, CleanupSkipReason,
-    CleanupSkippedCandidate, cleanup_artifact_scope, cleanup_execution_safety_observation,
-    execute_cleanup_candidate_plan, plan_cleanup_candidates_for_scope,
-    preview_cleanup_candidate_plan,
+    CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE, CleanupArtifactClass, CleanupCandidateFile,
+    CleanupCandidatePlan, CleanupCandidatePlanPreview, CleanupExecutionReport,
+    CleanupExecutionSafetyObservation, CleanupQuarantineReport, CleanupQuarantineRestoreReport,
+    CleanupSkipReason, CleanupSkippedCandidate, cleanup_artifact_scope,
+    cleanup_execution_safety_observation, execute_cleanup_candidate_plan,
+    plan_cleanup_candidates_for_scope, preview_cleanup_candidate_plan,
+    quarantine_cleanup_candidate_plan, restore_quarantined_cleanup_candidates,
 };
 use crate::config::{ApiShellConfig, RuntimeOwnershipMode};
 use crate::error_log_cleanup_plan::{
@@ -105,6 +107,8 @@ pub const CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE: &str =
     "/_internal/candidate-write/cleanup/retention-preview";
 pub const CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE: &str =
     "/_internal/candidate-write/cleanup/retention-execute";
+pub const CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE: &str =
+    "/_internal/candidate-write/cleanup/quarantine-rollback-drill";
 pub const CANDIDATE_CLEANUP_BACKUP_ARTIFACT_EVIDENCE_ROUTE: &str =
     "/_internal/candidate-write/cleanup/backup-artifact-evidence";
 pub const CANDIDATE_CLEANUP_EXPORT_ARTIFACT_EVIDENCE_ROUTE: &str =
@@ -143,6 +147,7 @@ const DEFAULT_BACKUP_CLEANUP_KEEP: usize = 7;
 const DEFAULT_EXPORT_CLEANUP_KEEP: usize = 10;
 const MAX_CLEANUP_RETENTION_KEEP: usize = 10_000;
 pub const CANDIDATE_CLEANUP_RETENTION_EXECUTE_STOP_LINE: &str = "Rust cleanup retention execute is candidate_write-gated Phase 3 prep only: it deletes only scoped backup/export/restore-stage/generated-image retention candidates after cleanup_plan path revalidation, and does not disable Python cleanup, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
+pub const CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE: &str = "Rust cleanup quarantine rollback drill is candidate_write-gated rollback-safety prep only: it moves scoped cleanup candidates into quarantine, restores them in the same request, and records skipped candidates, but it does not disable Python cleanup, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, Phase 5 decommission, or retire Python.";
 
 pub(crate) fn is_restore_archive_filename(filename: &str) -> bool {
     filename.trim() == filename
@@ -406,6 +411,44 @@ pub struct CandidateCleanupRetentionExecuteResponse {
     pub skipped_candidate_reasons: Vec<CleanupSkippedCandidate>,
     pub cleanup: CandidateCleanupExecutionSummary,
     pub executed: bool,
+    pub stop_line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateCleanupQuarantineRollbackDrillRequest {
+    pub user_id: Uuid,
+    pub artifact_class: CleanupArtifactClass,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateCleanupQuarantineRollbackDrillResponse {
+    pub artifact_class: CleanupArtifactClass,
+    pub owner_user_id: Option<Uuid>,
+    pub directory: PathBuf,
+    pub keep: usize,
+    pub quarantine_directory: PathBuf,
+    pub retained_count: usize,
+    pub quarantined_count: u64,
+    pub restored_count: u64,
+    pub skipped_count: u64,
+    pub ignored_non_archive_count: usize,
+    pub retained_candidates: Vec<CleanupCandidateFile>,
+    pub quarantined_candidates: Vec<crate::CleanupQuarantinedCandidate>,
+    pub restored_candidates: Vec<CleanupCandidateFile>,
+    pub skipped_candidates: Vec<CleanupCandidateFile>,
+    pub skipped_candidate_reasons: Vec<CleanupSkippedCandidate>,
+    pub quarantine_report: CleanupQuarantineReport,
+    pub restore_report: CleanupQuarantineRestoreReport,
+    pub rollback_drill_ready: bool,
+    pub executed: bool,
+    pub old_python_cleaner_disabled: bool,
+    pub cleanup_handoff: bool,
+    pub storage_artifact_handoff: bool,
+    pub broad_api_cutover: bool,
+    pub phase5_decommission: bool,
+    pub python_retirement: bool,
     pub stop_line: String,
 }
 
@@ -1882,6 +1925,52 @@ pub fn cleanup_retention_execute_response_from_report(
         cleanup,
         executed: true,
         stop_line: CANDIDATE_CLEANUP_RETENTION_EXECUTE_STOP_LINE.to_string(),
+    }
+}
+
+pub fn cleanup_quarantine_rollback_drill_response_from_reports(
+    quarantine_report: CleanupQuarantineReport,
+    restore_report: CleanupQuarantineRestoreReport,
+) -> CandidateCleanupQuarantineRollbackDrillResponse {
+    let mut skipped_candidates = quarantine_report.skipped_candidates.clone();
+    skipped_candidates.extend(restore_report.skipped_candidates.iter().cloned());
+    let mut skipped_candidate_reasons = quarantine_report.skipped_candidate_reasons.clone();
+    skipped_candidate_reasons.extend(restore_report.skipped_candidate_reasons.iter().cloned());
+    let rollback_drill_ready = restore_report.rollback_drill_ready
+        && !quarantine_report.quarantined_candidates.is_empty()
+        && skipped_candidate_reasons.is_empty();
+
+    CandidateCleanupQuarantineRollbackDrillResponse {
+        artifact_class: quarantine_report.artifact_class,
+        owner_user_id: quarantine_report.owner_user_id,
+        directory: quarantine_report.directory.clone(),
+        keep: quarantine_report.keep,
+        quarantine_directory: quarantine_report.quarantine_directory.clone(),
+        retained_count: quarantine_report.retained_candidates.len(),
+        quarantined_count: quarantine_report.quarantined_candidates.len() as u64,
+        restored_count: restore_report.restored_candidates.len() as u64,
+        skipped_count: skipped_candidate_reasons.len() as u64,
+        ignored_non_archive_count: quarantine_report.ignored_non_archive_count,
+        retained_candidates: quarantine_report.retained_candidates.clone(),
+        quarantined_candidates: quarantine_report.quarantined_candidates.clone(),
+        restored_candidates: restore_report.restored_candidates.clone(),
+        skipped_candidates,
+        skipped_candidate_reasons,
+        quarantine_report,
+        restore_report,
+        rollback_drill_ready,
+        executed: true,
+        old_python_cleaner_disabled: false,
+        cleanup_handoff: false,
+        storage_artifact_handoff: false,
+        broad_api_cutover: false,
+        phase5_decommission: false,
+        python_retirement: false,
+        stop_line: format!(
+            "{} {}",
+            CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE,
+            CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE
+        ),
     }
 }
 
@@ -5361,6 +5450,12 @@ pub trait CandidateWritePort: Send + Sync {
         request: &CandidateCleanupRetentionExecuteRequest,
         storage_path: &str,
     ) -> Result<CandidateCleanupRetentionExecuteResponse, CandidateWriteError>;
+
+    async fn drill_cleanup_quarantine_rollback(
+        &self,
+        request: &CandidateCleanupQuarantineRollbackDrillRequest,
+        storage_path: &str,
+    ) -> Result<CandidateCleanupQuarantineRollbackDrillResponse, CandidateWriteError>;
 }
 
 impl<R, Q> CandidateWriteService<R, Q>
@@ -6249,6 +6344,30 @@ where
         Ok(cleanup_retention_execute_response_from_report(report))
     }
 
+    pub fn drill_cleanup_quarantine_rollback(
+        &self,
+        request: &CandidateCleanupQuarantineRollbackDrillRequest,
+        storage_path: &str,
+    ) -> Result<CandidateCleanupQuarantineRollbackDrillResponse, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("cleanup quarantine rollback drill primitive")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+        let keep = cleanup_retention_keep(request.artifact_class, request.keep)?;
+        let scope = cleanup_artifact_scope(
+            &PathBuf::from(storage_path),
+            request.artifact_class,
+            request.user_id,
+        )
+        .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
+        let plan = plan_cleanup_candidates_for_scope(&scope, keep)?;
+        let quarantine_report = quarantine_cleanup_candidate_plan(plan)?;
+        let restore_report = restore_quarantined_cleanup_candidates(&quarantine_report)?;
+        Ok(cleanup_quarantine_rollback_drill_response_from_reports(
+            quarantine_report,
+            restore_report,
+        ))
+    }
+
     pub async fn cancel_memory_rebuild_runtime(
         &self,
         request: &CandidateMemoryRebuildRuntimeCancelRequest,
@@ -6488,6 +6607,14 @@ where
         storage_path: &str,
     ) -> Result<CandidateCleanupRetentionExecuteResponse, CandidateWriteError> {
         CandidateWriteService::execute_cleanup_retention(self, request, storage_path)
+    }
+
+    async fn drill_cleanup_quarantine_rollback(
+        &self,
+        request: &CandidateCleanupQuarantineRollbackDrillRequest,
+        storage_path: &str,
+    ) -> Result<CandidateCleanupQuarantineRollbackDrillResponse, CandidateWriteError> {
+        CandidateWriteService::drill_cleanup_quarantine_rollback(self, request, storage_path)
     }
 }
 

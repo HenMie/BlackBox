@@ -333,9 +333,10 @@ mod tests {
     };
     use crate::app::AppState;
     use crate::candidate_write::{
-        CandidateCleanupRetentionExecuteRequest, CandidateCleanupRetentionExecuteResponse,
-        CandidateCleanupRetentionPreviewRequest, CandidateCleanupRetentionPreviewResponse,
-        RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
+        CandidateCleanupQuarantineRollbackDrillRequest,
+        CandidateCleanupQuarantineRollbackDrillResponse, CandidateCleanupRetentionExecuteRequest,
+        CandidateCleanupRetentionExecuteResponse, CandidateCleanupRetentionPreviewRequest,
+        CandidateCleanupRetentionPreviewResponse, RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
     };
     use crate::public_api::middleware::AuthUser;
     use crate::{
@@ -680,6 +681,14 @@ mod tests {
             _request: &CandidateCleanupRetentionExecuteRequest,
             _storage_path: &str,
         ) -> Result<CandidateCleanupRetentionExecuteResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn drill_cleanup_quarantine_rollback(
+            &self,
+            _request: &CandidateCleanupQuarantineRollbackDrillRequest,
+            _storage_path: &str,
+        ) -> Result<CandidateCleanupQuarantineRollbackDrillResponse, CandidateWriteError> {
             unreachable!("not used in backup public api tests")
         }
     }

@@ -28,8 +28,9 @@ use crate::candidate_write::{
     CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_MATERIALIZE_ROUTE,
     CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE,
     CANDIDATE_CLEANUP_PREREQUISITE_PACKET_MATERIALIZE_ROUTE,
-    CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE, CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE,
-    CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
+    CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE, CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE,
+    CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE, CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
+    CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
     CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
     CANDIDATE_CLEANUP_UPLOAD_MEDIA_GENERATED_IMAGE_EVIDENCE_ROUTE,
     CANDIDATE_CLEANUP_WRITE_STOP_OBSERVATION_ROUTE,
@@ -37,9 +38,11 @@ use crate::candidate_write::{
     CandidateBackupRestoreVectorRebuildEnqueueRequest,
     CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateBackupStartRequest,
     CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
-    CandidateCleanupRetentionExecuteRequest, CandidateCleanupRetentionExecuteResponse,
-    CandidateCleanupRetentionPreviewRequest, CandidateCleanupRetentionPreviewResponse,
-    CandidateExportStartRequest, CandidateExportStartResponse, CandidateMemoryCompressionRequest,
+    CandidateCleanupQuarantineRollbackDrillRequest,
+    CandidateCleanupQuarantineRollbackDrillResponse, CandidateCleanupRetentionExecuteRequest,
+    CandidateCleanupRetentionExecuteResponse, CandidateCleanupRetentionPreviewRequest,
+    CandidateCleanupRetentionPreviewResponse, CandidateExportStartRequest,
+    CandidateExportStartResponse, CandidateMemoryCompressionRequest,
     CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
     CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
     CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryVectorStoreRequest,
@@ -848,6 +851,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE,
             post(candidate_write_cleanup_retention_execute),
+        )
+        .route(
+            CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE,
+            post(candidate_write_cleanup_quarantine_rollback_drill),
         )
         .route(
             "/_internal/backup/restore-start/materialize",
@@ -2794,6 +2801,30 @@ async fn candidate_write_cleanup_retention_execute(
     Ok(Json(response))
 }
 
+async fn candidate_write_cleanup_quarantine_rollback_drill(
+    State(state): State<AppState>,
+    Json(request): Json<CandidateCleanupQuarantineRollbackDrillRequest>,
+) -> Result<Json<CandidateCleanupQuarantineRollbackDrillResponse>, (StatusCode, Json<ErrorPayload>)>
+{
+    if state.ownership_mode != RuntimeMode::CandidateWrite {
+        return Err(map_candidate_write_error(
+            CandidateWriteError::OwnershipGate(
+                "cleanup quarantine rollback drill is only exposed in candidate_write mode"
+                    .to_string(),
+            ),
+        ));
+    }
+    let service = state
+        .candidate_write
+        .clone()
+        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
+    let response = service
+        .drill_cleanup_quarantine_rollback(&request, &state.storage_path)
+        .await
+        .map_err(map_candidate_write_error)?;
+    Ok(Json(response))
+}
+
 async fn restore_start_materialize(
     Json(request): Json<RestoreStartMaterializeRequest>,
 ) -> Result<Json<crate::RestoreStartResponseContract>, (StatusCode, Json<ErrorPayload>)> {
@@ -3941,6 +3972,7 @@ mod tests {
         CANDIDATE_CLEANUP_PREREQUISITE_MATRIX_ROUTE,
         CANDIDATE_CLEANUP_PREREQUISITE_PACKET_MATERIALIZE_ROUTE,
         CANDIDATE_CLEANUP_PREREQUISITE_PACKET_ROUTE,
+        CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE,
         CANDIDATE_CLEANUP_RESTORE_ARTIFACT_EVIDENCE_ROUTE,
         CANDIDATE_CLEANUP_RETENTION_EXECUTE_ROUTE, CANDIDATE_CLEANUP_RETENTION_PREVIEW_ROUTE,
         CANDIDATE_CLEANUP_ROLLBACK_DISCOVERABILITY_OBSERVATION_ROUTE,
@@ -3951,24 +3983,27 @@ mod tests {
         CandidateBackupRestoreVectorRebuildEnqueueResponse,
         CandidateBackupRestoreVectorRebuildQueuedJob, CandidateBackupStartRequest,
         CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
-        CandidateCleanupRetentionExecuteRequest, CandidateCleanupRetentionExecuteResponse,
-        CandidateCleanupRetentionPreviewRequest, CandidateCleanupRetentionPreviewResponse,
-        CandidateExportStartRequest, CandidateExportStartResponse,
-        CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
-        CandidateMemoryRebuildRuntimeCancelRequest, CandidateMemoryRebuildRuntimeCancelResponse,
-        CandidateMemoryRebuildRuntimeStartRequest, CandidateMemoryRebuildRuntimeStartResponse,
-        CandidateMemoryUpdateEvent, CandidateMemoryVectorRecordRequest,
-        CandidateMemoryVectorStoreRequest, CandidateMemoryVectorStoreResponse,
-        CandidateMemoryWritebackEmbedRequest, CandidateMemoryWritebackEmbedResponse,
-        CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
-        CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
-        CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
-        CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
-        CandidateMessageContentResponse, CandidateMessageStartRequest,
-        CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
-        CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
-        CandidateTokenUsageEvent, CandidateWriteError, CandidateWritePort,
-        RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR, cleanup_retention_execute_response_from_report,
+        CandidateCleanupQuarantineRollbackDrillRequest,
+        CandidateCleanupQuarantineRollbackDrillResponse, CandidateCleanupRetentionExecuteRequest,
+        CandidateCleanupRetentionExecuteResponse, CandidateCleanupRetentionPreviewRequest,
+        CandidateCleanupRetentionPreviewResponse, CandidateExportStartRequest,
+        CandidateExportStartResponse, CandidateMemoryCompressionRequest,
+        CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
+        CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
+        CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryUpdateEvent,
+        CandidateMemoryVectorRecordRequest, CandidateMemoryVectorStoreRequest,
+        CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackEmbedRequest,
+        CandidateMemoryWritebackEmbedResponse, CandidateMemoryWritebackExecuteRequest,
+        CandidateMemoryWritebackExecuteResponse, CandidateMemoryWritebackPrepareRequest,
+        CandidateMemoryWritebackPrepareResponse, CandidateMemoryWritebackProgressRequest,
+        CandidateMemoryWritebackProgressResponse, CandidateMemoryWritebackStatus,
+        CandidateMessageContentRequest, CandidateMessageContentResponse,
+        CandidateMessageStartRequest, CandidateMessageStartResponse, CandidateRestoreStartRequest,
+        CandidateRestoreStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
+        CandidateTokenLedgerEntry, CandidateTokenUsageEvent, CandidateWriteError,
+        CandidateWritePort, RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
+        cleanup_quarantine_rollback_drill_response_from_reports,
+        cleanup_retention_execute_response_from_report,
     };
     use crate::config::{ApiShellConfig, ApiShellConfigParts};
     use crate::observability::{
@@ -4820,6 +4855,33 @@ mod tests {
             let plan = crate::cleanup_plan::plan_cleanup_candidates_for_scope(&scope, keep)?;
             let report = crate::cleanup_plan::execute_cleanup_candidate_plan(plan)?;
             Ok(cleanup_retention_execute_response_from_report(report))
+        }
+
+        async fn drill_cleanup_quarantine_rollback(
+            &self,
+            request: &CandidateCleanupQuarantineRollbackDrillRequest,
+            storage_path: &str,
+        ) -> Result<CandidateCleanupQuarantineRollbackDrillResponse, CandidateWriteError> {
+            let scope = crate::cleanup_plan::cleanup_artifact_scope(
+                &std::path::PathBuf::from(storage_path),
+                request.artifact_class,
+                request.user_id,
+            )
+            .map_err(|err| CandidateWriteError::InvalidInput(err.to_string()))?;
+            let keep = request.keep.unwrap_or(match request.artifact_class {
+                crate::cleanup_plan::CleanupArtifactClass::Backup => 7,
+                crate::cleanup_plan::CleanupArtifactClass::Export => 10,
+                crate::cleanup_plan::CleanupArtifactClass::RestoreArtifact => 1,
+                crate::cleanup_plan::CleanupArtifactClass::UploadMediaGeneratedImage => 100,
+            });
+            let plan = crate::cleanup_plan::plan_cleanup_candidates_for_scope(&scope, keep)?;
+            let quarantine_report = crate::cleanup_plan::quarantine_cleanup_candidate_plan(plan)?;
+            let restore_report =
+                crate::cleanup_plan::restore_quarantined_cleanup_candidates(&quarantine_report)?;
+            Ok(cleanup_quarantine_rollback_drill_response_from_reports(
+                quarantine_report,
+                restore_report,
+            ))
         }
     }
 
@@ -11839,6 +11901,185 @@ mod tests {
             other_generated_dir
                 .join("44444444_generated_other.png")
                 .exists()
+        );
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
+    async fn router_drills_cleanup_quarantine_rollback_with_candidate_write_gate() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let other_user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000222").expect("uuid should parse");
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-rollback-route-{}",
+            Uuid::new_v4()
+        ));
+        let backups_dir = storage_root.join("backups").join(user_id.to_string());
+        let other_backups_dir = storage_root.join("backups").join(other_user_id.to_string());
+        fs::create_dir_all(&backups_dir).expect("backup dir should exist");
+        fs::create_dir_all(&other_backups_dir).expect("other backup dir should exist");
+
+        for day in 1..=3 {
+            fs::write(
+                backups_dir.join(format!("2026-04-{day:02}.tar.gz")),
+                format!("backup-{day}"),
+            )
+            .expect("backup archive should write");
+        }
+        fs::write(backups_dir.join("ignore.txt"), b"ignore").expect("ignored file should write");
+        fs::write(other_backups_dir.join("2026-04-01.tar.gz"), b"other")
+            .expect("other backup should write");
+
+        let quarantine_target = storage_root
+            .join(".cleanup-quarantine")
+            .join(user_id.to_string())
+            .join("backup")
+            .join("2026-04-01.tar.gz");
+        let app = build_router({
+            let mut state = state_with_storage_path(storage_root.to_str().expect("utf8 path"));
+            state.ownership_mode = RuntimeMode::CandidateWrite;
+            state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            state
+        });
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "artifact_class": "backup",
+            "keep": 2,
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["artifact_class"], "backup");
+        assert_eq!(json["owner_user_id"], user_id.to_string());
+        assert_eq!(json["keep"], 2);
+        assert_eq!(json["rollback_drill_ready"], true);
+        assert_eq!(json["quarantined_count"], 1);
+        assert_eq!(json["restored_count"], 1);
+        assert_eq!(json["skipped_count"], 0);
+        assert_eq!(json["retained_count"], 2);
+        assert_eq!(json["ignored_non_archive_count"], 1);
+        assert_eq!(json["executed"], true);
+        assert_eq!(json["old_python_cleaner_disabled"], false);
+        assert_eq!(json["cleanup_handoff"], false);
+        assert_eq!(json["storage_artifact_handoff"], false);
+        assert_eq!(json["broad_api_cutover"], false);
+        assert_eq!(json["phase5_decommission"], false);
+        assert_eq!(json["python_retirement"], false);
+        let stop_line = json["stop_line"]
+            .as_str()
+            .expect("stop line should be string");
+        for expected_non_claim in [
+            "does not disable Python cleanup",
+            "old-cleaner disablement",
+            "cleanup handoff",
+            "storage/artifact handoff",
+            "broad /api cutover",
+            "Phase 5 decommission",
+            "Python retirement",
+        ] {
+            assert!(
+                stop_line.contains(expected_non_claim),
+                "stop line should preserve non-claim: {expected_non_claim}"
+            );
+        }
+        assert_eq!(
+            json["quarantined_candidates"][0]["original"]["filename"],
+            "2026-04-01.tar.gz"
+        );
+        assert_eq!(
+            json["restored_candidates"][0]["filename"],
+            "2026-04-01.tar.gz"
+        );
+
+        assert!(
+            backups_dir.join("2026-04-01.tar.gz").exists(),
+            "rollback drill should restore the stale candidate"
+        );
+        assert!(backups_dir.join("2026-04-02.tar.gz").exists());
+        assert!(backups_dir.join("2026-04-03.tar.gz").exists());
+        assert!(backups_dir.join("ignore.txt").exists());
+        assert!(
+            !quarantine_target.exists(),
+            "quarantine copy should be restored"
+        );
+        assert!(other_backups_dir.join("2026-04-01.tar.gz").exists());
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
+    async fn router_rejects_cleanup_quarantine_rollback_drill_outside_candidate_write_mode() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-rollback-gate-{}",
+            Uuid::new_v4()
+        ));
+        let backups_dir = storage_root.join("backups").join(user_id.to_string());
+        fs::create_dir_all(&backups_dir).expect("backup dir should exist");
+        fs::write(backups_dir.join("2026-04-01.tar.gz"), b"stale")
+            .expect("backup archive should write");
+
+        let app = build_router({
+            let mut state = state_with_storage_path(storage_root.to_str().expect("utf8 path"));
+            state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            state
+        });
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "artifact_class": "backup",
+            "keep": 0,
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri(CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert!(
+            json["error"]
+                .as_str()
+                .expect("error should be string")
+                .contains(
+                    "cleanup quarantine rollback drill is only exposed in candidate_write mode"
+                )
+        );
+        assert!(
+            backups_dir.join("2026-04-01.tar.gz").exists(),
+            "ownership gate must not move files"
+        );
+        assert!(
+            !storage_root.join(".cleanup-quarantine").exists(),
+            "ownership gate must not create quarantine state"
         );
 
         let _ = fs::remove_dir_all(storage_root);
