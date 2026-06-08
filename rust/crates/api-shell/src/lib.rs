@@ -105,6 +105,7 @@ pub mod restore_execution_effects_packet_readiness;
 pub mod restore_external_storage_signoff_readiness;
 pub mod restore_handoff_evidence;
 pub mod restore_manifest_storage_flip_readiness;
+pub mod restore_same_effects_visibility_readiness;
 pub mod runtime_domain_ownership;
 pub mod runtime_job_queue_contracts;
 pub mod scheduler_domains;
@@ -871,6 +872,14 @@ pub use restore_manifest_storage_flip_readiness::{
     restore_manifest_storage_flip_non_claims,
     restore_manifest_storage_flip_required_dependency_rows,
     restore_manifest_storage_flip_required_fields,
+};
+pub use restore_same_effects_visibility_readiness::{
+    RESTORE_SAME_EFFECTS_VISIBILITY_READINESS_STOP_LINE, RestoreSameEffectsQueuedRebuildJob,
+    RestoreSameEffectsVisibilityPacket, RestoreSameEffectsVisibilityPacketChecks,
+    RestoreSameEffectsVisibilityReadinessMaterializeRequest,
+    RestoreSameEffectsVisibilityReadinessSummary, RestoreSameEffectsVisibilityStopLine,
+    materialize_restore_same_effects_visibility_readiness_summary,
+    restore_same_effects_visibility_non_claims, restore_same_effects_visibility_required_fields,
 };
 pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
