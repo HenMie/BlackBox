@@ -54,6 +54,14 @@ def _summary(module, **overrides):
         "cleanup_handoff_evidence_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/cleanup_handoff_evidence.rs"
         ).read_text(),
+        "cleanup_missing_primitives_readiness_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/cleanup_missing_primitives_readiness.rs"
+        ).read_text(),
+        "cleanup_quarantine_rollback_drill_evidence_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/cleanup_quarantine_rollback_drill_evidence.rs"
+        ).read_text(),
         "api_shell_app_rs": (
             REPO_ROOT / "rust/crates/api-shell/src/app.rs"
         ).read_text(),
@@ -94,8 +102,43 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "tmp_drill_helper_ready": True,
         "verification_evidence_ready": True,
         "cleanup_handoff_evidence_gate_ready": True,
+        "cleanup_quarantine_rollback_drill_evidence_ready": True,
         "cleanup_handoff_missing_primitives_ready": True,
     }
+    assert summary["files"]["cleanup_missing_primitives_readiness_rs"] == (
+        "rust/crates/api-shell/src/cleanup_missing_primitives_readiness.rs"
+    )
+    assert summary["files"]["cleanup_quarantine_rollback_drill_evidence_rs"] == (
+        "rust/crates/api-shell/src/bin/cleanup_quarantine_rollback_drill_evidence.rs"
+    )
+    assert summary["cleanup_quarantine_rollback_drill_evidence"] == {
+        "cleanup_quarantine_rollback_drill_evidence_ready": True,
+        "all_artifact_classes_drilled": True,
+        "route_tests_ready": True,
+        "missing_primitives_readiness_binding_ready": True,
+        "pre_handoff_only_boundary_preserved": True,
+        "evidence_ref": (
+            "rust/crates/api-shell/src/bin/cleanup_quarantine_rollback_drill_evidence.rs"
+        ),
+        "readiness_ref": (
+            "rust/crates/api-shell/src/cleanup_missing_primitives_readiness.rs"
+        ),
+        "route_test_ref": "rust/crates/api-shell/src/app.rs",
+        "rollback_discoverability_after_real_handoff_ready": False,
+        "cleanup_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "All-class cleanup quarantine rollback drill is pre-handoff filesystem "
+            "safety evidence only; it does not prove real post-handoff rollback "
+            "discoverability, cleanup handoff, storage/artifact handoff, broad /api, "
+            "Phase 5, or Python retirement."
+        ),
+    }
+    assert summary["checks"]["cleanup_quarantine_rollback_drill_evidence"] == (
+        summary["cleanup_quarantine_rollback_drill_evidence"]
+    )
     assert summary["proof_runner_supported"] is False
     assert summary["cleanup_handoff_current_summary"] == {
         "cleanup_handoff_evidence_summary_ready": False,
@@ -1272,6 +1315,9 @@ def test_missing_primitives_keep_candidate_scaffold_as_nonproof_context():
         "ready_now_next_steps"
     ][1]
     assert "generated-image upload/link candidate prep" in summary["ready_now_next_steps"][1]
+    assert "all-class cleanup quarantine rollback drill" in summary[
+        "ready_now_next_steps"
+    ][1]
     assert "generated-image rollback visibility prepare evidence" in summary[
         "ready_now_next_steps"
     ][2]
@@ -1280,6 +1326,66 @@ def test_missing_primitives_keep_candidate_scaffold_as_nonproof_context():
     old_owner_truth = summary["missing_primitives"][1]["current_repo_truth"]
     assert "generated-image rollback visibility prepare evidence" in old_owner_truth
     assert "mixed old/new compatibility evidence" in old_owner_truth
+
+
+def test_cleanup_quarantine_rollback_drill_audit_rejects_missing_artifact_class():
+    module = _load_module()
+    evidence_source = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/cleanup_quarantine_rollback_drill_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_quarantine_rollback_drill_evidence_rs=evidence_source.replace(
+            "CleanupArtifactClass::UploadMediaGeneratedImage",
+            "CleanupArtifactClass::GeneratedImagePlaceholder",
+            1,
+        ),
+    )
+
+    drill = summary["cleanup_quarantine_rollback_drill_evidence"]
+    assert drill["all_artifact_classes_drilled"] is False
+    assert drill["cleanup_quarantine_rollback_drill_evidence_ready"] is False
+    assert drill["cleanup_handoff_ready"] is False
+    assert drill["storage_artifact_handoff_ready"] is False
+    assert drill["rollback_discoverability_after_real_handoff_ready"] is False
+    assert drill["broad_public_api_cutover_ready"] is False
+    assert drill["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["cleanup_quarantine_rollback_drill_evidence_ready"]
+        is False
+    )
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_cleanup_quarantine_rollback_drill_audit_rejects_readiness_overclaim_drift():
+    module = _load_module()
+    readiness_source = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/cleanup_missing_primitives_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_missing_primitives_readiness_rs=readiness_source.replace(
+            "rollback_drill_ref_is_prefatory_and_does_not_flip_real_handoff_gate",
+            "rollback_drill_ref_flips_real_handoff_gate",
+            1,
+        ),
+    )
+
+    drill = summary["cleanup_quarantine_rollback_drill_evidence"]
+    assert drill["missing_primitives_readiness_binding_ready"] is False
+    assert drill["pre_handoff_only_boundary_preserved"] is False
+    assert drill["cleanup_quarantine_rollback_drill_evidence_ready"] is False
+    assert drill["cleanup_handoff_ready"] is False
+    assert drill["storage_artifact_handoff_ready"] is False
+    assert drill["rollback_discoverability_after_real_handoff_ready"] is False
+    assert drill["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["cleanup_quarantine_rollback_drill_evidence_ready"]
+        is False
+    )
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 
 def test_backup_cleanup_disabled_window_evidence_missing_keeps_per_artifact_gate_false(monkeypatch):

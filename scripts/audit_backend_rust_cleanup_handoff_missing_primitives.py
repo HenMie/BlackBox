@@ -31,6 +31,13 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 CLEANUP_HANDOFF_EVIDENCE_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/cleanup_handoff_evidence.rs"
 )
+CLEANUP_MISSING_PRIMITIVES_READINESS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/cleanup_missing_primitives_readiness.rs"
+)
+CLEANUP_QUARANTINE_ROLLBACK_DRILL_EVIDENCE_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/bin/cleanup_quarantine_rollback_drill_evidence.rs"
+)
 API_SHELL_APP_RS = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 API_SHELL_LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
 API_SHELL_CANDIDATE_WRITE_RS = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
@@ -517,7 +524,7 @@ def build_missing_primitives() -> list[dict[str, Any]]:
             "id": "rollback_discoverability_after_real_handoff",
             "status": "missing",
             "required_by": "docs/backend-rust/storage-migration-adr-template.md#cleanup-handoff-rule",
-            "current_repo_truth": "The mixed old/new artifact drill is compatibility-only support; it does not prove a real cleanup handoff rollback without duplicate deletion.",
+            "current_repo_truth": "All-class Rust cleanup quarantine rollback-drill evidence exists as pre-handoff filesystem safety evidence, and the mixed old/new artifact drill is compatibility-only support; it does not prove a real cleanup handoff rollback without duplicate deletion.",
         },
         {
             "id": "external_storage_signoff_verdict",
@@ -531,13 +538,99 @@ def build_missing_primitives() -> list[dict[str, Any]]:
 def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only; do not claim or attempt a truthful cleanup-handoff rollback drill yet.",
-        "Use the repo-side Rust cleanup-owner candidate mount scaffold, Rust artifact-worker storage scaffold, optional resolved compose storage visibility, optional live docker inspect storage visibility, fresh cleanup-owner export cleanup-disabled candidate, and generated-image upload/link candidate prep only as partial preparation/evidence; do not confuse them with every-class artifact proof, Python stop-writing proof, rollback proof, or owner-switch proof.",
+        "Use the repo-side Rust cleanup-owner candidate mount scaffold, Rust artifact-worker storage scaffold, optional resolved compose storage visibility, optional live docker inspect storage visibility, fresh cleanup-owner export cleanup-disabled candidate, generated-image upload/link candidate prep, and all-class cleanup quarantine rollback drill only as partial preparation/evidence; do not confuse them with every-class artifact proof, Python stop-writing proof, real post-handoff rollback proof, or owner-switch proof.",
         "Record a Rust-side artifact owner that really writes every target artifact class and exposes the storage path needed for cleanup ownership, rather than the current scaffold-only candidate mount shape, one export-only cleanup-disabled candidate, generated-image candidate upload/link prep, and generated-image rollback visibility prepare evidence.",
         "Record proof that the old Python owner has stopped creating new artifacts for the target class before any cleaner handoff is claimed.",
         "Treat the backup cleanup-disabled-window proof as per-artifact evidence only; the remaining work is broader cleanup authority, rollback discoverability across restore/upload/media, and external sign-off.",
         "Record live old-cleaner disablement proof for the target class before any cleaner handoff is claimed.",
         "Record a real post-handoff rollback/discoverability drill proving Python can list, validate, and serve surviving artifacts without duplicate deletion or orphaned visibility metadata, then capture the external storage sign-off verdict.",
     ]
+
+
+def cleanup_quarantine_rollback_drill_evidence_gates(
+    *,
+    cleanup_quarantine_rollback_drill_evidence_rs: str,
+    cleanup_missing_primitives_readiness_rs: str,
+    api_shell_app_rs: str,
+) -> dict[str, Any]:
+    evidence_source = _normalize(cleanup_quarantine_rollback_drill_evidence_rs)
+    readiness_source = _normalize(cleanup_missing_primitives_readiness_rs)
+    app_source = _normalize(api_shell_app_rs)
+
+    all_artifact_classes_drilled = _has_all(
+        evidence_source,
+        "const ARTIFACT_CLASSES: [CleanupArtifactClass; 4] = [ CleanupArtifactClass::Backup, CleanupArtifactClass::Export, CleanupArtifactClass::RestoreArtifact, CleanupArtifactClass::UploadMediaGeneratedImage, ];",
+        "cleanup_quarantine_rollback_drill_ready",
+        "ready_by_artifact_class",
+    )
+    evidence_nonclaims_preserved = _has_all(
+        evidence_source,
+        "Rust cleanup quarantine rollback-drill evidence only",
+        "does not disable Python cleanup",
+        "does not prove old-cleaner disablement",
+        "does not prove cleanup/storage/artifact handoff",
+        "does not prove broad public /api cutover",
+        "Python retirement",
+    )
+    route_tests_ready = _has_all(
+        app_source,
+        "router_drills_cleanup_quarantine_rollback_with_candidate_write_gate",
+        "router_drills_cleanup_quarantine_rollback_for_exports",
+        "router_drills_cleanup_quarantine_rollback_for_restore_artifacts",
+        "router_drills_cleanup_quarantine_rollback_for_generated_images",
+        "router_rejects_cleanup_quarantine_rollback_drill_outside_candidate_write_mode",
+        "CANDIDATE_CLEANUP_QUARANTINE_ROLLBACK_DRILL_ROUTE",
+    )
+    missing_primitives_binding_ready = _has_all(
+        readiness_source,
+        "cleanup_quarantine_rollback_drill_evidence_ref",
+        "cleanup_quarantine_rollback_drill_evidence_bound",
+        "cleanup_quarantine_rollback_drill_evidence_ready",
+        "rollback_drill_ref_is_prefatory_and_does_not_flip_real_handoff_gate",
+        "does not prove rollback discoverability after real handoff",
+        "rollback_discoverability_after_real_handoff_ready: false",
+        "cleanup_authority_handoff_ready: false",
+        "storage_artifact_handoff_ready: false",
+        "python_retirement_ready: false",
+    )
+    pre_handoff_only_boundary_preserved = (
+        evidence_nonclaims_preserved
+        and missing_primitives_binding_ready
+        and _has_all(
+            readiness_source,
+            "pre-handoff cleanup quarantine rollback-drill evidence",
+            "blocker evidence only",
+        )
+    )
+    evidence_ready = (
+        all_artifact_classes_drilled
+        and evidence_nonclaims_preserved
+        and route_tests_ready
+        and missing_primitives_binding_ready
+        and pre_handoff_only_boundary_preserved
+    )
+
+    return {
+        "cleanup_quarantine_rollback_drill_evidence_ready": evidence_ready,
+        "all_artifact_classes_drilled": all_artifact_classes_drilled,
+        "route_tests_ready": route_tests_ready,
+        "missing_primitives_readiness_binding_ready": missing_primitives_binding_ready,
+        "pre_handoff_only_boundary_preserved": pre_handoff_only_boundary_preserved,
+        "evidence_ref": display_path(CLEANUP_QUARANTINE_ROLLBACK_DRILL_EVIDENCE_RS),
+        "readiness_ref": display_path(CLEANUP_MISSING_PRIMITIVES_READINESS_RS),
+        "route_test_ref": display_path(API_SHELL_APP_RS),
+        "rollback_discoverability_after_real_handoff_ready": False,
+        "cleanup_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "All-class cleanup quarantine rollback drill is pre-handoff filesystem "
+            "safety evidence only; it does not prove real post-handoff rollback "
+            "discoverability, cleanup handoff, storage/artifact handoff, broad /api, "
+            "Phase 5, or Python retirement."
+        ),
+    }
 
 
 def generated_image_upload_link_candidate_prep_gates(
@@ -1410,6 +1503,8 @@ def build_summary(
     tmp_drill_helper: str,
     verification_evidence: str,
     cleanup_handoff_evidence_rs: str,
+    cleanup_missing_primitives_readiness_rs: str,
+    cleanup_quarantine_rollback_drill_evidence_rs: str,
     api_shell_app_rs: str,
     api_shell_lib_rs: str,
     api_shell_candidate_write_rs: str,
@@ -1437,6 +1532,17 @@ def build_summary(
         api_shell_candidate_write_rs=api_shell_candidate_write_rs,
         rust_candidate_write_py=rust_candidate_write_py,
     )
+    cleanup_quarantine_rollback_drill_evidence = (
+        cleanup_quarantine_rollback_drill_evidence_gates(
+            cleanup_quarantine_rollback_drill_evidence_rs=(
+                cleanup_quarantine_rollback_drill_evidence_rs
+            ),
+            cleanup_missing_primitives_readiness_rs=(
+                cleanup_missing_primitives_readiness_rs
+            ),
+            api_shell_app_rs=api_shell_app_rs,
+        )
+    )
 
     stop_line = {
         "storage_migration_adr_ready": all(storage_adr.values()),
@@ -1449,6 +1555,11 @@ def build_summary(
         "tmp_drill_helper_ready": all(tmp_drill.values()),
         "verification_evidence_ready": all(verification.values()),
         "cleanup_handoff_evidence_gate_ready": all(cleanup_evidence_gate.values()),
+        "cleanup_quarantine_rollback_drill_evidence_ready": (
+            cleanup_quarantine_rollback_drill_evidence[
+                "cleanup_quarantine_rollback_drill_evidence_ready"
+            ]
+        ),
     }
     stop_line["cleanup_handoff_missing_primitives_ready"] = all(stop_line.values())
 
@@ -1528,6 +1639,12 @@ def build_summary(
             "tmp_drill_helper": display_path(TMP_DRILL_HELPER),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
             "cleanup_handoff_evidence_rs": display_path(CLEANUP_HANDOFF_EVIDENCE_RS),
+            "cleanup_missing_primitives_readiness_rs": display_path(
+                CLEANUP_MISSING_PRIMITIVES_READINESS_RS
+            ),
+            "cleanup_quarantine_rollback_drill_evidence_rs": display_path(
+                CLEANUP_QUARANTINE_ROLLBACK_DRILL_EVIDENCE_RS
+            ),
             "api_shell_app_rs": display_path(API_SHELL_APP_RS),
             "api_shell_lib_rs": display_path(API_SHELL_LIB_RS),
             "api_shell_candidate_write_rs": display_path(API_SHELL_CANDIDATE_WRITE_RS),
@@ -1582,6 +1699,9 @@ def build_summary(
             "tmp_drill_helper": tmp_drill,
             "verification_evidence": verification,
             "cleanup_handoff_evidence_gate": cleanup_evidence_gate,
+            "cleanup_quarantine_rollback_drill_evidence": (
+                cleanup_quarantine_rollback_drill_evidence
+            ),
             "cleanup_handoff_current_summary": cleanup_handoff_current_summary,
             "export_cleanup_disabled_window_current_summary": (
                 export_cleanup_disabled_window_current_summary
@@ -1592,6 +1712,9 @@ def build_summary(
         },
         "stop_line": stop_line,
         "proof_runner_supported": proof_runner_supported,
+        "cleanup_quarantine_rollback_drill_evidence": (
+            cleanup_quarantine_rollback_drill_evidence
+        ),
         "cleanup_handoff_current_summary": cleanup_handoff_current_summary,
         "export_cleanup_disabled_window_current_summary": (
             export_cleanup_disabled_window_current_summary
@@ -1628,6 +1751,12 @@ def main() -> int:
         tmp_drill_helper=_read(TMP_DRILL_HELPER),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         cleanup_handoff_evidence_rs=_read(CLEANUP_HANDOFF_EVIDENCE_RS),
+        cleanup_missing_primitives_readiness_rs=_read(
+            CLEANUP_MISSING_PRIMITIVES_READINESS_RS
+        ),
+        cleanup_quarantine_rollback_drill_evidence_rs=_read(
+            CLEANUP_QUARANTINE_ROLLBACK_DRILL_EVIDENCE_RS
+        ),
         api_shell_app_rs=_read(API_SHELL_APP_RS),
         api_shell_lib_rs=_read(API_SHELL_LIB_RS),
         api_shell_candidate_write_rs=_read(API_SHELL_CANDIDATE_WRITE_RS),
