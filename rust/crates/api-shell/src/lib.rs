@@ -24,6 +24,7 @@ pub mod async_job_required_model_fields;
 pub mod async_job_restore_error;
 pub mod async_job_restore_start;
 pub mod backup_cron_schedule;
+pub mod backup_export_archive_storage_readiness;
 pub mod backup_list;
 pub mod backup_list_lookup;
 pub mod calendar_contracts;
@@ -242,6 +243,14 @@ pub use backup_cron_schedule::{
     BACKUP_CRON_SCHEDULE_STOP_LINE, BackupCronLeaseGatedDispatchPlan, BackupCronSchedulePlan,
     BackupCronSchedulePlanError, BackupCronUserStartPlan, backup_cron_schedule_key,
     build_backup_cron_lease_gated_dispatch_plan, build_backup_cron_schedule_plan,
+};
+pub use backup_export_archive_storage_readiness::{
+    BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_STOP_LINE, BackupExportArchiveStorageReadinessChecks,
+    BackupExportArchiveStorageReadinessMaterializeRequest,
+    BackupExportArchiveStorageReadinessStopLine, BackupExportArchiveStorageReadinessSummary,
+    backup_export_archive_storage_non_claims, backup_export_archive_storage_required_domains,
+    current_backup_artifact_archive_evidence, current_export_artifact_archive_evidence,
+    materialize_backup_export_archive_storage_readiness_summary,
 };
 pub use backup_list::{
     BACKUP_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, BackupArtifactCleanupEvidenceContract,
