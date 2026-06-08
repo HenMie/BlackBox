@@ -145,9 +145,11 @@ pub use async_job_export_download_not_ready::{
     export_download_not_ready_contracts, materialize_export_download_not_ready_detail,
 };
 pub use async_job_export_history::{
-    ExportHistoryContractCase, ExportHistoryContracts, ExportHistoryJobContract,
-    ExportHistoryMaterializeRequest, ExportHistoryRecordContract, ExportHistoryResponseContract,
-    export_history_contracts, materialize_export_history_response,
+    EXPORT_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, ExportArtifactCleanupEvidenceContract,
+    ExportArtifactCleanupEvidenceRequest, ExportHistoryContractCase, ExportHistoryContracts,
+    ExportHistoryJobContract, ExportHistoryMaterializeRequest, ExportHistoryRecordContract,
+    ExportHistoryResponseContract, export_history_contracts,
+    materialize_export_artifact_cleanup_evidence, materialize_export_history_response,
     public_export_history_error_message, public_export_history_record,
 };
 pub use async_job_export_history_lookup::{
