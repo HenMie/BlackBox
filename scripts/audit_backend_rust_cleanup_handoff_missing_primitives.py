@@ -34,6 +34,14 @@ CLEANUP_HANDOFF_EVIDENCE_RS = (
 CLEANUP_MISSING_PRIMITIVES_READINESS_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/cleanup_missing_primitives_readiness.rs"
 )
+CLEANUP_PARTIAL_ARTIFACT_MATRIX_READINESS_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/cleanup_partial_artifact_matrix_readiness.rs"
+)
+CLEANUP_PARTIAL_ARTIFACT_MATRIX_READINESS_PROBE_RS = (
+    REPO_ROOT
+    / "rust/crates/api-shell/src/bin/cleanup_partial_artifact_matrix_readiness_probe.rs"
+)
 CLEANUP_QUARANTINE_ROLLBACK_DRILL_EVIDENCE_RS = (
     REPO_ROOT
     / "rust/crates/api-shell/src/bin/cleanup_quarantine_rollback_drill_evidence.rs"
@@ -629,6 +637,143 @@ def cleanup_quarantine_rollback_drill_evidence_gates(
             "safety evidence only; it does not prove real post-handoff rollback "
             "discoverability, cleanup handoff, storage/artifact handoff, broad /api, "
             "Phase 5, or Python retirement."
+        ),
+    }
+
+
+def cleanup_partial_artifact_matrix_readiness_gates(
+    *,
+    cleanup_partial_artifact_matrix_readiness_rs: str,
+    cleanup_partial_artifact_matrix_readiness_probe_rs: str,
+) -> dict[str, Any]:
+    readiness_source = _normalize(cleanup_partial_artifact_matrix_readiness_rs)
+    probe_source = _normalize(cleanup_partial_artifact_matrix_readiness_probe_rs)
+
+    required_artifact_classes_complete = _has_all(
+        readiness_source,
+        "REQUIRED_ARTIFACT_CLASSES",
+        "backup_artifact",
+        "export_artifact",
+        "restore_artifact",
+        "upload_media_generated_image",
+        "required_artifact_classes_complete",
+        "current_cleanup_partial_artifact_evidence_matrix",
+    )
+    all_artifact_classes_write_discover_ready = _has_all(
+        readiness_source,
+        "current_backup_artifact_archive_evidence",
+        "current_export_artifact_archive_evidence",
+        "current_restore_artifact_cleanup_evidence",
+        "current_upload_media_generated_image_cleanup_evidence",
+        "materialize_cleanup_partial_artifact_evidence_matrix",
+        "rust_write_matrix_ready",
+        "rust_write_ready",
+        "rust_discover_or_serve_ready",
+    )
+    required_missing_primitives_preserved = _has_all(
+        readiness_source,
+        "REQUIRED_MISSING_PRIMITIVES",
+        "old_owner_stops_creating_new_artifacts",
+        "old_cleanup_path_disabled",
+        "rollback_discoverability_after_real_handoff",
+        "external_storage_signoff_verdict",
+        "required_missing_primitives_preserved",
+    )
+    packet_ready = _has_all(
+        readiness_source,
+        "CleanupPartialArtifactMatrixReadinessMaterializeRequest",
+        "CleanupPartialArtifactMatrixReadinessSummary",
+        "cleanup_partial_artifact_matrix_packet_ready",
+        "backup_export_archive_readiness_ref",
+        "restore_artifact_readiness_ref",
+        "media_generated_image_storage_readiness_ref",
+        "cleanup_missing_primitives_ref",
+        "cleanup_handoff_current_ref",
+        "storage_artifact_blocker_ref",
+    )
+    false_handoff_gates_preserved = _has_all(
+        readiness_source,
+        "old_owner_stop_writing_ready: false",
+        "old_python_cleanup_disabled_ready: false",
+        "rollback_discoverability_after_real_handoff_ready: false",
+        "external_storage_signoff_verdict_ready: false",
+        "cleanup_handoff_ready: false",
+        "storage_artifact_handoff_ready: false",
+        "route_owner_manifest_storage_flip_ready: false",
+        "broad_public_api_cutover_ready: false",
+        "phase5_decommission_ready: false",
+        "python_retirement_ready: false",
+    )
+    nonclaims_preserved = _has_all(
+        readiness_source,
+        "Cleanup partial artifact matrix readiness is Rust materialized all-class write/discover evidence only",
+        "It does not prove old-owner stop-writing.",
+        "It does not prove old Python cleanup disablement.",
+        "It does not prove rollback discoverability after real handoff.",
+        "It does not prove external storage approval or sign-off.",
+        "It does not prove cleanup handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove route-owner manifest storage flip.",
+        "It does not prove broad public /api cutover.",
+        "It does not prove Phase 5 decommission.",
+        "It does not prove Python retirement.",
+    )
+    probe_ready = _has_all(
+        probe_source,
+        "cleanup_partial_artifact_matrix_readiness_probe",
+        "--bind-matrix",
+        "--bind-refs",
+        "bound_matrix_and_refs_make_packet_ready_but_keep_handoff_false",
+        "compact_probe_json_round_trips_and_preserves_false_gates",
+        "cleanup_partial_artifact_matrix_packet_ready",
+        "cleanup_handoff_ready",
+        "storage_artifact_handoff_ready",
+        "python_retirement_ready",
+    )
+    readiness_ready = (
+        required_artifact_classes_complete
+        and all_artifact_classes_write_discover_ready
+        and required_missing_primitives_preserved
+        and packet_ready
+        and false_handoff_gates_preserved
+        and nonclaims_preserved
+        and probe_ready
+    )
+
+    return {
+        "cleanup_partial_artifact_matrix_readiness_ready": readiness_ready,
+        "required_artifact_classes_complete": required_artifact_classes_complete,
+        "all_artifact_classes_write_discover_ready": (
+            all_artifact_classes_write_discover_ready
+        ),
+        "required_missing_primitives_preserved": (
+            required_missing_primitives_preserved
+        ),
+        "cleanup_partial_artifact_matrix_packet_ready": packet_ready,
+        "false_handoff_gates_preserved": false_handoff_gates_preserved,
+        "nonclaims_preserved": nonclaims_preserved,
+        "probe_ready": probe_ready,
+        "readiness_ref": display_path(CLEANUP_PARTIAL_ARTIFACT_MATRIX_READINESS_RS),
+        "probe_ref": display_path(
+            CLEANUP_PARTIAL_ARTIFACT_MATRIX_READINESS_PROBE_RS
+        ),
+        "old_owner_stop_writing_ready": False,
+        "old_python_cleanup_disabled_ready": False,
+        "rollback_discoverability_after_real_handoff_ready": False,
+        "external_storage_signoff_verdict_ready": False,
+        "cleanup_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "phase5_decommission_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Cleanup partial artifact matrix readiness is Rust all-class "
+            "write/discover evidence only; it does not prove old-owner "
+            "stop-writing, old cleaner disablement, rollback discoverability after "
+            "real handoff, external sign-off, cleanup handoff, storage/artifact "
+            "handoff, route-owner manifest storage flip, broad /api, Phase 5, or "
+            "Python retirement."
         ),
     }
 
@@ -1504,6 +1649,8 @@ def build_summary(
     verification_evidence: str,
     cleanup_handoff_evidence_rs: str,
     cleanup_missing_primitives_readiness_rs: str,
+    cleanup_partial_artifact_matrix_readiness_rs: str,
+    cleanup_partial_artifact_matrix_readiness_probe_rs: str,
     cleanup_quarantine_rollback_drill_evidence_rs: str,
     api_shell_app_rs: str,
     api_shell_lib_rs: str,
@@ -1543,6 +1690,16 @@ def build_summary(
             api_shell_app_rs=api_shell_app_rs,
         )
     )
+    cleanup_partial_artifact_matrix_readiness = (
+        cleanup_partial_artifact_matrix_readiness_gates(
+            cleanup_partial_artifact_matrix_readiness_rs=(
+                cleanup_partial_artifact_matrix_readiness_rs
+            ),
+            cleanup_partial_artifact_matrix_readiness_probe_rs=(
+                cleanup_partial_artifact_matrix_readiness_probe_rs
+            ),
+        )
+    )
 
     stop_line = {
         "storage_migration_adr_ready": all(storage_adr.values()),
@@ -1558,6 +1715,11 @@ def build_summary(
         "cleanup_quarantine_rollback_drill_evidence_ready": (
             cleanup_quarantine_rollback_drill_evidence[
                 "cleanup_quarantine_rollback_drill_evidence_ready"
+            ]
+        ),
+        "cleanup_partial_artifact_matrix_readiness_ready": (
+            cleanup_partial_artifact_matrix_readiness[
+                "cleanup_partial_artifact_matrix_readiness_ready"
             ]
         ),
     }
@@ -1618,7 +1780,11 @@ def build_summary(
             "Cleanup-handoff proof runner is not truthfully supported yet. Repo truth keeps "
             "the exact missing primitives explicit: new owner writes every artifact class, "
             "old owner stops creating new artifacts, old cleanup path disablement, real "
-            "rollback discoverability after handoff, and external storage sign-off."
+            "rollback discoverability after handoff, and external storage sign-off. "
+            "Cleanup partial artifact matrix readiness is represented only as Rust "
+            "all-class write/discover evidence below old-owner stop-writing, old "
+            "cleaner disablement, cleanup handoff, storage/artifact handoff, broad "
+            "/api, Phase 5, and Python retirement."
         )
     else:
         conclusion = (
@@ -1641,6 +1807,12 @@ def build_summary(
             "cleanup_handoff_evidence_rs": display_path(CLEANUP_HANDOFF_EVIDENCE_RS),
             "cleanup_missing_primitives_readiness_rs": display_path(
                 CLEANUP_MISSING_PRIMITIVES_READINESS_RS
+            ),
+            "cleanup_partial_artifact_matrix_readiness_rs": display_path(
+                CLEANUP_PARTIAL_ARTIFACT_MATRIX_READINESS_RS
+            ),
+            "cleanup_partial_artifact_matrix_readiness_probe_rs": display_path(
+                CLEANUP_PARTIAL_ARTIFACT_MATRIX_READINESS_PROBE_RS
             ),
             "cleanup_quarantine_rollback_drill_evidence_rs": display_path(
                 CLEANUP_QUARANTINE_ROLLBACK_DRILL_EVIDENCE_RS
@@ -1702,6 +1874,9 @@ def build_summary(
             "cleanup_quarantine_rollback_drill_evidence": (
                 cleanup_quarantine_rollback_drill_evidence
             ),
+            "cleanup_partial_artifact_matrix_readiness": (
+                cleanup_partial_artifact_matrix_readiness
+            ),
             "cleanup_handoff_current_summary": cleanup_handoff_current_summary,
             "export_cleanup_disabled_window_current_summary": (
                 export_cleanup_disabled_window_current_summary
@@ -1714,6 +1889,9 @@ def build_summary(
         "proof_runner_supported": proof_runner_supported,
         "cleanup_quarantine_rollback_drill_evidence": (
             cleanup_quarantine_rollback_drill_evidence
+        ),
+        "cleanup_partial_artifact_matrix_readiness": (
+            cleanup_partial_artifact_matrix_readiness
         ),
         "cleanup_handoff_current_summary": cleanup_handoff_current_summary,
         "export_cleanup_disabled_window_current_summary": (
@@ -1753,6 +1931,12 @@ def main() -> int:
         cleanup_handoff_evidence_rs=_read(CLEANUP_HANDOFF_EVIDENCE_RS),
         cleanup_missing_primitives_readiness_rs=_read(
             CLEANUP_MISSING_PRIMITIVES_READINESS_RS
+        ),
+        cleanup_partial_artifact_matrix_readiness_rs=_read(
+            CLEANUP_PARTIAL_ARTIFACT_MATRIX_READINESS_RS
+        ),
+        cleanup_partial_artifact_matrix_readiness_probe_rs=_read(
+            CLEANUP_PARTIAL_ARTIFACT_MATRIX_READINESS_PROBE_RS
         ),
         cleanup_quarantine_rollback_drill_evidence_rs=_read(
             CLEANUP_QUARANTINE_ROLLBACK_DRILL_EVIDENCE_RS

@@ -58,6 +58,14 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "rust/crates/api-shell/src/cleanup_missing_primitives_readiness.rs"
         ).read_text(),
+        "cleanup_partial_artifact_matrix_readiness_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/cleanup_partial_artifact_matrix_readiness.rs"
+        ).read_text(),
+        "cleanup_partial_artifact_matrix_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/cleanup_partial_artifact_matrix_readiness_probe.rs"
+        ).read_text(),
         "cleanup_quarantine_rollback_drill_evidence_rs": (
             REPO_ROOT
             / "rust/crates/api-shell/src/bin/cleanup_quarantine_rollback_drill_evidence.rs"
@@ -103,10 +111,17 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "verification_evidence_ready": True,
         "cleanup_handoff_evidence_gate_ready": True,
         "cleanup_quarantine_rollback_drill_evidence_ready": True,
+        "cleanup_partial_artifact_matrix_readiness_ready": True,
         "cleanup_handoff_missing_primitives_ready": True,
     }
     assert summary["files"]["cleanup_missing_primitives_readiness_rs"] == (
         "rust/crates/api-shell/src/cleanup_missing_primitives_readiness.rs"
+    )
+    assert summary["files"]["cleanup_partial_artifact_matrix_readiness_rs"] == (
+        "rust/crates/api-shell/src/cleanup_partial_artifact_matrix_readiness.rs"
+    )
+    assert summary["files"]["cleanup_partial_artifact_matrix_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/cleanup_partial_artifact_matrix_readiness_probe.rs"
     )
     assert summary["files"]["cleanup_quarantine_rollback_drill_evidence_rs"] == (
         "rust/crates/api-shell/src/bin/cleanup_quarantine_rollback_drill_evidence.rs"
@@ -138,6 +153,43 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
     }
     assert summary["checks"]["cleanup_quarantine_rollback_drill_evidence"] == (
         summary["cleanup_quarantine_rollback_drill_evidence"]
+    )
+    assert summary["cleanup_partial_artifact_matrix_readiness"] == {
+        "cleanup_partial_artifact_matrix_readiness_ready": True,
+        "required_artifact_classes_complete": True,
+        "all_artifact_classes_write_discover_ready": True,
+        "required_missing_primitives_preserved": True,
+        "cleanup_partial_artifact_matrix_packet_ready": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": (
+            "rust/crates/api-shell/src/cleanup_partial_artifact_matrix_readiness.rs"
+        ),
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/cleanup_partial_artifact_matrix_readiness_probe.rs"
+        ),
+        "old_owner_stop_writing_ready": False,
+        "old_python_cleanup_disabled_ready": False,
+        "rollback_discoverability_after_real_handoff_ready": False,
+        "external_storage_signoff_verdict_ready": False,
+        "cleanup_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "route_owner_manifest_storage_flip_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "phase5_decommission_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Cleanup partial artifact matrix readiness is Rust all-class "
+            "write/discover evidence only; it does not prove old-owner "
+            "stop-writing, old cleaner disablement, rollback discoverability after "
+            "real handoff, external sign-off, cleanup handoff, storage/artifact "
+            "handoff, route-owner manifest storage flip, broad /api, Phase 5, or "
+            "Python retirement."
+        ),
+    }
+    assert summary["checks"]["cleanup_partial_artifact_matrix_readiness"] == (
+        summary["cleanup_partial_artifact_matrix_readiness"]
     )
     assert summary["proof_runner_supported"] is False
     assert summary["cleanup_handoff_current_summary"] == {
@@ -336,6 +388,70 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         is False
     )
     assert "not truthfully supported yet" in summary["conclusion"].lower()
+    assert "cleanup partial artifact matrix readiness" in summary["conclusion"].lower()
+
+
+def test_cleanup_partial_artifact_matrix_readiness_rejects_handoff_overclaim():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/cleanup_partial_artifact_matrix_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_partial_artifact_matrix_readiness_rs=readiness.replace(
+            "old_owner_stop_writing_ready: false",
+            "old_owner_stop_writing_ready: true",
+            1,
+        ),
+    )
+
+    matrix_readiness = summary["cleanup_partial_artifact_matrix_readiness"]
+    assert matrix_readiness["false_handoff_gates_preserved"] is False
+    assert (
+        matrix_readiness["cleanup_partial_artifact_matrix_readiness_ready"]
+        is False
+    )
+    assert matrix_readiness["old_owner_stop_writing_ready"] is False
+    assert matrix_readiness["cleanup_handoff_ready"] is False
+    assert matrix_readiness["storage_artifact_handoff_ready"] is False
+    assert matrix_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["cleanup_partial_artifact_matrix_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_cleanup_partial_artifact_matrix_readiness_rejects_missing_probe_gate():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/cleanup_partial_artifact_matrix_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_partial_artifact_matrix_readiness_probe_rs=probe.replace(
+            "bound_matrix_and_refs_make_packet_ready_but_keep_handoff_false",
+            "bound_matrix_and_refs_make_packet_ready",
+            1,
+        ),
+    )
+
+    matrix_readiness = summary["cleanup_partial_artifact_matrix_readiness"]
+    assert matrix_readiness["probe_ready"] is False
+    assert (
+        matrix_readiness["cleanup_partial_artifact_matrix_readiness_ready"]
+        is False
+    )
+    assert matrix_readiness["cleanup_handoff_ready"] is False
+    assert matrix_readiness["storage_artifact_handoff_ready"] is False
+    assert matrix_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["cleanup_partial_artifact_matrix_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 
 def _cleanup_handoff_summary(
