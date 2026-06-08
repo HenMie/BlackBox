@@ -229,8 +229,11 @@ pub use backup_cron_schedule::{
     build_backup_cron_lease_gated_dispatch_plan, build_backup_cron_schedule_plan,
 };
 pub use backup_list::{
-    BackupInfoContract, BackupListContracts, BackupListFileContract, BackupListMaterializeRequest,
-    BackupListResponseContract, backup_list_contracts, materialize_backup_list_response,
+    BACKUP_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, BackupArtifactCleanupEvidenceContract,
+    BackupArtifactCleanupEvidenceRequest, BackupInfoContract, BackupListContracts,
+    BackupListFileContract, BackupListMaterializeRequest, BackupListResponseContract,
+    backup_list_contracts, materialize_backup_artifact_cleanup_evidence,
+    materialize_backup_list_response,
 };
 pub use backup_list_lookup::{
     BackupListLookupError, BackupListLookupPort, BackupListLookupRequest,
