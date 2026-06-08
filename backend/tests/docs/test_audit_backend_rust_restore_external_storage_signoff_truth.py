@@ -57,6 +57,14 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "scripts/audit_backend_rust_restore_no_dual_closeout_after_rollback_truth.py"
         ).read_text(),
+        "restore_external_storage_signoff_readiness_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/restore_external_storage_signoff_readiness.rs"
+        ).read_text(),
+        "restore_external_storage_signoff_readiness_probe_rs": (
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/restore_external_storage_signoff_readiness_probe.rs"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -76,6 +84,7 @@ def _common_nonclaims():
         "It does not prove uploads extraction owner transfer.",
         "It does not prove restore runtime handoff.",
         "It does not prove storage/artifact ownership handoff.",
+        "It does not prove broad public /api cutover.",
         "It does not prove Python retirement.",
     ]
 
@@ -111,8 +120,10 @@ def _no_dual_closeout_summary():
         },
         "non_claims": [
             "It does not prove rollback after Rust restore effects.",
+            "It does not prove restore executor live handoff.",
             "It does not prove restore runtime handoff.",
             "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
             "It does not prove Python retirement.",
         ],
     }
@@ -127,11 +138,13 @@ def test_restore_external_storage_signoff_shape_ready_but_live_gate_false():
         "restore_handoff_signoff_boundary_ready": True,
         "storage_approval_boundary_ready": True,
         "restore_signoff_dependency_chain_ready": True,
+        "restore_external_storage_signoff_readiness_ready": True,
         "docs_index_ready": True,
         "restore_external_storage_signoff_truth_ready": True,
     }
     assert summary["restore_external_storage_signoff_gates"] == {
         "restore_external_storage_signoff_truth_ready": True,
+        "restore_external_storage_signoff_readiness_ready": True,
         "external_storage_signoff_for_restore_transfer_shape_ready": True,
         "external_storage_signoff_for_restore_transfer_ready": False,
         "external_storage_signoff_verdict_ready": False,
@@ -144,8 +157,47 @@ def test_restore_external_storage_signoff_shape_ready_but_live_gate_false():
         "rollback_after_rust_restore_effects_ready": False,
         "restore_runtime_handoff_ready": False,
         "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
         "python_retirement_ready": False,
     }
+    assert summary["files"]["restore_external_storage_signoff_readiness_rs"] == (
+        "rust/crates/api-shell/src/restore_external_storage_signoff_readiness.rs"
+    )
+    assert summary["files"]["restore_external_storage_signoff_readiness_probe_rs"] == (
+        "rust/crates/api-shell/src/bin/restore_external_storage_signoff_readiness_probe.rs"
+    )
+    assert summary["restore_external_storage_signoff_readiness"] == {
+        "restore_external_storage_signoff_readiness_ready": True,
+        "verdict_shape_ready": True,
+        "required_fields_ready": True,
+        "verdict_validation_ready": True,
+        "dependency_rows_ready": True,
+        "false_handoff_gates_preserved": True,
+        "nonclaims_preserved": True,
+        "probe_ready": True,
+        "readiness_ref": (
+            "rust/crates/api-shell/src/restore_external_storage_signoff_readiness.rs"
+        ),
+        "probe_ref": (
+            "rust/crates/api-shell/src/bin/restore_external_storage_signoff_readiness_probe.rs"
+        ),
+        "route_owner_manifest_restore_storage_flip_ready": False,
+        "rollback_after_rust_restore_effects_ready": False,
+        "restore_runtime_handoff_ready": False,
+        "storage_artifact_handoff_ready": False,
+        "broad_public_api_cutover_ready": False,
+        "python_retirement_ready": False,
+        "non_claim": (
+            "Restore external storage sign-off readiness is Rust proof-shape "
+            "evidence only; it does not prove external approver sign-off, "
+            "route-owner manifest storage flip, rollback after Rust restore "
+            "effects, restore runtime handoff, storage/artifact handoff, "
+            "broad /api, or Python retirement."
+        ),
+    }
+    assert summary["checks"]["restore_external_storage_signoff_readiness"] == (
+        summary["restore_external_storage_signoff_readiness"]
+    )
     assert "external_storage_approver_identity" in summary["required_signoff_fields"]
     assert "restore_execution_effects_packet_ref" in summary["required_signoff_fields"]
     assert "same_effects_visibility_packet_ref" in summary["required_signoff_fields"]
@@ -187,6 +239,7 @@ def test_current_packets_mark_partial_dependency_rows_without_signoff_claim():
     assert gates["rollback_after_rust_restore_effects_ready"] is False
     assert gates["restore_runtime_handoff_ready"] is False
     assert gates["storage_artifact_handoff_ready"] is False
+    assert gates["broad_public_api_cutover_ready"] is False
     assert gates["python_retirement_ready"] is False
     assert rows["official_restore_worker_image_proof"]["evidence_scope"].endswith(
         "not repo-target build/registry proof"
@@ -239,6 +292,7 @@ def _signoff_summary(*, non_claims: list[str] | None = None, verdict: dict | Non
             "It does not prove route-owner manifest storage flip.",
             "It does not prove restore runtime handoff.",
             "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
             "It does not prove Python retirement.",
         ],
     }
@@ -265,6 +319,9 @@ def test_external_signoff_verdict_can_satisfy_signoff_gate_only():
     ] is False
     assert summary["restore_external_storage_signoff_gates"][
         "storage_artifact_handoff_ready"
+    ] is False
+    assert summary["restore_external_storage_signoff_gates"][
+        "broad_public_api_cutover_ready"
     ] is False
 
 
@@ -435,3 +492,53 @@ def test_missing_false_external_signoff_live_gate_fails_docs_index():
         "verification_indexes_restore_external_signoff_command_and_false_live_gates"
     ] is False
     assert summary["stop_line"]["docs_index_ready"] is False
+
+def test_readiness_source_must_keep_false_handoff_gates():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/restore_external_storage_signoff_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_external_storage_signoff_readiness_rs=readiness.replace(
+            "broad_public_api_cutover_ready: false",
+            "broad_public_api_cutover_ready: true",
+        ),
+    )
+
+    assert summary["checks"]["restore_external_storage_signoff_readiness"][
+        "false_handoff_gates_preserved"
+    ] is False
+    assert summary["restore_external_storage_signoff_readiness"][
+        "restore_external_storage_signoff_readiness_ready"
+    ] is False
+    assert summary["stop_line"][
+        "restore_external_storage_signoff_readiness_ready"
+    ] is False
+    assert summary["stop_line"]["restore_external_storage_signoff_truth_ready"] is False
+
+
+def test_readiness_probe_must_expose_sample_verdict_flag():
+    module = _load_module()
+    probe = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/bin/restore_external_storage_signoff_readiness_probe.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_external_storage_signoff_readiness_probe_rs=probe.replace(
+            "--sample-verdict",
+            "--external-approval",
+        ),
+    )
+
+    assert summary["checks"]["restore_external_storage_signoff_readiness"][
+        "probe_ready"
+    ] is False
+    assert summary["restore_external_storage_signoff_readiness"][
+        "restore_external_storage_signoff_readiness_ready"
+    ] is False
+    assert summary["stop_line"][
+        "restore_external_storage_signoff_readiness_ready"
+    ] is False

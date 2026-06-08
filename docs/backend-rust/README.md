@@ -491,8 +491,8 @@ work:
    `external_storage_signoff_verdict_ready=false`, and
    `route_owner_manifest_restore_storage_flip_ready=false`. This is not
    external approver sign-off, not rollback-after-effects evidence, not
-   restore runtime handoff, not storage/artifact handoff, and not Python
-   retirement.
+   restore runtime handoff, not storage/artifact handoff, not broad `/api`
+   cutover, and not Python retirement.
 3m. `audit_backend_rust_restore_manifest_storage_flip_truth.py` now makes the
    route-owner manifest restore storage flip proof shape explicit. It verifies
    that the current route-owner manifest still keeps exact restore trigger

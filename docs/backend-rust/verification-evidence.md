@@ -1405,7 +1405,8 @@ Result:
 - BLOCKED: `route_owner_manifest_restore_storage_flip_ready=false`.
 - BLOCKED: `rollback_after_rust_restore_effects_ready=false`.
 - BLOCKED: `restore_runtime_handoff_ready=false`,
-  `storage_artifact_handoff_ready=false`, and `python_retirement_ready=false`.
+  `storage_artifact_handoff_ready=false`,
+  `broad_public_api_cutover_ready=false`, and `python_retirement_ready=false`.
 
 This verification defines the restore external storage sign-off proof shape
 only:
@@ -1419,6 +1420,7 @@ only:
 - it does **not** prove rollback after Rust restore effects
 - it does **not** prove restore runtime handoff
 - it does **not** prove route-owner manifest storage flip
+- it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
 ## Restore route-owner manifest storage flip proof shape
