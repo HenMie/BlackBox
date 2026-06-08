@@ -73,11 +73,17 @@ pub fn build_scheduler_lease_request(
     if domain != domain.trim() {
         return Err(SchedulerLeaseBuildError::NonCanonicalDomain);
     }
+    if !has_lock_key_material(&domain) {
+        return Err(SchedulerLeaseBuildError::NonCanonicalDomain);
+    }
     let schedule_key = schedule_key.into();
     if schedule_key.trim().is_empty() {
         return Err(SchedulerLeaseBuildError::EmptyScheduleKey);
     }
     if schedule_key != schedule_key.trim() {
+        return Err(SchedulerLeaseBuildError::NonCanonicalScheduleKey);
+    }
+    if !has_lock_key_material(&schedule_key) {
         return Err(SchedulerLeaseBuildError::NonCanonicalScheduleKey);
     }
     let owner_id = owner_id.into();
@@ -175,6 +181,12 @@ fn normalize_lock_part(value: &str) -> String {
     }
 }
 
+fn has_lock_key_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -197,11 +209,20 @@ mod tests {
             SchedulerLeaseBuildError::NonCanonicalDomain
         );
         assert_eq!(
+            build_scheduler_lease_request(":::", "daily", "scheduler-1", 1000, 60_000).unwrap_err(),
+            SchedulerLeaseBuildError::NonCanonicalDomain
+        );
+        assert_eq!(
             build_scheduler_lease_request("backup", "", "scheduler-1", 1000, 60_000).unwrap_err(),
             SchedulerLeaseBuildError::EmptyScheduleKey
         );
         assert_eq!(
             build_scheduler_lease_request("backup", " daily ", "scheduler-1", 1000, 60_000)
+                .unwrap_err(),
+            SchedulerLeaseBuildError::NonCanonicalScheduleKey
+        );
+        assert_eq!(
+            build_scheduler_lease_request("backup", "*/ * * * *", "scheduler-1", 1000, 60_000)
                 .unwrap_err(),
             SchedulerLeaseBuildError::NonCanonicalScheduleKey
         );
