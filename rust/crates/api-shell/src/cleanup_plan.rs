@@ -383,6 +383,43 @@ fn canonicalize_cleanup_directory_no_follow(directory: &Path) -> io::Result<Opti
     directory.canonicalize().map(Some)
 }
 
+fn validate_cleanup_parent_segments_no_follow(
+    directory: &Path,
+    parent: &Path,
+) -> io::Result<Option<CleanupSkipReason>> {
+    let Ok(relative_parent) = parent.strip_prefix(directory) else {
+        return Ok(Some(CleanupSkipReason::OutsideDirectory));
+    };
+    let mut current = directory.to_path_buf();
+    for component in relative_parent.components() {
+        match component {
+            Component::CurDir => {}
+            Component::Normal(part) => {
+                current.push(part);
+                match fs::symlink_metadata(&current) {
+                    Ok(metadata) => {
+                        let file_type = metadata.file_type();
+                        if file_type.is_symlink() {
+                            return Ok(Some(CleanupSkipReason::OutsideDirectory));
+                        }
+                        if !file_type.is_dir() {
+                            return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
+                        }
+                    }
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                        return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
+                    }
+                    Err(err) => return Err(err),
+                }
+            }
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Ok(Some(CleanupSkipReason::OutsideDirectory));
+            }
+        }
+    }
+    Ok(None)
+}
+
 fn validate_cleanup_candidate_scope(
     directory: &Path,
     artifact_class: CleanupArtifactClass,
@@ -403,6 +440,9 @@ fn validate_cleanup_candidate_scope(
     let Some(parent) = candidate.path.parent() else {
         return Ok(Some(CleanupSkipReason::MissingParent));
     };
+    if let Some(reason) = validate_cleanup_parent_segments_no_follow(directory, parent)? {
+        return Ok(Some(reason));
+    }
     let Ok(canonical_parent) = parent.canonicalize() else {
         return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
     };
@@ -1724,6 +1764,69 @@ mod tests {
         );
         assert!(!generated.exists());
         assert!(plain.exists());
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn execute_cleanup_candidate_plan_rejects_symlinked_generated_image_parent() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-generated-parent-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::UploadMediaGeneratedImage,
+            user_id,
+        )
+        .expect("generated scope should be valid");
+        let redirect_month_dir = scope.directory.join("redirect").join("04");
+        std::fs::create_dir_all(&redirect_month_dir).expect("redirect month dir should exist");
+        let redirected_generated = redirect_month_dir.join("00000001_generated_old.png");
+        std::fs::write(&redirected_generated, b"must-survive")
+            .expect("redirected generated image should exist");
+        let symlinked_year = scope.directory.join("2026");
+        std::os::unix::fs::symlink(scope.directory.join("redirect"), &symlinked_year)
+            .expect("generated-image parent symlink should be created");
+        let candidate_path = symlinked_year.join("04").join("00000001_generated_old.png");
+
+        let report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::UploadMediaGeneratedImage,
+            directory: scope.directory.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![CleanupCandidateFile {
+                filename: "00000001_generated_old.png".to_string(),
+                path: candidate_path,
+            }],
+            ignored_non_archive_count: 0,
+        })
+        .expect("cleanup should report symlinked parent skip");
+
+        assert!(report.removed_candidates.is_empty());
+        assert_eq!(
+            names(&report.skipped_candidates),
+            vec!["00000001_generated_old.png"]
+        );
+        assert_eq!(
+            report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::OutsideDirectory
+        );
+        assert!(
+            std::fs::symlink_metadata(&symlinked_year)
+                .expect("symlinked parent should remain")
+                .file_type()
+                .is_symlink(),
+            "cleanup must not replace or follow a symlinked generated-image parent"
+        );
+        assert_eq!(
+            std::fs::read(&redirected_generated).expect("redirected file should remain"),
+            b"must-survive"
+        );
 
         let _ = std::fs::remove_dir_all(&storage_root);
     }
