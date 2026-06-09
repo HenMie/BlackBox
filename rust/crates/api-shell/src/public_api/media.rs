@@ -365,6 +365,8 @@ pub async fn upload_file(
     user: AuthUser,
     request: Request,
 ) -> Result<(StatusCode, Json<MediaAssetResponse>), ApiError> {
+    validate_media_asset_list_request(&MediaAssetListRequest { user_id: user.id })
+        .map_err(map_media_asset_error)?;
     let max_bytes = max_upload_bytes(&state)?;
     let multipart = parse_public_upload_multipart(request, max_bytes).await?;
     let (filename, declared_mime_type, content_bytes) =
@@ -878,6 +880,25 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(err.detail, "File exceeds maximum size of 1MB");
+    }
+
+    #[tokio::test]
+    async fn upload_file_rejects_nil_user_id_before_multipart_or_db_boundary() {
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/v1/media/upload")
+            .body(Body::empty())
+            .expect("request");
+        let err = upload_file(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user_with_id(Uuid::nil()),
+            request,
+        )
+        .await
+        .expect_err("nil user_id should reject before multipart parsing or DB access");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "media asset user_id is required");
     }
 
     #[tokio::test]
