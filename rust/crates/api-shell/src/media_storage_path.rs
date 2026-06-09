@@ -61,6 +61,7 @@ pub struct MediaFileVisibilityResponseContract {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MediaStoragePathValidationError {
+    MissingUserId,
     DangerousExtension(String),
     DisallowedMimeType(String),
 }
@@ -68,6 +69,7 @@ pub enum MediaStoragePathValidationError {
 impl MediaStoragePathValidationError {
     pub fn message(&self) -> String {
         match self {
+            Self::MissingUserId => "media storage user_id is required".to_string(),
             Self::DangerousExtension(ext) => format!("File type not allowed: {ext}"),
             Self::DisallowedMimeType(mime_type) => {
                 format!("File type not allowed: {mime_type}")
@@ -201,6 +203,9 @@ pub fn materialize_media_storage_path_with_parts(
 pub fn materialize_media_storage_path(
     request: &MediaStoragePathMaterializeRequest,
 ) -> Result<MediaStoragePathResponseContract, MediaStoragePathValidationError> {
+    if request.user_id.is_nil() {
+        return Err(MediaStoragePathValidationError::MissingUserId);
+    }
     validate_media_storage_metadata(request)?;
     let now = Utc::now();
     let uuid_prefix = Uuid::new_v4().simple().to_string()[..8].to_string();
@@ -526,6 +531,35 @@ mod tests {
     fn materialize_media_storage_path_validates_metadata_before_materializing() {
         let request = MediaStoragePathMaterializeRequest {
             user_id: Uuid::nil(),
+            filename: "evil.exe".to_string(),
+            detected_mime_type: Some("image/png".to_string()),
+            allowed_mime_prefixes: vec!["image/".to_string()],
+        };
+
+        let error = materialize_media_storage_path(&request)
+            .expect_err("dangerous extension should block materialization");
+        assert_eq!(error.to_string(), "media storage user_id is required");
+    }
+
+    #[test]
+    fn materialize_media_storage_path_rejects_nil_user_before_materializing() {
+        let request = MediaStoragePathMaterializeRequest {
+            user_id: Uuid::nil(),
+            filename: "photo.png".to_string(),
+            detected_mime_type: Some("image/png".to_string()),
+            allowed_mime_prefixes: vec!["image/".to_string()],
+        };
+
+        let error = materialize_media_storage_path(&request)
+            .expect_err("nil user should block storage path materialization");
+        assert_eq!(error.to_string(), "media storage user_id is required");
+    }
+
+    #[test]
+    fn materialize_media_storage_path_rejects_metadata_before_materializing() {
+        let request = MediaStoragePathMaterializeRequest {
+            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000123")
+                .expect("uuid should parse"),
             filename: "evil.exe".to_string(),
             detected_mime_type: Some("image/png".to_string()),
             allowed_mime_prefixes: vec!["image/".to_string()],
