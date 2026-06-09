@@ -841,6 +841,12 @@ fn validate_queue_names(names: &RedisReliableQueueNames) -> Result<(), RedisReli
     {
         return Err(RedisReliableQueueError::NonCanonicalQueueName);
     }
+    if queue_names
+        .iter()
+        .any(|queue_name| !has_queue_identity_material(queue_name))
+    {
+        return Err(RedisReliableQueueError::NonCanonicalQueueName);
+    }
     for (index, queue_name) in queue_names.iter().enumerate() {
         if queue_names[index + 1..].contains(queue_name) {
             return Err(RedisReliableQueueError::DuplicateQueueName);
@@ -1056,6 +1062,17 @@ mod tests {
 
         assert!(matches!(
             build_redis_reliable_queue_enqueue_plan(&names, &message),
+            Err(RedisReliableQueueError::NonCanonicalQueueName)
+        ));
+
+        let separator_only_names = RedisReliableQueueNames {
+            ready_queue_name: ":::".to_string(),
+            processing_queue_name: "rust-backup-artifact-processing".to_string(),
+            processing_deadline_set_name: "rust-backup-artifact-processing-deadline".to_string(),
+            dead_letter_queue_name: "rust-backup-artifact-dead-letter".to_string(),
+        };
+        assert!(matches!(
+            build_redis_reliable_queue_enqueue_plan(&separator_only_names, &message),
             Err(RedisReliableQueueError::NonCanonicalQueueName)
         ));
     }
