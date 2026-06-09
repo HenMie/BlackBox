@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{fs, path::Path as StdPath, sync::Arc};
 
 use axum::{
     Json,
@@ -192,6 +192,10 @@ fn export_archive_path(state: &AppState, user_id: Uuid, job_id: Uuid) -> std::pa
         .join(format!("{job_id}.tar.gz"))
 }
 
+fn export_archive_is_regular_file_no_follow(path: &StdPath) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
+}
+
 fn map_export_download_not_ready_error(
     detail: ExportDownloadMaterializedDetailContract,
 ) -> ApiError {
@@ -241,7 +245,7 @@ pub async fn download_export(
     }
 
     let file_path = export_archive_path(&state, user.id, job_id);
-    if !file_path.exists() {
+    if !export_archive_is_regular_file_no_follow(&file_path) {
         return Err(map_export_download_missing_file_error(
             materialize_export_download_missing_file_detail(),
         ));
@@ -1004,6 +1008,51 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::NOT_FOUND);
         assert_eq!(err.detail, "Export file not found on disk");
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn public_export_download_handler_rejects_symlinked_archive_leaf() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("blackbox-export-symlink-{}", Uuid::new_v4()));
+        let outside_dir =
+            std::env::temp_dir().join(format!("blackbox-export-symlink-target-{}", Uuid::new_v4()));
+        let user = sample_user();
+        let job_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000099").expect("uuid should parse");
+        let export_dir = temp_dir.join("exports").join(user.id.to_string());
+        std::fs::create_dir_all(&export_dir).expect("export dir should exist");
+        std::fs::create_dir_all(&outside_dir).expect("outside dir should exist");
+        let outside_archive = outside_dir.join("outside.tar.gz");
+        std::fs::write(&outside_archive, b"outside-archive")
+            .expect("outside archive should be written");
+        let archive_path = export_dir.join(format!("{job_id}.tar.gz"));
+        std::os::unix::fs::symlink(&outside_archive, &archive_path)
+            .expect("archive symlink should be creatable");
+
+        let err = download_export(
+            Path(job_id),
+            State(state_with_storage_path(
+                temp_dir.to_str().expect("utf8 path"),
+            )),
+            user,
+        )
+        .await
+        .expect_err("symlinked archive leaf should not be served");
+
+        assert_eq!(err.status, StatusCode::NOT_FOUND);
+        assert_eq!(err.detail, "Export file not found on disk");
+        assert!(
+            std::fs::symlink_metadata(&archive_path)
+                .expect("symlink metadata should remain")
+                .file_type()
+                .is_symlink(),
+            "download guard must not replace or follow symlinked export leaves"
+        );
+        assert!(outside_archive.exists());
+
+        let _ = std::fs::remove_dir_all(temp_dir);
+        let _ = std::fs::remove_dir_all(outside_dir);
     }
 
     #[tokio::test]
