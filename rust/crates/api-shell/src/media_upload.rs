@@ -1034,6 +1034,11 @@ pub fn materialize_media_upload_public_route_candidate_validation(
 pub fn materialize_media_upload_public_route_prepare(
     request: &MediaUploadPublicRoutePrepareRequest,
 ) -> Result<MediaUploadPublicRoutePrepareResponseContract, MediaUploadError> {
+    if request.user_id.is_nil() {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload user_id is required".to_string(),
+        ));
+    }
     let checksum = match request.checksum.as_deref() {
         Some(checksum) => validate_media_upload_checksum(checksum, &request.content_bytes)?,
         None => compute_media_upload_sha256_hex(&request.content_bytes),
@@ -2297,6 +2302,27 @@ mod tests {
         .expect_err("checksum drift should fail during prepare");
 
         assert_eq!(error.message(), "checksum must match content_bytes sha256");
+    }
+
+    #[test]
+    fn public_route_prepare_rejects_nil_user_before_storage_or_db_write() {
+        let request = valid_request();
+        let error = materialize_media_upload_public_route_prepare(
+            &super::MediaUploadPublicRoutePrepareRequest {
+                user_id: Uuid::nil(),
+                filename: request.filename,
+                mime_type: request.mime_type,
+                allowed_mime_prefixes: request.allowed_mime_prefixes,
+                file_size: request.file_size,
+                checksum: Some(request.checksum),
+                width: request.width,
+                height: request.height,
+                content_bytes: request.content_bytes,
+            },
+        )
+        .expect_err("nil public upload user should fail before storage or db write");
+
+        assert_eq!(error.message(), "media upload user_id is required");
     }
 
     #[test]
