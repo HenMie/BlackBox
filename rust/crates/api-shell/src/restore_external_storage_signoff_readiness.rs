@@ -133,6 +133,37 @@ fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
+fn has_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+}
+
+fn has_material_evidence(value: &str) -> bool {
+    has_evidence(value) && has_material(value)
+}
+
+fn date_shape_ready(value: &str) -> bool {
+    let mut parts = value.split('-');
+    let Some(year) = parts.next() else {
+        return false;
+    };
+    let Some(month) = parts.next() else {
+        return false;
+    };
+    let Some(day) = parts.next() else {
+        return false;
+    };
+
+    parts.next().is_none()
+        && year.len() == 4
+        && month.len() == 2
+        && day.len() == 2
+        && year.chars().all(|character| character.is_ascii_digit())
+        && month.chars().all(|character| character.is_ascii_digit())
+        && day.chars().all(|character| character.is_ascii_digit())
+}
+
 fn expected_ready_key(row_id: &str) -> Option<&'static str> {
     match row_id {
         "official_restore_worker_image_proof" => Some("official_restore_worker_image_proof_ready"),
@@ -192,8 +223,11 @@ fn signoff_verdict_field_shape_ready(
     };
 
     has_evidence(&verdict.external_storage_approver_identity)
+        && has_material(&verdict.external_storage_approver_identity)
         && verdict.verdict == "approved"
         && has_evidence(&verdict.verdict_date)
+        && has_material(&verdict.verdict_date)
+        && date_shape_ready(&verdict.verdict_date)
         && verdict
             .approved_restore_transfer_boundary
             .to_lowercase()
@@ -206,14 +240,18 @@ fn signoff_verdict_field_shape_ready(
         && verdict
             .accepted_upload_effect_paths
             .iter()
-            .all(|path| has_evidence(path))
+            .all(|path| has_evidence(path) && has_material(path))
         && has_evidence(&verdict.restore_execution_effects_packet_ref)
+        && has_material_evidence(&verdict.restore_execution_effects_packet_ref)
         && has_evidence(&verdict.same_effects_visibility_packet_ref)
+        && has_material_evidence(&verdict.same_effects_visibility_packet_ref)
         && has_evidence(&verdict.no_dual_closeout_observation_ref)
+        && has_material_evidence(&verdict.no_dual_closeout_observation_ref)
         && !verdict.fallback_reextraction_observed
         && !verdict.orphan_upload_paths_observed
         && verdict.remaining_preconditions.is_empty()
         && has_evidence(&verdict.route_owner_manifest_restore_storage_flip_ref)
+        && has_material_evidence(&verdict.route_owner_manifest_restore_storage_flip_ref)
 }
 
 pub fn materialize_restore_external_storage_signoff_readiness_summary(
@@ -461,6 +499,65 @@ mod tests {
                 .signoff_verdict_field_shape_ready
         );
         assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+    }
+
+    #[test]
+    fn signoff_verdict_rejects_separator_only_approver_identity_or_date() {
+        let mut verdict = sample_verdict();
+        verdict.external_storage_approver_identity = ":::".to_string();
+        verdict.verdict_date = "---".to_string();
+        let mut request = request_with_current_rows();
+        request.signoff_verdict = Some(verdict);
+        let summary = materialize_restore_external_storage_signoff_readiness_summary(request);
+
+        assert!(
+            !summary
+                .signoff_verdict_checks
+                .signoff_verdict_field_shape_ready
+        );
+        assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
+        assert!(
+            !summary
+                .stop_line
+                .external_storage_signoff_for_restore_transfer_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .route_owner_manifest_restore_storage_flip_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+    }
+
+    #[test]
+    fn signoff_verdict_rejects_separator_only_upload_paths_and_refs() {
+        let mut verdict = sample_verdict();
+        verdict.accepted_upload_effect_paths = vec!["///".to_string()];
+        verdict.restore_execution_effects_packet_ref = "::".to_string();
+        verdict.same_effects_visibility_packet_ref = "--".to_string();
+        verdict.no_dual_closeout_observation_ref = "//".to_string();
+        verdict.route_owner_manifest_restore_storage_flip_ref = "...".to_string();
+        let mut request = request_with_current_rows();
+        request.signoff_verdict = Some(verdict);
+        let summary = materialize_restore_external_storage_signoff_readiness_summary(request);
+
+        assert!(
+            !summary
+                .signoff_verdict_checks
+                .signoff_verdict_field_shape_ready
+        );
+        assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
+        assert!(
+            !summary
+                .stop_line
+                .external_storage_signoff_for_restore_transfer_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .route_owner_manifest_restore_storage_flip_ready
+        );
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
     }
 }
