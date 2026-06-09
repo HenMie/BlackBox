@@ -1040,14 +1040,15 @@ fn collect_archive_candidates(
             ignored_non_archive_count += 1;
             continue;
         }
-        let Ok(file_type) = entry.file_type() else {
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
             continue;
         };
+        let file_type = metadata.file_type();
         if !file_type.is_file() {
             ignored_non_archive_count += 1;
             continue;
         }
-        let modified_at = entry.metadata().and_then(|meta| meta.modified()).ok();
+        let modified_at = metadata.modified().ok();
         candidates.push(CleanupCandidateWithModifiedTime {
             file: CleanupCandidateFile { filename, path },
             modified_at,
@@ -1163,14 +1164,15 @@ fn collect_restore_stage_candidates(
         };
         let path = entry.path();
         let filename = entry.file_name().to_string_lossy().to_string();
-        let Ok(file_type) = entry.file_type() else {
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
             continue;
         };
+        let file_type = metadata.file_type();
         if !file_type.is_dir() || !is_restore_stage_candidate(&filename, Some(user_id)) {
             ignored_non_archive_count += 1;
             continue;
         }
-        let modified_at = entry.metadata().and_then(|meta| meta.modified()).ok();
+        let modified_at = metadata.modified().ok();
         candidates.push(CleanupCandidateWithModifiedTime {
             file: CleanupCandidateFile { filename, path },
             modified_at,
@@ -1206,9 +1208,10 @@ fn collect_generated_image_candidates_recursive(
         };
         let path = entry.path();
         let filename = entry.file_name().to_string_lossy().to_string();
-        let Ok(file_type) = entry.file_type() else {
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
             continue;
         };
+        let file_type = metadata.file_type();
         if file_type.is_dir() {
             collect_generated_image_candidates_recursive(
                 &path,
@@ -1225,7 +1228,7 @@ fn collect_generated_image_candidates_recursive(
             *ignored_non_archive_count += 1;
             continue;
         }
-        let modified_at = entry.metadata().and_then(|meta| meta.modified()).ok();
+        let modified_at = metadata.modified().ok();
         candidates.push(CleanupCandidateWithModifiedTime {
             file: CleanupCandidateFile { filename, path },
             modified_at,
@@ -1688,6 +1691,159 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn restore_cleanup_plan_ignores_symlinked_stage_leaf() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-restore-leaf-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_stage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-restore-leaf-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::RestoreArtifact,
+            user_id,
+        )
+        .expect("restore scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("uploads root should exist");
+        let stage_name = format!(".restore-stage-{user_id}-2026-04-01.tar.gz");
+        let outside_stage = outside_stage_root.join(&stage_name);
+        std::fs::create_dir_all(&outside_stage).expect("outside restore stage should exist");
+        std::fs::write(outside_stage.join("photo.png"), b"must-survive")
+            .expect("outside restore stage file should exist");
+        let symlinked_stage = scope.directory.join(&stage_name);
+        std::os::unix::fs::symlink(&outside_stage, &symlinked_stage)
+            .expect("restore stage leaf symlink should be created");
+
+        let plan = plan_cleanup_candidates_for_scope(&scope, 0)
+            .expect("planner should ignore symlinked restore stage leaves");
+
+        assert!(plan.directory_exists);
+        assert!(plan.retained_candidates.is_empty());
+        assert!(plan.removal_candidates.is_empty());
+        assert_eq!(plan.ignored_non_archive_count, 1);
+        assert!(
+            std::fs::symlink_metadata(&symlinked_stage)
+                .expect("stage symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "planner must not replace or follow a symlinked restore stage leaf"
+        );
+        assert!(
+            outside_stage.join("photo.png").exists(),
+            "planner must not collect files behind a symlinked restore stage leaf"
+        );
+
+        let report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::RestoreArtifact,
+            directory: scope.directory.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![CleanupCandidateFile {
+                filename: stage_name,
+                path: symlinked_stage.clone(),
+            }],
+            ignored_non_archive_count: 0,
+        })
+        .expect("execution should skip symlinked restore stage leaf");
+
+        assert!(report.removed_candidates.is_empty());
+        assert_eq!(
+            report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::NonRegularFile
+        );
+        assert!(
+            outside_stage.join("photo.png").exists(),
+            "execution must not delete through a symlinked restore stage leaf"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+        let _ = std::fs::remove_dir_all(&outside_stage_root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn generated_image_cleanup_plan_ignores_symlinked_image_leaf() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-generated-leaf-symlink-plan-{}",
+            Uuid::new_v4()
+        ));
+        let outside_generated_root = std::env::temp_dir().join(format!(
+            "blackbox-generated-leaf-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::UploadMediaGeneratedImage,
+            user_id,
+        )
+        .expect("generated-image scope should be valid");
+        let month_dir = scope.directory.join("2026").join("04");
+        std::fs::create_dir_all(&month_dir).expect("month dir should exist");
+        std::fs::create_dir_all(&outside_generated_root)
+            .expect("outside generated root should exist");
+        let outside_generated = outside_generated_root.join("00000001_generated_old.png");
+        std::fs::write(&outside_generated, b"must-survive")
+            .expect("outside generated image should exist");
+        let symlinked_generated = month_dir.join("00000001_generated_old.png");
+        std::os::unix::fs::symlink(&outside_generated, &symlinked_generated)
+            .expect("generated image leaf symlink should be created");
+
+        let plan = plan_cleanup_candidates_for_scope(&scope, 0)
+            .expect("planner should ignore symlinked generated image leaves");
+
+        assert!(plan.directory_exists);
+        assert!(plan.retained_candidates.is_empty());
+        assert!(plan.removal_candidates.is_empty());
+        assert_eq!(plan.ignored_non_archive_count, 1);
+        assert!(
+            std::fs::symlink_metadata(&symlinked_generated)
+                .expect("generated-image symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "planner must not replace or follow a symlinked generated-image leaf"
+        );
+        assert!(
+            outside_generated.exists(),
+            "planner must not collect files behind a symlinked generated-image leaf"
+        );
+
+        let report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::UploadMediaGeneratedImage,
+            directory: scope.directory.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![CleanupCandidateFile {
+                filename: "00000001_generated_old.png".to_string(),
+                path: symlinked_generated.clone(),
+            }],
+            ignored_non_archive_count: 0,
+        })
+        .expect("execution should skip symlinked generated-image leaf");
+
+        assert!(report.removed_candidates.is_empty());
+        assert_eq!(
+            report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::NonRegularFile
+        );
+        assert!(
+            outside_generated.exists(),
+            "execution must not delete through a symlinked generated-image leaf"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+        let _ = std::fs::remove_dir_all(&outside_generated_root);
     }
 
     #[test]
