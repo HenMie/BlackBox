@@ -408,11 +408,30 @@ pub fn resolve_existing_media_storage_path(
         Err(err) => return Err(MediaFileError::Io(err)),
     };
     let mut current = canonical_root.clone();
-    for component in Path::new(relative_path).components() {
+    let mut components = Path::new(relative_path).components().peekable();
+    while let Some(component) = components.next() {
         let Component::Normal(part) = component else {
             return Err(MediaFileError::InvalidStoragePath);
         };
         current.push(part);
+
+        if components.peek().is_none() {
+            return match fs::symlink_metadata(&current) {
+                Ok(metadata) if metadata.file_type().is_symlink() => {
+                    Err(MediaFileError::InvalidStoragePath)
+                }
+                Ok(_) => {
+                    let canonical_current = current.canonicalize()?;
+                    if !canonical_current.starts_with(&canonical_root) {
+                        return Err(MediaFileError::InvalidStoragePath);
+                    }
+                    Ok(Some(canonical_current))
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(err) => Err(MediaFileError::Io(err)),
+            };
+        }
+
         if !current.exists() {
             return Ok(None);
         }
@@ -862,5 +881,44 @@ mod tests {
         assert_eq!(error.to_string(), "Invalid storage path");
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
         fs::remove_dir_all(&outside_dir).expect("temp outside dir should be removed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn probe_media_file_visibility_rejects_final_symlink_without_following_same_root_target() {
+        use std::os::unix::fs::symlink;
+
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-probe-final-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let parent = storage_root.join("uploads/user");
+        fs::create_dir_all(&parent).expect("storage parent should be created");
+        let target = parent.join("target.txt");
+        fs::write(&target, b"must-not-serve").expect("target file should be written");
+        let symlink_path = parent.join("photo.txt");
+        symlink(&target, &symlink_path).expect("same-root final symlink should be created");
+
+        let error = probe_media_file_visibility(
+            &storage_root,
+            &MediaFileVisibilityRequest {
+                storage_path: "uploads/user/photo.txt".to_string(),
+            },
+        )
+        .expect_err("final symlink should be rejected instead of followed");
+
+        assert_eq!(error.to_string(), "Invalid storage path");
+        assert!(
+            fs::symlink_metadata(&symlink_path)
+                .expect("symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "visibility probing must not remove a final symlink"
+        );
+        assert_eq!(
+            fs::read(&target).expect("target should remain visible"),
+            b"must-not-serve"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }
 }
