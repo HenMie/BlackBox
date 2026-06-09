@@ -158,7 +158,7 @@ pub fn materialize_worker_queue_drain_observation_from_reliable_queue(
     }
 
     let old_owner_queue_name = old_owner_queue_name.into();
-    if old_owner_queue_name.trim().is_empty() {
+    if old_owner_queue_name.trim().is_empty() || !has_identity_material(&old_owner_queue_name) {
         return Err(WorkerQueueDrainObservationBuildError::MissingOldOwnerQueueName);
     }
     let old_owner_domain_filter_evidence = old_owner_domain_filter_evidence.into();
@@ -239,6 +239,12 @@ fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+}
+
 pub fn worker_rollback_policy_strategy(value: &str) -> Option<WorkerRollbackPolicyStrategy> {
     let policy = value
         .trim()
@@ -274,6 +280,8 @@ fn queue_drain_observed(observation: &WorkerQueueDrainObservation) -> bool {
 fn no_dual_consumer_observed(observation: &WorkerNoDualConsumerObservation) -> bool {
     has_evidence(&observation.rust_consumer_identity)
         && has_evidence(&observation.python_consumer_identity)
+        && has_identity_material(&observation.rust_consumer_identity)
+        && has_identity_material(&observation.python_consumer_identity)
         && has_evidence(&observation.evidence_ref)
         && observation.python_consumer_stopped
         && observation.rust_consumer_single_owner
@@ -290,7 +298,9 @@ fn queue_lanes_are_partitioned(observation: &WorkerQueueDrainObservation) -> boo
     ];
 
     queue_names.iter().enumerate().all(|(index, name)| {
-        !name.is_empty() && !queue_names[index + 1..].iter().any(|other| other == name)
+        !name.is_empty()
+            && has_identity_material(name)
+            && !queue_names[index + 1..].iter().any(|other| other == name)
     })
 }
 
@@ -600,6 +610,44 @@ mod tests {
     }
 
     #[test]
+    fn worker_handoff_evidence_blocks_separator_only_queue_lanes() {
+        let mut input = ready_input("backup_artifact_execute");
+        input.queue_drain_observation.old_owner_queue_name = ":::".to_string();
+
+        let decision = evaluate_worker_handoff_evidence(input);
+
+        assert!(!decision.worker_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"queue drain observation is missing")
+        );
+    }
+
+    #[test]
+    fn worker_handoff_typed_queue_drain_rejects_separator_only_old_owner_queue() {
+        let names = default_redis_reliable_queue_names("backup_artifact_execute");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 70_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_domain("backup_artifact_execute", 70_000);
+
+        let error = materialize_worker_queue_drain_observation_from_reliable_queue(
+            &depths,
+            &claim_cycle,
+            ":::",
+            0,
+            "filtered TaskIQ payloads for app.services.backup:backup_user_task",
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            WorkerQueueDrainObservationBuildError::MissingOldOwnerQueueName
+        );
+    }
+
+    #[test]
     fn worker_handoff_evidence_blocks_overlapping_rust_queue_lanes() {
         let mut input = ready_input("restore_executor");
         input.queue_drain_observation.rust_processing_queue_name =
@@ -639,6 +687,22 @@ mod tests {
             .no_dual_consumer_observation
             .rust_consumer_identity
             .clone();
+
+        let decision = evaluate_worker_handoff_evidence(input);
+
+        assert!(!decision.worker_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"no-dual-consumer evidence is missing")
+        );
+    }
+
+    #[test]
+    fn worker_handoff_evidence_blocks_separator_only_consumer_identity() {
+        let mut input = ready_input("diary_generation");
+        input.no_dual_consumer_observation.rust_consumer_identity = ":::".to_string();
 
         let decision = evaluate_worker_handoff_evidence(input);
 
