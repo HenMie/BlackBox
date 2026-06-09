@@ -1986,7 +1986,7 @@ pub fn write_storage_archive(
     uploads_root: &Path,
 ) -> Result<u64, CandidateWriteError> {
     if let Some(parent) = archive_path.parent() {
-        fs::create_dir_all(parent)?;
+        ensure_storage_archive_output_parent_no_follow(parent)?;
     }
 
     let file = create_storage_archive_output_file(archive_path)?;
@@ -2050,6 +2050,74 @@ fn restore_backup_archive_in_scope_is_regular_file_no_follow(
         return false;
     }
     restore_backup_archive_is_regular_file_no_follow(path)
+}
+
+fn ensure_storage_archive_output_parent_no_follow(path: &Path) -> Result<(), CandidateWriteError> {
+    if path.as_os_str().is_empty() {
+        return Ok(());
+    }
+    if path
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return Err(CandidateWriteError::ArchivePath(
+            "archive output parent must not contain traversal".to_string(),
+        ));
+    }
+
+    let mut current = path.to_path_buf();
+    let mut missing_descendants = Vec::new();
+    loop {
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) => {
+                ensure_storage_archive_output_parent_metadata_no_follow(metadata.file_type())?;
+                break;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                let Some(name) = current.file_name() else {
+                    current.push(".");
+                    let metadata =
+                        fs::symlink_metadata(&current).map_err(CandidateWriteError::ArchiveIo)?;
+                    ensure_storage_archive_output_parent_metadata_no_follow(metadata.file_type())?;
+                    break;
+                };
+                missing_descendants.push(name.to_os_string());
+                if !current.pop() {
+                    return Err(CandidateWriteError::ArchiveIo(err));
+                }
+            }
+            Err(err) => return Err(CandidateWriteError::ArchiveIo(err)),
+        }
+    }
+
+    while let Some(descendant) = missing_descendants.pop() {
+        current.push(descendant);
+        match fs::create_dir(&current) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(err) => return Err(CandidateWriteError::ArchiveIo(err)),
+        }
+        let metadata = fs::symlink_metadata(&current).map_err(CandidateWriteError::ArchiveIo)?;
+        ensure_storage_archive_output_parent_metadata_no_follow(metadata.file_type())?;
+    }
+
+    Ok(())
+}
+
+fn ensure_storage_archive_output_parent_metadata_no_follow(
+    file_type: fs::FileType,
+) -> Result<(), CandidateWriteError> {
+    if file_type.is_symlink() {
+        return Err(CandidateWriteError::ArchivePath(
+            "archive output parent must not be a symlink".to_string(),
+        ));
+    }
+    if !file_type.is_dir() {
+        return Err(CandidateWriteError::ArchivePath(
+            "archive output parent must be a directory".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 fn create_storage_archive_output_file(path: &Path) -> Result<fs::File, CandidateWriteError> {
@@ -13900,6 +13968,56 @@ mod tests {
                 .file_type()
                 .is_symlink(),
             "archive writer must not replace symlinked output leaves"
+        );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = std::fs::remove_dir_all(&outside_dir);
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn write_export_archive_rejects_symlinked_output_parent() {
+        let repo = sqlx_repo_without_live_connection();
+        let temp_dir = std::env::temp_dir().join(format!(
+            "blackbox-export-archive-output-parent-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_dir = std::env::temp_dir().join(format!(
+            "blackbox-export-archive-output-parent-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&temp_dir).expect("temp dir should exist");
+        std::fs::create_dir_all(&outside_dir).expect("outside dir should exist");
+        let export_parent = temp_dir.join("exports");
+        std::os::unix::fs::symlink(&outside_dir, &export_parent)
+            .expect("archive output parent symlink should be creatable");
+        let archive_path = export_parent.join("sample.tar.gz");
+        let archive_data = ExportArchiveData {
+            payload: json!({"user": {"id": "user-1"}}),
+            uploads_root: temp_dir.join("missing-uploads-root"),
+        };
+
+        let err = repo
+            .write_export_archive(&archive_path, &archive_data)
+            .await
+            .expect_err("symlinked archive output parent should be rejected");
+
+        match err {
+            CandidateWriteError::ArchivePath(message) => {
+                assert_eq!(message, "archive output parent must not be a symlink");
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+        assert!(
+            std::fs::symlink_metadata(&export_parent)
+                .expect("symlink metadata should remain")
+                .file_type()
+                .is_symlink(),
+            "archive writer must not replace symlinked output parents"
+        );
+        assert!(
+            !outside_dir.join("sample.tar.gz").exists(),
+            "archive writer must not create files behind symlinked output parents"
         );
 
         let _ = std::fs::remove_dir_all(&temp_dir);
