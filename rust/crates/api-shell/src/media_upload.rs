@@ -1276,6 +1276,11 @@ pub fn materialize_upload_media_generated_image_cleanup_evidence(
 pub fn validate_media_upload_create_request(
     request: &MediaUploadCreateRequest,
 ) -> Result<MediaAssetCreateRequest, MediaUploadError> {
+    if request.user_id.is_nil() {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload user_id is required".to_string(),
+        ));
+    }
     if let Some(extension) = media_filename_dangerous_extension(&request.filename) {
         return Err(MediaUploadError::InvalidInput(format!(
             "File type not allowed: {extension}"
@@ -2439,6 +2444,17 @@ mod tests {
 
         assert_eq!(asset.filename, "photo.png");
         assert_eq!(asset.file_size, valid_request().file_size);
+    }
+
+    #[test]
+    fn rejects_upload_create_nil_user_before_payload_validation() {
+        let mut request = valid_request();
+        request.user_id = Uuid::nil();
+        request.checksum = "abc123".to_string();
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("nil user should fail before checksum or DB validation");
+        assert_eq!(error.message(), "media upload user_id is required");
     }
 
     #[test]
