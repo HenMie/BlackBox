@@ -198,6 +198,15 @@ fn validate_upload_archive_path(path: &str) -> Result<(), RestoreArchiveInspecti
 fn open_restore_archive(
     archive_path: &Path,
 ) -> Result<Archive<GzDecoder<File>>, RestoreArchiveInspectionError> {
+    match fs::symlink_metadata(archive_path) {
+        Ok(metadata) if metadata.file_type().is_file() => {}
+        Ok(_) => {
+            return Err(RestoreArchiveInspectionError::Io(
+                "restore archive path must be a regular file".to_string(),
+            ));
+        }
+        Err(err) => return Err(RestoreArchiveInspectionError::Io(err.to_string())),
+    }
     let file = File::open(archive_path)
         .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
     Ok(Archive::new(GzDecoder::new(file)))
@@ -896,6 +905,42 @@ mod tests {
             }
         );
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn inspect_restore_archive_rejects_symlinked_archive_leaf() {
+        let path = temp_archive_path("symlink-archive.tar.gz");
+        let root = path.parent().expect("parent dir").to_path_buf();
+        let outside_dir = std::env::temp_dir().join(format!(
+            "blackbox-restore-archive-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(&outside_dir).expect("outside dir should exist");
+        let outside_archive = outside_dir.join("outside.tar.gz");
+        write_archive(&outside_archive, &[("data.json", b"{}".to_vec())]);
+        std::os::unix::fs::symlink(&outside_archive, &path)
+            .expect("archive symlink should be creatable");
+
+        let err = inspect_restore_archive(&path).expect_err("symlinked archive should fail");
+
+        assert_eq!(
+            err,
+            RestoreArchiveInspectionError::Io(
+                "restore archive path must be a regular file".to_string()
+            )
+        );
+        assert!(
+            fs::symlink_metadata(&path)
+                .expect("symlink metadata should remain")
+                .file_type()
+                .is_symlink(),
+            "restore archive inspection must not replace or follow symlinked archive leaves"
+        );
+        assert!(outside_archive.exists());
+
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside_dir);
     }
 
     #[test]
