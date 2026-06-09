@@ -484,17 +484,22 @@ fn cleanup_artifact_class_slug(artifact_class: CleanupArtifactClass) -> &'static
     }
 }
 
-fn cleanup_quarantine_storage_root(plan: &CleanupCandidatePlan) -> Option<PathBuf> {
-    match plan.artifact_class {
+fn cleanup_storage_root_for_directory(
+    directory: &Path,
+    artifact_class: CleanupArtifactClass,
+) -> Option<PathBuf> {
+    match artifact_class {
         CleanupArtifactClass::Backup
         | CleanupArtifactClass::Export
-        | CleanupArtifactClass::UploadMediaGeneratedImage => plan
-            .directory
-            .parent()
-            .and_then(Path::parent)
-            .map(PathBuf::from),
-        CleanupArtifactClass::RestoreArtifact => plan.directory.parent().map(PathBuf::from),
+        | CleanupArtifactClass::UploadMediaGeneratedImage => {
+            directory.parent().and_then(Path::parent).map(PathBuf::from)
+        }
+        CleanupArtifactClass::RestoreArtifact => directory.parent().map(PathBuf::from),
     }
+}
+
+fn cleanup_quarantine_storage_root(plan: &CleanupCandidatePlan) -> Option<PathBuf> {
+    cleanup_storage_root_for_directory(&plan.directory, plan.artifact_class)
 }
 
 pub fn cleanup_quarantine_directory(plan: &CleanupCandidatePlan) -> Option<PathBuf> {
@@ -528,6 +533,63 @@ fn path_leaf_exists_no_follow(path: &Path) -> io::Result<bool> {
     }
 }
 
+fn ensure_directory_segment_no_follow(path: &Path) -> io::Result<Option<CleanupSkipReason>> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            let file_type = metadata.file_type();
+            if file_type.is_symlink() {
+                return Ok(Some(CleanupSkipReason::OutsideDirectory));
+            }
+            if !file_type.is_dir() {
+                return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
+            }
+            Ok(None)
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            match fs::create_dir(path) {
+                Ok(()) => {}
+                Err(create_err) if create_err.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(create_err) => return Err(create_err),
+            }
+            ensure_directory_segment_no_follow(path)
+        }
+        Err(err) => Err(err),
+    }
+}
+
+fn ensure_cleanup_quarantine_parent_no_follow(
+    storage_root: &Path,
+    quarantine_directory: &Path,
+    parent: &Path,
+) -> io::Result<Option<CleanupSkipReason>> {
+    if !parent.starts_with(quarantine_directory) {
+        return Ok(Some(CleanupSkipReason::OutsideDirectory));
+    }
+    let Ok(relative_parent) = parent.strip_prefix(storage_root) else {
+        return Ok(Some(CleanupSkipReason::OutsideDirectory));
+    };
+    let Ok(mut current) = storage_root.canonicalize() else {
+        return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
+    };
+
+    for component in relative_parent.components() {
+        match component {
+            Component::CurDir => {}
+            Component::Normal(part) => {
+                current.push(part);
+                if let Some(reason) = ensure_directory_segment_no_follow(&current)? {
+                    return Ok(Some(reason));
+                }
+            }
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Ok(Some(CleanupSkipReason::OutsideDirectory));
+            }
+        }
+    }
+
+    Ok(None)
+}
+
 fn quarantine_cleanup_candidate_from_directory(
     directory: &Path,
     artifact_class: CleanupArtifactClass,
@@ -554,11 +616,19 @@ fn quarantine_cleanup_candidate_from_directory(
 
     let quarantined_path =
         quarantine_target_for_candidate(directory, quarantine_directory, candidate);
+    let Some(parent) = quarantined_path.parent() else {
+        return Ok(Err(CleanupSkipReason::MissingParent));
+    };
+    let Some(storage_root) = cleanup_storage_root_for_directory(directory, artifact_class) else {
+        return Ok(Err(CleanupSkipReason::DirectoryUnavailable));
+    };
+    if let Some(reason) =
+        ensure_cleanup_quarantine_parent_no_follow(&storage_root, quarantine_directory, parent)?
+    {
+        return Ok(Err(reason));
+    }
     if path_leaf_exists_no_follow(&quarantined_path)? {
         return Ok(Err(CleanupSkipReason::QuarantineTargetExists));
-    }
-    if let Some(parent) = quarantined_path.parent() {
-        fs::create_dir_all(parent)?;
     }
     fs::rename(&candidate.path, &quarantined_path)?;
 
@@ -2125,6 +2195,71 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn quarantine_cleanup_candidate_plan_skips_symlinked_quarantine_parent() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-parent-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("user backup dir should exist");
+        let stale = scope.directory.join("2026-04-01.tar.gz");
+        std::fs::write(&stale, b"stale").expect("stale archive should be written");
+
+        let quarantine_user_dir = storage_root
+            .join(".cleanup-quarantine")
+            .join(user_id.to_string());
+        std::fs::create_dir_all(&quarantine_user_dir).expect("quarantine user dir should exist");
+        let outside_target = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-parent-target-{}",
+            Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&outside_target).expect("outside target should exist");
+        let quarantine_parent_symlink = quarantine_user_dir.join("backup");
+        std::os::unix::fs::symlink(&outside_target, &quarantine_parent_symlink)
+            .expect("quarantine parent symlink should be created");
+
+        let report = quarantine_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: scope.directory.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![CleanupCandidateFile {
+                filename: "2026-04-01.tar.gz".to_string(),
+                path: stale.clone(),
+            }],
+            ignored_non_archive_count: 0,
+        })
+        .expect("quarantine should report skip");
+
+        assert!(report.quarantined_candidates.is_empty());
+        assert_eq!(names(&report.skipped_candidates), vec!["2026-04-01.tar.gz"]);
+        assert_eq!(
+            report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::OutsideDirectory
+        );
+        assert!(stale.exists(), "source archive must remain in place");
+        assert!(
+            std::fs::symlink_metadata(&quarantine_parent_symlink)
+                .expect("quarantine parent symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "quarantine must not replace the symlinked parent"
+        );
+        assert!(
+            !outside_target.join("2026-04-01.tar.gz").exists(),
+            "quarantine must not follow a symlinked parent outside storage"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+        let _ = std::fs::remove_dir_all(&outside_target);
     }
 
     #[test]
