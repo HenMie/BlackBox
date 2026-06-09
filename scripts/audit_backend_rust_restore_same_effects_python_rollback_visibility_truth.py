@@ -80,6 +80,18 @@ def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
 
 
+def _has_material_evidence(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and any(
+        character.isalnum() for character in value
+    )
+
+
+def _all_material_evidence(values: Any) -> bool:
+    return isinstance(values, list) and all(
+        _has_material_evidence(value) for value in values
+    )
+
+
 def _section(markdown: str, heading: str) -> str:
     lines = markdown.splitlines()
     try:
@@ -344,19 +356,23 @@ def required_live_visibility_packet_fields() -> list[str]:
 def _visibility_packet_field_shape_ready(packet: dict[str, Any]) -> bool:
     return (
         all(field in packet for field in required_live_visibility_packet_fields())
-        and isinstance(packet.get("user_id"), str)
-        and bool(packet.get("user_id"))
-        and isinstance(packet.get("job_id"), str)
-        and bool(packet.get("job_id"))
-        and isinstance(packet.get("filename"), str)
-        and bool(packet.get("filename"))
-        and isinstance(packet.get("staged_upload_files"), list)
+        and _has_material_evidence(packet.get("user_id"))
+        and _has_material_evidence(packet.get("job_id"))
+        and _has_material_evidence(packet.get("filename"))
+        and _all_material_evidence(packet.get("staged_upload_files"))
         and len(packet.get("staged_upload_files", [])) > 0
         and isinstance(packet.get("replaced_existing_uploads"), bool)
         and isinstance(packet.get("queued_rebuild_jobs"), list)
-        and isinstance(packet.get("python_rollback_route_target"), str)
+        and all(
+            _has_material_evidence(job.get("character_id"))
+            and _has_material_evidence(job.get("job_id"))
+            for job in packet.get("queued_rebuild_jobs", [])
+            if isinstance(job, dict)
+        )
+        and all(isinstance(job, dict) for job in packet.get("queued_rebuild_jobs", []))
+        and _has_material_evidence(packet.get("python_rollback_route_target"))
         and "python" in packet.get("python_rollback_route_target", "").lower()
-        and isinstance(packet.get("python_visible_upload_paths"), list)
+        and _all_material_evidence(packet.get("python_visible_upload_paths"))
         and packet.get("python_visible_upload_paths")
         == packet.get("staged_upload_files")
         and packet.get("fallback_reextraction_observed") is False
@@ -457,17 +473,18 @@ def restore_same_effects_visibility_readiness_gates(
     )
     visibility_validation_ready = _has_all(
         readiness_source,
-        "has_evidence(&packet.user_id)",
-        "has_evidence(&packet.job_id)",
-        "has_evidence(&packet.filename)",
+        "has_material_evidence(&packet.user_id)",
+        "has_material_evidence(&packet.job_id)",
+        "has_material_evidence(&packet.filename)",
         "!packet.staged_upload_files.is_empty()",
-        "all_nonblank(&packet.staged_upload_files)",
-        "has_evidence(&job.character_id)",
-        "has_evidence(&job.job_id)",
+        "all_material_evidence(&packet.staged_upload_files)",
+        "has_material_evidence(&job.character_id)",
+        "has_material_evidence(&job.job_id)",
+        "has_material_evidence(&packet.python_rollback_route_target)",
         "python_rollback_route_target",
         '.contains("python")',
         "packet.python_visible_upload_paths == packet.staged_upload_files",
-        "all_nonblank(&packet.python_visible_upload_paths)",
+        "all_material_evidence(&packet.python_visible_upload_paths)",
         "!packet.fallback_reextraction_observed",
         "!packet.orphan_upload_paths_observed",
     )
@@ -475,8 +492,10 @@ def restore_same_effects_visibility_readiness_gates(
         readiness_source,
         "official_restore_worker_image_proof_ref",
         "rust_restore_execution_effects_packet_ref",
-        "has_evidence(&request.official_restore_worker_image_proof_ref)",
-        "has_evidence(&request.rust_restore_execution_effects_packet_ref)",
+        "has_material_evidence(&request.official_restore_worker_image_proof_ref)",
+        "has_material_evidence(&request.rust_restore_execution_effects_packet_ref)",
+        "rejects_visibility_packet_with_separator_only_identity_paths_and_rebuild_jobs",
+        "separator_only_proof_refs_do_not_ready_same_effects_visibility",
     )
     false_handoff_gates_preserved = _has_all(
         readiness_source,

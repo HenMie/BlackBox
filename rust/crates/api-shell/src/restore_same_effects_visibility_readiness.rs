@@ -110,8 +110,18 @@ fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
-fn all_nonblank(values: &[String]) -> bool {
-    values.iter().all(|value| has_evidence(value))
+fn has_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+}
+
+fn has_material_evidence(value: &str) -> bool {
+    has_evidence(value) && has_material(value)
+}
+
+fn all_material_evidence(values: &[String]) -> bool {
+    values.iter().all(|value| has_material_evidence(value))
 }
 
 fn nonclaims_preserved(non_claims: &[String]) -> bool {
@@ -127,21 +137,21 @@ fn visibility_packet_field_shape_ready(
         return false;
     };
 
-    has_evidence(&packet.user_id)
-        && has_evidence(&packet.job_id)
-        && has_evidence(&packet.filename)
+    has_material_evidence(&packet.user_id)
+        && has_material_evidence(&packet.job_id)
+        && has_material_evidence(&packet.filename)
         && !packet.staged_upload_files.is_empty()
-        && all_nonblank(&packet.staged_upload_files)
-        && packet
-            .queued_rebuild_jobs
-            .iter()
-            .all(|job| has_evidence(&job.character_id) && has_evidence(&job.job_id))
+        && all_material_evidence(&packet.staged_upload_files)
+        && packet.queued_rebuild_jobs.iter().all(|job| {
+            has_material_evidence(&job.character_id) && has_material_evidence(&job.job_id)
+        })
+        && has_material_evidence(&packet.python_rollback_route_target)
         && packet
             .python_rollback_route_target
             .to_lowercase()
             .contains("python")
         && packet.python_visible_upload_paths == packet.staged_upload_files
-        && all_nonblank(&packet.python_visible_upload_paths)
+        && all_material_evidence(&packet.python_visible_upload_paths)
         && !packet.fallback_reextraction_observed
         && !packet.orphan_upload_paths_observed
 }
@@ -155,10 +165,10 @@ pub fn materialize_restore_same_effects_visibility_readiness_summary(
         visibility_packet_field_shape_ready(request.visibility_packet.as_ref());
     let visibility_packet_nonclaims_preserved = nonclaims_preserved(&non_claims);
     let official_restore_worker_image_proof_ready =
-        has_evidence(&request.official_restore_worker_image_proof_ref)
+        has_material_evidence(&request.official_restore_worker_image_proof_ref)
             && visibility_packet_nonclaims_preserved;
     let rust_restore_execution_effects_packet_ready =
-        has_evidence(&request.rust_restore_execution_effects_packet_ref)
+        has_material_evidence(&request.rust_restore_execution_effects_packet_ref)
             && official_restore_worker_image_proof_ready;
     let same_effects_python_rollback_visibility_ready = rust_restore_execution_effects_packet_ready
         && visibility_packet_field_shape_ready
@@ -369,5 +379,65 @@ mod tests {
                 .same_effects_python_rollback_visibility_ready
         );
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
+    }
+
+    #[test]
+    fn rejects_visibility_packet_with_separator_only_identity_paths_and_rebuild_jobs() {
+        let mut packet = sample_packet();
+        packet.user_id = ":::".to_string();
+        packet.job_id = "---".to_string();
+        packet.filename = "...".to_string();
+        packet.staged_upload_files = vec!["///".to_string()];
+        packet.python_visible_upload_paths = packet.staged_upload_files.clone();
+        packet.queued_rebuild_jobs = vec![RestoreSameEffectsQueuedRebuildJob {
+            character_id: ":::".to_string(),
+            job_id: "---".to_string(),
+        }];
+        let summary = materialize_restore_same_effects_visibility_readiness_summary(
+            RestoreSameEffectsVisibilityReadinessMaterializeRequest {
+                visibility_packet: Some(packet),
+                official_restore_worker_image_proof_ref: "official restore worker image proof"
+                    .to_string(),
+                rust_restore_execution_effects_packet_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
+            },
+        );
+
+        assert!(!summary.packet_checks.visibility_packet_field_shape_ready);
+        assert!(
+            !summary
+                .stop_line
+                .same_effects_python_rollback_visibility_ready
+        );
+        assert!(!summary.stop_line.rollback_after_rust_restore_effects_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn separator_only_proof_refs_do_not_ready_same_effects_visibility() {
+        let summary = materialize_restore_same_effects_visibility_readiness_summary(
+            RestoreSameEffectsVisibilityReadinessMaterializeRequest {
+                visibility_packet: Some(sample_packet()),
+                official_restore_worker_image_proof_ref: "::--//".to_string(),
+                rust_restore_execution_effects_packet_ref: "---///".to_string(),
+            },
+        );
+
+        assert!(summary.packet_checks.visibility_packet_field_shape_ready);
+        assert!(!summary.stop_line.official_restore_worker_image_proof_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rust_restore_execution_effects_packet_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .same_effects_python_rollback_visibility_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
     }
 }
