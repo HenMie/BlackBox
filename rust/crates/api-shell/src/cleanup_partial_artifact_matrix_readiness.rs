@@ -30,7 +30,8 @@ const REQUIRED_ARTIFACT_CLASSES: [&str; 4] = [
     "upload_media_generated_image",
 ];
 
-const REQUIRED_MISSING_PRIMITIVES: [&str; 4] = [
+const REQUIRED_MISSING_PRIMITIVES: [&str; 5] = [
+    "new_owner_writes_every_artifact_class",
     "old_owner_stops_creating_new_artifacts",
     "old_cleanup_path_disabled",
     "rollback_discoverability_after_real_handoff",
@@ -468,7 +469,7 @@ mod tests {
             "cleanup_partial_artifact_matrix_readiness"
         );
         assert_eq!(summary.required_artifact_classes.len(), 4);
-        assert_eq!(summary.required_missing_primitives.len(), 4);
+        assert_eq!(summary.required_missing_primitives.len(), 5);
         assert!(summary.checks.partial_matrix_present);
         assert!(summary.checks.required_artifact_classes_complete);
         assert!(summary.checks.all_artifact_classes_write_discover_ready);
@@ -582,7 +583,7 @@ mod tests {
             .push("upload_media_generated_image".to_string());
         matrix
             .missing_cleanup_primitives
-            .retain(|primitive| primitive != "external_storage_signoff_verdict");
+            .retain(|primitive| primitive != "new_owner_writes_every_artifact_class");
 
         let summary = materialize_cleanup_partial_artifact_matrix_readiness_summary(request);
 

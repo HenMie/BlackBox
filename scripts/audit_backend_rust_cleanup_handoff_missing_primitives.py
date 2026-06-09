@@ -789,6 +789,7 @@ def cleanup_partial_artifact_matrix_readiness_gates(
     required_missing_primitives_preserved = _has_all(
         readiness_source,
         "REQUIRED_MISSING_PRIMITIVES",
+        "new_owner_writes_every_artifact_class",
         "old_owner_stops_creating_new_artifacts",
         "old_cleanup_path_disabled",
         "rollback_discoverability_after_real_handoff",

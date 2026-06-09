@@ -854,6 +854,7 @@ pub fn materialize_cleanup_partial_artifact_write_matrix_from_observations(
         cleanup_handoff_ready: false,
         storage_artifact_handoff_ready: false,
         missing_cleanup_primitives: [
+            "new_owner_writes_every_artifact_class",
             "old_owner_stops_creating_new_artifacts",
             "old_cleanup_path_disabled",
             "rollback_discoverability_after_real_handoff",

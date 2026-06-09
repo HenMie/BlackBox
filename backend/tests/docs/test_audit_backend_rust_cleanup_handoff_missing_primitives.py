@@ -202,6 +202,7 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "all_artifact_classes_write_discover_ready": True,
         "required_missing_primitives_preserved": True,
         "cleanup_partial_artifact_matrix_packet_ready": True,
+        "material_matrix_refs_guard_ready": True,
         "false_handoff_gates_preserved": True,
         "nonclaims_preserved": True,
         "probe_ready": True,

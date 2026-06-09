@@ -16393,6 +16393,7 @@ mod tests {
         assert_eq!(
             json["missing_cleanup_primitives"],
             serde_json::json!([
+                "new_owner_writes_every_artifact_class",
                 "old_owner_stops_creating_new_artifacts",
                 "old_cleanup_path_disabled",
                 "rollback_discoverability_after_real_handoff",
@@ -16957,6 +16958,7 @@ mod tests {
         assert_eq!(
             json["missing_cleanup_primitives"],
             serde_json::json!([
+                "new_owner_writes_every_artifact_class",
                 "old_owner_stops_creating_new_artifacts",
                 "old_cleanup_path_disabled",
                 "rollback_discoverability_after_real_handoff",
@@ -17028,6 +17030,7 @@ mod tests {
         assert_eq!(
             json["missing_cleanup_primitives"],
             serde_json::json!([
+                "new_owner_writes_every_artifact_class",
                 "old_owner_stops_creating_new_artifacts",
                 "old_cleanup_path_disabled",
                 "rollback_discoverability_after_real_handoff",
