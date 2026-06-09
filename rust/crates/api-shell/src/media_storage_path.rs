@@ -235,8 +235,55 @@ fn relative_path_has_unsafe_component(relative_path: &str) -> bool {
 }
 
 fn canonical_storage_root(storage_root: &Path) -> Result<PathBuf, MediaFileError> {
-    fs::create_dir_all(storage_root)?;
+    match fs::symlink_metadata(storage_root) {
+        Ok(metadata) => {
+            let file_type = metadata.file_type();
+            if file_type.is_symlink() || !file_type.is_dir() {
+                return Err(MediaFileError::InvalidStoragePath);
+            }
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(storage_root)?;
+        }
+        Err(err) => return Err(MediaFileError::Io(err)),
+    }
     Ok(storage_root.canonicalize()?)
+}
+
+fn existing_canonical_storage_root_no_follow(
+    storage_root: &Path,
+) -> Result<Option<PathBuf>, MediaFileError> {
+    let metadata = match fs::symlink_metadata(storage_root) {
+        Ok(metadata) => metadata,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(MediaFileError::Io(err)),
+    };
+    let file_type = metadata.file_type();
+    if file_type.is_symlink() || !file_type.is_dir() {
+        return Err(MediaFileError::InvalidStoragePath);
+    }
+    Ok(Some(storage_root.canonicalize()?))
+}
+
+fn ensure_directory_no_follow(path: &Path) -> Result<(), MediaFileError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) => {
+            let file_type = metadata.file_type();
+            if file_type.is_symlink() || !file_type.is_dir() {
+                return Err(MediaFileError::InvalidStoragePath);
+            }
+            Ok(())
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            match fs::create_dir(path) {
+                Ok(()) => {}
+                Err(create_err) if create_err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(create_err) => return Err(MediaFileError::Io(create_err)),
+            }
+            ensure_directory_no_follow(path)
+        }
+        Err(err) => Err(MediaFileError::Io(err)),
+    }
 }
 
 fn ensure_parent_within_root(
@@ -254,21 +301,36 @@ fn ensure_parent_within_root(
             break;
         }
         current.push(part);
-        if current.exists() {
-            let canonical_current = current.canonicalize()?;
-            if !canonical_current.starts_with(canonical_root) {
-                return Err(MediaFileError::InvalidStoragePath);
-            }
-            current = canonical_current;
-        }
+        ensure_directory_no_follow(&current)?;
     }
 
-    fs::create_dir_all(&current)?;
-    let canonical_parent = current.canonicalize()?;
-    if !canonical_parent.starts_with(canonical_root) {
-        return Err(MediaFileError::InvalidStoragePath);
+    Ok(current)
+}
+
+fn resolve_existing_media_parent_no_follow(
+    canonical_root: &Path,
+    relative_parent: &Path,
+) -> Result<Option<PathBuf>, MediaFileError> {
+    let mut current = canonical_root.to_path_buf();
+    for component in relative_parent.components() {
+        let Component::Normal(part) = component else {
+            return Err(MediaFileError::InvalidStoragePath);
+        };
+        current.push(part);
+        let metadata = match fs::symlink_metadata(&current) {
+            Ok(metadata) => metadata,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(MediaFileError::Io(err)),
+        };
+        let file_type = metadata.file_type();
+        if file_type.is_symlink() {
+            return Err(MediaFileError::InvalidStoragePath);
+        }
+        if !file_type.is_dir() {
+            return Ok(None);
+        }
     }
-    Ok(canonical_parent)
+    Ok(Some(current))
 }
 
 pub fn resolve_media_storage_path_for_write(
@@ -344,15 +406,11 @@ pub fn delete_media_file(
     if relative_path_has_unsafe_component(&request.storage_path) {
         return Err(MediaFileError::InvalidStoragePath);
     }
-    let canonical_root = match storage_root.canonicalize() {
-        Ok(path) => path,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(MediaFileDeleteResponseContract {
-                storage_path: request.storage_path.clone(),
-                deleted: false,
-            });
-        }
-        Err(err) => return Err(MediaFileError::Io(err)),
+    let Some(canonical_root) = existing_canonical_storage_root_no_follow(storage_root)? else {
+        return Ok(MediaFileDeleteResponseContract {
+            storage_path: request.storage_path.clone(),
+            deleted: false,
+        });
     };
     let relative_path = Path::new(&request.storage_path);
     let parent = relative_path
@@ -361,20 +419,14 @@ pub fn delete_media_file(
     let filename = relative_path
         .file_name()
         .ok_or(MediaFileError::InvalidStoragePath)?;
-    let canonical_parent = match canonical_root.join(parent).canonicalize() {
-        Ok(path) => path,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(MediaFileDeleteResponseContract {
-                storage_path: request.storage_path.clone(),
-                deleted: false,
-            });
-        }
-        Err(err) => return Err(MediaFileError::Io(err)),
+    let Some(parent_path) = resolve_existing_media_parent_no_follow(&canonical_root, parent)?
+    else {
+        return Ok(MediaFileDeleteResponseContract {
+            storage_path: request.storage_path.clone(),
+            deleted: false,
+        });
     };
-    if !canonical_parent.starts_with(&canonical_root) {
-        return Err(MediaFileError::InvalidStoragePath);
-    }
-    let full_path = canonical_parent.join(filename);
+    let full_path = parent_path.join(filename);
     let metadata = match fs::symlink_metadata(&full_path) {
         Ok(metadata) => metadata,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
@@ -405,46 +457,34 @@ pub fn resolve_existing_media_storage_path(
     if relative_path_has_unsafe_component(relative_path) {
         return Err(MediaFileError::InvalidStoragePath);
     }
-    let canonical_root = match storage_root.canonicalize() {
-        Ok(path) => path,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(err) => return Err(MediaFileError::Io(err)),
+    let Some(canonical_root) = existing_canonical_storage_root_no_follow(storage_root)? else {
+        return Ok(None);
     };
-    let mut current = canonical_root.clone();
-    let mut components = Path::new(relative_path).components().peekable();
-    while let Some(component) = components.next() {
-        let Component::Normal(part) = component else {
-            return Err(MediaFileError::InvalidStoragePath);
-        };
-        current.push(part);
-
-        if components.peek().is_none() {
-            return match fs::symlink_metadata(&current) {
-                Ok(metadata) if metadata.file_type().is_symlink() => {
-                    Err(MediaFileError::InvalidStoragePath)
-                }
-                Ok(_) => {
-                    let canonical_current = current.canonicalize()?;
-                    if !canonical_current.starts_with(&canonical_root) {
-                        return Err(MediaFileError::InvalidStoragePath);
-                    }
-                    Ok(Some(canonical_current))
-                }
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(err) => Err(MediaFileError::Io(err)),
-            };
+    let relative_path = Path::new(relative_path);
+    let parent = relative_path
+        .parent()
+        .ok_or(MediaFileError::InvalidStoragePath)?;
+    let filename = relative_path
+        .file_name()
+        .ok_or(MediaFileError::InvalidStoragePath)?;
+    let Some(parent_path) = resolve_existing_media_parent_no_follow(&canonical_root, parent)?
+    else {
+        return Ok(None);
+    };
+    let full_path = parent_path.join(filename);
+    match fs::symlink_metadata(&full_path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            Err(MediaFileError::InvalidStoragePath)
         }
-
-        if !current.exists() {
-            return Ok(None);
+        Ok(_) => {
+            if !full_path.starts_with(&canonical_root) {
+                return Err(MediaFileError::InvalidStoragePath);
+            }
+            Ok(Some(full_path))
         }
-        let canonical_current = current.canonicalize()?;
-        if !canonical_current.starts_with(&canonical_root) {
-            return Err(MediaFileError::InvalidStoragePath);
-        }
-        current = canonical_current;
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(MediaFileError::Io(err)),
     }
-    Ok(Some(current))
 }
 
 pub fn probe_media_file_visibility(
@@ -754,6 +794,47 @@ mod tests {
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn delete_media_file_rejects_intermediate_parent_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-delete-parent-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let user_dir = storage_root.join("uploads/user");
+        let redirect_dir = storage_root.join("uploads/redirect");
+        fs::create_dir_all(&user_dir).expect("user dir should be created");
+        fs::create_dir_all(redirect_dir.join("04")).expect("redirect month dir should be created");
+        let redirected_file = redirect_dir.join("04/photo.txt");
+        fs::write(&redirected_file, b"must-survive").expect("redirected file should be written");
+        let parent_symlink = user_dir.join("2026");
+        symlink(&redirect_dir, &parent_symlink).expect("parent symlink should be created");
+
+        let error = delete_media_file(
+            &storage_root,
+            &MediaFileDeleteRequest {
+                storage_path: "uploads/user/2026/04/photo.txt".to_string(),
+            },
+        )
+        .expect_err("intermediate parent symlink should be rejected");
+
+        assert_eq!(error.to_string(), "Invalid storage path");
+        assert!(
+            fs::symlink_metadata(&parent_symlink)
+                .expect("parent symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "delete must not replace or follow a parent symlink"
+        );
+        assert_eq!(
+            fs::read(&redirected_file).expect("redirected file should remain"),
+            b"must-survive"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
     #[test]
     fn resolve_media_storage_path_for_write_rejects_absolute_path() {
         let storage_root =
@@ -831,6 +912,44 @@ mod tests {
         );
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
         fs::remove_dir_all(&outside_dir).expect("temp outside dir should be removed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_media_file_rejects_intermediate_parent_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-write-parent-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let user_dir = storage_root.join("uploads/user");
+        let redirect_dir = storage_root.join("uploads/redirect");
+        fs::create_dir_all(&user_dir).expect("user dir should be created");
+        fs::create_dir_all(&redirect_dir).expect("redirect dir should be created");
+        let month_dir_symlink = user_dir.join("2026");
+        symlink(&redirect_dir, &month_dir_symlink).expect("parent symlink should be created");
+
+        let request = MediaFileWriteRequest {
+            storage_path: "uploads/user/2026/04/photo.txt".to_string(),
+            content_bytes: b"hello".to_vec(),
+        };
+        let error = write_media_file(&storage_root, &request)
+            .expect_err("intermediate parent symlink should fail");
+
+        assert_eq!(error.to_string(), "Invalid storage path");
+        assert!(
+            fs::symlink_metadata(&month_dir_symlink)
+                .expect("parent symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "write must not replace or follow an intermediate parent symlink"
+        );
+        assert!(
+            !redirect_dir.join("04/photo.txt").exists(),
+            "write must not materialize media through the symlinked parent"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }
 
     #[test]
@@ -918,6 +1037,43 @@ mod tests {
         assert_eq!(error.to_string(), "Invalid storage path");
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
         fs::remove_dir_all(&outside_dir).expect("temp outside dir should be removed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn probe_media_file_visibility_rejects_intermediate_parent_symlink() {
+        use std::os::unix::fs::symlink;
+
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-probe-parent-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let user_dir = storage_root.join("uploads/user");
+        let redirect_dir = storage_root.join("uploads/redirect");
+        fs::create_dir_all(&user_dir).expect("user dir should be created");
+        fs::create_dir_all(redirect_dir.join("04")).expect("redirect month dir should be created");
+        fs::write(redirect_dir.join("04/photo.txt"), b"must-not-serve")
+            .expect("redirected media should be written");
+        let parent_symlink = user_dir.join("2026");
+        symlink(&redirect_dir, &parent_symlink).expect("parent symlink should be created");
+
+        let error = probe_media_file_visibility(
+            &storage_root,
+            &MediaFileVisibilityRequest {
+                storage_path: "uploads/user/2026/04/photo.txt".to_string(),
+            },
+        )
+        .expect_err("intermediate parent symlink should be rejected");
+
+        assert_eq!(error.to_string(), "Invalid storage path");
+        assert!(
+            fs::symlink_metadata(&parent_symlink)
+                .expect("parent symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "visibility probing must not replace or follow a parent symlink"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }
 
     #[cfg(unix)]
