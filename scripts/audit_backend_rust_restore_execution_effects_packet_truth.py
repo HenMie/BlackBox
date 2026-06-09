@@ -72,6 +72,18 @@ def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
 
 
+def _has_material_evidence(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and any(
+        character.isalnum() for character in value
+    )
+
+
+def _all_material_evidence(values: Any) -> bool:
+    return isinstance(values, list) and all(
+        _has_material_evidence(value) for value in values
+    )
+
+
 def _section(markdown: str, heading: str) -> str:
     lines = markdown.splitlines()
     try:
@@ -301,19 +313,27 @@ def _packet_field_shape_ready(packet: dict[str, Any]) -> bool:
     closeout_result = packet.get("closeout_result")
     return (
         all(field in packet for field in required_live_packet_fields())
-        and isinstance(packet.get("user_id"), str)
-        and bool(packet.get("user_id"))
-        and isinstance(packet.get("job_id"), str)
-        and bool(packet.get("job_id"))
-        and isinstance(packet.get("filename"), str)
-        and bool(packet.get("filename"))
+        and _has_material_evidence(packet.get("user_id"))
+        and _has_material_evidence(packet.get("job_id"))
+        and _has_material_evidence(packet.get("filename"))
         and packet.get("status") == "ok"
-        and isinstance(packet.get("staged_upload_files"), list)
+        and _all_material_evidence(packet.get("staged_upload_files"))
         and len(packet.get("staged_upload_files", [])) > 0
         and isinstance(packet.get("replaced_existing_uploads"), bool)
         and isinstance(packet.get("queued_rebuild_jobs"), list)
-        and isinstance(packet.get("warnings"), list)
+        and all(
+            _has_material_evidence(job.get("character_id"))
+            and _has_material_evidence(job.get("job_id"))
+            for job in packet.get("queued_rebuild_jobs", [])
+            if isinstance(job, dict)
+        )
+        and all(isinstance(job, dict) for job in packet.get("queued_rebuild_jobs", []))
+        and _all_material_evidence(packet.get("warnings"))
         and "error" in packet
+        and (
+            packet.get("error") is None
+            or _has_material_evidence(packet.get("error"))
+        )
         and isinstance(closeout_result, dict)
         and closeout_result.get("status") == packet.get("status")
         and closeout_result.get("staged_upload_files")
@@ -321,6 +341,10 @@ def _packet_field_shape_ready(packet: dict[str, Any]) -> bool:
         and closeout_result.get("queued_rebuild_jobs")
         == packet.get("queued_rebuild_jobs")
         and "closeout_error_message" in packet
+        and (
+            packet.get("closeout_error_message") is None
+            or _has_material_evidence(packet.get("closeout_error_message"))
+        )
     )
 
 
@@ -407,14 +431,19 @@ def restore_execution_effects_packet_readiness_gates(
     )
     packet_validation_ready = _has_all(
         readiness_source,
-        "has_evidence(&packet.user_id)",
-        "has_evidence(&packet.job_id)",
-        "has_evidence(&packet.filename)",
+        "has_material_evidence(&packet.user_id)",
+        "has_material_evidence(&packet.job_id)",
+        "has_material_evidence(&packet.filename)",
         'packet.status == "ok"',
         "!packet.staged_upload_files.is_empty()",
-        "all_nonblank(&packet.staged_upload_files)",
-        "has_evidence(&job.character_id)",
-        "has_evidence(&job.job_id)",
+        "all_material_evidence(&packet.staged_upload_files)",
+        "has_material_evidence(&job.character_id)",
+        "has_material_evidence(&job.job_id)",
+        "has_material_evidence(&request.official_restore_worker_image_proof_ref)",
+        "is_none_or(|error| has_material_evidence(error))",
+        "is_none_or(|message| has_material_evidence(message))",
+        "rejects_packet_with_separator_only_identity_paths_and_rebuild_jobs",
+        "separator_only_official_image_proof_is_not_material_evidence",
         "packet.closeout_result.status == packet.status",
         "packet.closeout_result.staged_upload_files == packet.staged_upload_files",
         "packet.closeout_result.queued_rebuild_jobs == packet.queued_rebuild_jobs",

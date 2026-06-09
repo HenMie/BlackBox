@@ -115,14 +115,24 @@ fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
+fn has_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+}
+
+fn has_material_evidence(value: &str) -> bool {
+    has_evidence(value) && has_material(value)
+}
+
 fn nonclaims_preserved(non_claims: &[String]) -> bool {
     RESTORE_EXECUTION_EFFECTS_NON_CLAIMS
         .iter()
         .all(|required| non_claims.iter().any(|non_claim| non_claim == required))
 }
 
-fn all_nonblank(values: &[String]) -> bool {
-    values.iter().all(|value| has_evidence(value))
+fn all_material_evidence(values: &[String]) -> bool {
+    values.iter().all(|value| has_material_evidence(value))
 }
 
 fn packet_field_shape_ready(packet: Option<&RestoreExecutionEffectsPacket>) -> bool {
@@ -130,28 +140,27 @@ fn packet_field_shape_ready(packet: Option<&RestoreExecutionEffectsPacket>) -> b
         return false;
     };
 
-    has_evidence(&packet.user_id)
-        && has_evidence(&packet.job_id)
-        && has_evidence(&packet.filename)
+    has_material_evidence(&packet.user_id)
+        && has_material_evidence(&packet.job_id)
+        && has_material_evidence(&packet.filename)
         && packet.status == "ok"
         && !packet.staged_upload_files.is_empty()
-        && all_nonblank(&packet.staged_upload_files)
-        && packet
-            .queued_rebuild_jobs
-            .iter()
-            .all(|job| has_evidence(&job.character_id) && has_evidence(&job.job_id))
-        && all_nonblank(&packet.warnings)
+        && all_material_evidence(&packet.staged_upload_files)
+        && packet.queued_rebuild_jobs.iter().all(|job| {
+            has_material_evidence(&job.character_id) && has_material_evidence(&job.job_id)
+        })
+        && all_material_evidence(&packet.warnings)
         && packet
             .error
             .as_ref()
-            .is_none_or(|error| has_evidence(error))
+            .is_none_or(|error| has_material_evidence(error))
         && packet.closeout_result.status == packet.status
         && packet.closeout_result.staged_upload_files == packet.staged_upload_files
         && packet.closeout_result.queued_rebuild_jobs == packet.queued_rebuild_jobs
         && packet
             .closeout_error_message
             .as_ref()
-            .is_none_or(|message| has_evidence(message))
+            .is_none_or(|message| has_material_evidence(message))
 }
 
 pub fn materialize_restore_execution_effects_packet_readiness_summary(
@@ -163,7 +172,7 @@ pub fn materialize_restore_execution_effects_packet_readiness_summary(
         packet_field_shape_ready(request.execution_effects_packet.as_ref());
     let live_packet_nonclaims_preserved = nonclaims_preserved(&non_claims);
     let official_restore_worker_image_proof_ready =
-        has_evidence(&request.official_restore_worker_image_proof_ref)
+        has_material_evidence(&request.official_restore_worker_image_proof_ref)
             && live_packet_nonclaims_preserved;
     let rust_restore_execution_effects_packet_ready = official_restore_worker_image_proof_ready
         && live_packet_field_shape_ready
@@ -343,6 +352,38 @@ mod tests {
     }
 
     #[test]
+    fn rejects_packet_with_separator_only_identity_paths_and_rebuild_jobs() {
+        let mut packet = sample_packet();
+        packet.user_id = ":::".to_string();
+        packet.job_id = "---".to_string();
+        packet.filename = "...".to_string();
+        packet.staged_upload_files = vec!["///".to_string()];
+        packet.queued_rebuild_jobs = vec![RestoreExecutionQueuedRebuildJob {
+            character_id: ":::".to_string(),
+            job_id: "---".to_string(),
+        }];
+        packet.closeout_result.staged_upload_files = packet.staged_upload_files.clone();
+        packet.closeout_result.queued_rebuild_jobs = packet.queued_rebuild_jobs.clone();
+        let summary = materialize_restore_execution_effects_packet_readiness_summary(
+            RestoreExecutionEffectsPacketReadinessMaterializeRequest {
+                execution_effects_packet: Some(packet),
+                official_restore_worker_image_proof_ref: "official restore worker image proof"
+                    .to_string(),
+            },
+        );
+
+        assert!(!summary.packet_checks.live_packet_field_shape_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rust_restore_execution_effects_packet_ready
+        );
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
     fn official_image_proof_is_required_for_packet_ready() {
         let summary = materialize_restore_execution_effects_packet_readiness_summary(
             RestoreExecutionEffectsPacketReadinessMaterializeRequest {
@@ -358,5 +399,25 @@ mod tests {
                 .stop_line
                 .rust_restore_execution_effects_packet_ready
         );
+    }
+
+    #[test]
+    fn separator_only_official_image_proof_is_not_material_evidence() {
+        let summary = materialize_restore_execution_effects_packet_readiness_summary(
+            RestoreExecutionEffectsPacketReadinessMaterializeRequest {
+                execution_effects_packet: Some(sample_packet()),
+                official_restore_worker_image_proof_ref: "::--//".to_string(),
+            },
+        );
+
+        assert!(summary.packet_checks.live_packet_field_shape_ready);
+        assert!(!summary.stop_line.official_restore_worker_image_proof_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rust_restore_execution_effects_packet_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
     }
 }
