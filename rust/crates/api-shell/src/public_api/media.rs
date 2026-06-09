@@ -59,6 +59,7 @@ struct MediaAssetRow {
 struct MediaFileRow {
     storage_path: String,
     mime_type: String,
+    filename: String,
 }
 
 struct MediaDeleteRow {
@@ -83,7 +84,7 @@ fn lookup_media_asset_query() -> &'static str {
 }
 
 fn serve_media_file_query() -> &'static str {
-    "SELECT storage_path, mime_type FROM media_assets WHERE id = $1"
+    "SELECT storage_path, mime_type, filename FROM media_assets WHERE id = $1"
 }
 
 fn delete_media_asset_query() -> &'static str {
@@ -107,6 +108,7 @@ fn file_row_from_pg(row: sqlx::postgres::PgRow) -> MediaFileRow {
     MediaFileRow {
         storage_path: row.get("storage_path"),
         mime_type: row.get("mime_type"),
+        filename: row.get("filename"),
     }
 }
 
@@ -171,6 +173,31 @@ fn map_media_file_visibility_error(err: MediaFileError) -> ApiError {
         }
         MediaFileError::Io(_) => ApiError::internal("Failed to inspect media file"),
     }
+}
+
+fn content_disposition_filename(filename: &str) -> String {
+    let sanitized = filename
+        .chars()
+        .map(|ch| match ch {
+            '"' | '/' | '\\' | '\r' | '\n' => '_',
+            ch if ch.is_ascii() && !ch.is_control() => ch,
+            _ => '_',
+        })
+        .collect::<String>();
+
+    if sanitized.trim().is_empty() {
+        "download".to_string()
+    } else {
+        sanitized
+    }
+}
+
+fn content_disposition_header(filename: &str) -> HeaderValue {
+    HeaderValue::from_str(&format!(
+        "attachment; filename=\"{}\"",
+        content_disposition_filename(filename)
+    ))
+    .unwrap_or_else(|_| HeaderValue::from_static("attachment"))
 }
 
 pub async fn list_media_assets(
@@ -264,6 +291,10 @@ pub async fn serve_media_file(
         header::CONTENT_TYPE,
         HeaderValue::from_str(&asset.mime_type)
             .map_err(|_| ApiError::internal("Failed to build media type header"))?,
+    );
+    parts.headers.insert(
+        header::CONTENT_DISPOSITION,
+        content_disposition_header(&asset.filename),
     );
     Ok(Response::from_parts(parts, Body::new(body)))
 }
@@ -454,8 +485,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        MediaAssetRow, delete_media, delete_media_asset_query, list_media_assets,
-        list_media_assets_query, lookup_media_asset, lookup_media_asset_query,
+        MediaAssetRow, content_disposition_header, delete_media, delete_media_asset_query,
+        list_media_assets, list_media_assets_query, lookup_media_asset, lookup_media_asset_query,
         map_media_upload_error, multipart_body_limit_bytes, parse_public_upload_multipart,
         read_public_upload_file, response_from_row, response_from_upload_contract,
         serve_media_file, serve_media_file_query, upload_file,
@@ -588,13 +619,26 @@ mod tests {
 
         assert_eq!(
             query,
-            "SELECT storage_path, mime_type FROM media_assets WHERE id = $1"
+            "SELECT storage_path, mime_type, filename FROM media_assets WHERE id = $1"
         );
         assert!(query.contains("storage_path"));
+        assert!(query.contains("filename"));
         assert!(!query.contains("user_id"));
         assert!(!query.contains("INSERT"));
         assert!(!query.contains("UPDATE"));
         assert!(!query.contains("DELETE"));
+    }
+
+    #[test]
+    fn media_file_serving_content_disposition_matches_safe_filename_boundary() {
+        let header = content_disposition_header("some/path/猫\"photo.png");
+        let header = header.to_str().expect("header should be ASCII");
+
+        assert_eq!(header, "attachment; filename=\"some_path___photo.png\"");
+
+        let fallback = content_disposition_header("\r\n");
+        let fallback = fallback.to_str().expect("header should be ASCII");
+        assert_eq!(fallback, "attachment; filename=\"__\"");
     }
 
     #[test]
