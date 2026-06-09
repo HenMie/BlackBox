@@ -2000,11 +2000,11 @@ pub fn write_storage_archive(
     header.set_cksum();
     tar.append_data(&mut header, "data.json", Cursor::new(json_bytes))?;
 
-    if uploads_root.exists() {
+    if storage_archive_uploads_root_is_directory_no_follow(uploads_root) {
         for entry in WalkDir::new(uploads_root) {
             let entry = entry.map_err(|err| CandidateWriteError::ArchivePath(err.to_string()))?;
             let path = entry.path();
-            if !path.is_file() {
+            if !storage_archive_upload_entry_is_regular_file_no_follow(path) {
                 continue;
             }
             let relative = path
@@ -2019,6 +2019,14 @@ pub fn write_storage_archive(
     let encoder = tar.into_inner()?;
     let _ = encoder.finish()?;
     Ok(fs::metadata(archive_path)?.len())
+}
+
+fn storage_archive_uploads_root_is_directory_no_follow(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_dir())
+}
+
+fn storage_archive_upload_entry_is_regular_file_no_follow(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
 }
 
 impl SqlxCandidateWriteRepository {
@@ -13806,6 +13814,143 @@ mod tests {
         assert_eq!(upload_bytes.expect("upload body"), b"upload-bytes");
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn write_export_archive_skips_symlinked_upload_leaf() {
+        use std::io::Read as _;
+
+        let repo = sqlx_repo_without_live_connection();
+        let temp_dir = std::env::temp_dir().join(format!(
+            "blackbox-export-archive-symlink-leaf-{}",
+            Uuid::new_v4()
+        ));
+        let outside_dir = std::env::temp_dir().join(format!(
+            "blackbox-export-archive-symlink-leaf-target-{}",
+            Uuid::new_v4()
+        ));
+        let uploads_root = temp_dir.join("uploads-root");
+        std::fs::create_dir_all(&uploads_root).expect("uploads root should exist");
+        std::fs::create_dir_all(&outside_dir).expect("outside dir should exist");
+        let outside_upload = outside_dir.join("outside.txt");
+        std::fs::write(&outside_upload, b"outside-upload")
+            .expect("outside upload should be written");
+        let symlink_upload = uploads_root.join("linked.txt");
+        std::os::unix::fs::symlink(&outside_upload, &symlink_upload)
+            .expect("upload symlink should be creatable");
+        let regular_upload = uploads_root.join("regular.txt");
+        std::fs::write(&regular_upload, b"regular-upload")
+            .expect("regular upload should be written");
+
+        let archive_path = temp_dir.join("exports").join("sample.tar.gz");
+        let archive_data = ExportArchiveData {
+            payload: json!({"user": {"id": "user-1"}}),
+            uploads_root: uploads_root.clone(),
+        };
+
+        repo.write_export_archive(&archive_path, &archive_data)
+            .await
+            .expect("archive write should succeed");
+
+        let file = std::fs::File::open(&archive_path).expect("archive file should exist");
+        let decoder = flate2::read::GzDecoder::new(file);
+        let mut archive = tar::Archive::new(decoder);
+        let mut entry_names = Vec::new();
+        let mut regular_bytes = None;
+
+        for entry in archive.entries().expect("entries") {
+            let mut entry = entry.expect("entry");
+            let path = entry.path().expect("path").to_string_lossy().to_string();
+            if path == "uploads/regular.txt" {
+                let mut body = Vec::new();
+                entry
+                    .read_to_end(&mut body)
+                    .expect("regular upload bytes should read");
+                regular_bytes = Some(body);
+            }
+            entry_names.push(path);
+        }
+
+        assert!(entry_names.iter().any(|name| name == "data.json"));
+        assert!(entry_names.iter().any(|name| name == "uploads/regular.txt"));
+        assert!(!entry_names.iter().any(|name| name == "uploads/linked.txt"));
+        assert_eq!(
+            regular_bytes.expect("regular upload body"),
+            b"regular-upload"
+        );
+        assert!(outside_upload.exists());
+        assert!(
+            std::fs::symlink_metadata(&symlink_upload)
+                .expect("symlink metadata should remain")
+                .file_type()
+                .is_symlink(),
+            "archive writer must not replace or follow symlinked upload leaves"
+        );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = std::fs::remove_dir_all(&outside_dir);
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn write_export_archive_skips_symlinked_uploads_root() {
+        let repo = sqlx_repo_without_live_connection();
+        let temp_dir = std::env::temp_dir().join(format!(
+            "blackbox-export-archive-symlink-root-{}",
+            Uuid::new_v4()
+        ));
+        let outside_dir = std::env::temp_dir().join(format!(
+            "blackbox-export-archive-symlink-root-target-{}",
+            Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&temp_dir).expect("temp dir should exist");
+        std::fs::create_dir_all(&outside_dir).expect("outside dir should exist");
+        let outside_upload = outside_dir.join("outside.txt");
+        std::fs::write(&outside_upload, b"outside-upload")
+            .expect("outside upload should be written");
+        let uploads_root = temp_dir.join("uploads-root");
+        std::os::unix::fs::symlink(&outside_dir, &uploads_root)
+            .expect("uploads root symlink should be creatable");
+
+        let archive_path = temp_dir.join("exports").join("sample.tar.gz");
+        let archive_data = ExportArchiveData {
+            payload: json!({"user": {"id": "user-1"}}),
+            uploads_root: uploads_root.clone(),
+        };
+
+        repo.write_export_archive(&archive_path, &archive_data)
+            .await
+            .expect("archive write should succeed");
+
+        let file = std::fs::File::open(&archive_path).expect("archive file should exist");
+        let decoder = flate2::read::GzDecoder::new(file);
+        let mut archive = tar::Archive::new(decoder);
+        let entry_names = archive
+            .entries()
+            .expect("entries")
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .path()
+                    .expect("path")
+                    .to_string_lossy()
+                    .to_string()
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(entry_names, vec!["data.json".to_string()]);
+        assert!(outside_upload.exists());
+        assert!(
+            std::fs::symlink_metadata(&uploads_root)
+                .expect("symlink metadata should remain")
+                .file_type()
+                .is_symlink(),
+            "archive writer must not replace or follow symlinked upload roots"
+        );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = std::fs::remove_dir_all(&outside_dir);
     }
 
     #[test]
