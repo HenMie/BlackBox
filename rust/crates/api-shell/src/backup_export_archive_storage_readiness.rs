@@ -111,6 +111,16 @@ fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+}
+
+fn has_material_evidence(value: &str) -> bool {
+    has_evidence(value) && has_identity_material(value)
+}
+
 fn nonclaims_preserved(non_claims: &[String]) -> bool {
     BACKUP_EXPORT_ARCHIVE_STORAGE_NON_CLAIMS
         .iter()
@@ -122,8 +132,8 @@ fn partial_artifact_evidence_is_readiness_only(
     artifact_class: &str,
 ) -> bool {
     partial.observation.artifact_class == artifact_class
-        && has_evidence(&partial.observation.rust_write_evidence_ref)
-        && has_evidence(&partial.observation.rust_discover_or_serve_evidence_ref)
+        && has_material_evidence(&partial.observation.rust_write_evidence_ref)
+        && has_material_evidence(&partial.observation.rust_discover_or_serve_evidence_ref)
         && partial
             .observation
             .old_owner_stop_writing_evidence_ref
@@ -242,16 +252,17 @@ pub fn materialize_backup_export_archive_storage_readiness_summary(
         backup_artifact_evidence_ready(backup) && nonclaims_preserved;
     let export_artifact_evidence_ready =
         export_artifact_evidence_ready(export) && nonclaims_preserved;
-    let archive_route_catalog_refs_bound = has_evidence(&request.backup_list_lookup_ref)
-        && has_evidence(&request.backup_start_ref)
-        && has_evidence(&request.export_start_ref)
-        && has_evidence(&request.export_history_ref)
-        && has_evidence(&request.export_download_ref)
+    let archive_route_catalog_refs_bound = has_material_evidence(&request.backup_list_lookup_ref)
+        && has_material_evidence(&request.backup_start_ref)
+        && has_material_evidence(&request.export_start_ref)
+        && has_material_evidence(&request.export_history_ref)
+        && has_material_evidence(&request.export_download_ref)
         && nonclaims_preserved;
-    let cleanup_and_storage_blocker_refs_bound = has_evidence(&request.cleanup_handoff_current_ref)
-        && has_evidence(&request.storage_artifact_handoff_current_ref)
-        && has_evidence(&request.storage_artifact_blocker_ref)
-        && nonclaims_preserved;
+    let cleanup_and_storage_blocker_refs_bound =
+        has_material_evidence(&request.cleanup_handoff_current_ref)
+            && has_material_evidence(&request.storage_artifact_handoff_current_ref)
+            && has_material_evidence(&request.storage_artifact_blocker_ref)
+            && nonclaims_preserved;
     let old_owner_stop_writing_still_open =
         old_owner_stop_writing_still_open(backup, export) && nonclaims_preserved;
     let cleanup_handoff_still_blocked =
@@ -463,6 +474,45 @@ mod tests {
 
         assert!(summary.checks.backup_artifact_evidence_ready);
         assert!(!summary.checks.export_artifact_evidence_ready);
+        assert!(!summary.stop_line.backup_export_archive_storage_packet_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_separator_only_archive_refs_as_hollow_evidence() {
+        let mut request = current_request();
+        let backup = request
+            .backup_artifact_evidence
+            .as_mut()
+            .expect("backup evidence should be present");
+        backup
+            .partial_observation
+            .observation
+            .rust_write_evidence_ref = ":::/---".to_string();
+        let export = request
+            .export_artifact_evidence
+            .as_mut()
+            .expect("export evidence should be present");
+        export
+            .partial_observation
+            .observation
+            .rust_discover_or_serve_evidence_ref = "///---".to_string();
+        request.backup_list_lookup_ref = "///".to_string();
+        request.backup_start_ref = "::".to_string();
+        request.export_start_ref = "---".to_string();
+        request.export_history_ref = "   /  ".to_string();
+        request.export_download_ref = "...".to_string();
+        request.cleanup_handoff_current_ref = "---".to_string();
+        request.storage_artifact_handoff_current_ref = "///".to_string();
+        request.storage_artifact_blocker_ref = "   :   ".to_string();
+
+        let summary = materialize_backup_export_archive_storage_readiness_summary(request);
+
+        assert!(!summary.checks.backup_artifact_evidence_ready);
+        assert!(!summary.checks.export_artifact_evidence_ready);
+        assert!(!summary.checks.archive_route_catalog_refs_bound);
+        assert!(!summary.checks.cleanup_and_storage_blocker_refs_bound);
         assert!(!summary.stop_line.backup_export_archive_storage_packet_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);

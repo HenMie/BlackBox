@@ -565,6 +565,21 @@ def backup_export_archive_storage_readiness_gates(
         "storage_artifact_handoff_current_ref",
         "storage_artifact_blocker_ref",
     )
+    material_archive_refs_guard_ready = _has_all(
+        readiness_source,
+        "fn has_material_evidence(value: &str) -> bool",
+        "has_material_evidence(&partial.observation.rust_write_evidence_ref)",
+        "has_material_evidence(&partial.observation.rust_discover_or_serve_evidence_ref)",
+        "has_material_evidence(&request.backup_list_lookup_ref)",
+        "has_material_evidence(&request.backup_start_ref)",
+        "has_material_evidence(&request.export_start_ref)",
+        "has_material_evidence(&request.export_history_ref)",
+        "has_material_evidence(&request.export_download_ref)",
+        "has_material_evidence(&request.cleanup_handoff_current_ref)",
+        "has_material_evidence(&request.storage_artifact_handoff_current_ref)",
+        "has_material_evidence(&request.storage_artifact_blocker_ref)",
+        "rejects_separator_only_archive_refs_as_hollow_evidence",
+    )
     false_handoff_gates_preserved = _has_all(
         readiness_source,
         "old_python_backup_export_stop_writing_ready: false",
@@ -607,6 +622,7 @@ def backup_export_archive_storage_readiness_gates(
         backup_artifact_write_discover_ready
         and export_artifact_write_discover_ready
         and backup_export_packet_ready
+        and material_archive_refs_guard_ready
         and false_handoff_gates_preserved
         and nonclaims_preserved
         and probe_ready
@@ -617,6 +633,7 @@ def backup_export_archive_storage_readiness_gates(
         "backup_artifact_write_discover_ready": backup_artifact_write_discover_ready,
         "export_artifact_write_discover_ready": export_artifact_write_discover_ready,
         "backup_export_archive_storage_packet_ready": backup_export_packet_ready,
+        "material_archive_refs_guard_ready": material_archive_refs_guard_ready,
         "false_handoff_gates_preserved": false_handoff_gates_preserved,
         "nonclaims_preserved": nonclaims_preserved,
         "probe_ready": probe_ready,
