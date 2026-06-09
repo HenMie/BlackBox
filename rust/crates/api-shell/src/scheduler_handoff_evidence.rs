@@ -246,11 +246,14 @@ pub fn build_scheduler_no_dual_observation(
     }
 
     let rust_scheduler_identity = rust_scheduler_identity.into();
-    if rust_scheduler_identity.trim().is_empty() {
+    if rust_scheduler_identity.trim().is_empty() || !has_identity_material(&rust_scheduler_identity)
+    {
         return Err(SchedulerNoDualObservationBuildError::MissingRustSchedulerIdentity);
     }
     let python_scheduler_identity = python_scheduler_identity.into();
-    if python_scheduler_identity.trim().is_empty() {
+    if python_scheduler_identity.trim().is_empty()
+        || !has_identity_material(&python_scheduler_identity)
+    {
         return Err(SchedulerNoDualObservationBuildError::MissingPythonSchedulerIdentity);
     }
     if rust_scheduler_identity.trim() == python_scheduler_identity.trim() {
@@ -289,12 +292,20 @@ fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+}
+
 fn scheduler_uniqueness_observed(observation: &SchedulerUniquenessObservation) -> bool {
     has_evidence(&observation.lock_key)
         && has_evidence(&observation.domain)
         && has_evidence(&observation.schedule_key)
         && has_evidence(&observation.rust_scheduler_owner_id)
+        && has_identity_material(&observation.rust_scheduler_owner_id)
         && has_evidence(&observation.duplicate_probe_current_owner_id)
+        && has_identity_material(&observation.duplicate_probe_current_owner_id)
         && has_evidence(&observation.evidence_ref)
         && observation.run_at_epoch_ms >= 0
         && observation.redis_set_px_nx_acquired
@@ -318,7 +329,9 @@ fn no_dual_scheduler_observed(
     observation: &SchedulerNoDualObservation,
 ) -> bool {
     has_evidence(&observation.rust_scheduler_identity)
+        && has_identity_material(&observation.rust_scheduler_identity)
         && has_evidence(&observation.python_scheduler_identity)
+        && has_identity_material(&observation.python_scheduler_identity)
         && has_evidence(&observation.lock_key)
         && has_evidence(&observation.schedule_key)
         && has_evidence(&observation.evidence_ref)
@@ -860,6 +873,48 @@ mod tests {
     }
 
     #[test]
+    fn scheduler_no_dual_observation_builder_rejects_separator_only_rust_identity() {
+        let uniqueness = ready_input("backup_cron").live_scheduler_uniqueness_observation;
+
+        let error = build_scheduler_no_dual_observation(
+            &uniqueness,
+            ":::",
+            "blackbox-taskiq-scheduler",
+            true,
+            true,
+            true,
+            "compose/ps plus schedule_key emission log comparison",
+        )
+        .expect_err("Rust scheduler identity must contain material owner text");
+
+        assert_eq!(
+            error,
+            SchedulerNoDualObservationBuildError::MissingRustSchedulerIdentity
+        );
+    }
+
+    #[test]
+    fn scheduler_no_dual_observation_builder_rejects_separator_only_python_identity() {
+        let uniqueness = ready_input("diary_cron").live_scheduler_uniqueness_observation;
+
+        let error = build_scheduler_no_dual_observation(
+            &uniqueness,
+            "blackbox-rust-scheduler-1",
+            ":::",
+            true,
+            true,
+            true,
+            "compose/ps plus schedule_key emission log comparison",
+        )
+        .expect_err("Python scheduler identity must contain material owner text");
+
+        assert_eq!(
+            error,
+            SchedulerNoDualObservationBuildError::MissingPythonSchedulerIdentity
+        );
+    }
+
+    #[test]
     fn scheduler_no_dual_observation_builder_rejects_rust_owner_mismatch() {
         let uniqueness = ready_input("backup_cron").live_scheduler_uniqueness_observation;
 
@@ -909,6 +964,50 @@ mod tests {
         let decision = evaluate_scheduler_handoff_evidence(input);
 
         assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"no-dual-scheduler evidence is missing")
+        );
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_blocks_separator_only_scheduler_identity() {
+        let mut input = ready_input("backup_cron");
+        input.no_dual_scheduler_observation.rust_scheduler_identity = ":::".to_string();
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"no-dual-scheduler evidence is missing")
+        );
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_blocks_separator_only_uniqueness_owner() {
+        let mut input = ready_input("diary_cron");
+        input
+            .live_scheduler_uniqueness_observation
+            .rust_scheduler_owner_id = ":::".to_string();
+        input
+            .live_scheduler_uniqueness_observation
+            .duplicate_probe_current_owner_id = ":::".to_string();
+        input.no_dual_scheduler_observation.rust_scheduler_identity = ":::".to_string();
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"live scheduler uniqueness proof is missing")
+        );
         assert!(
             decision
                 .owner_flip_decision
