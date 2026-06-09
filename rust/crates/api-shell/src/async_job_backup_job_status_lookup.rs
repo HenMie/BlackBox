@@ -1,4 +1,8 @@
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -11,6 +15,10 @@ use uuid::Uuid;
 use crate::AsyncJobBackupStatusJobContract;
 
 const SUPPORTED_PUBLIC_JOB_TYPES: [&str; 4] = ["backup", "export", "restore", "import"];
+
+fn export_file_exists_no_follow(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AsyncJobBackupStatusMaterializeRequest {
@@ -81,7 +89,7 @@ impl SqlxAsyncJobBackupStatusLookupService {
             created_at,
             updated_at,
             export_file_exists: job_type == "export"
-                && self.export_file_path(user_id, job_id).exists(),
+                && export_file_exists_no_follow(&self.export_file_path(user_id, job_id)),
         }
     }
 }
@@ -124,7 +132,11 @@ pub fn build_async_job_backup_status_lookup_service(
 
 #[cfg(test)]
 mod tests {
-    use super::SUPPORTED_PUBLIC_JOB_TYPES;
+    use std::{env, fs};
+
+    use uuid::Uuid;
+
+    use super::{SUPPORTED_PUBLIC_JOB_TYPES, export_file_exists_no_follow};
 
     #[test]
     fn supported_public_job_types_include_backup() {
@@ -132,5 +144,57 @@ mod tests {
             SUPPORTED_PUBLIC_JOB_TYPES,
             ["backup", "export", "restore", "import"]
         );
+    }
+
+    #[test]
+    fn export_file_exists_no_follow_reports_regular_file_only() {
+        let root = env::temp_dir().join(format!(
+            "blackbox-backup-status-export-file-exists-{}",
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(&root).expect("temp root should be creatable");
+        let regular = root.join("regular.tar.gz");
+        fs::write(&regular, b"export").expect("regular export should be writable");
+        let directory = root.join("directory.tar.gz");
+        fs::create_dir_all(&directory).expect("directory-shaped export should be creatable");
+
+        assert!(export_file_exists_no_follow(&regular));
+        assert!(!export_file_exists_no_follow(&directory));
+        assert!(!export_file_exists_no_follow(&root.join("missing.tar.gz")));
+
+        fs::remove_dir_all(root).expect("temp root should be removable");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn export_file_exists_no_follow_rejects_symlinked_leaf() {
+        let root = env::temp_dir().join(format!(
+            "blackbox-backup-status-export-file-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_root = env::temp_dir().join(format!(
+            "blackbox-backup-status-export-file-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(&root).expect("temp root should be creatable");
+        fs::create_dir_all(&outside_root).expect("outside root should be creatable");
+        let outside_export = outside_root.join("outside.tar.gz");
+        fs::write(&outside_export, b"outside-export").expect("outside export should be writable");
+        let symlink_export = root.join("export.tar.gz");
+        std::os::unix::fs::symlink(&outside_export, &symlink_export)
+            .expect("export symlink should be creatable");
+
+        assert!(!export_file_exists_no_follow(&symlink_export));
+        assert!(
+            fs::symlink_metadata(&symlink_export)
+                .expect("symlink metadata should remain")
+                .file_type()
+                .is_symlink(),
+            "existence probe must not replace or follow symlinked export leaves"
+        );
+        assert!(outside_export.exists());
+
+        fs::remove_dir_all(root).expect("temp root should be removable");
+        fs::remove_dir_all(outside_root).expect("outside root should be removable");
     }
 }
