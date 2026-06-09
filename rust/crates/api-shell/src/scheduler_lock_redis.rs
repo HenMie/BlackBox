@@ -156,6 +156,12 @@ fn build_redis_duplicate_suppressed_decision(
             reason: "noncanonical_current_owner_after_set_nx_conflict",
         });
     }
+    if !has_scheduler_owner_material(&current_owner_id) {
+        return Err(RedisSchedulerLockError::InconsistentDuplicateObservation {
+            key: lock_key.to_string(),
+            reason: "noncanonical_current_owner_after_set_nx_conflict",
+        });
+    }
     if remaining_ttl_ms < 0 {
         return Err(RedisSchedulerLockError::InconsistentDuplicateObservation {
             key: lock_key.to_string(),
@@ -192,6 +198,12 @@ pub fn build_redis_scheduler_lock_release(lease: &SchedulerLease) -> RedisSchedu
         owner_id: lease.owner_id.clone(),
         condition: "owner_matches_before_del",
     }
+}
+
+fn has_scheduler_owner_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
 }
 
 #[cfg(test)]
@@ -325,6 +337,21 @@ mod tests {
             blank_owner_error,
             RedisSchedulerLockError::InconsistentDuplicateObservation {
                 reason: "missing_current_owner_after_set_nx_conflict",
+                ..
+            }
+        ));
+
+        let separator_only_owner_error = build_redis_duplicate_suppressed_decision(
+            "rust:scheduler-lock:test",
+            Some(":::".to_string()),
+            5_000,
+            100,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            separator_only_owner_error,
+            RedisSchedulerLockError::InconsistentDuplicateObservation {
+                reason: "noncanonical_current_owner_after_set_nx_conflict",
                 ..
             }
         ));
