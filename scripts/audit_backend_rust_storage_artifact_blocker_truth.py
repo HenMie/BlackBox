@@ -722,6 +722,22 @@ def media_generated_image_storage_readiness_gates(
         "storage_artifact_handoff_current_ref",
         "storage_artifact_blocker_ref",
     )
+    material_media_generated_image_refs_guard_ready = _has_all(
+        readiness_source,
+        "fn has_material_evidence(value: &str) -> bool",
+        "has_material_evidence(&evidence.storage_path)",
+        "has_material_evidence( &cleanup",
+        "has_material_evidence(&rollback.rollback_delete_request.storage_path)",
+        "has_material_evidence(&request.media_upload_ref)",
+        "has_material_evidence(&request.media_storage_path_ref)",
+        "has_material_evidence(&request.media_asset_ref)",
+        "has_material_evidence(&request.message_media_ref)",
+        "has_material_evidence(&request.public_media_route_ref)",
+        "has_material_evidence(&request.cleanup_handoff_current_ref)",
+        "has_material_evidence(&request.storage_artifact_handoff_current_ref)",
+        "has_material_evidence(&request.storage_artifact_blocker_ref)",
+        "rejects_separator_only_media_generated_image_refs_as_hollow_evidence",
+    )
     false_handoff_gates_preserved = _has_all(
         readiness_source,
         "generated_image_runtime_owner_ready: false",
@@ -772,6 +788,7 @@ def media_generated_image_storage_readiness_gates(
         and cleanup_evidence_ready
         and rollback_prepare_ready
         and media_generated_image_packet_ready
+        and material_media_generated_image_refs_guard_ready
         and false_handoff_gates_preserved
         and nonclaims_preserved
         and probe_ready
@@ -784,6 +801,7 @@ def media_generated_image_storage_readiness_gates(
         "upload_media_generated_image_cleanup_evidence_ready": cleanup_evidence_ready,
         "generated_image_rollback_visibility_prepare_ready": rollback_prepare_ready,
         "media_generated_image_storage_packet_ready": media_generated_image_packet_ready,
+        "material_media_generated_image_refs_guard_ready": material_media_generated_image_refs_guard_ready,
         "false_handoff_gates_preserved": false_handoff_gates_preserved,
         "nonclaims_preserved": nonclaims_preserved,
         "probe_ready": probe_ready,

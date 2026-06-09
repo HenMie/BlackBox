@@ -143,6 +143,16 @@ fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+}
+
+fn has_material_evidence(value: &str) -> bool {
+    has_evidence(value) && has_identity_material(value)
+}
+
 fn nonclaims_preserved(non_claims: &[String]) -> bool {
     MEDIA_GENERATED_IMAGE_STORAGE_NON_CLAIMS
         .iter()
@@ -156,7 +166,7 @@ fn media_upload_evidence_ready(
         return false;
     };
 
-    has_evidence(&evidence.storage_path)
+    has_material_evidence(&evidence.storage_path)
         && evidence.bytes_written > 0
         && evidence.visible_byte_size == evidence.bytes_written as u64
         && evidence.write_response_matches_upload
@@ -174,7 +184,7 @@ fn generated_image_evidence_ready(
         return false;
     };
 
-    has_evidence(&evidence.storage_path)
+    has_material_evidence(&evidence.storage_path)
         && !evidence.media_asset_id.is_nil()
         && !evidence.message_media_id.is_nil()
         && !evidence.message_id.is_nil()
@@ -194,13 +204,13 @@ fn partial_artifact_evidence_is_readiness_only(
     cleanup: &UploadMediaGeneratedImageCleanupEvidenceContract,
 ) -> bool {
     cleanup.partial_observation.observation.artifact_class == "upload_media_generated_image"
-        && has_evidence(
+        && has_material_evidence(
             &cleanup
                 .partial_observation
                 .observation
                 .rust_write_evidence_ref,
         )
-        && has_evidence(
+        && has_material_evidence(
             &cleanup
                 .partial_observation
                 .observation
@@ -246,7 +256,7 @@ fn rollback_prepare_ready(
         && rollback.rollback_targets_just_created_asset
         && rollback.rollback_visibility_candidate_ready
         && !rollback.rollback_delete_request.asset_id.is_nil()
-        && has_evidence(&rollback.rollback_delete_request.storage_path)
+        && has_material_evidence(&rollback.rollback_delete_request.storage_path)
         && rollback.stop_line == GENERATED_IMAGE_ROLLBACK_VISIBILITY_PREPARE_STOP_LINE
 }
 
@@ -524,16 +534,17 @@ pub fn materialize_media_generated_image_storage_readiness_summary(
     let rollback_prepare_ready = rollback_prepare_ready(rollback)
         && rollback_targets_generated_image_artifact
         && nonclaims_preserved;
-    let media_generated_image_refs_bound = has_evidence(&request.media_upload_ref)
-        && has_evidence(&request.media_storage_path_ref)
-        && has_evidence(&request.media_asset_ref)
-        && has_evidence(&request.message_media_ref)
-        && has_evidence(&request.public_media_route_ref)
+    let media_generated_image_refs_bound = has_material_evidence(&request.media_upload_ref)
+        && has_material_evidence(&request.media_storage_path_ref)
+        && has_material_evidence(&request.media_asset_ref)
+        && has_material_evidence(&request.message_media_ref)
+        && has_material_evidence(&request.public_media_route_ref)
         && nonclaims_preserved;
-    let cleanup_and_storage_blocker_refs_bound = has_evidence(&request.cleanup_handoff_current_ref)
-        && has_evidence(&request.storage_artifact_handoff_current_ref)
-        && has_evidence(&request.storage_artifact_blocker_ref)
-        && nonclaims_preserved;
+    let cleanup_and_storage_blocker_refs_bound =
+        has_material_evidence(&request.cleanup_handoff_current_ref)
+            && has_material_evidence(&request.storage_artifact_handoff_current_ref)
+            && has_material_evidence(&request.storage_artifact_blocker_ref)
+            && nonclaims_preserved;
     let old_owner_stop_writing_still_open =
         old_owner_stop_writing_still_open(cleanup) && nonclaims_preserved;
     let cleanup_handoff_still_blocked =
@@ -809,6 +820,59 @@ mod tests {
 
         assert!(!summary.checks.rollback_targets_generated_image_artifact);
         assert!(!summary.checks.rollback_prepare_ready);
+        assert!(!summary.stop_line.media_generated_image_storage_packet_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_separator_only_media_generated_image_refs_as_hollow_evidence() {
+        let mut request = current_request();
+        request
+            .media_upload_evidence
+            .as_mut()
+            .expect("media upload evidence should be present")
+            .storage_path = "///---".to_string();
+        request
+            .generated_image_evidence
+            .as_mut()
+            .expect("generated-image evidence should be present")
+            .storage_path = ":::/".to_string();
+        let cleanup = request
+            .cleanup_evidence
+            .as_mut()
+            .expect("cleanup evidence should be present");
+        cleanup
+            .partial_observation
+            .observation
+            .rust_write_evidence_ref = ":::/---".to_string();
+        cleanup
+            .partial_observation
+            .observation
+            .rust_discover_or_serve_evidence_ref = "///---".to_string();
+        request
+            .rollback_prepare
+            .as_mut()
+            .expect("rollback prep should be present")
+            .rollback_delete_request
+            .storage_path = "---///".to_string();
+        request.media_upload_ref = "///".to_string();
+        request.media_storage_path_ref = "::".to_string();
+        request.media_asset_ref = "---".to_string();
+        request.message_media_ref = "   /  ".to_string();
+        request.public_media_route_ref = "...".to_string();
+        request.cleanup_handoff_current_ref = "---".to_string();
+        request.storage_artifact_handoff_current_ref = "///".to_string();
+        request.storage_artifact_blocker_ref = "   :   ".to_string();
+
+        let summary = materialize_media_generated_image_storage_readiness_summary(request);
+
+        assert!(!summary.checks.media_upload_evidence_ready);
+        assert!(!summary.checks.generated_image_evidence_ready);
+        assert!(!summary.checks.cleanup_evidence_ready);
+        assert!(!summary.checks.rollback_prepare_ready);
+        assert!(!summary.checks.media_generated_image_refs_bound);
+        assert!(!summary.checks.cleanup_and_storage_blocker_refs_bound);
         assert!(!summary.stop_line.media_generated_image_storage_packet_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
