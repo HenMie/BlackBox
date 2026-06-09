@@ -351,25 +351,44 @@ pub fn delete_media_file(
         }
         Err(err) => return Err(MediaFileError::Io(err)),
     };
-    let full_path = canonical_root.join(&request.storage_path);
-    if !full_path.exists() {
-        return Ok(MediaFileDeleteResponseContract {
-            storage_path: request.storage_path.clone(),
-            deleted: false,
-        });
-    }
-    let canonical_file = full_path.canonicalize()?;
-    if !canonical_file.starts_with(&canonical_root) {
+    let relative_path = Path::new(&request.storage_path);
+    let parent = relative_path
+        .parent()
+        .ok_or(MediaFileError::InvalidStoragePath)?;
+    let filename = relative_path
+        .file_name()
+        .ok_or(MediaFileError::InvalidStoragePath)?;
+    let canonical_parent = match canonical_root.join(parent).canonicalize() {
+        Ok(path) => path,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(MediaFileDeleteResponseContract {
+                storage_path: request.storage_path.clone(),
+                deleted: false,
+            });
+        }
+        Err(err) => return Err(MediaFileError::Io(err)),
+    };
+    if !canonical_parent.starts_with(&canonical_root) {
         return Err(MediaFileError::InvalidStoragePath);
     }
-    let metadata = fs::metadata(&canonical_file)?;
-    if !metadata.is_file() {
+    let full_path = canonical_parent.join(filename);
+    let metadata = match fs::symlink_metadata(&full_path) {
+        Ok(metadata) => metadata,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(MediaFileDeleteResponseContract {
+                storage_path: request.storage_path.clone(),
+                deleted: false,
+            });
+        }
+        Err(err) => return Err(MediaFileError::Io(err)),
+    };
+    if !metadata.file_type().is_file() {
         return Ok(MediaFileDeleteResponseContract {
             storage_path: request.storage_path.clone(),
             deleted: false,
         });
     }
-    fs::remove_file(canonical_file)?;
+    fs::remove_file(full_path)?;
     Ok(MediaFileDeleteResponseContract {
         storage_path: request.storage_path.clone(),
         deleted: true,
@@ -673,6 +692,43 @@ mod tests {
 
         assert!(!response.deleted);
         assert!(target_dir.is_dir());
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_media_file_skips_final_symlink_without_removing_target() {
+        use std::os::unix::fs::symlink;
+
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-delete-symlink-{}", Uuid::new_v4()));
+        let parent = storage_root.join("uploads/user");
+        fs::create_dir_all(&parent).expect("storage parent should be created");
+        let target = parent.join("target.txt");
+        fs::write(&target, b"must-survive").expect("target file should be written");
+        let symlink_path = parent.join("photo.txt");
+        symlink(&target, &symlink_path).expect("same-root final symlink should be created");
+
+        let response = delete_media_file(
+            &storage_root,
+            &MediaFileDeleteRequest {
+                storage_path: "uploads/user/photo.txt".to_string(),
+            },
+        )
+        .expect("final symlink should be skipped instead of followed");
+
+        assert!(!response.deleted);
+        assert!(
+            fs::symlink_metadata(&symlink_path)
+                .expect("symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "delete must not remove or follow a final symlink"
+        );
+        assert_eq!(
+            fs::read(&target).expect("target should remain visible"),
+            b"must-survive"
+        );
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }
 
