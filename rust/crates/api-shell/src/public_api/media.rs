@@ -152,6 +152,7 @@ fn map_media_upload_error(err: MediaUploadError) -> ApiError {
             crate::message_media::MessageMediaError::Database(_),
         )
         | MediaUploadError::AssetWithRollbackFailure { .. }
+        | MediaUploadError::FileVisibilityWithRollbackFailure { .. }
         | MediaUploadError::MessageMediaWithRollbackFailure { .. }) => {
             ApiError::internal(err.message())
         }

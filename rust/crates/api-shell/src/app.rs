@@ -3467,6 +3467,7 @@ fn map_media_upload_error(err: crate::MediaUploadError) -> (StatusCode, Json<Err
         | crate::MediaUploadError::Asset(crate::MediaAssetError::Database(_))
         | crate::MediaUploadError::MessageMedia(crate::MessageMediaError::Database(_))
         | crate::MediaUploadError::AssetWithRollbackFailure { .. }
+        | crate::MediaUploadError::FileVisibilityWithRollbackFailure { .. }
         | crate::MediaUploadError::MessageMediaWithRollbackFailure { .. } => {
             internal_error(&err.message())
         }

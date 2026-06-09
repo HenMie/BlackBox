@@ -14,10 +14,11 @@ use crate::media_asset::{
     validate_media_asset_create_request, validate_media_asset_delete_request,
 };
 use crate::media_storage_path::{
-    MediaFileDeleteRequest, MediaFileError, MediaFileVisibilityResponseContract,
-    MediaFileWriteRequest, MediaStoragePathMaterializeRequest, delete_media_file,
-    materialize_media_storage_path, media_filename_dangerous_extension, media_mime_type_allowed,
-    media_relative_storage_path_is_safe, sanitize_media_filename, write_media_file,
+    MediaFileDeleteRequest, MediaFileError, MediaFileVisibilityRequest,
+    MediaFileVisibilityResponseContract, MediaFileWriteRequest, MediaStoragePathMaterializeRequest,
+    delete_media_file, materialize_media_storage_path, media_filename_dangerous_extension,
+    media_mime_type_allowed, media_relative_storage_path_is_safe, probe_media_file_visibility,
+    sanitize_media_filename, write_media_file,
 };
 use crate::message_media::{
     MessageMediaError, MessageMediaLinkRequest, MessageMediaLinkResponseContract,
@@ -228,6 +229,10 @@ pub enum MediaUploadError {
         asset: MediaAssetError,
         rollback: MediaFileError,
     },
+    FileVisibilityWithRollbackFailure {
+        visibility: Box<MediaUploadError>,
+        rollback: MediaFileError,
+    },
     MessageMediaWithRollbackFailure {
         message_media: MessageMediaError,
         rollback: Box<MediaUploadError>,
@@ -244,6 +249,14 @@ impl MediaUploadError {
             Self::AssetWithRollbackFailure { asset, rollback } => format!(
                 "{}; rollback failed after media file write: {}",
                 asset.message(),
+                rollback.message()
+            ),
+            Self::FileVisibilityWithRollbackFailure {
+                visibility,
+                rollback,
+            } => format!(
+                "{}; rollback failed after media file visibility check: {}",
+                visibility.message(),
                 rollback.message()
             ),
             Self::MessageMediaWithRollbackFailure {
@@ -1397,6 +1410,66 @@ pub fn materialize_generated_image_rollback_visibility_prepare(
     })
 }
 
+fn validate_media_upload_written_file_visibility(
+    storage_root: &Path,
+    storage_path: &str,
+    bytes_written: usize,
+) -> Result<MediaFileVisibilityResponseContract, MediaUploadError> {
+    let visibility = probe_media_file_visibility(
+        storage_root,
+        &MediaFileVisibilityRequest {
+            storage_path: storage_path.to_string(),
+        },
+    )?;
+    let visible_byte_size = visibility.byte_size.ok_or_else(|| {
+        MediaUploadError::InvalidInput("visible media byte_size is required".to_string())
+    })?;
+    if !visibility.exists || !visibility.is_file || visible_byte_size != bytes_written as u64 {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload visibility evidence must show the same written file".to_string(),
+        ));
+    }
+    Ok(visibility)
+}
+
+fn rollback_media_upload_file_after_visibility_failure(
+    storage_root: &Path,
+    storage_path: &str,
+    visibility_error: MediaUploadError,
+) -> MediaUploadError {
+    match delete_media_file(
+        storage_root,
+        &MediaFileDeleteRequest {
+            storage_path: storage_path.to_string(),
+        },
+    ) {
+        Ok(_) => visibility_error,
+        Err(rollback) => MediaUploadError::FileVisibilityWithRollbackFailure {
+            visibility: Box::new(visibility_error),
+            rollback,
+        },
+    }
+}
+
+fn verify_media_upload_write_visibility_or_rollback(
+    storage_root: &Path,
+    request: &MediaUploadCreateRequest,
+    bytes_written: usize,
+) -> Result<MediaFileVisibilityResponseContract, MediaUploadError> {
+    validate_media_upload_written_file_visibility(
+        storage_root,
+        &request.storage_path,
+        bytes_written,
+    )
+    .map_err(|visibility_error| {
+        rollback_media_upload_file_after_visibility_failure(
+            storage_root,
+            &request.storage_path,
+            visibility_error,
+        )
+    })
+}
+
 pub async fn create_media_upload(
     pool: &PgPool,
     storage_root: &Path,
@@ -1409,6 +1482,11 @@ pub async fn create_media_upload(
             storage_path: request.storage_path.clone(),
             content_bytes: request.content_bytes.clone(),
         },
+    )?;
+    verify_media_upload_write_visibility_or_rollback(
+        storage_root,
+        request,
+        file_response.bytes_written,
     )?;
 
     match create_media_asset(pool, &asset_request).await {
@@ -1518,6 +1596,7 @@ fn materialize_media_upload_delete_after_asset_response(
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::path::Path;
     use std::time::Duration;
 
     use super::{
@@ -1526,7 +1605,8 @@ mod tests {
         GeneratedImageUploadMessageMediaLinkRequest, MediaUploadCreateRequest,
         MediaUploadDeleteRequest, MediaUploadWriteVisibilityEvidenceRequest,
         UploadMediaGeneratedImageCleanupEvidenceRequest, compute_media_upload_sha256_hex,
-        delete_media_upload, materialize_generated_image_rollback_visibility_prepare,
+        create_media_upload, delete_media_upload,
+        materialize_generated_image_rollback_visibility_prepare,
         materialize_generated_image_upload_link_visibility_evidence,
         materialize_media_upload_delete_after_asset_response,
         materialize_media_upload_public_route_candidate_validation,
@@ -1537,9 +1617,12 @@ mod tests {
         validate_generated_image_upload_message_media_link_request,
         validate_media_upload_create_request, validate_media_upload_delete_request,
         validate_media_upload_public_route_candidate,
+        verify_media_upload_write_visibility_or_rollback,
     };
     use crate::media_asset::{MediaAssetCreateResponseContract, MediaAssetDeleteResponseContract};
-    use crate::media_storage_path::MediaFileVisibilityResponseContract;
+    use crate::media_storage_path::{
+        MediaFileVisibilityResponseContract, MediaFileWriteRequest, write_media_file,
+    };
     use crate::message_media::MessageMediaLinkResponseContract;
     use chrono::{TimeZone, Utc};
     use uuid::Uuid;
@@ -1752,6 +1835,16 @@ mod tests {
         }
     }
 
+    fn storage_path_under(storage_root: &Path, storage_path: &str) -> std::path::PathBuf {
+        storage_root.join(storage_path)
+    }
+
+    fn remove_temp_storage_root(storage_root: &Path) {
+        if storage_root.exists() {
+            fs::remove_dir_all(storage_root).expect("temp storage root should be removed");
+        }
+    }
+
     fn valid_generated_image_upload_link_response(
         request: &GeneratedImageUploadMessageMediaLinkRequest,
         bytes_written: usize,
@@ -1890,6 +1983,97 @@ mod tests {
                 .contains("does not prove post-handoff rollback visibility")
         );
         assert!(response.stop_line.contains("Python retirement"));
+    }
+
+    #[tokio::test]
+    async fn create_media_upload_rolls_back_verified_file_when_asset_insert_errors() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-upload-create-db-rollback-{}",
+            Uuid::new_v4()
+        ));
+        let request = valid_request();
+        let full_path = storage_path_under(&storage_root, &request.storage_path);
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(100))
+            .connect_lazy("postgresql://blackbox:blackbox@127.0.0.1:1/blackbox")
+            .expect("lazy postgres pool should be constructible");
+
+        let error = create_media_upload(&pool, &storage_root, &request)
+            .await
+            .expect_err("database insert should fail after Rust file write visibility check");
+
+        assert!(error.message().contains("Media asset operation failed"));
+        assert!(
+            !full_path.exists(),
+            "a failed MediaAsset insert must roll back the verified Rust media file"
+        );
+        remove_temp_storage_root(&storage_root);
+    }
+
+    #[test]
+    fn verifies_media_upload_write_visibility_for_same_written_file() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-upload-visibility-ok-{}",
+            Uuid::new_v4()
+        ));
+        let request = valid_request();
+        let file_response = write_media_file(
+            &storage_root,
+            &MediaFileWriteRequest {
+                storage_path: request.storage_path.clone(),
+                content_bytes: request.content_bytes.clone(),
+            },
+        )
+        .expect("test media file should be written");
+
+        let visibility = verify_media_upload_write_visibility_or_rollback(
+            &storage_root,
+            &request,
+            file_response.bytes_written,
+        )
+        .expect("same Rust-written file should verify before asset insert");
+
+        assert!(visibility.exists);
+        assert!(visibility.is_file);
+        assert_eq!(
+            visibility.byte_size,
+            Some(file_response.bytes_written as u64)
+        );
+        assert!(storage_path_under(&storage_root, &request.storage_path).exists());
+        remove_temp_storage_root(&storage_root);
+    }
+
+    #[test]
+    fn rolls_back_media_upload_file_when_visibility_byte_count_mismatches() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-upload-visibility-rollback-{}",
+            Uuid::new_v4()
+        ));
+        let request = valid_request();
+        let full_path = storage_path_under(&storage_root, &request.storage_path);
+        fs::create_dir_all(full_path.parent().expect("parent should exist"))
+            .expect("storage parent should be created");
+        let mut drifted_content = request.content_bytes.clone();
+        drifted_content.push(0);
+        fs::write(&full_path, drifted_content)
+            .expect("drifted visible media file should be created");
+
+        let error = verify_media_upload_write_visibility_or_rollback(
+            &storage_root,
+            &request,
+            request.content_bytes.len(),
+        )
+        .expect_err("byte-count drift should fail visibility proof before asset insert");
+
+        assert_eq!(
+            error.message(),
+            "media upload visibility evidence must show the same written file"
+        );
+        assert!(
+            !full_path.exists(),
+            "visibility failure must roll back the just-written media file before any MediaAsset insert"
+        );
+        remove_temp_storage_root(&storage_root);
     }
 
     #[test]
