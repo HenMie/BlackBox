@@ -121,6 +121,12 @@ fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+}
+
 fn all_nonblank(values: &[String]) -> bool {
     values.iter().all(|value| has_evidence(value))
 }
@@ -145,13 +151,19 @@ fn observation_field_shape_ready(observation: Option<&RestoreNoDualCloseoutObser
     };
 
     has_evidence(&observation.user_id)
+        && has_identity_material(&observation.user_id)
         && has_evidence(&observation.job_id)
+        && has_identity_material(&observation.job_id)
         && has_evidence(&observation.rollback_event_id)
+        && has_identity_material(&observation.rollback_event_id)
         && has_evidence(&observation.rust_consumer_identity)
+        && has_identity_material(&observation.rust_consumer_identity)
         && has_evidence(&observation.python_consumer_identity)
+        && has_identity_material(&observation.python_consumer_identity)
         && observation.python_consumer_stopped
         && observation.rust_consumer_single_owner
         && has_evidence(&observation.old_owner_queue_name)
+        && has_identity_material(&observation.old_owner_queue_name)
         && observation.old_owner_domain_depth == 0
         && observation.rust_ready_queue_depth == 0
         && observation.rust_processing_queue_depth == 0
@@ -397,5 +409,44 @@ mod tests {
                 .no_dual_consumer_or_duplicate_closeout_after_rollback_ready
         );
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
+    }
+    #[test]
+    fn rejects_separator_only_consumer_identity_and_old_owner_queue() {
+        let mut observation = sample_observation();
+        observation.rust_consumer_identity = ":::".to_string();
+        observation.python_consumer_identity = "---".to_string();
+        observation.old_owner_queue_name = "///".to_string();
+        let summary = materialize_restore_no_dual_closeout_readiness_summary(proof_request(Some(
+            observation,
+        )));
+
+        assert!(!summary.observation_checks.observation_field_shape_ready);
+        assert!(
+            !summary
+                .stop_line
+                .no_dual_consumer_or_duplicate_closeout_after_rollback_ready
+        );
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+    }
+
+    #[test]
+    fn rejects_separator_only_restore_event_identity() {
+        let mut observation = sample_observation();
+        observation.user_id = ":::".to_string();
+        observation.job_id = "---".to_string();
+        observation.rollback_event_id = "///".to_string();
+        let summary = materialize_restore_no_dual_closeout_readiness_summary(proof_request(Some(
+            observation,
+        )));
+
+        assert!(!summary.observation_checks.observation_field_shape_ready);
+        assert!(
+            !summary
+                .stop_line
+                .no_dual_consumer_or_duplicate_closeout_after_rollback_ready
+        );
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
     }
 }
