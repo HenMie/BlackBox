@@ -14,6 +14,8 @@ use tower_http::services::ServeFile;
 use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AuthUser};
+
+const PUBLIC_UPLOAD_MULTIPART_ENVELOPE_BYTES: usize = 64 * 1024;
 use crate::app::AppState;
 use crate::media_asset::MediaAssetError;
 use crate::media_storage_path::{
@@ -255,11 +257,18 @@ fn max_upload_bytes(state: &AppState) -> Result<usize, ApiError> {
         .ok_or_else(|| ApiError::internal("Failed to compute upload size limit"))
 }
 
+fn multipart_body_limit_bytes(max_file_bytes: usize) -> Result<usize, ApiError> {
+    max_file_bytes
+        .checked_add(PUBLIC_UPLOAD_MULTIPART_ENVELOPE_BYTES)
+        .ok_or_else(|| ApiError::internal("Failed to compute upload size limit"))
+}
+
 async fn parse_public_upload_multipart(
     mut request: Request,
-    max_bytes: usize,
+    max_file_bytes: usize,
 ) -> Result<Multipart, ApiError> {
-    DefaultBodyLimit::max(max_bytes).apply(&mut request);
+    let body_limit_bytes = multipart_body_limit_bytes(max_file_bytes)?;
+    DefaultBodyLimit::max(body_limit_bytes).apply(&mut request);
     Multipart::from_request(request, &())
         .await
         .map_err(|err| ApiError::bad_request(err.to_string()))
@@ -423,9 +432,9 @@ mod tests {
     use super::{
         MediaAssetRow, delete_media, delete_media_asset_query, list_media_assets,
         list_media_assets_query, lookup_media_asset, lookup_media_asset_query,
-        map_media_upload_error, parse_public_upload_multipart, read_public_upload_file,
-        response_from_row, response_from_upload_contract, serve_media_file, serve_media_file_query,
-        upload_file,
+        map_media_upload_error, multipart_body_limit_bytes, parse_public_upload_multipart,
+        read_public_upload_file, response_from_row, response_from_upload_contract,
+        serve_media_file, serve_media_file_query, upload_file,
     };
     use crate::media_asset::{MediaAssetCreateResponseContract, MediaAssetError};
     use crate::media_storage_path::MediaFileError;
@@ -691,6 +700,15 @@ mod tests {
         assert_eq!(err.detail, "database pool not configured");
     }
 
+    #[test]
+    fn public_upload_multipart_body_limit_allows_bounded_form_envelope_over_file_limit() {
+        assert_eq!(multipart_body_limit_bytes(1).expect("limit"), 65_537);
+        assert_eq!(
+            multipart_body_limit_bytes(50 * 1024 * 1024).expect("limit"),
+            50 * 1024 * 1024 + 64 * 1024
+        );
+    }
+
     #[tokio::test]
     async fn public_upload_multipart_rejects_missing_filename() {
         let request = multipart_request(None, "image/png", &png_bytes_with_dimensions(1, 2));
@@ -717,6 +735,21 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::BAD_REQUEST);
         assert_eq!(err.detail, "Empty file");
+    }
+
+    #[tokio::test]
+    async fn public_upload_accepts_file_at_exact_limit_despite_multipart_envelope() {
+        let request = multipart_request(Some("note.txt"), "text/plain", b"abc");
+        let multipart = parse_public_upload_multipart(request, 3)
+            .await
+            .expect("multipart envelope should not consume file-byte limit");
+        let (filename, declared_mime_type, data) = read_public_upload_file(multipart, 3, 1)
+            .await
+            .expect("file bytes at the exact limit should pass");
+
+        assert_eq!(filename, "note.txt");
+        assert_eq!(declared_mime_type, "text/plain");
+        assert_eq!(data, b"abc");
     }
 
     #[tokio::test]
