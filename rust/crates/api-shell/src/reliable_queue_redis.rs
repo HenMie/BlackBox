@@ -856,7 +856,16 @@ fn validate_processing_key(processing_key: &str) -> Result<(), RedisReliableQueu
     if processing_key != processing_key.trim() {
         return Err(RedisReliableQueueError::NonCanonicalProcessingKey);
     }
+    if !has_queue_identity_material(processing_key) {
+        return Err(RedisReliableQueueError::NonCanonicalProcessingKey);
+    }
     Ok(())
+}
+
+fn has_queue_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
 }
 
 fn validate_queue_depth(depth: i64) -> Result<(), RedisReliableQueueError> {
@@ -1124,12 +1133,28 @@ mod tests {
         let serialized = serde_json::to_string(&message).expect("message should serialize");
 
         assert!(matches!(
+            build_redis_reliable_queue_claim_plan(&names, serialized.clone(), ":::", 2000, 30_000,),
+            Err(RedisReliableQueueError::NonCanonicalProcessingKey)
+        ));
+        assert!(matches!(
             build_redis_reliable_queue_claim_plan(
                 &names,
                 serialized,
                 " backup-worker-1 ",
                 2000,
                 30_000,
+            ),
+            Err(RedisReliableQueueError::NonCanonicalProcessingKey)
+        ));
+        assert!(matches!(
+            build_redis_reliable_queue_claim_cycle_plan(
+                &names,
+                ":::",
+                2000,
+                30_000,
+                1,
+                vec![],
+                None
             ),
             Err(RedisReliableQueueError::NonCanonicalProcessingKey)
         ));

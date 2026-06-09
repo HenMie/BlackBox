@@ -88,6 +88,9 @@ pub fn build_reliable_queue_message(
     if domain != domain.trim() {
         return Err(ReliableQueueBuildError::NonCanonicalDomain);
     }
+    if !has_queue_identity_material(&domain) {
+        return Err(ReliableQueueBuildError::NonCanonicalDomain);
+    }
     let task_name = task_name.into();
     if task_name.trim().is_empty() {
         return Err(ReliableQueueBuildError::EmptyTaskName);
@@ -95,11 +98,17 @@ pub fn build_reliable_queue_message(
     if task_name != task_name.trim() {
         return Err(ReliableQueueBuildError::NonCanonicalTaskName);
     }
+    if !has_queue_identity_material(&task_name) {
+        return Err(ReliableQueueBuildError::NonCanonicalTaskName);
+    }
     let idempotency_key = idempotency_key.into();
     if idempotency_key.trim().is_empty() {
         return Err(ReliableQueueBuildError::EmptyIdempotencyKey);
     }
     if idempotency_key != idempotency_key.trim() {
+        return Err(ReliableQueueBuildError::NonCanonicalIdempotencyKey);
+    }
+    if !has_queue_identity_material(&idempotency_key) {
         return Err(ReliableQueueBuildError::NonCanonicalIdempotencyKey);
     }
     if max_attempts == 0 {
@@ -130,6 +139,9 @@ pub fn claim_reliable_queue_message(
         return Err(ReliableQueueClaimError::EmptyProcessingKey);
     }
     if processing_key != processing_key.trim() {
+        return Err(ReliableQueueClaimError::NonCanonicalProcessingKey);
+    }
+    if !has_queue_identity_material(&processing_key) {
         return Err(ReliableQueueClaimError::NonCanonicalProcessingKey);
     }
 
@@ -200,6 +212,9 @@ pub fn validate_reliable_queue_lease(
     if lease.processing_key != lease.processing_key.trim() {
         return Err(ReliableQueueLeaseError::NonCanonicalProcessingKey);
     }
+    if !has_queue_identity_material(&lease.processing_key) {
+        return Err(ReliableQueueLeaseError::NonCanonicalProcessingKey);
+    }
     if lease.message.attempts == 0 {
         return Err(ReliableQueueLeaseError::UnclaimedMessage);
     }
@@ -229,6 +244,12 @@ pub fn validate_reliable_queue_failure_reason(reason: &str) -> Result<(), Reliab
 
 pub fn lease_is_expired(lease: &ReliableQueueLease, now_epoch_ms: i64) -> bool {
     now_epoch_ms >= lease.leased_until_epoch_ms
+}
+
+fn has_queue_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
 }
 
 #[cfg(test)]
@@ -263,12 +284,24 @@ mod tests {
             ReliableQueueBuildError::InvalidMaxAttempts
         );
         assert_eq!(
+            build_reliable_queue_message(":::", "task", "id", json!({}), 1, 1000).unwrap_err(),
+            ReliableQueueBuildError::NonCanonicalDomain
+        );
+        assert_eq!(
             build_reliable_queue_message(" domain ", "task", "id", json!({}), 1, 1000).unwrap_err(),
             ReliableQueueBuildError::NonCanonicalDomain
         );
         assert_eq!(
+            build_reliable_queue_message("domain", ":::", "id", json!({}), 1, 1000).unwrap_err(),
+            ReliableQueueBuildError::NonCanonicalTaskName
+        );
+        assert_eq!(
             build_reliable_queue_message("domain", " task ", "id", json!({}), 1, 1000).unwrap_err(),
             ReliableQueueBuildError::NonCanonicalTaskName
+        );
+        assert_eq!(
+            build_reliable_queue_message("domain", "task", ":::", json!({}), 1, 1000).unwrap_err(),
+            ReliableQueueBuildError::NonCanonicalIdempotencyKey
         );
         assert_eq!(
             build_reliable_queue_message("domain", "task", " id ", json!({}), 1, 1000).unwrap_err(),
@@ -456,6 +489,10 @@ mod tests {
             ReliableQueueClaimError::EmptyProcessingKey
         );
         assert_eq!(
+            claim_reliable_queue_message(message.clone(), ":::", 1500, 30_000).unwrap_err(),
+            ReliableQueueClaimError::NonCanonicalProcessingKey
+        );
+        assert_eq!(
             claim_reliable_queue_message(message, " worker-1 ", 1500, 30_000).unwrap_err(),
             ReliableQueueClaimError::NonCanonicalProcessingKey
         );
@@ -479,11 +516,20 @@ mod tests {
         };
         let noncanonical = ReliableQueueLease {
             message: {
-                let mut claimed_message = message;
+                let mut claimed_message = message.clone();
                 claimed_message.attempts = 1;
                 claimed_message
             },
             processing_key: " worker-1 ".to_string(),
+            leased_until_epoch_ms: 31_500,
+        };
+        let separator_only = ReliableQueueLease {
+            message: {
+                let mut claimed_message = message;
+                claimed_message.attempts = 1;
+                claimed_message
+            },
+            processing_key: ":::".to_string(),
             leased_until_epoch_ms: 31_500,
         };
 
@@ -505,6 +551,15 @@ mod tests {
         );
         assert_eq!(
             handle_reliable_queue_failure(noncanonical, "noncanonical", 2_000, 5_000).unwrap_err(),
+            ReliableQueueLeaseError::NonCanonicalProcessingKey
+        );
+        assert_eq!(
+            acknowledge_reliable_queue_message(&separator_only).unwrap_err(),
+            ReliableQueueLeaseError::NonCanonicalProcessingKey
+        );
+        assert_eq!(
+            handle_reliable_queue_failure(separator_only, "noncanonical", 2_000, 5_000)
+                .unwrap_err(),
             ReliableQueueLeaseError::NonCanonicalProcessingKey
         );
     }
