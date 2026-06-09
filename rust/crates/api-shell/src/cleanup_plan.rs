@@ -922,8 +922,6 @@ fn collect_restore_stage_candidates(
 
     let mut candidates = vec![];
     let mut ignored_non_archive_count = 0_usize;
-    let stage_prefix = format!(".restore-stage-{user_id}-");
-    let backup_prefix = format!(".restore-backup-{user_id}-");
     for entry in fs::read_dir(dir)? {
         let Ok(entry) = entry else {
             continue;
@@ -933,9 +931,7 @@ fn collect_restore_stage_candidates(
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
-        if !file_type.is_dir()
-            || !(filename.starts_with(&stage_prefix) || filename.starts_with(&backup_prefix))
-        {
+        if !file_type.is_dir() || !is_restore_stage_candidate(&filename, Some(user_id)) {
             ignored_non_archive_count += 1;
             continue;
         }
@@ -1349,6 +1345,12 @@ mod tests {
             std::fs::write(dir.join("image.png"), b"image").expect("stage file should exist");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        let malformed_stage = scope
+            .directory
+            .join(format!(".restore-stage-{user_id}-missing-suffix"));
+        std::fs::create_dir_all(&malformed_stage).expect("malformed stage dir should exist");
+        std::fs::write(malformed_stage.join("image.png"), b"image")
+            .expect("malformed stage file should exist");
         std::fs::write(
             scope.directory.join(".restore-stage-not-a-user.tar.gz"),
             b"file",
@@ -1372,7 +1374,7 @@ mod tests {
                     .to_string()
             ]
         );
-        assert_eq!(plan.ignored_non_archive_count, 2);
+        assert_eq!(plan.ignored_non_archive_count, 3);
         assert!(
             stale_stage.exists(),
             "planner must not delete restore stage dir"
@@ -1384,6 +1386,10 @@ mod tests {
         assert!(
             other_stage.exists(),
             "other user's restore dir must not be touched"
+        );
+        assert!(
+            malformed_stage.exists(),
+            "malformed restore dir must not affect retention ordering"
         );
 
         let _ = std::fs::remove_dir_all(&storage_root);
