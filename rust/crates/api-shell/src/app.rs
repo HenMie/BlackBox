@@ -3488,6 +3488,7 @@ fn map_restore_archive_inspection_error(
         | RestoreArchiveInspectionError::DataJsonNotObject
         | RestoreArchiveInspectionError::StagePathAlias
         | RestoreArchiveInspectionError::UnsafeUploadPath(_)
+        | RestoreArchiveInspectionError::DuplicateUploadPath(_)
         | RestoreArchiveInspectionError::InvalidDataTableRows(_) => {
             validation_error_owned(&err.to_string())
         }
@@ -10963,6 +10964,15 @@ mod tests {
     }
 
     fn write_restore_archive(path: &std::path::Path, include_unsafe_upload: bool) {
+        let upload_path = if include_unsafe_upload {
+            "uploads\\..\\escape.txt"
+        } else {
+            "uploads/images/hello.txt"
+        };
+        write_restore_archive_with_upload_paths(path, &[upload_path]);
+    }
+
+    fn write_restore_archive_with_upload_paths(path: &std::path::Path, upload_paths: &[&str]) {
         let file = fs::File::create(path).expect("archive file should be created");
         let encoder = GzEncoder::new(file, Compression::default());
         let mut tar = tar::Builder::new(encoder);
@@ -10981,17 +10991,14 @@ mod tests {
         tar.append_data(&mut data_header, "data.json", data.as_bytes())
             .expect("data.json should append");
 
-        let upload_path = if include_unsafe_upload {
-            "uploads\\..\\escape.txt"
-        } else {
-            "uploads/images/hello.txt"
-        };
-        let upload_body = b"hello";
-        let mut upload_header = tar::Header::new_gnu();
-        upload_header.set_size(upload_body.len() as u64);
-        upload_header.set_cksum();
-        tar.append_data(&mut upload_header, upload_path, &upload_body[..])
-            .expect("upload entry should append");
+        for upload_path in upload_paths {
+            let upload_body = b"hello";
+            let mut upload_header = tar::Header::new_gnu();
+            upload_header.set_size(upload_body.len() as u64);
+            upload_header.set_cksum();
+            tar.append_data(&mut upload_header, *upload_path, &upload_body[..])
+                .expect("upload entry should append");
+        }
         tar.finish().expect("archive should finish");
         tar.into_inner()
             .expect("gzip encoder should flush tar archive")
@@ -12503,6 +12510,55 @@ mod tests {
         assert_eq!(
             json["error"],
             "unsafe restore upload archive path: uploads/../escape.txt"
+        );
+
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
+    async fn router_rejects_restore_archive_preflight_duplicate_upload_path() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000111").expect("uuid should parse");
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-restore-preflight-duplicate-{}",
+            Uuid::new_v4()
+        ));
+        let backup_dir = storage_root.join("backups").join(user_id.to_string());
+        fs::create_dir_all(&backup_dir).expect("backup dir should exist");
+        let archive_path = backup_dir.join("2026-04-17.tar.gz");
+        write_restore_archive_with_upload_paths(
+            &archive_path,
+            &["uploads/images/hello.txt", "uploads/images/hello.txt"],
+        );
+
+        let app = build_router(state_with_storage_path(
+            storage_root.to_str().expect("utf8 path"),
+        ));
+        let body = serde_json::json!({
+            "user_id": user_id,
+            "filename": "2026-04-17.tar.gz"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/restore/archive-preflight")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["error"],
+            "duplicate restore upload archive path: uploads/images/hello.txt"
         );
 
         let _ = fs::remove_dir_all(storage_root);

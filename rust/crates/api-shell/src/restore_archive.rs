@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
@@ -170,6 +171,8 @@ pub enum RestoreArchiveInspectionError {
     StagePathAlias,
     #[error("unsafe restore upload archive path: {0}")]
     UnsafeUploadPath(String),
+    #[error("duplicate restore upload archive path: {0}")]
+    DuplicateUploadPath(String),
     #[error("restore archive table {0} must be a JSON array")]
     InvalidDataTableRows(String),
 }
@@ -192,6 +195,21 @@ fn validate_upload_archive_path(path: &str) -> Result<(), RestoreArchiveInspecti
             path.to_string(),
         ));
     }
+    Ok(())
+}
+
+fn push_unique_upload_file_entry(
+    upload_file_entries: &mut Vec<String>,
+    seen_upload_file_entries: &mut BTreeSet<String>,
+    normalized_path: String,
+) -> Result<(), RestoreArchiveInspectionError> {
+    validate_upload_archive_path(&normalized_path)?;
+    if !seen_upload_file_entries.insert(normalized_path.clone()) {
+        return Err(RestoreArchiveInspectionError::DuplicateUploadPath(
+            normalized_path,
+        ));
+    }
+    upload_file_entries.push(normalized_path);
     Ok(())
 }
 
@@ -367,6 +385,7 @@ pub fn inspect_restore_archive(
     let mut archive = open_restore_archive(archive_path.as_ref())?;
     let mut data_json: Option<Value> = None;
     let mut upload_file_entries = Vec::new();
+    let mut seen_upload_file_entries = BTreeSet::new();
 
     let entries = archive
         .entries()
@@ -392,8 +411,11 @@ pub fn inspect_restore_archive(
         }
 
         if normalized_path.starts_with("uploads/") && entry.header().entry_type().is_file() {
-            validate_upload_archive_path(&normalized_path)?;
-            upload_file_entries.push(normalized_path);
+            push_unique_upload_file_entry(
+                &mut upload_file_entries,
+                &mut seen_upload_file_entries,
+                normalized_path,
+            )?;
         }
     }
 
@@ -415,6 +437,7 @@ pub fn read_restore_archive_payload(
     let mut archive = open_restore_archive(archive_path.as_ref())?;
     let mut data_json: Option<Value> = None;
     let mut upload_file_entries = Vec::new();
+    let mut seen_upload_file_entries = BTreeSet::new();
 
     let entries = archive
         .entries()
@@ -440,8 +463,11 @@ pub fn read_restore_archive_payload(
         }
 
         if normalized_path.starts_with("uploads/") && entry.header().entry_type().is_file() {
-            validate_upload_archive_path(&normalized_path)?;
-            upload_file_entries.push(normalized_path);
+            push_unique_upload_file_entry(
+                &mut upload_file_entries,
+                &mut seen_upload_file_entries,
+                normalized_path,
+            )?;
         }
     }
 
@@ -745,6 +771,7 @@ pub fn stage_restore_upload_files(
 
     let mut archive = open_restore_archive(archive_path)?;
     let mut staged_files = Vec::new();
+    let mut seen_upload_file_entries = BTreeSet::new();
     let result = (|| {
         let entries = archive
             .entries()
@@ -761,6 +788,11 @@ pub fn stage_restore_upload_files(
                 continue;
             }
             validate_upload_archive_path(&normalized_path)?;
+            if !seen_upload_file_entries.insert(normalized_path.clone()) {
+                return Err(RestoreArchiveInspectionError::DuplicateUploadPath(
+                    normalized_path,
+                ));
+            }
             let relative_path = normalized_path.strip_prefix("uploads/").ok_or_else(|| {
                 RestoreArchiveInspectionError::UnsafeUploadPath(normalized_path.clone())
             })?;
@@ -831,7 +863,8 @@ mod tests {
         RestoreUploadRollbackDiscoverabilityPlan, RestoreUploadStageResult,
         inspect_restore_archive, materialize_restore_artifact_cleanup_evidence,
         plan_restore_archive_preflight, plan_restore_import_from_archive,
-        plan_restore_upload_rollback_discoverability, stage_restore_upload_files,
+        plan_restore_upload_rollback_discoverability, read_restore_archive_payload,
+        stage_restore_upload_files,
     };
 
     fn temp_archive_path(name: &str) -> std::path::PathBuf {
@@ -974,6 +1007,39 @@ mod tests {
             err,
             RestoreArchiveInspectionError::UnsafeUploadPath("uploads/../outside.txt".to_string())
         );
+        let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
+    fn inspect_and_payload_reject_duplicate_upload_paths() {
+        let path = temp_archive_path("duplicate-upload.tar.gz");
+        write_archive(
+            &path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads/user/image.png", b"first".to_vec()),
+                ("uploads/user/image.png", b"second".to_vec()),
+            ],
+        );
+
+        let inspect_err =
+            inspect_restore_archive(&path).expect_err("duplicate upload should fail inspection");
+        assert_eq!(
+            inspect_err,
+            RestoreArchiveInspectionError::DuplicateUploadPath(
+                "uploads/user/image.png".to_string()
+            )
+        );
+
+        let payload_err = read_restore_archive_payload(&path)
+            .expect_err("duplicate upload should fail payload extraction");
+        assert_eq!(
+            payload_err,
+            RestoreArchiveInspectionError::DuplicateUploadPath(
+                "uploads/user/image.png".to_string()
+            )
+        );
+
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
     }
 
@@ -1953,6 +2019,43 @@ mod tests {
             fs::read(uploads_dir.join("old.txt")).expect("old upload should survive"),
             b"old"
         );
+        assert!(!stage_dir.exists());
+        assert!(!backup_dir.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn stage_restore_upload_files_rejects_duplicate_upload_before_touching_stage_dirs() {
+        let archive_path = temp_archive_path("stage-duplicate-upload.tar.gz");
+        write_archive(
+            &archive_path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads/user/image.png", b"first".to_vec()),
+                ("uploads/user/image.png", b"second".to_vec()),
+            ],
+        );
+        let root = archive_path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+        let stage_dir = root.join(".restore-stage-test");
+        let backup_dir = root.join(".restore-backup-test");
+
+        let err = stage_restore_upload_files(&archive_path, &uploads_dir, &stage_dir, &backup_dir)
+            .expect_err("duplicate upload should fail before staging starts");
+
+        assert_eq!(
+            err,
+            RestoreArchiveInspectionError::DuplicateUploadPath(
+                "uploads/user/image.png".to_string()
+            )
+        );
+        assert_eq!(
+            fs::read(uploads_dir.join("old.txt")).expect("old upload should survive"),
+            b"old"
+        );
+        assert!(!uploads_dir.join("user/image.png").exists());
         assert!(!stage_dir.exists());
         assert!(!backup_dir.exists());
         let _ = fs::remove_dir_all(root);
