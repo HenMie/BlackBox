@@ -217,6 +217,9 @@ fn normalize_cleanup_storage_root(storage_root: &Path) -> Result<PathBuf, Cleanu
             }
         }
     }
+    if fs::symlink_metadata(storage_root).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+        return Err(CleanupPlanError::InvalidStorageRoot);
+    }
     if !has_normal_component {
         return Err(CleanupPlanError::InvalidStorageRoot);
     }
@@ -2033,6 +2036,41 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&storage_root);
         let _ = std::fs::remove_dir_all(&outside_uploads);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn cleanup_artifact_scope_rejects_symlinked_storage_root() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-scope-root-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-scope-root-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        std::fs::create_dir_all(&outside_root).expect("outside root should exist");
+        std::os::unix::fs::symlink(&outside_root, &storage_root)
+            .expect("storage root symlink should be created");
+
+        let error = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect_err("symlinked storage root should be rejected");
+
+        assert_eq!(
+            error.to_string(),
+            "cleanup artifact storage_root must be non-empty, non-root-only, and traversal-free"
+        );
+        assert!(
+            std::fs::symlink_metadata(&storage_root)
+                .expect("storage root symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "cleanup scope materialization must not replace or follow the symlinked storage root"
+        );
+
+        let _ = std::fs::remove_file(&storage_root);
+        let _ = std::fs::remove_dir_all(&outside_root);
     }
 
     #[test]

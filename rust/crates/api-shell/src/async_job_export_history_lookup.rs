@@ -23,6 +23,12 @@ fn export_file_exists_no_follow(path: &Path) -> bool {
     let Some(export_parent) = parent.parent() else {
         return false;
     };
+    let Some(storage_root) = export_parent.parent() else {
+        return false;
+    };
+    if !fs::symlink_metadata(storage_root).is_ok_and(|metadata| metadata.file_type().is_dir()) {
+        return false;
+    }
     if !fs::symlink_metadata(export_parent).is_ok_and(|metadata| metadata.file_type().is_dir()) {
         return false;
     }
@@ -239,6 +245,46 @@ mod tests {
         assert!(outside_export.exists());
 
         fs::remove_dir_all(root).expect("temp root should be removable");
+        fs::remove_dir_all(outside_root).expect("outside root should be removable");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn export_file_exists_no_follow_rejects_symlinked_storage_root() {
+        let storage_root = env::temp_dir().join(format!(
+            "blackbox-export-history-root-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_root = env::temp_dir().join(format!(
+            "blackbox-export-history-root-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::new_v4();
+        let job_id = Uuid::new_v4();
+        let outside_export_dir = outside_root.join("exports").join(user_id.to_string());
+        fs::create_dir_all(&storage_root).expect("temp storage root should be creatable");
+        fs::create_dir_all(&outside_export_dir).expect("outside export dir should be creatable");
+        let outside_export = outside_export_dir.join(format!("{job_id}.tar.gz"));
+        fs::write(&outside_export, b"outside-export").expect("outside export should be writable");
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removable");
+        std::os::unix::fs::symlink(&outside_root, &storage_root)
+            .expect("storage root symlink should be creatable");
+        let export_path = storage_root
+            .join("exports")
+            .join(user_id.to_string())
+            .join(format!("{job_id}.tar.gz"));
+
+        assert!(!export_file_exists_no_follow(&export_path));
+        assert!(
+            fs::symlink_metadata(&storage_root)
+                .expect("storage root symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "history probe must not replace or follow a symlinked storage root"
+        );
+        assert!(outside_export.exists());
+
+        fs::remove_file(storage_root).expect("storage root symlink should be removable");
         fs::remove_dir_all(outside_root).expect("outside root should be removable");
     }
 

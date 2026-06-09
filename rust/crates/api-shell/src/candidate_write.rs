@@ -1988,6 +1988,13 @@ pub fn write_storage_archive(
     if let Some(parent) = archive_path.parent() {
         ensure_storage_archive_output_parent_no_follow(parent)?;
     }
+    if let Some(parent) = uploads_root.parent()
+        && fs::symlink_metadata(parent).is_ok_and(|metadata| metadata.file_type().is_symlink())
+    {
+        return Err(CandidateWriteError::ArchivePath(
+            "archive uploads root parent must not be a symlink".to_string(),
+        ));
+    }
 
     let file = create_storage_archive_output_file(archive_path)?;
     let encoder = GzEncoder::new(file, Compression::default());
@@ -14156,6 +14163,59 @@ mod tests {
                 .is_symlink(),
             "archive writer must not replace or follow symlinked upload roots"
         );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = std::fs::remove_dir_all(&outside_dir);
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn write_export_archive_rejects_symlinked_uploads_root_parent() {
+        let repo = sqlx_repo_without_live_connection();
+        let temp_dir = std::env::temp_dir().join(format!(
+            "blackbox-export-archive-uploads-parent-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_dir = std::env::temp_dir().join(format!(
+            "blackbox-export-archive-uploads-parent-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&temp_dir).expect("temp dir should exist");
+        std::fs::create_dir_all(&outside_dir).expect("outside dir should exist");
+        let uploads_parent = temp_dir.join("uploads-parent");
+        std::os::unix::fs::symlink(&outside_dir, &uploads_parent)
+            .expect("uploads parent symlink should be creatable");
+        let uploads_root = uploads_parent.join("uploads-root");
+        let outside_upload = outside_dir.join("outside.txt");
+        std::fs::write(&outside_upload, b"outside-upload")
+            .expect("outside upload should be writable");
+
+        let archive_path = temp_dir.join("exports").join("sample.tar.gz");
+        let archive_data = ExportArchiveData {
+            payload: json!({"user": {"id": "user-1"}}),
+            uploads_root: uploads_root.clone(),
+        };
+
+        let err = repo
+            .write_export_archive(&archive_path, &archive_data)
+            .await
+            .expect_err("symlinked uploads root parent should be rejected");
+
+        match err {
+            CandidateWriteError::ArchivePath(message) => {
+                assert_eq!(message, "archive uploads root parent must not be a symlink");
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+        assert!(
+            std::fs::symlink_metadata(&uploads_parent)
+                .expect("symlink metadata should remain")
+                .file_type()
+                .is_symlink(),
+            "archive writer must not replace a symlinked uploads parent"
+        );
+        assert!(outside_upload.exists());
+        assert!(!archive_path.exists());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
         let _ = std::fs::remove_dir_all(&outside_dir);
