@@ -192,7 +192,30 @@ fn export_archive_path(state: &AppState, user_id: Uuid, job_id: Uuid) -> std::pa
         .join(format!("{job_id}.tar.gz"))
 }
 
-fn export_archive_is_regular_file_no_follow(path: &StdPath) -> bool {
+fn export_archive_dir_is_real_no_follow(path: &StdPath) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_dir())
+}
+
+fn export_archive_parents_are_real_no_follow(storage_root: &StdPath, user_id: Uuid) -> bool {
+    if !export_archive_dir_is_real_no_follow(storage_root) {
+        return false;
+    }
+    let exports_dir = storage_root.join("exports");
+    if !export_archive_dir_is_real_no_follow(&exports_dir) {
+        return false;
+    }
+    let user_export_dir = exports_dir.join(user_id.to_string());
+    export_archive_dir_is_real_no_follow(&user_export_dir)
+}
+
+fn export_archive_is_regular_file_no_follow(
+    storage_root: &StdPath,
+    user_id: Uuid,
+    path: &StdPath,
+) -> bool {
+    if !export_archive_parents_are_real_no_follow(storage_root, user_id) {
+        return false;
+    }
     fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
 }
 
@@ -244,8 +267,9 @@ pub async fn download_export(
         ));
     }
 
+    let storage_root = StdPath::new(&state.storage_path);
     let file_path = export_archive_path(&state, user.id, job_id);
-    if !export_archive_is_regular_file_no_follow(&file_path) {
+    if !export_archive_is_regular_file_no_follow(storage_root, user.id, &file_path) {
         return Err(map_export_download_missing_file_error(
             materialize_export_download_missing_file_detail(),
         ));
@@ -1048,6 +1072,102 @@ mod tests {
                 .file_type()
                 .is_symlink(),
             "download guard must not replace or follow symlinked export leaves"
+        );
+        assert!(outside_archive.exists());
+
+        let _ = std::fs::remove_dir_all(temp_dir);
+        let _ = std::fs::remove_dir_all(outside_dir);
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn public_export_download_handler_rejects_symlinked_export_parent() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("blackbox-export-parent-symlink-{}", Uuid::new_v4()));
+        let outside_dir = std::env::temp_dir().join(format!(
+            "blackbox-export-parent-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let user = sample_user();
+        let job_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000099").expect("uuid should parse");
+        let outside_export_dir = outside_dir.join(user.id.to_string());
+        std::fs::create_dir_all(&temp_dir).expect("storage root should exist");
+        std::fs::create_dir_all(&outside_export_dir).expect("outside export dir should exist");
+        let outside_archive = outside_export_dir.join(format!("{job_id}.tar.gz"));
+        std::fs::write(&outside_archive, b"outside-archive")
+            .expect("outside archive should be written");
+        let exports_parent = temp_dir.join("exports");
+        std::os::unix::fs::symlink(&outside_dir, &exports_parent)
+            .expect("exports parent symlink should be creatable");
+
+        let err = download_export(
+            Path(job_id),
+            State(state_with_storage_path(
+                temp_dir.to_str().expect("utf8 path"),
+            )),
+            user,
+        )
+        .await
+        .expect_err("symlinked export parent should not be served");
+
+        assert_eq!(err.status, StatusCode::NOT_FOUND);
+        assert_eq!(err.detail, "Export file not found on disk");
+        assert!(
+            std::fs::symlink_metadata(&exports_parent)
+                .expect("exports parent symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "download guard must not replace or follow symlinked export parents"
+        );
+        assert!(outside_archive.exists());
+
+        let _ = std::fs::remove_dir_all(temp_dir);
+        let _ = std::fs::remove_dir_all(outside_dir);
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn public_export_download_handler_rejects_symlinked_user_export_dir() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "blackbox-export-user-dir-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_dir = std::env::temp_dir().join(format!(
+            "blackbox-export-user-dir-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let user = sample_user();
+        let job_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000099").expect("uuid should parse");
+        let export_parent = temp_dir.join("exports");
+        let user_export_dir = export_parent.join(user.id.to_string());
+        std::fs::create_dir_all(&export_parent).expect("export parent should exist");
+        std::fs::create_dir_all(&outside_dir).expect("outside dir should exist");
+        let outside_archive = outside_dir.join(format!("{job_id}.tar.gz"));
+        std::fs::write(&outside_archive, b"outside-archive")
+            .expect("outside archive should be written");
+        std::os::unix::fs::symlink(&outside_dir, &user_export_dir)
+            .expect("user export dir symlink should be creatable");
+
+        let err = download_export(
+            Path(job_id),
+            State(state_with_storage_path(
+                temp_dir.to_str().expect("utf8 path"),
+            )),
+            user,
+        )
+        .await
+        .expect_err("symlinked user export dir should not be served");
+
+        assert_eq!(err.status, StatusCode::NOT_FOUND);
+        assert_eq!(err.detail, "Export file not found on disk");
+        assert!(
+            std::fs::symlink_metadata(&user_export_dir)
+                .expect("user export dir symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "download guard must not replace or follow symlinked user export dirs"
         );
         assert!(outside_archive.exists());
 
