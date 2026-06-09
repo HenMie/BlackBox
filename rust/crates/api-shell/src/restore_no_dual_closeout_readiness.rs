@@ -127,8 +127,12 @@ fn has_identity_material(value: &str) -> bool {
         .any(|character| character.is_ascii_alphanumeric())
 }
 
-fn all_nonblank(values: &[String]) -> bool {
-    values.iter().all(|value| has_evidence(value))
+fn has_material_evidence(value: &str) -> bool {
+    has_evidence(value) && has_identity_material(value)
+}
+
+fn all_material_evidence(values: &[String]) -> bool {
+    values.iter().all(|value| has_material_evidence(value))
 }
 
 fn nonclaims_preserved(non_claims: &[String]) -> bool {
@@ -150,26 +154,20 @@ fn observation_field_shape_ready(observation: Option<&RestoreNoDualCloseoutObser
         return false;
     };
 
-    has_evidence(&observation.user_id)
-        && has_identity_material(&observation.user_id)
-        && has_evidence(&observation.job_id)
-        && has_identity_material(&observation.job_id)
-        && has_evidence(&observation.rollback_event_id)
-        && has_identity_material(&observation.rollback_event_id)
-        && has_evidence(&observation.rust_consumer_identity)
-        && has_identity_material(&observation.rust_consumer_identity)
-        && has_evidence(&observation.python_consumer_identity)
-        && has_identity_material(&observation.python_consumer_identity)
+    has_material_evidence(&observation.user_id)
+        && has_material_evidence(&observation.job_id)
+        && has_material_evidence(&observation.rollback_event_id)
+        && has_material_evidence(&observation.rust_consumer_identity)
+        && has_material_evidence(&observation.python_consumer_identity)
         && observation.python_consumer_stopped
         && observation.rust_consumer_single_owner
-        && has_evidence(&observation.old_owner_queue_name)
-        && has_identity_material(&observation.old_owner_queue_name)
+        && has_material_evidence(&observation.old_owner_queue_name)
         && observation.old_owner_domain_depth == 0
         && observation.rust_ready_queue_depth == 0
         && observation.rust_processing_queue_depth == 0
-        && has_evidence(&observation.same_effects_visibility_packet_ref)
+        && has_material_evidence(&observation.same_effects_visibility_packet_ref)
         && !observation.python_visible_upload_paths.is_empty()
-        && all_nonblank(&observation.python_visible_upload_paths)
+        && all_material_evidence(&observation.python_visible_upload_paths)
         && observation.async_job_closeout_writer == "rust"
         && observation.async_job_closeout_count == 1
         && status_before_rollback_ready(&observation.pre_rollback_async_job_status)
@@ -184,12 +182,12 @@ pub fn materialize_restore_no_dual_closeout_readiness_summary(
     let observation_field_shape_ready = observation_field_shape_ready(request.observation.as_ref());
     let observation_nonclaims_preserved = nonclaims_preserved(&non_claims);
     let queue_drain_no_dual_consumer_observation_ready =
-        has_evidence(&request.queue_drain_no_dual_consumer_observation_ref)
+        has_material_evidence(&request.queue_drain_no_dual_consumer_observation_ref)
             && observation_nonclaims_preserved;
     let restore_executor_live_handoff_ready = queue_drain_no_dual_consumer_observation_ready
-        && has_evidence(&request.restore_executor_live_handoff_ref);
+        && has_material_evidence(&request.restore_executor_live_handoff_ref);
     let same_effects_python_rollback_visibility_ready = restore_executor_live_handoff_ready
-        && has_evidence(&request.same_effects_visibility_packet_ref);
+        && has_material_evidence(&request.same_effects_visibility_packet_ref);
     let no_dual_consumer_or_duplicate_closeout_after_rollback_ready =
         same_effects_python_rollback_visibility_ready
             && observation_field_shape_ready
@@ -447,6 +445,58 @@ mod tests {
                 .no_dual_consumer_or_duplicate_closeout_after_rollback_ready
         );
         assert!(!summary.stop_line.restore_runtime_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_separator_only_visibility_ref_and_upload_paths() {
+        let mut observation = sample_observation();
+        observation.same_effects_visibility_packet_ref = "::--//".to_string();
+        observation.python_visible_upload_paths = vec!["///".to_string()];
+        let summary = materialize_restore_no_dual_closeout_readiness_summary(proof_request(Some(
+            observation,
+        )));
+
+        assert!(!summary.observation_checks.observation_field_shape_ready);
+        assert!(
+            !summary
+                .stop_line
+                .no_dual_consumer_or_duplicate_closeout_after_rollback_ready
+        );
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn separator_only_dependency_refs_do_not_ready_no_dual_closeout() {
+        let summary = materialize_restore_no_dual_closeout_readiness_summary(
+            RestoreNoDualCloseoutReadinessMaterializeRequest {
+                observation: Some(sample_observation()),
+                queue_drain_no_dual_consumer_observation_ref: "::".to_string(),
+                restore_executor_live_handoff_ref: "--".to_string(),
+                same_effects_visibility_packet_ref: "///".to_string(),
+            },
+        );
+
+        assert!(summary.observation_checks.observation_field_shape_ready);
+        assert!(
+            !summary
+                .stop_line
+                .queue_drain_no_dual_consumer_observation_ready
+        );
+        assert!(!summary.stop_line.restore_executor_live_handoff_ready);
+        assert!(
+            !summary
+                .stop_line
+                .same_effects_python_rollback_visibility_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .no_dual_consumer_or_duplicate_closeout_after_rollback_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }
 }
