@@ -2029,6 +2029,10 @@ fn storage_archive_upload_entry_is_regular_file_no_follow(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
 }
 
+fn restore_backup_archive_is_regular_file_no_follow(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
+}
+
 impl SqlxCandidateWriteRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
@@ -3671,7 +3675,7 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         let archive_path = backups_scope.directory.join(&request.filename);
 
         let result = async {
-            if !archive_path.exists() {
+            if !restore_backup_archive_is_regular_file_no_follow(&archive_path) {
                 return Err(CandidateWriteError::NotFound(
                     "Backup not found".to_string(),
                 ));
@@ -13950,6 +13954,65 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = std::fs::remove_dir_all(&outside_dir);
+    }
+
+    #[test]
+    fn restore_backup_archive_is_regular_file_no_follow_reports_regular_file_only() {
+        let root = std::env::temp_dir().join(format!(
+            "blackbox-restore-backup-archive-exists-{}",
+            Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).expect("temp root should exist");
+        let regular = root.join("2026-04-15.tar.gz");
+        std::fs::write(&regular, b"backup-archive").expect("archive should be written");
+        let directory = root.join("directory.tar.gz");
+        std::fs::create_dir_all(&directory).expect("directory-shaped archive should exist");
+
+        assert!(restore_backup_archive_is_regular_file_no_follow(&regular));
+        assert!(!restore_backup_archive_is_regular_file_no_follow(
+            &directory
+        ));
+        assert!(!restore_backup_archive_is_regular_file_no_follow(
+            &root.join("missing.tar.gz")
+        ));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn restore_backup_archive_is_regular_file_no_follow_rejects_symlinked_leaf() {
+        let root = std::env::temp_dir().join(format!(
+            "blackbox-restore-backup-archive-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_dir = std::env::temp_dir().join(format!(
+            "blackbox-restore-backup-archive-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).expect("temp root should exist");
+        std::fs::create_dir_all(&outside_dir).expect("outside dir should exist");
+        let outside_archive = outside_dir.join("outside.tar.gz");
+        std::fs::write(&outside_archive, b"outside-archive")
+            .expect("outside archive should be written");
+        let symlink_archive = root.join("2026-04-15.tar.gz");
+        std::os::unix::fs::symlink(&outside_archive, &symlink_archive)
+            .expect("archive symlink should be creatable");
+
+        assert!(!restore_backup_archive_is_regular_file_no_follow(
+            &symlink_archive
+        ));
+        assert!(outside_archive.exists());
+        assert!(
+            std::fs::symlink_metadata(&symlink_archive)
+                .expect("symlink metadata should remain")
+                .file_type()
+                .is_symlink(),
+            "restore archive guard must not replace or follow symlinked backup leaves"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&outside_dir);
     }
 
