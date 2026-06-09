@@ -870,6 +870,14 @@ def storage_artifact_blocker_readiness_gates(
         "storage_artifact_handoff_still_blocked",
         "restore_partial_prereq_nonclaims_preserved",
     )
+    material_audit_refs_guard_ready = _has_all(
+        readiness_source,
+        "fn has_material_evidence(value: &str) -> bool",
+        "has_material_evidence(&request.storage_artifact_blocker_audit_ref)",
+        "has_material_evidence(&request.storage_artifact_handoff_current_summary_ref)",
+        "has_material_evidence(&request.restore_artifact_partial_prerequisites_ref)",
+        "rejects_separator_only_audit_refs_as_hollow_evidence",
+    )
     false_handoff_gates_preserved = _has_all(
         readiness_source,
         "storage_artifact_handoff_ready: false",
@@ -907,6 +915,7 @@ def storage_artifact_blocker_readiness_gates(
     readiness_ready = (
         blocker_packet_shape_ready
         and current_blocker_truth_fields_ready
+        and material_audit_refs_guard_ready
         and false_handoff_gates_preserved
         and nonclaims_preserved
         and probe_ready
@@ -916,6 +925,7 @@ def storage_artifact_blocker_readiness_gates(
         "storage_artifact_blocker_readiness_ready": readiness_ready,
         "blocker_packet_shape_ready": blocker_packet_shape_ready,
         "current_blocker_truth_fields_ready": current_blocker_truth_fields_ready,
+        "material_audit_refs_guard_ready": material_audit_refs_guard_ready,
         "false_handoff_gates_preserved": false_handoff_gates_preserved,
         "nonclaims_preserved": nonclaims_preserved,
         "probe_ready": probe_ready,

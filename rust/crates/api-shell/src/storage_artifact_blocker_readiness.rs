@@ -122,6 +122,16 @@ fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+}
+
+fn has_material_evidence(value: &str) -> bool {
+    has_evidence(value) && has_identity_material(value)
+}
+
 fn nonclaims_preserved(non_claims: &[String]) -> bool {
     STORAGE_ARTIFACT_BLOCKER_NON_CLAIMS
         .iter()
@@ -178,9 +188,9 @@ pub fn materialize_storage_artifact_blocker_readiness_summary(
         packet.is_some_and(handoff_blocked_context_ready) && nonclaims_preserved;
     let restore_partial_prerequisites_context_ready =
         packet.is_some_and(restore_partial_prerequisites_context_ready) && nonclaims_preserved;
-    let audit_refs_bound = has_evidence(&request.storage_artifact_blocker_audit_ref)
-        && has_evidence(&request.storage_artifact_handoff_current_summary_ref)
-        && has_evidence(&request.restore_artifact_partial_prerequisites_ref)
+    let audit_refs_bound = has_material_evidence(&request.storage_artifact_blocker_audit_ref)
+        && has_material_evidence(&request.storage_artifact_handoff_current_summary_ref)
+        && has_material_evidence(&request.restore_artifact_partial_prerequisites_ref)
         && nonclaims_preserved;
     let blocker_truth_packet_field_shape_ready =
         blocker_truth_packet_field_shape_ready(packet) && audit_refs_bound && nonclaims_preserved;
@@ -377,6 +387,30 @@ mod tests {
         assert!(!summary.stop_line.broad_public_api_cutover_ready);
         assert!(!summary.stop_line.python_retirement_ready);
         assert!(summary.conclusion.contains("blocker evidence only"));
+    }
+
+    #[test]
+    fn rejects_separator_only_audit_refs_as_hollow_evidence() {
+        let mut request = blocker_request(Some(current_blocker_packet()));
+        request.storage_artifact_blocker_audit_ref = "///".to_string();
+        request.storage_artifact_handoff_current_summary_ref = "---".to_string();
+        request.restore_artifact_partial_prerequisites_ref = " :: ".to_string();
+
+        let summary = materialize_storage_artifact_blocker_readiness_summary(request);
+
+        assert!(!summary.packet_checks.audit_refs_bound);
+        assert!(summary.packet_checks.repo_facing_blocker_truth_ready);
+        assert!(summary.packet_checks.handoff_blocked_context_ready);
+        assert!(
+            summary
+                .packet_checks
+                .restore_partial_prerequisites_context_ready
+        );
+        assert!(!summary.packet_checks.blocker_truth_packet_field_shape_ready);
+        assert!(!summary.stop_line.storage_artifact_blocker_packet_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.cleanup_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
     }
 
     #[test]
