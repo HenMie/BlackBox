@@ -1989,7 +1989,7 @@ pub fn write_storage_archive(
         fs::create_dir_all(parent)?;
     }
 
-    let file = fs::File::create(archive_path)?;
+    let file = create_storage_archive_output_file(archive_path)?;
     let encoder = GzEncoder::new(file, Compression::default());
     let mut tar = TarBuilder::new(encoder);
 
@@ -2031,6 +2031,15 @@ fn storage_archive_upload_entry_is_regular_file_no_follow(path: &Path) -> bool {
 
 fn restore_backup_archive_is_regular_file_no_follow(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
+}
+
+fn create_storage_archive_output_file(path: &Path) -> Result<fs::File, CandidateWriteError> {
+    if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+        return Err(CandidateWriteError::ArchivePath(
+            "archive output path must not be a symlink".to_string(),
+        ));
+    }
+    fs::File::create(path).map_err(CandidateWriteError::ArchiveIo)
 }
 
 impl SqlxCandidateWriteRepository {
@@ -13818,6 +13827,60 @@ mod tests {
         assert_eq!(upload_bytes.expect("upload body"), b"upload-bytes");
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn write_export_archive_rejects_symlinked_output_leaf() {
+        let repo = sqlx_repo_without_live_connection();
+        let temp_dir = std::env::temp_dir().join(format!(
+            "blackbox-export-archive-output-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_dir = std::env::temp_dir().join(format!(
+            "blackbox-export-archive-output-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let export_dir = temp_dir.join("exports");
+        std::fs::create_dir_all(&export_dir).expect("export dir should exist");
+        std::fs::create_dir_all(&outside_dir).expect("outside dir should exist");
+        let outside_archive = outside_dir.join("outside.tar.gz");
+        std::fs::write(&outside_archive, b"do-not-truncate")
+            .expect("outside archive should be written");
+        let archive_path = export_dir.join("sample.tar.gz");
+        std::os::unix::fs::symlink(&outside_archive, &archive_path)
+            .expect("archive output symlink should be creatable");
+        let archive_data = ExportArchiveData {
+            payload: json!({"user": {"id": "user-1"}}),
+            uploads_root: temp_dir.join("missing-uploads-root"),
+        };
+
+        let err = repo
+            .write_export_archive(&archive_path, &archive_data)
+            .await
+            .expect_err("symlinked archive output leaf should be rejected");
+
+        match err {
+            CandidateWriteError::ArchivePath(message) => {
+                assert_eq!(message, "archive output path must not be a symlink");
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+        assert_eq!(
+            std::fs::read(&outside_archive).expect("outside archive should remain readable"),
+            b"do-not-truncate",
+            "archive writer must not truncate symlink targets"
+        );
+        assert!(
+            std::fs::symlink_metadata(&archive_path)
+                .expect("symlink metadata should remain")
+                .file_type()
+                .is_symlink(),
+            "archive writer must not replace symlinked output leaves"
+        );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = std::fs::remove_dir_all(&outside_dir);
     }
 
     #[tokio::test]
