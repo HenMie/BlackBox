@@ -243,11 +243,65 @@ fn canonical_storage_root(storage_root: &Path) -> Result<PathBuf, MediaFileError
             }
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            fs::create_dir_all(storage_root)?;
+            ensure_storage_root_exists_no_follow(storage_root)?;
         }
         Err(err) => return Err(MediaFileError::Io(err)),
     }
     Ok(storage_root.canonicalize()?)
+}
+
+fn ensure_storage_root_exists_no_follow(storage_root: &Path) -> Result<(), MediaFileError> {
+    if storage_root.as_os_str().is_empty()
+        || storage_root
+            .components()
+            .any(|component| matches!(component, Component::ParentDir))
+    {
+        return Err(MediaFileError::InvalidStoragePath);
+    }
+
+    let mut current = storage_root.to_path_buf();
+    let mut missing_descendants = Vec::new();
+    loop {
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) => {
+                ensure_directory_file_type_no_follow(metadata.file_type())?;
+                break;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                let Some(name) = current.file_name() else {
+                    current.push(".");
+                    let metadata = fs::symlink_metadata(&current).map_err(MediaFileError::Io)?;
+                    ensure_directory_file_type_no_follow(metadata.file_type())?;
+                    break;
+                };
+                missing_descendants.push(name.to_os_string());
+                if !current.pop() {
+                    return Err(MediaFileError::Io(err));
+                }
+            }
+            Err(err) => return Err(MediaFileError::Io(err)),
+        }
+    }
+
+    while let Some(descendant) = missing_descendants.pop() {
+        current.push(descendant);
+        match fs::create_dir(&current) {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(err) => return Err(MediaFileError::Io(err)),
+        }
+        let metadata = fs::symlink_metadata(&current).map_err(MediaFileError::Io)?;
+        ensure_directory_file_type_no_follow(metadata.file_type())?;
+    }
+
+    Ok(())
+}
+
+fn ensure_directory_file_type_no_follow(file_type: fs::FileType) -> Result<(), MediaFileError> {
+    if file_type.is_symlink() || !file_type.is_dir() {
+        return Err(MediaFileError::InvalidStoragePath);
+    }
+    Ok(())
 }
 
 fn existing_canonical_storage_root_no_follow(
@@ -912,6 +966,50 @@ mod tests {
         );
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
         fs::remove_dir_all(&outside_dir).expect("temp outside dir should be removed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_media_file_rejects_symlinked_storage_root_parent_when_creating_root() {
+        use std::os::unix::fs::symlink;
+
+        let temp_dir = std::env::temp_dir().join(format!(
+            "blackbox-media-write-root-parent-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_dir = std::env::temp_dir().join(format!(
+            "blackbox-media-write-root-parent-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(&temp_dir).expect("temp dir should be created");
+        fs::create_dir_all(&outside_dir).expect("outside dir should be created");
+        let storage_parent = temp_dir.join("storage-parent");
+        symlink(&outside_dir, &storage_parent).expect("storage parent symlink should be created");
+        let storage_root = storage_parent.join("storage-root");
+        let request = MediaFileWriteRequest {
+            storage_path: "uploads/user/photo.txt".to_string(),
+            content_bytes: b"hello".to_vec(),
+        };
+
+        let error = write_media_file(&storage_root, &request)
+            .expect_err("symlinked storage root parent should fail");
+
+        assert_eq!(error.to_string(), "Invalid storage path");
+        assert!(
+            fs::symlink_metadata(&storage_parent)
+                .expect("storage parent symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "write must not replace or follow a symlinked storage root parent"
+        );
+        assert!(
+            !outside_dir
+                .join("storage-root/uploads/user/photo.txt")
+                .exists(),
+            "write must not create media files behind a symlinked storage root parent"
+        );
+        fs::remove_dir_all(&temp_dir).expect("temp dir should be removed");
+        fs::remove_dir_all(&outside_dir).expect("outside dir should be removed");
     }
 
     #[cfg(unix)]
