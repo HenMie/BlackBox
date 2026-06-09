@@ -505,6 +505,14 @@ fn quarantine_target_for_candidate(
         .unwrap_or_else(|_| quarantine_directory.join(&candidate.filename))
 }
 
+fn path_leaf_exists_no_follow(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err),
+    }
+}
+
 fn quarantine_cleanup_candidate_from_directory(
     directory: &Path,
     artifact_class: CleanupArtifactClass,
@@ -531,7 +539,7 @@ fn quarantine_cleanup_candidate_from_directory(
 
     let quarantined_path =
         quarantine_target_for_candidate(directory, quarantine_directory, candidate);
-    if quarantined_path.exists() {
+    if path_leaf_exists_no_follow(&quarantined_path)? {
         return Ok(Err(CleanupSkipReason::QuarantineTargetExists));
     }
     if let Some(parent) = quarantined_path.parent() {
@@ -621,7 +629,7 @@ pub fn restore_quarantined_cleanup_candidates(
             skipped_candidates.push(quarantined.original.clone());
             continue;
         }
-        if quarantined.original.path.exists() {
+        if path_leaf_exists_no_follow(&quarantined.original.path)? {
             skipped_candidate_reasons.push(CleanupSkippedCandidate {
                 candidate: quarantined.original.clone(),
                 reason: CleanupSkipReason::RestoreTargetExists,
@@ -1969,6 +1977,66 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn quarantine_cleanup_candidate_plan_skips_broken_symlink_quarantine_target() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-target-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("user backup dir should exist");
+        let stale = scope.directory.join("2026-04-01.tar.gz");
+        std::fs::write(&stale, b"stale").expect("stale archive should be written");
+        let quarantine_dir = storage_root
+            .join(".cleanup-quarantine")
+            .join(user_id.to_string())
+            .join("backup");
+        std::fs::create_dir_all(&quarantine_dir).expect("quarantine dir should exist");
+        let broken_target = storage_root.join("missing-quarantine-target.tar.gz");
+        let quarantine_symlink = quarantine_dir.join("2026-04-01.tar.gz");
+        std::os::unix::fs::symlink(&broken_target, &quarantine_symlink)
+            .expect("broken quarantine target symlink should be created");
+
+        let report = quarantine_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: scope.directory.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![CleanupCandidateFile {
+                filename: "2026-04-01.tar.gz".to_string(),
+                path: stale.clone(),
+            }],
+            ignored_non_archive_count: 0,
+        })
+        .expect("quarantine should report skip");
+
+        assert!(report.quarantined_candidates.is_empty());
+        assert_eq!(names(&report.skipped_candidates), vec!["2026-04-01.tar.gz"]);
+        assert_eq!(
+            report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::QuarantineTargetExists
+        );
+        assert!(stale.exists(), "source archive must remain in place");
+        assert!(
+            std::fs::symlink_metadata(&quarantine_symlink)
+                .expect("quarantine symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "quarantine must not replace a broken symlink leaf"
+        );
+        assert!(
+            !broken_target.exists(),
+            "test target remains broken; no write should follow it"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
     fn quarantine_cleanup_candidate_plan_preserves_forged_outside_scope_candidate() {
         let storage_root = std::env::temp_dir().join(format!(
             "blackbox-cleanup-quarantine-forged-{}",
@@ -2064,6 +2132,64 @@ mod tests {
         assert!(
             report.quarantined_candidates[0].quarantined.path.exists(),
             "conflicted restore must leave quarantine copy intact"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn restore_quarantined_cleanup_candidates_skips_broken_symlink_restore_target() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-restore-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::UploadMediaGeneratedImage,
+            user_id,
+        )
+        .expect("generated-image scope should be valid");
+        let month_dir = scope.directory.join("2026").join("04");
+        std::fs::create_dir_all(&month_dir).expect("month dir should exist");
+        let generated = month_dir.join("00000001_generated_old.png");
+        std::fs::write(&generated, b"generated").expect("generated image should be written");
+        let plan = plan_cleanup_candidates_for_scope(&scope, 0).expect("plan should succeed");
+        let report = quarantine_cleanup_candidate_plan(plan).expect("quarantine should succeed");
+        assert_eq!(report.quarantined_candidates.len(), 1);
+        assert!(!generated.exists());
+        let broken_target = storage_root.join("missing-restore-target.png");
+        std::os::unix::fs::symlink(&broken_target, &generated)
+            .expect("broken restore target symlink should be created");
+
+        let restore_report =
+            restore_quarantined_cleanup_candidates(&report).expect("restore should report skip");
+
+        assert!(!restore_report.rollback_drill_ready);
+        assert!(restore_report.restored_candidates.is_empty());
+        assert_eq!(
+            names(&restore_report.skipped_candidates),
+            vec!["00000001_generated_old.png"]
+        );
+        assert_eq!(
+            restore_report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::RestoreTargetExists
+        );
+        assert!(
+            std::fs::symlink_metadata(&generated)
+                .expect("restore target symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "rollback restore must not replace a broken symlink leaf"
+        );
+        assert!(
+            report.quarantined_candidates[0].quarantined.path.exists(),
+            "skipped restore must leave quarantine copy intact"
+        );
+        assert!(
+            !broken_target.exists(),
+            "test target remains broken; no restore should follow it"
         );
 
         let _ = std::fs::remove_dir_all(&storage_root);
