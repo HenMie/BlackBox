@@ -660,6 +660,17 @@ fn paths_are_equal(left: &Path, right: &Path) -> bool {
             ))
 }
 
+fn reject_restore_scratch_path_symlink(path: &Path) -> Result<(), RestoreArchiveInspectionError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            Err(RestoreArchiveInspectionError::StagePathAlias)
+        }
+        Ok(_) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(RestoreArchiveInspectionError::Io(err.to_string())),
+    }
+}
+
 pub fn stage_restore_upload_files(
     archive_path: impl AsRef<Path>,
     uploads_dir: impl AsRef<Path>,
@@ -679,6 +690,9 @@ pub fn stage_restore_upload_files(
     {
         return Err(RestoreArchiveInspectionError::StagePathAlias);
     }
+
+    reject_restore_scratch_path_symlink(stage_dir)?;
+    reject_restore_scratch_path_symlink(backup_dir)?;
 
     if inspection.upload_file_entries.is_empty() {
         return Ok(RestoreUploadStageResult {
@@ -1616,6 +1630,80 @@ mod tests {
         );
         assert!(!backup_dir.exists());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn stage_restore_upload_files_rejects_scratch_symlink_before_mutating_uploads() {
+        let archive_path = temp_archive_path("stage-symlink.tar.gz");
+        write_archive(
+            &archive_path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads/user/image.png", b"new-image".to_vec()),
+            ],
+        );
+        let root = archive_path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+        let stage_dir = root.join(".restore-stage-test");
+        let backup_dir = root.join(".restore-backup-test");
+        let outside_stage = std::env::temp_dir().join(format!(
+            "blackbox-restore-stage-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let outside_backup = std::env::temp_dir().join(format!(
+            "blackbox-restore-backup-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(&outside_stage).expect("outside stage target should exist");
+        fs::create_dir_all(&outside_backup).expect("outside backup target should exist");
+
+        std::os::unix::fs::symlink(&outside_stage, &stage_dir)
+            .expect("stage symlink should be created");
+        let stage_err =
+            stage_restore_upload_files(&archive_path, &uploads_dir, &stage_dir, &backup_dir)
+                .expect_err("stage symlink should fail before upload mutation");
+
+        assert_eq!(stage_err, RestoreArchiveInspectionError::StagePathAlias);
+        assert_eq!(
+            fs::read(uploads_dir.join("old.txt")).expect("old upload should survive"),
+            b"old"
+        );
+        assert!(
+            fs::symlink_metadata(&stage_dir)
+                .expect("stage symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "stage scratch symlink must not be removed or followed"
+        );
+        assert!(outside_stage.exists());
+
+        fs::remove_file(&stage_dir).expect("stage symlink should be removable");
+        std::os::unix::fs::symlink(&outside_backup, &backup_dir)
+            .expect("backup symlink should be created");
+        let backup_err =
+            stage_restore_upload_files(&archive_path, &uploads_dir, &stage_dir, &backup_dir)
+                .expect_err("backup symlink should fail before upload mutation");
+
+        assert_eq!(backup_err, RestoreArchiveInspectionError::StagePathAlias);
+        assert_eq!(
+            fs::read(uploads_dir.join("old.txt")).expect("old upload should still survive"),
+            b"old"
+        );
+        assert!(
+            fs::symlink_metadata(&backup_dir)
+                .expect("backup symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "backup scratch symlink must not be removed or followed"
+        );
+        assert!(outside_backup.exists());
+
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside_stage);
+        let _ = fs::remove_dir_all(outside_backup);
     }
 
     #[test]
