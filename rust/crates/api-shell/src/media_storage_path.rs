@@ -541,6 +541,14 @@ pub fn resolve_existing_media_storage_path(
     }
 }
 
+fn media_file_visibility_metadata_no_follow(path: &Path) -> Result<fs::Metadata, MediaFileError> {
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.file_type().is_symlink() {
+        return Err(MediaFileError::InvalidStoragePath);
+    }
+    Ok(metadata)
+}
+
 pub fn probe_media_file_visibility(
     storage_root: &Path,
     request: &MediaFileVisibilityRequest,
@@ -554,7 +562,7 @@ pub fn probe_media_file_visibility(
             byte_size: None,
         });
     };
-    let metadata = fs::metadata(full_path)?;
+    let metadata = media_file_visibility_metadata_no_follow(&full_path)?;
     let is_file = metadata.is_file();
     Ok(MediaFileVisibilityResponseContract {
         storage_path: request.storage_path.clone(),
@@ -574,7 +582,8 @@ mod tests {
         MediaFileDeleteRequest, MediaFileVisibilityRequest, MediaFileWriteRequest,
         MediaStoragePathMaterializeRequest, MediaStoragePathValidationError, delete_media_file,
         materialize_media_storage_path, materialize_media_storage_path_with_parts,
-        probe_media_file_visibility, resolve_media_storage_path_for_write, sanitize_media_filename,
+        media_file_visibility_metadata_no_follow, probe_media_file_visibility,
+        resolve_media_storage_path_for_write, sanitize_media_filename,
         validate_media_storage_metadata, write_media_file,
     };
 
@@ -1071,6 +1080,40 @@ mod tests {
         assert!(response.exists);
         assert!(response.is_file);
         assert_eq!(response.byte_size, Some(5));
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn media_file_visibility_metadata_rejects_symlink_leaf_without_following_target() {
+        use std::os::unix::fs::symlink;
+
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-visibility-metadata-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let parent = storage_root.join("uploads/user");
+        fs::create_dir_all(&parent).expect("storage parent should be created");
+        let target = parent.join("target.txt");
+        fs::write(&target, b"must-not-stat-through").expect("target file should be written");
+        let symlink_path = parent.join("photo.txt");
+        symlink(&target, &symlink_path).expect("same-root final symlink should be created");
+
+        let error = media_file_visibility_metadata_no_follow(&symlink_path)
+            .expect_err("visibility metadata must reject final symlink leaves");
+
+        assert_eq!(error.to_string(), "Invalid storage path");
+        assert!(
+            fs::symlink_metadata(&symlink_path)
+                .expect("symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "visibility metadata must not remove or follow a symlink leaf"
+        );
+        assert_eq!(
+            fs::read(&target).expect("target should remain visible"),
+            b"must-not-stat-through"
+        );
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }
 
