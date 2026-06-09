@@ -445,10 +445,10 @@ def storage_approval_verdict_gates(
     field_shape_ready = (
         all(field in verdict for field in required_storage_approval_verdict_fields())
         and isinstance(verdict.get("external_storage_approver_identity"), str)
-        and bool(verdict.get("external_storage_approver_identity"))
+        and any(ch.isalnum() for ch in verdict.get("external_storage_approver_identity"))
         and verdict.get("verdict") == "approved"
         and isinstance(verdict.get("verdict_date"), str)
-        and bool(verdict.get("verdict_date"))
+        and any(ch.isalnum() for ch in verdict.get("verdict_date"))
         and isinstance(approved_classes, list)
         and set(approved_classes)
         >= {
@@ -458,11 +458,11 @@ def storage_approval_verdict_gates(
             "upload_media_generated_image",
         }
         and isinstance(verdict.get("cleanup_handoff_summary_ref"), str)
-        and bool(verdict.get("cleanup_handoff_summary_ref"))
+        and any(ch.isalnum() for ch in verdict.get("cleanup_handoff_summary_ref"))
         and isinstance(verdict.get("route_owner_manifest_storage_flip_ref"), str)
-        and bool(verdict.get("route_owner_manifest_storage_flip_ref"))
+        and any(ch.isalnum() for ch in verdict.get("route_owner_manifest_storage_flip_ref"))
         and isinstance(verdict.get("storage_migration_adr_approval_ref"), str)
-        and bool(verdict.get("storage_migration_adr_approval_ref"))
+        and any(ch.isalnum() for ch in verdict.get("storage_migration_adr_approval_ref"))
         and verdict.get("remaining_preconditions") == []
         and verdict.get("owner_handoff_claimed") is False
     )
@@ -532,12 +532,14 @@ def storage_approval_readiness_gates(
     )
     verdict_validation_ready = _has_all(
         readiness_source,
-        "has_evidence(&verdict.external_storage_approver_identity)",
+        "fn has_material_evidence(value: &str) -> bool",
+        "has_material_evidence(&verdict.external_storage_approver_identity)",
         'verdict.verdict == "approved"',
-        "has_evidence(&verdict.verdict_date)",
-        "has_evidence(&verdict.cleanup_handoff_summary_ref)",
-        "has_evidence(&verdict.route_owner_manifest_storage_flip_ref)",
-        "has_evidence(&verdict.storage_migration_adr_approval_ref)",
+        "has_material_evidence(&verdict.verdict_date)",
+        "has_material_evidence(&verdict.cleanup_handoff_summary_ref)",
+        "has_material_evidence(&verdict.route_owner_manifest_storage_flip_ref)",
+        "has_material_evidence(&verdict.storage_migration_adr_approval_ref)",
+        "storage_approval_verdict_rejects_separator_only_material_refs",
         "verdict.remaining_preconditions.is_empty()",
         "!verdict.owner_handoff_claimed",
     )

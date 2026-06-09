@@ -71,6 +71,16 @@ fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+}
+
+fn has_material_evidence(value: &str) -> bool {
+    has_evidence(value) && has_identity_material(value)
+}
+
 fn required_approved_artifact_classes() -> Vec<String> {
     REQUIRED_APPROVED_ARTIFACT_CLASSES
         .iter()
@@ -116,13 +126,13 @@ fn storage_approval_verdict_field_shape_ready(
         return false;
     };
 
-    has_evidence(&verdict.external_storage_approver_identity)
+    has_material_evidence(&verdict.external_storage_approver_identity)
         && verdict.verdict == "approved"
-        && has_evidence(&verdict.verdict_date)
+        && has_material_evidence(&verdict.verdict_date)
         && missing_classes.is_empty()
-        && has_evidence(&verdict.cleanup_handoff_summary_ref)
-        && has_evidence(&verdict.route_owner_manifest_storage_flip_ref)
-        && has_evidence(&verdict.storage_migration_adr_approval_ref)
+        && has_material_evidence(&verdict.cleanup_handoff_summary_ref)
+        && has_material_evidence(&verdict.route_owner_manifest_storage_flip_ref)
+        && has_material_evidence(&verdict.storage_migration_adr_approval_ref)
         && verdict.remaining_preconditions.is_empty()
         && !verdict.owner_handoff_claimed
 }
@@ -303,6 +313,38 @@ mod tests {
         );
         assert!(!summary.stop_line.storage_approval_verdict_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
+    }
+
+    #[test]
+    fn storage_approval_verdict_rejects_separator_only_material_refs() {
+        let mut verdict = complete_verdict();
+        verdict.external_storage_approver_identity = "///".to_string();
+        verdict.verdict_date = "---".to_string();
+        verdict.cleanup_handoff_summary_ref = "   ::   ".to_string();
+        verdict.route_owner_manifest_storage_flip_ref = "...".to_string();
+        verdict.storage_migration_adr_approval_ref = " /:/ ".to_string();
+
+        let summary = materialize_storage_approval_readiness_summary(
+            StorageApprovalReadinessMaterializeRequest {
+                storage_approval_verdict: Some(verdict),
+            },
+        );
+
+        assert!(
+            !summary
+                .storage_approval_current_verdict
+                .storage_approval_verdict_field_shape_ready
+        );
+        assert!(
+            !summary
+                .storage_approval_current_verdict
+                .storage_approval_verdict_ready
+        );
+        assert!(!summary.stop_line.storage_approval_verdict_ready);
+        assert!(!summary.stop_line.cleanup_handoff_evidence_summary_ready);
+        assert!(!summary.stop_line.route_owner_manifest_storage_flip_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
     }
 
     #[test]
