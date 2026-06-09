@@ -684,14 +684,17 @@ fn paths_are_equal(left: &Path, right: &Path) -> bool {
 }
 
 fn reject_restore_stage_path_symlink(path: &Path) -> Result<(), RestoreArchiveInspectionError> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() => {
-            Err(RestoreArchiveInspectionError::StagePathAlias)
+    for candidate in [Some(path), path.parent()].into_iter().flatten() {
+        match fs::symlink_metadata(candidate) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(RestoreArchiveInspectionError::StagePathAlias);
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(RestoreArchiveInspectionError::Io(err.to_string())),
         }
-        Ok(_) => Ok(()),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(RestoreArchiveInspectionError::Io(err.to_string())),
     }
+    Ok(())
 }
 
 pub fn stage_restore_upload_files(
@@ -1828,6 +1831,51 @@ mod tests {
         let _ = fs::remove_dir_all(root);
         let _ = fs::remove_dir_all(outside_stage);
         let _ = fs::remove_dir_all(outside_backup);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn stage_restore_upload_files_rejects_scratch_parent_symlink_before_mutating_uploads() {
+        let archive_path = temp_archive_path("stage-parent-symlink.tar.gz");
+        write_archive(
+            &archive_path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads/user/image.png", b"new-image".to_vec()),
+            ],
+        );
+        let root = archive_path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+        let stage_parent = root.join("stage-parent-symlink");
+        std::os::unix::fs::symlink(&uploads_dir, &stage_parent)
+            .expect("stage parent symlink should be created");
+        let stage_dir = stage_parent.join(".restore-stage-test");
+        let backup_dir = root.join(".restore-backup-test");
+
+        let err = stage_restore_upload_files(&archive_path, &uploads_dir, &stage_dir, &backup_dir)
+            .expect_err("stage parent symlink should fail before upload mutation");
+
+        assert_eq!(err, RestoreArchiveInspectionError::StagePathAlias);
+        assert_eq!(
+            fs::read(uploads_dir.join("old.txt")).expect("old upload should survive"),
+            b"old"
+        );
+        assert!(
+            fs::symlink_metadata(&stage_parent)
+                .expect("stage parent symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "stage scratch parent symlink must not be followed or removed"
+        );
+        assert!(
+            !uploads_dir.join(".restore-stage-test").exists(),
+            "staging through a symlinked parent must not create visible upload scratch files"
+        );
+        assert!(!backup_dir.exists());
+
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
