@@ -235,7 +235,13 @@ fn plan_backup_cleanup_candidates_with_owner(
     keep: usize,
     owner_user_id: Option<Uuid>,
 ) -> io::Result<CleanupCandidatePlan> {
-    let (mut candidates, ignored_non_archive_count) = collect_archive_candidates(backups_dir)?;
+    let directory_exists =
+        cleanup_artifact_directory_exists_no_follow(backups_dir, CleanupArtifactClass::Backup)?;
+    let (mut candidates, ignored_non_archive_count) = if directory_exists {
+        collect_archive_candidates(backups_dir)?
+    } else {
+        (vec![], 0)
+    };
     candidates.sort_by(|left, right| left.file.filename.cmp(&right.file.filename));
 
     let removal_count = candidates.len().saturating_sub(keep);
@@ -253,7 +259,7 @@ fn plan_backup_cleanup_candidates_with_owner(
     Ok(CleanupCandidatePlan {
         artifact_class: CleanupArtifactClass::Backup,
         directory: backups_dir.to_path_buf(),
-        directory_exists: cleanup_directory_exists_no_follow(backups_dir)?,
+        directory_exists,
         owner_user_id,
         keep,
         retained_candidates,
@@ -274,7 +280,13 @@ fn plan_export_cleanup_candidates_with_owner(
     keep: usize,
     owner_user_id: Option<Uuid>,
 ) -> io::Result<CleanupCandidatePlan> {
-    let (mut candidates, ignored_non_archive_count) = collect_archive_candidates(exports_dir)?;
+    let directory_exists =
+        cleanup_artifact_directory_exists_no_follow(exports_dir, CleanupArtifactClass::Export)?;
+    let (mut candidates, ignored_non_archive_count) = if directory_exists {
+        collect_archive_candidates(exports_dir)?
+    } else {
+        (vec![], 0)
+    };
     candidates.sort_by(|left, right| {
         right
             .modified_at
@@ -296,7 +308,7 @@ fn plan_export_cleanup_candidates_with_owner(
     Ok(CleanupCandidatePlan {
         artifact_class: CleanupArtifactClass::Export,
         directory: exports_dir.to_path_buf(),
-        directory_exists: cleanup_directory_exists_no_follow(exports_dir)?,
+        directory_exists,
         owner_user_id,
         keep,
         retained_candidates,
@@ -376,8 +388,53 @@ fn cleanup_directory_exists_no_follow(directory: &Path) -> io::Result<bool> {
     }
 }
 
-fn canonicalize_cleanup_directory_no_follow(directory: &Path) -> io::Result<Option<PathBuf>> {
-    if !cleanup_directory_exists_no_follow(directory)? {
+fn cleanup_artifact_directory_exists_no_follow(
+    directory: &Path,
+    artifact_class: CleanupArtifactClass,
+) -> io::Result<bool> {
+    let scoped_layout = match artifact_class {
+        CleanupArtifactClass::Backup => {
+            directory
+                .parent()
+                .and_then(Path::file_name)
+                .and_then(|name| name.to_str())
+                == Some("backups")
+        }
+        CleanupArtifactClass::Export => {
+            directory
+                .parent()
+                .and_then(Path::file_name)
+                .and_then(|name| name.to_str())
+                == Some("exports")
+        }
+        CleanupArtifactClass::RestoreArtifact => {
+            directory.file_name().and_then(|name| name.to_str()) == Some("uploads")
+        }
+        CleanupArtifactClass::UploadMediaGeneratedImage => {
+            directory
+                .parent()
+                .and_then(Path::file_name)
+                .and_then(|name| name.to_str())
+                == Some("uploads")
+        }
+    };
+    if !scoped_layout {
+        return cleanup_directory_exists_no_follow(directory);
+    }
+    let Some(storage_root) = cleanup_storage_root_for_directory(directory, artifact_class) else {
+        return cleanup_directory_exists_no_follow(directory);
+    };
+    if !cleanup_directory_exists_no_follow(&storage_root)? {
+        return Ok(false);
+    }
+    Ok(validate_cleanup_parent_segments_no_follow(&storage_root, directory)?.is_none())
+}
+
+fn canonicalize_cleanup_artifact_directory_no_follow(
+    directory: &Path,
+    artifact_class: CleanupArtifactClass,
+) -> io::Result<Option<PathBuf>> {
+    if !cleanup_artifact_directory_exists_no_follow(directory, artifact_class)? {
         return Ok(None);
     }
     directory.canonicalize().map(Some)
@@ -434,7 +491,9 @@ fn validate_cleanup_candidate_scope(
     {
         return Ok(Some(CleanupSkipReason::CandidatePathMismatch));
     }
-    let Ok(Some(canonical_directory)) = canonicalize_cleanup_directory_no_follow(directory) else {
+    let Ok(Some(canonical_directory)) =
+        canonicalize_cleanup_artifact_directory_no_follow(directory, artifact_class)
+    else {
         return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
     };
     let Some(parent) = candidate.path.parent() else {
@@ -999,8 +1058,15 @@ fn plan_restore_cleanup_candidates_with_owner(
     keep: usize,
     owner_user_id: Uuid,
 ) -> io::Result<CleanupCandidatePlan> {
-    let (mut candidates, ignored_non_archive_count) =
-        collect_restore_stage_candidates(uploads_root, owner_user_id)?;
+    let directory_exists = cleanup_artifact_directory_exists_no_follow(
+        uploads_root,
+        CleanupArtifactClass::RestoreArtifact,
+    )?;
+    let (mut candidates, ignored_non_archive_count) = if directory_exists {
+        collect_restore_stage_candidates(uploads_root, owner_user_id)?
+    } else {
+        (vec![], 0)
+    };
     candidates.sort_by(|left, right| {
         right
             .modified_at
@@ -1022,8 +1088,15 @@ fn plan_generated_image_cleanup_candidates_with_owner(
     keep: usize,
     owner_user_id: Option<Uuid>,
 ) -> io::Result<CleanupCandidatePlan> {
-    let (mut candidates, ignored_non_archive_count) =
-        collect_generated_image_candidates(uploads_dir)?;
+    let directory_exists = cleanup_artifact_directory_exists_no_follow(
+        uploads_dir,
+        CleanupArtifactClass::UploadMediaGeneratedImage,
+    )?;
+    let (mut candidates, ignored_non_archive_count) = if directory_exists {
+        collect_generated_image_candidates(uploads_dir)?
+    } else {
+        (vec![], 0)
+    };
     candidates.sort_by(|left, right| {
         right
             .modified_at
@@ -1062,7 +1135,7 @@ fn cleanup_plan_from_sorted_candidates(
     Ok(CleanupCandidatePlan {
         artifact_class,
         directory: directory.to_path_buf(),
-        directory_exists: cleanup_directory_exists_no_follow(directory)?,
+        directory_exists: cleanup_artifact_directory_exists_no_follow(directory, artifact_class)?,
         owner_user_id,
         keep,
         retained_candidates,
@@ -1960,6 +2033,78 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&storage_root);
         let _ = std::fs::remove_dir_all(&outside_uploads);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn cleanup_plan_treats_symlinked_backup_parent_as_unavailable() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-backup-parent-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_backups = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-backup-parent-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let outside_user_dir = outside_backups.join(user_id.to_string());
+        std::fs::create_dir_all(&outside_user_dir).expect("outside backup user dir should exist");
+        let outside_archive = outside_user_dir.join("2026-04-01.tar.gz");
+        std::fs::write(&outside_archive, b"must-survive")
+            .expect("outside backup archive should exist");
+        std::fs::create_dir_all(&storage_root).expect("storage root should exist");
+        let backup_parent = storage_root.join("backups");
+        std::os::unix::fs::symlink(&outside_backups, &backup_parent)
+            .expect("backup parent symlink should be created");
+
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("backup cleanup scope should resolve");
+        let plan = plan_cleanup_candidates_for_scope(&scope, 0)
+            .expect("symlinked backup parent should be treated as unavailable, not followed");
+
+        assert!(!plan.directory_exists);
+        assert!(plan.retained_candidates.is_empty());
+        assert!(plan.removal_candidates.is_empty());
+        assert_eq!(plan.ignored_non_archive_count, 0);
+        assert!(
+            std::fs::symlink_metadata(&backup_parent)
+                .expect("backup parent symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "planning must not replace or follow a symlinked backup parent"
+        );
+        assert!(
+            outside_archive.exists(),
+            "planning must not collect files behind a symlinked backup parent"
+        );
+
+        let report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: scope.directory.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![CleanupCandidateFile {
+                filename: "2026-04-01.tar.gz".to_string(),
+                path: scope.directory.join("2026-04-01.tar.gz"),
+            }],
+            ignored_non_archive_count: 0,
+        })
+        .expect("execution should skip symlinked backup parent instead of deleting target");
+
+        assert!(report.removed_candidates.is_empty());
+        assert_eq!(
+            report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::DirectoryUnavailable
+        );
+        assert!(
+            outside_archive.exists(),
+            "execution must not delete through a symlinked backup parent"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+        let _ = std::fs::remove_dir_all(&outside_backups);
     }
 
     #[test]
