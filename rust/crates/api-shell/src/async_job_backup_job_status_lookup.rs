@@ -17,6 +17,18 @@ use crate::AsyncJobBackupStatusJobContract;
 const SUPPORTED_PUBLIC_JOB_TYPES: [&str; 4] = ["backup", "export", "restore", "import"];
 
 fn export_file_exists_no_follow(path: &Path) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    let Some(export_parent) = parent.parent() else {
+        return false;
+    };
+    if !fs::symlink_metadata(export_parent).is_ok_and(|metadata| metadata.file_type().is_dir()) {
+        return false;
+    }
+    if !fs::symlink_metadata(parent).is_ok_and(|metadata| metadata.file_type().is_dir()) {
+        return false;
+    }
     fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
 }
 
@@ -191,6 +203,82 @@ mod tests {
                 .file_type()
                 .is_symlink(),
             "existence probe must not replace or follow symlinked export leaves"
+        );
+        assert!(outside_export.exists());
+
+        fs::remove_dir_all(root).expect("temp root should be removable");
+        fs::remove_dir_all(outside_root).expect("outside root should be removable");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn export_file_exists_no_follow_rejects_symlinked_export_parent() {
+        let root = env::temp_dir().join(format!(
+            "blackbox-backup-status-export-parent-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_root = env::temp_dir().join(format!(
+            "blackbox-backup-status-export-parent-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::new_v4();
+        let job_id = Uuid::new_v4();
+        let outside_export_dir = outside_root.join(user_id.to_string());
+        fs::create_dir_all(&root).expect("temp root should be creatable");
+        fs::create_dir_all(&outside_export_dir).expect("outside export dir should be creatable");
+        let outside_export = outside_export_dir.join(format!("{job_id}.tar.gz"));
+        fs::write(&outside_export, b"outside-export").expect("outside export should be writable");
+        let exports_parent = root.join("exports");
+        std::os::unix::fs::symlink(&outside_root, &exports_parent)
+            .expect("exports parent symlink should be creatable");
+        let export_path = exports_parent
+            .join(user_id.to_string())
+            .join(format!("{job_id}.tar.gz"));
+
+        assert!(!export_file_exists_no_follow(&export_path));
+        assert!(
+            fs::symlink_metadata(&exports_parent)
+                .expect("exports parent symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "existence probe must not replace or follow symlinked export parents"
+        );
+        assert!(outside_export.exists());
+
+        fs::remove_dir_all(root).expect("temp root should be removable");
+        fs::remove_dir_all(outside_root).expect("outside root should be removable");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn export_file_exists_no_follow_rejects_symlinked_user_export_dir() {
+        let root = env::temp_dir().join(format!(
+            "blackbox-backup-status-export-user-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_root = env::temp_dir().join(format!(
+            "blackbox-backup-status-export-user-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::new_v4();
+        let job_id = Uuid::new_v4();
+        let export_parent = root.join("exports");
+        let user_export_dir = export_parent.join(user_id.to_string());
+        fs::create_dir_all(&export_parent).expect("export parent should be creatable");
+        fs::create_dir_all(&outside_root).expect("outside root should be creatable");
+        let outside_export = outside_root.join(format!("{job_id}.tar.gz"));
+        fs::write(&outside_export, b"outside-export").expect("outside export should be writable");
+        std::os::unix::fs::symlink(&outside_root, &user_export_dir)
+            .expect("user export dir symlink should be creatable");
+        let export_path = user_export_dir.join(format!("{job_id}.tar.gz"));
+
+        assert!(!export_file_exists_no_follow(&export_path));
+        assert!(
+            fs::symlink_metadata(&user_export_dir)
+                .expect("user export dir symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "existence probe must not replace or follow symlinked user export dirs"
         );
         assert!(outside_export.exists());
 
