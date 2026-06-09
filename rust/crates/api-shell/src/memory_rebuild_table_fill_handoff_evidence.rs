@@ -173,7 +173,7 @@ pub fn materialize_memory_rebuild_table_fill_queue_partition_observation_from_re
     }
 
     let old_owner_queue_name = old_owner_queue_name.into();
-    if old_owner_queue_name.trim().is_empty() {
+    if old_owner_queue_name.trim().is_empty() || !has_identity_material(&old_owner_queue_name) {
         return Err(
             MemoryRebuildTableFillQueuePartitionObservationBuildError::MissingOldOwnerQueueName,
         );
@@ -266,12 +266,36 @@ fn queue_lanes_are_partitioned(
     ];
 
     queue_names.iter().enumerate().all(|(index, name)| {
-        !name.is_empty() && !queue_names[index + 1..].iter().any(|other| other == name)
+        !name.is_empty()
+            && has_identity_material(name)
+            && !queue_names[index + 1..].iter().any(|other| other == name)
+    })
+}
+
+fn observation_queue_lanes_are_partitioned(
+    observation: &MemoryRebuildTableFillQueuePartitionObservation,
+) -> bool {
+    let queue_names = [
+        observation.rust_queue_name.trim(),
+        observation.rust_processing_queue_name.trim(),
+        observation.old_owner_queue_name.trim(),
+    ];
+
+    queue_names.iter().enumerate().all(|(index, name)| {
+        !name.is_empty()
+            && has_identity_material(name)
+            && !queue_names[index + 1..].iter().any(|other| other == name)
     })
 }
 
 fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
+}
+
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
 }
 
 fn table_fill_or_all(mode: &str) -> bool {
@@ -283,6 +307,7 @@ fn queue_partition_observed(observation: &MemoryRebuildTableFillQueuePartitionOb
         && has_evidence(&observation.rust_queue_name)
         && has_evidence(&observation.rust_processing_queue_name)
         && has_evidence(&observation.old_owner_queue_name)
+        && observation_queue_lanes_are_partitioned(observation)
         && has_evidence(&observation.evidence_ref)
         && observation.rust_ready_queue_depth == 0
         && observation.rust_processing_queue_depth == 0
@@ -295,6 +320,8 @@ fn no_dual_consumer_observed(
 ) -> bool {
     has_evidence(&observation.rust_consumer_identity)
         && has_evidence(&observation.python_consumer_identity)
+        && has_identity_material(&observation.rust_consumer_identity)
+        && has_identity_material(&observation.python_consumer_identity)
         && has_evidence(&observation.evidence_ref)
         && observation.python_consumer_stopped
         && observation.rust_consumer_single_owner
@@ -602,6 +629,31 @@ mod tests {
     }
 
     #[test]
+    fn table_fill_typed_queue_partition_rejects_separator_only_old_owner_queue() {
+        let names = default_redis_reliable_queue_names("memory_rebuild_table_fill");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 120_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_table_fill("table_fill", 120_000);
+
+        let error =
+            materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue(
+                "table_fill",
+                &depths,
+                &claim_cycle,
+                ":::",
+                0,
+                true,
+                "filtered same AsyncJob table_fill payloads from old owner queue",
+            )
+            .unwrap_err();
+
+        assert_eq!(
+            error,
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::MissingOldOwnerQueueName
+        );
+    }
+
+    #[test]
     fn table_fill_handoff_evidence_blocks_missing_runtime_and_shutdown() {
         let mut input = ready_input("table_fill");
         input.rust_table_fill_runtime_evidence.clear();
@@ -641,6 +693,22 @@ mod tests {
     }
 
     #[test]
+    fn table_fill_handoff_evidence_blocks_separator_only_queue_lanes() {
+        let mut input = ready_input("all");
+        input.queue_partition_observation.old_owner_queue_name = ":::".to_string();
+
+        let decision = evaluate_memory_rebuild_table_fill_handoff_evidence(input);
+
+        assert!(!decision.table_fill_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"queue partition observation is missing")
+        );
+    }
+
+    #[test]
     fn table_fill_handoff_evidence_blocks_dual_consumer_windows() {
         let mut input = ready_input("table_fill");
         input.no_dual_consumer_observation.python_consumer_stopped = false;
@@ -663,6 +731,22 @@ mod tests {
             .no_dual_consumer_observation
             .rust_consumer_identity
             .clone();
+
+        let decision = evaluate_memory_rebuild_table_fill_handoff_evidence(input);
+
+        assert!(!decision.table_fill_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"no-dual-consumer evidence is missing")
+        );
+    }
+
+    #[test]
+    fn table_fill_handoff_evidence_blocks_separator_only_consumer_identity() {
+        let mut input = ready_input("table_fill");
+        input.no_dual_consumer_observation.rust_consumer_identity = ":::".to_string();
 
         let decision = evaluate_memory_rebuild_table_fill_handoff_evidence(input);
 
