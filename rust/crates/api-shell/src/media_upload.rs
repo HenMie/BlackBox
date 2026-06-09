@@ -988,6 +988,11 @@ pub fn validate_media_upload_public_route_candidate(
     allowed_mime_prefixes: &[String],
     content_bytes: &[u8],
 ) -> Result<(), MediaUploadError> {
+    if user_id.is_nil() {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload user_id is required".to_string(),
+        ));
+    }
     validate_media_upload_same_user_storage_path(user_id, storage_path)?;
     let effective_allowed_mime_prefixes = resolve_allowed_mime_prefixes(allowed_mime_prefixes);
     if !media_mime_type_allowed(mime_type, &effective_allowed_mime_prefixes) {
@@ -3499,6 +3504,20 @@ mod tests {
         .expect_err("cross-user path should fail");
 
         assert_eq!(error.message(), "Invalid storage path");
+    }
+
+    #[test]
+    fn public_route_candidate_rejects_nil_user_before_same_user_path_gate() {
+        let error = validate_media_upload_public_route_candidate(
+            Uuid::nil(),
+            "uploads/00000000-0000-0000-0000-000000000000/2026/04/photo.png",
+            "image/png",
+            &valid_request().allowed_mime_prefixes,
+            &png_bytes_with_dimensions(1, 2),
+        )
+        .expect_err("nil user should fail before same-user path validation");
+
+        assert_eq!(error.message(), "media upload user_id is required");
     }
 
     #[test]
