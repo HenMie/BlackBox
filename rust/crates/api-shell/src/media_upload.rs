@@ -1327,6 +1327,11 @@ pub fn validate_media_upload_create_request(
 pub fn validate_media_upload_delete_request(
     request: &MediaUploadDeleteRequest,
 ) -> Result<MediaAssetDeleteRequest, MediaUploadError> {
+    if request.user_id.is_nil() {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload user_id is required".to_string(),
+        ));
+    }
     validate_media_upload_same_user_storage_path(request.user_id, &request.storage_path)?;
     let asset_request = MediaAssetDeleteRequest {
         user_id: request.user_id,
@@ -3596,6 +3601,18 @@ mod tests {
     fn validates_public_route_candidate_delete_gate() {
         validate_media_upload_delete_request(&valid_delete_request())
             .expect("same-user public-route candidate delete should pass");
+    }
+
+    #[test]
+    fn public_route_candidate_delete_rejects_nil_user_before_same_user_path_gate() {
+        let mut request = valid_delete_request();
+        request.user_id = Uuid::nil();
+        request.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000000/2026/04/photo.png".to_string();
+
+        let error = validate_media_upload_delete_request(&request)
+            .expect_err("nil user should fail before same-user delete path validation");
+        assert_eq!(error.message(), "media upload user_id is required");
     }
 
     #[test]
