@@ -21,7 +21,8 @@ use crate::media_storage_path::{
 };
 use crate::message_media::{
     MessageMediaError, MessageMediaLinkRequest, MessageMediaLinkResponseContract,
-    link_message_media, validate_message_media_link_request,
+    link_message_media, validate_message_media_link_display_order,
+    validate_message_media_link_request,
 };
 use sqlx::PgPool;
 
@@ -1332,13 +1333,8 @@ pub fn validate_generated_image_upload_message_media_link_request(
     validate_generated_image_upload_identity(&request.upload, request.message_id)?;
     validate_generated_image_upload_filename_and_mime(&request.upload)?;
     validate_media_upload_create_request(&request.upload)?;
-    validate_message_media_link_request(&MessageMediaLinkRequest {
-        user_id: request.upload.user_id,
-        message_id: request.message_id,
-        media_asset_id: Uuid::nil(),
-        display_order: request.display_order,
-    })
-    .map_err(MediaUploadError::MessageMedia)?;
+    validate_message_media_link_display_order(request.display_order)
+        .map_err(MediaUploadError::MessageMedia)?;
     Ok(())
 }
 

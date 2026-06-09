@@ -282,7 +282,8 @@ use crate::{
     validate_media_asset_create_request, validate_media_asset_delete_request,
     validate_media_upload_create_request, validate_media_upload_delete_request,
     validate_memory_rebuild_start_mode, validate_message_media_link_owner_gate,
-    validate_message_media_link_request, write_media_file,
+    validate_message_media_link_owner_gate_request, validate_message_media_link_request,
+    write_media_file,
 };
 
 #[derive(Clone)]
@@ -3052,6 +3053,7 @@ async fn message_media_owner_gate(
     State(state): State<AppState>,
     Json(request): Json<MessageMediaLinkOwnerGateRequest>,
 ) -> Result<Json<MessageMediaLinkOwnerGateContract>, (StatusCode, Json<ErrorPayload>)> {
+    validate_message_media_link_owner_gate_request(&request).map_err(map_message_media_error)?;
     let pool = state
         .db_pool
         .as_ref()
@@ -13829,6 +13831,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_rejects_internal_message_media_owner_gate_nil_media_before_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "message_id": "00000000-0000-0000-0000-000000000123",
+            "media_asset_id": "00000000-0000-0000-0000-000000000000"
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/message-media/owner-gate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "message media media_asset_id is required");
+    }
+
+    #[tokio::test]
     async fn router_rejects_internal_message_media_link_without_db_pool() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
@@ -13858,6 +13891,38 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["error"], "database pool is not configured");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_message_media_link_nil_message_before_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "message_id": "00000000-0000-0000-0000-000000000000",
+            "media_asset_id": "00000000-0000-0000-0000-000000000456",
+            "display_order": 0
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/message-media/link")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "message media message_id is required");
     }
 
     #[tokio::test]

@@ -67,9 +67,41 @@ impl From<sqlx::Error> for MessageMediaError {
 pub fn validate_message_media_link_request(
     request: &MessageMediaLinkRequest,
 ) -> Result<(), MessageMediaError> {
-    if request.display_order < 0 {
+    validate_message_media_link_owner_gate_request(&MessageMediaLinkOwnerGateRequest {
+        user_id: request.user_id,
+        message_id: request.message_id,
+        media_asset_id: request.media_asset_id,
+    })?;
+    validate_message_media_link_display_order(request.display_order)
+}
+
+pub fn validate_message_media_link_display_order(
+    display_order: i32,
+) -> Result<(), MessageMediaError> {
+    if display_order < 0 {
         return Err(MessageMediaError::InvalidInput(
             "display_order must be non-negative".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn validate_message_media_link_owner_gate_request(
+    request: &MessageMediaLinkOwnerGateRequest,
+) -> Result<(), MessageMediaError> {
+    if request.user_id.is_nil() {
+        return Err(MessageMediaError::InvalidInput(
+            "message media user_id is required".to_string(),
+        ));
+    }
+    if request.message_id.is_nil() {
+        return Err(MessageMediaError::InvalidInput(
+            "message media message_id is required".to_string(),
+        ));
+    }
+    if request.media_asset_id.is_nil() {
+        return Err(MessageMediaError::InvalidInput(
+            "message media media_asset_id is required".to_string(),
         ));
     }
     Ok(())
@@ -79,6 +111,7 @@ pub async fn validate_message_media_link_owner_gate(
     pool: &PgPool,
     request: &MessageMediaLinkOwnerGateRequest,
 ) -> Result<MessageMediaLinkOwnerGateContract, MessageMediaError> {
+    validate_message_media_link_owner_gate_request(request)?;
     let row = sqlx::query(
         "SELECT EXISTS(
             SELECT 1
@@ -150,7 +183,7 @@ pub async fn link_message_media(
 mod tests {
     use super::{
         MessageMediaLinkOwnerGateRequest, MessageMediaLinkRequest,
-        validate_message_media_link_request,
+        validate_message_media_link_owner_gate_request, validate_message_media_link_request,
     };
     use uuid::Uuid;
 
@@ -198,5 +231,57 @@ mod tests {
         let error =
             validate_message_media_link_request(&request).expect_err("display order should fail");
         assert_eq!(error.message(), "display_order must be non-negative");
+    }
+
+    #[test]
+    fn rejects_nil_user_id_before_message_media_db_query() {
+        let mut request = valid_request();
+        request.user_id = Uuid::nil();
+
+        let error = validate_message_media_link_request(&request)
+            .expect_err("nil user_id should fail before database lookup");
+
+        assert_eq!(error.message(), "message media user_id is required");
+    }
+
+    #[test]
+    fn rejects_nil_message_id_before_message_media_db_query() {
+        let mut request = valid_request();
+        request.message_id = Uuid::nil();
+
+        let error = validate_message_media_link_request(&request)
+            .expect_err("nil message_id should fail before database lookup");
+
+        assert_eq!(error.message(), "message media message_id is required");
+    }
+
+    #[test]
+    fn rejects_nil_media_asset_id_before_message_media_db_query() {
+        let mut request = valid_request();
+        request.media_asset_id = Uuid::nil();
+
+        let error = validate_message_media_link_request(&request)
+            .expect_err("nil media_asset_id should fail before database lookup");
+
+        assert_eq!(error.message(), "message media media_asset_id is required");
+    }
+
+    #[test]
+    fn owner_gate_request_rejects_nil_identity_before_db_query() {
+        let mut request = MessageMediaLinkOwnerGateRequest {
+            user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000111").unwrap(),
+            message_id: Uuid::nil(),
+            media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap(),
+        };
+
+        let error = validate_message_media_link_owner_gate_request(&request)
+            .expect_err("nil owner-gate message_id should fail before database lookup");
+        assert_eq!(error.message(), "message media message_id is required");
+
+        request.message_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        request.media_asset_id = Uuid::nil();
+        let error = validate_message_media_link_owner_gate_request(&request)
+            .expect_err("nil owner-gate media_asset_id should fail before database lookup");
+        assert_eq!(error.message(), "message media media_asset_id is required");
     }
 }

@@ -744,7 +744,8 @@ pub use message_history_read_contracts::{
 pub use message_media::{
     MessageMediaError, MessageMediaLinkOwnerGateContract, MessageMediaLinkOwnerGateRequest,
     MessageMediaLinkRequest, MessageMediaLinkResponseContract, link_message_media,
-    validate_message_media_link_owner_gate, validate_message_media_link_request,
+    validate_message_media_link_display_order, validate_message_media_link_owner_gate,
+    validate_message_media_link_owner_gate_request, validate_message_media_link_request,
 };
 pub use model_preset_contracts::{
     ModelPresetCanonicalizeRequest, ModelPresetCanonicalizeResponseContract, ModelPresetContracts,
