@@ -166,6 +166,8 @@ pub enum RestoreArchiveInspectionError {
     MissingDataJson,
     #[error("restore archive data.json must be a JSON object")]
     DataJsonNotObject,
+    #[error("restore upload stage paths must be distinct")]
+    StagePathAlias,
     #[error("unsafe restore upload archive path: {0}")]
     UnsafeUploadPath(String),
     #[error("restore archive table {0} must be a JSON array")]
@@ -648,6 +650,16 @@ fn restore_uploads_from_backup(
     Ok(())
 }
 
+fn paths_are_equal(left: &Path, right: &Path) -> bool {
+    left == right
+        || (left.exists()
+            && right.exists()
+            && matches!(
+                (fs::canonicalize(left), fs::canonicalize(right)),
+                (Ok(left), Ok(right)) if left == right
+            ))
+}
+
 pub fn stage_restore_upload_files(
     archive_path: impl AsRef<Path>,
     uploads_dir: impl AsRef<Path>,
@@ -660,6 +672,13 @@ pub fn stage_restore_upload_files(
     let backup_dir = backup_dir.as_ref();
 
     let inspection = inspect_restore_archive(archive_path)?;
+
+    if paths_are_equal(uploads_dir, stage_dir)
+        || paths_are_equal(uploads_dir, backup_dir)
+        || paths_are_equal(stage_dir, backup_dir)
+    {
+        return Err(RestoreArchiveInspectionError::StagePathAlias);
+    }
 
     if inspection.upload_file_entries.is_empty() {
         return Ok(RestoreUploadStageResult {
@@ -1567,6 +1586,35 @@ mod tests {
             fs::read(backup_dir.join("sentinel.txt")).expect("backup sentinel should survive"),
             b"backup"
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn stage_restore_upload_files_rejects_scratch_path_alias_before_mutating_uploads() {
+        let archive_path = temp_archive_path("stage-alias.tar.gz");
+        write_archive(
+            &archive_path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads/user/image.png", b"new-image".to_vec()),
+            ],
+        );
+        let root = archive_path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+        let backup_dir = root.join(".restore-backup-test");
+
+        let err =
+            stage_restore_upload_files(&archive_path, &uploads_dir, &uploads_dir, &backup_dir)
+                .expect_err("scratch path alias should fail before upload mutation");
+
+        assert_eq!(err, RestoreArchiveInspectionError::StagePathAlias);
+        assert_eq!(
+            fs::read(uploads_dir.join("old.txt")).expect("old upload should survive"),
+            b"old"
+        );
+        assert!(!backup_dir.exists());
         let _ = fs::remove_dir_all(root);
     }
 

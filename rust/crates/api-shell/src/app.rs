@@ -3486,6 +3486,7 @@ fn map_restore_archive_inspection_error(
     match err {
         RestoreArchiveInspectionError::MissingDataJson
         | RestoreArchiveInspectionError::DataJsonNotObject
+        | RestoreArchiveInspectionError::StagePathAlias
         | RestoreArchiveInspectionError::UnsafeUploadPath(_)
         | RestoreArchiveInspectionError::InvalidDataTableRows(_) => {
             validation_error_owned(&err.to_string())
