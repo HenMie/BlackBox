@@ -285,7 +285,10 @@ pub fn resolve_media_storage_path_for_write(
         .ok_or(MediaFileError::InvalidStoragePath)?;
     let full_path = parent.join(filename);
     match fs::symlink_metadata(&full_path) {
-        Ok(_) => {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() {
+                return Err(MediaFileError::InvalidStoragePath);
+            }
             let canonical_target = full_path
                 .canonicalize()
                 .map_err(|_| MediaFileError::InvalidStoragePath)?;
@@ -763,6 +766,40 @@ mod tests {
         if storage_root.exists() {
             fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_media_storage_path_for_write_rejects_final_symlink_leaf() {
+        use std::os::unix::fs::symlink;
+
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-write-final-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let parent = storage_root.join("uploads/user");
+        fs::create_dir_all(&parent).expect("storage parent should be created");
+        let target = parent.join("target.txt");
+        fs::write(&target, b"must-not-write-through").expect("target file should be written");
+        let symlink_path = parent.join("photo.txt");
+        symlink(&target, &symlink_path).expect("same-root final symlink should be created");
+
+        let error = resolve_media_storage_path_for_write(&storage_root, "uploads/user/photo.txt")
+            .expect_err("final symlink should be rejected instead of accepted for writing");
+
+        assert_eq!(error.to_string(), "Invalid storage path");
+        assert!(
+            fs::symlink_metadata(&symlink_path)
+                .expect("symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "write resolution must not remove a final symlink"
+        );
+        assert_eq!(
+            fs::read(&target).expect("target should remain visible"),
+            b"must-not-write-through"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }
 
     #[cfg(unix)]
