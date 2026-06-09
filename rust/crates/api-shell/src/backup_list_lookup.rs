@@ -49,12 +49,22 @@ fn backup_lookup_dir_exists_no_follow(path: &PathBuf) -> io::Result<bool> {
     }
 }
 
+fn backup_lookup_parent_dirs_exist_no_follow(storage_root: &PathBuf) -> io::Result<bool> {
+    if !backup_lookup_dir_exists_no_follow(storage_root)? {
+        return Ok(false);
+    }
+    backup_lookup_dir_exists_no_follow(&storage_root.join("backups"))
+}
+
 #[async_trait]
 impl BackupListLookupPort for FsBackupListLookupService {
     async fn load_backup_list(
         &self,
         request: &BackupListLookupRequest,
     ) -> Result<Vec<BackupListFileContract>, BackupListLookupError> {
+        if !backup_lookup_parent_dirs_exist_no_follow(&self.storage_root)? {
+            return Ok(vec![]);
+        }
         let backup_dir = self.backup_dir(request.user_id);
         if !backup_lookup_dir_exists_no_follow(&backup_dir)? {
             return Ok(vec![]);
@@ -157,6 +167,96 @@ mod tests {
         );
 
         fs::remove_dir_all(storage_root).expect("temp root should be removable");
+        fs::remove_dir_all(outside_root).expect("outside root should be removable");
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn backup_list_lookup_service_treats_symlinked_backup_parent_as_missing() {
+        let storage_root = temp_storage_root();
+        let outside_root = env::temp_dir().join(format!(
+            "blackbox-backup-list-parent-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::new_v4();
+        let outside_backup_dir = outside_root.join(user_id.to_string());
+        let backup_parent = storage_root.join("backups");
+        fs::create_dir_all(&outside_backup_dir)
+            .expect("outside backup user dir should be creatable");
+        fs::write(
+            outside_backup_dir.join("2026-02-09.tar.gz"),
+            b"outside-backup",
+        )
+        .expect("outside backup should be writable");
+        std::os::unix::fs::symlink(&outside_root, &backup_parent)
+            .expect("backup parent symlink should be creatable");
+
+        let service = FsBackupListLookupService::new(storage_root.clone());
+        let backups = service
+            .load_backup_list(&BackupListLookupRequest { user_id })
+            .await
+            .expect("lookup should treat symlinked backup parent as missing");
+
+        assert!(backups.is_empty());
+        assert!(
+            fs::symlink_metadata(&backup_parent)
+                .expect("backup parent symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "lookup must not replace or follow a symlinked backup parent"
+        );
+        assert!(
+            outside_backup_dir.join("2026-02-09.tar.gz").exists(),
+            "lookup must not touch files behind a symlinked backup parent"
+        );
+
+        fs::remove_dir_all(storage_root).expect("temp root should be removable");
+        fs::remove_dir_all(outside_root).expect("outside root should be removable");
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn backup_list_lookup_service_treats_symlinked_storage_root_as_missing() {
+        let storage_root = env::temp_dir().join(format!(
+            "blackbox-backup-list-root-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_root = env::temp_dir().join(format!(
+            "blackbox-backup-list-root-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::new_v4();
+        let outside_backup_dir = outside_root.join("backups").join(user_id.to_string());
+        fs::create_dir_all(&outside_backup_dir)
+            .expect("outside backup user dir should be creatable");
+        fs::write(
+            outside_backup_dir.join("2026-02-09.tar.gz"),
+            b"outside-backup",
+        )
+        .expect("outside backup should be writable");
+        std::os::unix::fs::symlink(&outside_root, &storage_root)
+            .expect("storage root symlink should be creatable");
+
+        let service = FsBackupListLookupService::new(storage_root.clone());
+        let backups = service
+            .load_backup_list(&BackupListLookupRequest { user_id })
+            .await
+            .expect("lookup should treat symlinked storage root as missing");
+
+        assert!(backups.is_empty());
+        assert!(
+            fs::symlink_metadata(&storage_root)
+                .expect("storage root symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "lookup must not replace or follow a symlinked storage root"
+        );
+        assert!(
+            outside_backup_dir.join("2026-02-09.tar.gz").exists(),
+            "lookup must not touch files behind a symlinked storage root"
+        );
+
+        fs::remove_file(storage_root).expect("storage root symlink should be removable");
         fs::remove_dir_all(outside_root).expect("outside root should be removable");
     }
 
