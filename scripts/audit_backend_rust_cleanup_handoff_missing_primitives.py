@@ -807,6 +807,19 @@ def cleanup_partial_artifact_matrix_readiness_gates(
         "cleanup_handoff_current_ref",
         "storage_artifact_blocker_ref",
     )
+    material_matrix_refs_guard_ready = _has_all(
+        readiness_source,
+        "fn has_material_evidence(value: &str) -> bool",
+        "has_material_evidence(&observation.observation.rust_write_evidence_ref)",
+        "has_material_evidence( &observation.observation.rust_discover_or_serve_evidence_ref",
+        "has_material_evidence(&request.backup_export_archive_readiness_ref)",
+        "has_material_evidence(&request.restore_artifact_readiness_ref)",
+        "has_material_evidence(&request.media_generated_image_storage_readiness_ref)",
+        "has_material_evidence(&request.cleanup_missing_primitives_ref)",
+        "has_material_evidence(&request.cleanup_handoff_current_ref)",
+        "has_material_evidence(&request.storage_artifact_blocker_ref)",
+        "rejects_separator_only_matrix_refs_as_hollow_evidence",
+    )
     false_handoff_gates_preserved = _has_all(
         readiness_source,
         "old_owner_stop_writing_ready: false",
@@ -851,6 +864,7 @@ def cleanup_partial_artifact_matrix_readiness_gates(
         and all_artifact_classes_write_discover_ready
         and required_missing_primitives_preserved
         and packet_ready
+        and material_matrix_refs_guard_ready
         and false_handoff_gates_preserved
         and nonclaims_preserved
         and probe_ready
@@ -866,6 +880,7 @@ def cleanup_partial_artifact_matrix_readiness_gates(
             required_missing_primitives_preserved
         ),
         "cleanup_partial_artifact_matrix_packet_ready": packet_ready,
+        "material_matrix_refs_guard_ready": material_matrix_refs_guard_ready,
         "false_handoff_gates_preserved": false_handoff_gates_preserved,
         "nonclaims_preserved": nonclaims_preserved,
         "probe_ready": probe_ready,
