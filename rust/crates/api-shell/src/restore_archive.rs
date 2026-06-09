@@ -487,18 +487,30 @@ pub fn plan_restore_import_from_archive(
     })
 }
 
+fn restore_uploads_root_exists_no_follow(
+    uploads_dir: &Path,
+) -> Result<bool, RestoreArchiveInspectionError> {
+    match fs::symlink_metadata(uploads_dir) {
+        Ok(metadata) => Ok(metadata.file_type().is_dir()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(RestoreArchiveInspectionError::Io(err.to_string())),
+    }
+}
+
 pub fn plan_restore_archive_preflight(
     archive_path: impl AsRef<Path>,
     uploads_dir: impl AsRef<Path>,
 ) -> Result<RestoreArchivePreflight, RestoreArchiveInspectionError> {
     let archive_path = archive_path.as_ref();
+    let uploads_dir = uploads_dir.as_ref();
     let inspection = inspect_restore_archive(archive_path)?;
     let import_plan = plan_restore_import_from_archive(archive_path)?;
+    let uploads_root_exists = restore_uploads_root_exists_no_follow(uploads_dir)?;
 
     Ok(RestoreArchivePreflight {
         data_json_tables: inspection.data_json_tables,
         upload_stage_would_replace_existing: !inspection.upload_file_entries.is_empty()
-            && uploads_dir.as_ref().exists(),
+            && uploads_root_exists,
         upload_file_entries: inspection.upload_file_entries,
         import_table_rows: import_plan.table_rows,
         rebuild_character_ids: import_plan.rebuild_character_ids,
@@ -563,12 +575,14 @@ pub fn plan_restore_upload_rollback_discoverability(
     archive_path: impl AsRef<Path>,
     uploads_dir: impl AsRef<Path>,
 ) -> Result<RestoreUploadRollbackDiscoverabilityPlan, RestoreArchiveInspectionError> {
+    let uploads_dir = uploads_dir.as_ref();
     let inspection = inspect_restore_archive(archive_path)?;
-    let existing_upload_file_entries = collect_existing_upload_file_entries(uploads_dir.as_ref())?;
+    let existing_upload_file_entries = collect_existing_upload_file_entries(uploads_dir)?;
+    let uploads_root_exists = restore_uploads_root_exists_no_follow(uploads_dir)?;
 
     Ok(RestoreUploadRollbackDiscoverabilityPlan {
         upload_stage_would_replace_existing: !inspection.upload_file_entries.is_empty()
-            && uploads_dir.as_ref().exists(),
+            && uploads_root_exists,
         archive_upload_file_entries: inspection.upload_file_entries,
         existing_upload_file_entries,
         stop_line: RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE.to_string(),
@@ -1160,6 +1174,70 @@ mod tests {
         assert!(!preflight.upload_stage_would_replace_existing);
         assert!(uploads_dir.exists());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restore_preflight_and_rollback_treat_uploads_root_symlink_as_not_replaceable() {
+        let path = temp_archive_path("preflight-uploads-root-symlink.tar.gz");
+        write_archive(
+            &path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads/user/image.png", b"new-image".to_vec()),
+            ],
+        );
+        let root = path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        let outside_uploads = std::env::temp_dir().join(format!(
+            "blackbox-restore-preflight-uploads-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(&outside_uploads).expect("outside uploads target should exist");
+        fs::write(outside_uploads.join("old.txt"), b"outside-old")
+            .expect("outside upload should be written");
+        std::os::unix::fs::symlink(&outside_uploads, &uploads_dir)
+            .expect("uploads symlink should be created");
+
+        let preflight = plan_restore_archive_preflight(&path, &uploads_dir)
+            .expect("preflight should parse archive without following uploads symlink");
+        let rollback_plan = plan_restore_upload_rollback_discoverability(&path, &uploads_dir)
+            .expect("rollback discoverability should not follow uploads symlink root");
+
+        assert_eq!(
+            preflight.upload_file_entries,
+            vec!["uploads/user/image.png"]
+        );
+        assert!(
+            !preflight.upload_stage_would_replace_existing,
+            "preflight must match stage helper no-follow behavior for symlinked uploads root"
+        );
+        assert_eq!(
+            rollback_plan.archive_upload_file_entries,
+            vec!["uploads/user/image.png"]
+        );
+        assert!(
+            rollback_plan.existing_upload_file_entries.is_empty(),
+            "rollback discoverability must not list files through a symlinked uploads root"
+        );
+        assert!(
+            !rollback_plan.upload_stage_would_replace_existing,
+            "rollback plan must not report a replaceable uploads root that stage helper rejects"
+        );
+        assert!(
+            fs::symlink_metadata(&uploads_dir)
+                .expect("uploads symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "planning must not remove or follow a symlinked uploads root"
+        );
+        assert_eq!(
+            fs::read(outside_uploads.join("old.txt")).expect("outside old upload should survive"),
+            b"outside-old"
+        );
+
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside_uploads);
     }
 
     #[test]
