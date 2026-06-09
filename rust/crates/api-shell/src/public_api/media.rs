@@ -17,7 +17,10 @@ use super::{error::ApiError, middleware::AuthUser};
 
 const PUBLIC_UPLOAD_MULTIPART_ENVELOPE_BYTES: usize = 64 * 1024;
 use crate::app::AppState;
-use crate::media_asset::MediaAssetError;
+use crate::media_asset::{
+    MediaAssetError, MediaAssetListRequest, MediaAssetLookupRequest,
+    validate_media_asset_list_request, validate_media_asset_lookup_request,
+};
 use crate::media_storage_path::{
     MediaFileError, MediaFileVisibilityRequest, probe_media_file_visibility,
     resolve_existing_media_storage_path,
@@ -153,6 +156,13 @@ fn map_media_upload_error(err: MediaUploadError) -> ApiError {
     }
 }
 
+fn map_media_asset_error(err: MediaAssetError) -> ApiError {
+    match err {
+        MediaAssetError::InvalidInput(message) => ApiError::unprocessable(message),
+        MediaAssetError::Database(_) => ApiError::internal(err.message()),
+    }
+}
+
 fn map_media_file_visibility_error(err: MediaFileError) -> ApiError {
     match err {
         MediaFileError::InvalidStoragePath => ApiError::not_found("File not found on disk"),
@@ -167,6 +177,8 @@ pub async fn list_media_assets(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Vec<MediaAssetResponse>>, ApiError> {
+    validate_media_asset_list_request(&MediaAssetListRequest { user_id: user.id })
+        .map_err(map_media_asset_error)?;
     let pool = db_pool(&state)?;
     let rows = sqlx::query(list_media_assets_query())
         .bind(user.id)
@@ -187,6 +199,10 @@ pub async fn lookup_media_asset(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<MediaAssetResponse>, ApiError> {
+    validate_media_asset_list_request(&MediaAssetListRequest { user_id: user.id })
+        .map_err(map_media_asset_error)?;
+    validate_media_asset_lookup_request(&MediaAssetLookupRequest { asset_id })
+        .map_err(map_media_asset_error)?;
     let pool = db_pool(&state)?;
     let row = sqlx::query(lookup_media_asset_query())
         .bind(asset_id)
@@ -203,6 +219,8 @@ pub async fn serve_media_file(
     Path(asset_id): Path<Uuid>,
     State(state): State<AppState>,
 ) -> Result<Response, ApiError> {
+    validate_media_asset_lookup_request(&MediaAssetLookupRequest { asset_id })
+        .map_err(map_media_asset_error)?;
     let pool = db_pool(&state)?;
     let row = sqlx::query(serve_media_file_query())
         .bind(asset_id)
@@ -389,6 +407,10 @@ pub async fn delete_media(
     user: AuthUser,
     Path(asset_id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    validate_media_asset_list_request(&MediaAssetListRequest { user_id: user.id })
+        .map_err(map_media_asset_error)?;
+    validate_media_asset_lookup_request(&MediaAssetLookupRequest { asset_id })
+        .map_err(map_media_asset_error)?;
     let pool = db_pool(&state)?;
     let row = sqlx::query(delete_media_asset_query())
         .bind(asset_id)
@@ -453,6 +475,12 @@ mod tests {
             role: "user".to_string(),
             last_online_at: Some(Utc::now()),
         }
+    }
+
+    fn sample_user_with_id(id: Uuid) -> AuthUser {
+        let mut user = sample_user();
+        user.id = id;
+        user
     }
 
     fn ts(value: &str) -> DateTime<Utc> {
@@ -654,6 +682,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn list_media_assets_rejects_nil_user_id_before_db_pool_boundary() {
+        let err = list_media_assets(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user_with_id(Uuid::nil()),
+        )
+        .await
+        .expect_err("nil user_id should reject before DB pool boundary");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "media asset user_id is required");
+    }
+
+    #[tokio::test]
     async fn lookup_media_asset_valid_request_reaches_db_pool_boundary() {
         let err = lookup_media_asset(
             Path(
@@ -667,6 +708,36 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn lookup_media_asset_rejects_nil_asset_id_before_db_pool_boundary() {
+        let err = lookup_media_asset(
+            Path(Uuid::nil()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("nil asset_id should reject before DB pool boundary");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "media asset asset_id is required");
+    }
+
+    #[tokio::test]
+    async fn lookup_media_asset_rejects_nil_user_id_before_db_pool_boundary() {
+        let err = lookup_media_asset(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000733").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user_with_id(Uuid::nil()),
+        )
+        .await
+        .expect_err("nil user_id should reject before DB pool boundary");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "media asset user_id is required");
     }
 
     #[tokio::test]
@@ -685,6 +756,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn serve_media_file_rejects_nil_asset_id_before_db_pool_boundary() {
+        let err = serve_media_file(
+            Path(Uuid::nil()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+        )
+        .await
+        .expect_err("nil asset_id should reject before DB pool boundary");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "media asset asset_id is required");
+    }
+
+    #[tokio::test]
     async fn delete_media_valid_request_reaches_db_pool_boundary_after_same_user_gate_shape() {
         let err = delete_media(
             State(AppState::test_stub(RuntimeMode::CandidateWrite)),
@@ -698,6 +782,36 @@ mod tests {
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn delete_media_rejects_nil_asset_id_before_db_pool_boundary() {
+        let err = delete_media(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Path(Uuid::nil()),
+        )
+        .await
+        .expect_err("nil asset_id should reject before DB pool boundary");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "media asset asset_id is required");
+    }
+
+    #[tokio::test]
+    async fn delete_media_rejects_nil_user_id_before_db_pool_boundary() {
+        let err = delete_media(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user_with_id(Uuid::nil()),
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000735").expect("uuid should parse"),
+            ),
+        )
+        .await
+        .expect_err("nil user_id should reject before DB pool boundary");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "media asset user_id is required");
     }
 
     #[test]
