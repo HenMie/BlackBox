@@ -210,6 +210,16 @@ fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
+fn has_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+}
+
+fn has_material_evidence(value: &str) -> bool {
+    has_evidence(value) && has_material(value)
+}
+
 fn required_row_ready_key(row_id: &str) -> Option<&'static str> {
     match row_id {
         "official_restore_worker_image_proof" => Some("official_restore_worker_image_proof_ready"),
@@ -238,7 +248,9 @@ fn dependency_row_is_ready(rows: &[RestoreManifestStorageFlipDependencyRow], id:
         row.ready
             && required_row_ready_key(id).is_some_and(|ready_key| row.ready_key == ready_key)
             && has_evidence(&row.evidence_ref)
+            && has_material(&row.evidence_ref)
             && has_evidence(&row.evidence_scope)
+            && has_material(&row.evidence_scope)
     })
 }
 
@@ -267,6 +279,14 @@ fn nonclaims_preserved(non_claims: &[String]) -> bool {
 }
 
 fn accepted_evidence_refs_contain_required_terms(refs: &[String]) -> bool {
+    if refs.is_empty()
+        || !refs
+            .iter()
+            .all(|reference| has_material_evidence(reference))
+    {
+        return false;
+    }
+
     let haystack = refs.join(" ");
     REQUIRED_ACCEPTED_EVIDENCE_TERMS
         .iter()
@@ -282,23 +302,31 @@ fn manifest_flip_packet_field_shape_ready(
 
     packet.route_family.to_lowercase().contains("restore")
         && has_evidence(&packet.traffic_owner)
+        && has_material(&packet.traffic_owner)
         && has_evidence(&packet.db_write_owner)
+        && has_material(&packet.db_write_owner)
         && has_evidence(&packet.job_emitter_owner)
+        && has_material(&packet.job_emitter_owner)
         && has_evidence(&packet.scheduler_owner)
+        && has_material(&packet.scheduler_owner)
         && packet.storage_artifact_owner == "Rust"
         && packet.rollback_target == "Python"
         && accepted_evidence_refs_contain_required_terms(&packet.accepted_evidence_refs)
         && has_evidence(&packet.restore_execution_effects_packet_ref)
+        && has_material(&packet.restore_execution_effects_packet_ref)
         && has_evidence(&packet.same_effects_visibility_packet_ref)
+        && has_material(&packet.same_effects_visibility_packet_ref)
         && has_evidence(&packet.no_dual_closeout_observation_ref)
+        && has_material(&packet.no_dual_closeout_observation_ref)
         && !packet.accepted_upload_effect_paths.is_empty()
         && packet
             .accepted_upload_effect_paths
             .iter()
-            .all(|path| has_evidence(path))
+            .all(|path| has_evidence(path) && has_material(path))
         && !packet.fallback_reextraction_observed
         && !packet.orphan_upload_paths_observed
         && has_evidence(&packet.approval_ref)
+        && has_material(&packet.approval_ref)
         && packet
             .audit_command
             .contains("audit_backend_rust_restore_manifest_storage_flip_truth.py")
@@ -315,9 +343,11 @@ pub fn materialize_restore_manifest_storage_flip_readiness_summary(
     let required_dependency_rows_present = missing_dependency_rows.is_empty();
     let dependency_rows_ready = dependency_rows_ready(&request.dependency_rows);
     let external_storage_signoff_for_restore_transfer_ready =
-        has_evidence(&request.external_storage_signoff_for_restore_transfer_ref);
+        has_evidence(&request.external_storage_signoff_for_restore_transfer_ref)
+            && has_material(&request.external_storage_signoff_for_restore_transfer_ref);
     let rollback_after_rust_restore_effects_ready =
-        has_evidence(&request.rollback_after_rust_restore_effects_ref);
+        has_evidence(&request.rollback_after_rust_restore_effects_ref)
+            && has_material(&request.rollback_after_rust_restore_effects_ref);
     let manifest_flip_dependency_acceptance_ready = dependency_rows_ready
         && external_storage_signoff_for_restore_transfer_ready
         && rollback_after_rust_restore_effects_ready;
@@ -585,5 +615,108 @@ mod tests {
                 .route_owner_manifest_restore_storage_flip_ready
         );
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
+    }
+
+    #[test]
+    fn manifest_flip_packet_rejects_separator_only_owner_and_proof_refs() {
+        let mut request = request_with_current_rows();
+        request.external_storage_signoff_for_restore_transfer_ref =
+            "external storage signoff approval packet".to_string();
+        request.rollback_after_rust_restore_effects_ref =
+            "rollback after Rust restore effects acceptance".to_string();
+        let mut packet = sample_packet();
+        packet.traffic_owner = ":::".to_string();
+        packet.db_write_owner = "---".to_string();
+        packet.job_emitter_owner = "///".to_string();
+        packet.scheduler_owner = "...".to_string();
+        packet.restore_execution_effects_packet_ref = "::".to_string();
+        packet.same_effects_visibility_packet_ref = "--".to_string();
+        packet.no_dual_closeout_observation_ref = "//".to_string();
+        packet.approval_ref = "...".to_string();
+        request.manifest_flip_packet = Some(packet);
+        let summary = materialize_restore_manifest_storage_flip_readiness_summary(request);
+
+        assert!(
+            !summary
+                .manifest_flip_packet_checks
+                .manifest_flip_field_shape_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .route_owner_manifest_restore_storage_flip_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn manifest_flip_packet_rejects_separator_only_upload_paths_and_evidence_refs() {
+        let mut request = request_with_current_rows();
+        request.external_storage_signoff_for_restore_transfer_ref =
+            "external storage signoff approval packet".to_string();
+        request.rollback_after_rust_restore_effects_ref =
+            "rollback after Rust restore effects acceptance".to_string();
+        let mut packet = sample_packet();
+        packet.accepted_upload_effect_paths = vec!["///".to_string()];
+        packet.accepted_evidence_refs = vec![
+            "rust_restore_execution_effects_packet".to_string(),
+            "same_effects_python_rollback_visibility".to_string(),
+            "no_dual_consumer_or_duplicate_closeout_after_rollback".to_string(),
+            "external_storage_signoff_for_restore_transfer".to_string(),
+            "---".to_string(),
+        ];
+        request.manifest_flip_packet = Some(packet);
+        let summary = materialize_restore_manifest_storage_flip_readiness_summary(request);
+
+        assert!(
+            !summary
+                .manifest_flip_packet_checks
+                .manifest_flip_field_shape_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .route_owner_manifest_restore_storage_flip_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn separator_only_signoff_or_rollback_refs_do_not_accept_manifest_dependencies() {
+        let mut request = request_with_current_rows();
+        request.external_storage_signoff_for_restore_transfer_ref = "::".to_string();
+        request.rollback_after_rust_restore_effects_ref = "--".to_string();
+        request.manifest_flip_packet = Some(sample_packet());
+        let summary = materialize_restore_manifest_storage_flip_readiness_summary(request);
+
+        assert!(
+            summary
+                .manifest_flip_packet_checks
+                .manifest_flip_field_shape_ready
+        );
+        assert!(
+            !summary
+                .dependency_checks
+                .external_storage_signoff_for_restore_transfer_ready
+        );
+        assert!(
+            !summary
+                .dependency_checks
+                .rollback_after_rust_restore_effects_ready
+        );
+        assert!(
+            !summary
+                .dependency_checks
+                .manifest_flip_dependency_acceptance_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .route_owner_manifest_restore_storage_flip_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
     }
 }
