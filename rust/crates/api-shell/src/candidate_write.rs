@@ -2033,6 +2033,25 @@ fn restore_backup_archive_is_regular_file_no_follow(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
 }
 
+fn restore_backup_archive_in_scope_is_regular_file_no_follow(
+    storage_root: &Path,
+    user_id: Uuid,
+    path: &Path,
+) -> bool {
+    if !storage_archive_uploads_root_is_directory_no_follow(storage_root) {
+        return false;
+    }
+    let backup_parent = storage_root.join("backups");
+    if !storage_archive_uploads_root_is_directory_no_follow(&backup_parent) {
+        return false;
+    }
+    let user_backup_dir = backup_parent.join(user_id.to_string());
+    if !storage_archive_uploads_root_is_directory_no_follow(&user_backup_dir) {
+        return false;
+    }
+    restore_backup_archive_is_regular_file_no_follow(path)
+}
+
 fn create_storage_archive_output_file(path: &Path) -> Result<fs::File, CandidateWriteError> {
     if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
         return Err(CandidateWriteError::ArchivePath(
@@ -3684,7 +3703,11 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         let archive_path = backups_scope.directory.join(&request.filename);
 
         let result = async {
-            if !restore_backup_archive_is_regular_file_no_follow(&archive_path) {
+            if !restore_backup_archive_in_scope_is_regular_file_no_follow(
+                &storage_root,
+                request.user_id,
+                &archive_path,
+            ) {
                 return Err(CandidateWriteError::NotFound(
                     "Backup not found".to_string(),
                 ));
@@ -14076,6 +14099,104 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside_dir);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn restore_backup_archive_in_scope_rejects_symlinked_backup_parent() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-restore-backup-parent-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_dir = std::env::temp_dir().join(format!(
+            "blackbox-restore-backup-parent-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::new_v4();
+        let filename = "2026-04-15.tar.gz";
+        let outside_backup_dir = outside_dir.join(user_id.to_string());
+        std::fs::create_dir_all(&storage_root).expect("storage root should exist");
+        std::fs::create_dir_all(&outside_backup_dir).expect("outside backup dir should exist");
+        let outside_archive = outside_backup_dir.join(filename);
+        std::fs::write(&outside_archive, b"outside-archive")
+            .expect("outside archive should be written");
+        let backup_parent = storage_root.join("backups");
+        std::os::unix::fs::symlink(&outside_dir, &backup_parent)
+            .expect("backup parent symlink should be creatable");
+        let archive_path = backup_parent.join(user_id.to_string()).join(filename);
+
+        assert!(
+            restore_backup_archive_is_regular_file_no_follow(&archive_path),
+            "old leaf-only guard demonstrates the parent traversal gap"
+        );
+        assert!(
+            !restore_backup_archive_in_scope_is_regular_file_no_follow(
+                &storage_root,
+                user_id,
+                &archive_path,
+            ),
+            "restore archive guard must reject symlinked backup parents"
+        );
+        assert!(
+            std::fs::symlink_metadata(&backup_parent)
+                .expect("backup parent symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "restore archive guard must not replace or follow symlinked backup parents"
+        );
+        assert!(outside_archive.exists());
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+        let _ = std::fs::remove_dir_all(&outside_dir);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn restore_backup_archive_in_scope_rejects_symlinked_user_backup_dir() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-restore-backup-user-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_dir = std::env::temp_dir().join(format!(
+            "blackbox-restore-backup-user-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::new_v4();
+        let filename = "2026-04-15.tar.gz";
+        let backup_parent = storage_root.join("backups");
+        let user_backup_dir = backup_parent.join(user_id.to_string());
+        std::fs::create_dir_all(&backup_parent).expect("backup parent should exist");
+        std::fs::create_dir_all(&outside_dir).expect("outside backup dir should exist");
+        let outside_archive = outside_dir.join(filename);
+        std::fs::write(&outside_archive, b"outside-archive")
+            .expect("outside archive should be written");
+        std::os::unix::fs::symlink(&outside_dir, &user_backup_dir)
+            .expect("user backup dir symlink should be creatable");
+        let archive_path = user_backup_dir.join(filename);
+
+        assert!(
+            restore_backup_archive_is_regular_file_no_follow(&archive_path),
+            "old leaf-only guard demonstrates the user-dir traversal gap"
+        );
+        assert!(
+            !restore_backup_archive_in_scope_is_regular_file_no_follow(
+                &storage_root,
+                user_id,
+                &archive_path,
+            ),
+            "restore archive guard must reject symlinked user backup dirs"
+        );
+        assert!(
+            std::fs::symlink_metadata(&user_backup_dir)
+                .expect("user backup dir symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "restore archive guard must not replace or follow symlinked user backup dirs"
+        );
+        assert!(outside_archive.exists());
+
+        let _ = std::fs::remove_dir_all(&storage_root);
         let _ = std::fs::remove_dir_all(&outside_dir);
     }
 
