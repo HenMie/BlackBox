@@ -13653,6 +13653,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_rejects_internal_generated_image_upload_link_nil_message_before_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "upload": {
+                "user_id": "00000000-0000-0000-0000-000000000123",
+                "filename": "generated_abcdef12.png",
+                "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_generated_abcdef12.png",
+                "mime_type": "image/png",
+                "allowed_mime_prefixes": ["image/"],
+                "file_size": 33,
+                "checksum": "bf67250ccb0e58da9c4210992447f988f9d8e6339a514afc6a46069e9395f834",
+                "width": 3,
+                "height": 4,
+                "content_bytes": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 4, 8, 2, 0, 0, 0, 0, 0, 0, 0]
+            },
+            "message_id": "00000000-0000-0000-0000-000000000000",
+            "display_order": 0
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/generated-image/upload-link")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "generated image message_id is required");
+    }
+
+    #[tokio::test]
     async fn router_prepares_internal_generated_image_rollback_visibility_without_db_pool() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({

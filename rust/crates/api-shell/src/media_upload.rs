@@ -734,6 +734,23 @@ fn validate_generated_image_upload_filename_and_mime(
     Ok(())
 }
 
+fn validate_generated_image_upload_identity(
+    request: &MediaUploadCreateRequest,
+    message_id: Uuid,
+) -> Result<(), MediaUploadError> {
+    if request.user_id.is_nil() {
+        return Err(MediaUploadError::InvalidInput(
+            "generated image upload user_id is required".to_string(),
+        ));
+    }
+    if message_id.is_nil() {
+        return Err(MediaUploadError::InvalidInput(
+            "generated image message_id is required".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 fn declared_mime_type_matches_detected(declared: &str, detected: &str) -> bool {
     declared == detected
         || matches!(
@@ -1312,6 +1329,7 @@ pub fn validate_media_upload_delete_request(
 pub fn validate_generated_image_upload_message_media_link_request(
     request: &GeneratedImageUploadMessageMediaLinkRequest,
 ) -> Result<(), MediaUploadError> {
+    validate_generated_image_upload_identity(&request.upload, request.message_id)?;
     validate_generated_image_upload_filename_and_mime(&request.upload)?;
     validate_media_upload_create_request(&request.upload)?;
     validate_message_media_link_request(&MessageMediaLinkRequest {
@@ -1332,6 +1350,7 @@ pub fn materialize_generated_image_rollback_visibility_prepare(
             "created_asset_id is required".to_string(),
         ));
     }
+    validate_generated_image_upload_identity(&request.upload, request.message_id)?;
     validate_generated_image_upload_filename_and_mime(&request.upload)?;
     validate_media_upload_create_request(&request.upload)?;
     validate_message_media_link_request(&MessageMediaLinkRequest {
@@ -1793,6 +1812,31 @@ mod tests {
     }
 
     #[test]
+    fn rejects_generated_image_upload_link_nil_user_before_storage_or_db_write() {
+        let mut request = valid_generated_image_link_request();
+        request.upload.user_id = Uuid::nil();
+
+        let error = validate_generated_image_upload_message_media_link_request(&request)
+            .expect_err("nil generated-image user should fail before storage or db write");
+
+        assert_eq!(
+            error.message(),
+            "generated image upload user_id is required"
+        );
+    }
+
+    #[test]
+    fn rejects_generated_image_upload_link_nil_message_before_storage_or_db_write() {
+        let mut request = valid_generated_image_link_request();
+        request.message_id = Uuid::nil();
+
+        let error = validate_generated_image_upload_message_media_link_request(&request)
+            .expect_err("nil generated-image message should fail before storage or db write");
+
+        assert_eq!(error.message(), "generated image message_id is required");
+    }
+
+    #[test]
     fn materializes_generated_image_rollback_visibility_prepare_delete_shape() {
         let link_request = valid_generated_image_link_request();
         let created_asset_id = Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap();
@@ -2102,6 +2146,22 @@ mod tests {
         .expect_err("nil asset id cannot target the just-created rollback asset");
 
         assert_eq!(error.message(), "created_asset_id is required");
+    }
+
+    #[test]
+    fn rejects_generated_image_rollback_visibility_prepare_nil_message_id() {
+        let link_request = valid_generated_image_link_request();
+        let error = materialize_generated_image_rollback_visibility_prepare(
+            &GeneratedImageRollbackVisibilityPrepareRequest {
+                upload: link_request.upload,
+                created_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap(),
+                message_id: Uuid::nil(),
+                display_order: link_request.display_order,
+            },
+        )
+        .expect_err("nil message_id cannot prepare generated-image rollback visibility");
+
+        assert_eq!(error.message(), "generated image message_id is required");
     }
 
     #[test]
