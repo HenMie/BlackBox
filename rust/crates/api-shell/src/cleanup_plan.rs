@@ -253,7 +253,7 @@ fn plan_backup_cleanup_candidates_with_owner(
     Ok(CleanupCandidatePlan {
         artifact_class: CleanupArtifactClass::Backup,
         directory: backups_dir.to_path_buf(),
-        directory_exists: backups_dir.exists(),
+        directory_exists: cleanup_directory_exists_no_follow(backups_dir)?,
         owner_user_id,
         keep,
         retained_candidates,
@@ -296,7 +296,7 @@ fn plan_export_cleanup_candidates_with_owner(
     Ok(CleanupCandidatePlan {
         artifact_class: CleanupArtifactClass::Export,
         directory: exports_dir.to_path_buf(),
-        directory_exists: exports_dir.exists(),
+        directory_exists: cleanup_directory_exists_no_follow(exports_dir)?,
         owner_user_id,
         keep,
         retained_candidates,
@@ -368,6 +368,21 @@ fn remove_cleanup_candidate_file_with_reason(
     Ok(None)
 }
 
+fn cleanup_directory_exists_no_follow(directory: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(directory) {
+        Ok(metadata) => Ok(metadata.file_type().is_dir()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err),
+    }
+}
+
+fn canonicalize_cleanup_directory_no_follow(directory: &Path) -> io::Result<Option<PathBuf>> {
+    if !cleanup_directory_exists_no_follow(directory)? {
+        return Ok(None);
+    }
+    directory.canonicalize().map(Some)
+}
+
 fn validate_cleanup_candidate_scope(
     directory: &Path,
     artifact_class: CleanupArtifactClass,
@@ -382,7 +397,7 @@ fn validate_cleanup_candidate_scope(
     {
         return Ok(Some(CleanupSkipReason::CandidatePathMismatch));
     }
-    let Ok(canonical_directory) = directory.canonicalize() else {
+    let Ok(Some(canonical_directory)) = canonicalize_cleanup_directory_no_follow(directory) else {
         return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
     };
     let Some(parent) = candidate.path.parent() else {
@@ -811,7 +826,7 @@ pub fn cleanup_execution_safety_observation(
 fn collect_archive_candidates(
     dir: &Path,
 ) -> io::Result<(Vec<CleanupCandidateWithModifiedTime>, usize)> {
-    if !dir.exists() {
+    if !cleanup_directory_exists_no_follow(dir)? {
         return Ok((vec![], 0));
     }
 
@@ -911,7 +926,7 @@ fn cleanup_plan_from_sorted_candidates(
     Ok(CleanupCandidatePlan {
         artifact_class,
         directory: directory.to_path_buf(),
-        directory_exists: directory.exists(),
+        directory_exists: cleanup_directory_exists_no_follow(directory)?,
         owner_user_id,
         keep,
         retained_candidates,
@@ -924,7 +939,7 @@ fn collect_restore_stage_candidates(
     dir: &Path,
     user_id: Uuid,
 ) -> io::Result<(Vec<CleanupCandidateWithModifiedTime>, usize)> {
-    if !dir.exists() {
+    if !cleanup_directory_exists_no_follow(dir)? {
         return Ok((vec![], 0));
     }
 
@@ -970,7 +985,7 @@ fn collect_generated_image_candidates_recursive(
     candidates: &mut Vec<CleanupCandidateWithModifiedTime>,
     ignored_non_archive_count: &mut usize,
 ) -> io::Result<()> {
-    if !dir.exists() {
+    if !cleanup_directory_exists_no_follow(dir)? {
         return Ok(());
     }
     for entry in fs::read_dir(dir)? {
@@ -1670,6 +1685,82 @@ mod tests {
         assert!(plan.removal_candidates.is_empty());
         assert_eq!(plan.ignored_non_archive_count, 0);
         assert!(!missing_dir.exists());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn cleanup_plan_treats_symlinked_restore_scope_as_unavailable() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-restore-root-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_uploads = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-restore-root-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let uploads_root = storage_root.join("uploads");
+        let stage_name = format!(".restore-stage-{user_id}-2026-04-01.tar.gz");
+        let outside_stage = outside_uploads.join(&stage_name);
+        std::fs::create_dir_all(&outside_stage).expect("outside restore stage should exist");
+        std::fs::write(outside_stage.join("photo.png"), b"outside-photo")
+            .expect("outside restore stage file should exist");
+        std::fs::create_dir_all(&storage_root).expect("storage root should exist");
+        std::os::unix::fs::symlink(&outside_uploads, &uploads_root)
+            .expect("uploads root symlink should be created");
+
+        let scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::RestoreArtifact,
+            user_id,
+        )
+        .expect("restore cleanup scope should resolve");
+        let plan = plan_cleanup_candidates_for_scope(&scope, 0)
+            .expect("symlinked restore scope should be treated as unavailable, not followed");
+
+        assert!(!plan.directory_exists);
+        assert!(plan.retained_candidates.is_empty());
+        assert!(plan.removal_candidates.is_empty());
+        assert_eq!(plan.ignored_non_archive_count, 0);
+        assert!(
+            std::fs::symlink_metadata(&uploads_root)
+                .expect("uploads symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "planning must not replace or follow a symlinked cleanup scope root"
+        );
+        assert!(
+            outside_stage.join("photo.png").exists(),
+            "planning must not touch files behind a symlinked cleanup scope root"
+        );
+
+        let report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::RestoreArtifact,
+            directory: uploads_root.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![CleanupCandidateFile {
+                filename: stage_name,
+                path: uploads_root.join(format!(".restore-stage-{user_id}-2026-04-01.tar.gz")),
+            }],
+            ignored_non_archive_count: 0,
+        })
+        .expect("execution should skip symlinked scope root instead of deleting target");
+
+        assert!(report.removed_candidates.is_empty());
+        assert_eq!(
+            report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::DirectoryUnavailable
+        );
+        assert!(
+            outside_stage.join("photo.png").exists(),
+            "execution must not delete through a symlinked cleanup scope root"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+        let _ = std::fs::remove_dir_all(&outside_uploads);
     }
 
     #[test]
