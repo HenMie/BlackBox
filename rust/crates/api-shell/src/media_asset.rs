@@ -107,6 +107,11 @@ fn media_asset_contract_from_row(row: PgRow) -> MediaAssetCreateResponseContract
 pub fn validate_media_asset_create_request(
     request: &MediaAssetCreateRequest,
 ) -> Result<(), MediaAssetError> {
+    if request.user_id.is_nil() {
+        return Err(MediaAssetError::InvalidInput(
+            "media asset user_id is required".to_string(),
+        ));
+    }
     if request.filename.trim().is_empty() {
         return Err(MediaAssetError::InvalidInput(
             "filename is required".to_string(),
@@ -153,9 +158,41 @@ pub fn validate_media_asset_create_request(
 pub fn validate_media_asset_delete_request(
     request: &MediaAssetDeleteRequest,
 ) -> Result<(), MediaAssetError> {
+    if request.user_id.is_nil() {
+        return Err(MediaAssetError::InvalidInput(
+            "media asset user_id is required".to_string(),
+        ));
+    }
+    if request.asset_id.is_nil() {
+        return Err(MediaAssetError::InvalidInput(
+            "media asset asset_id is required".to_string(),
+        ));
+    }
     if !media_relative_storage_path_is_safe(&request.storage_path) {
         return Err(MediaAssetError::InvalidInput(
             "Invalid storage path".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn validate_media_asset_list_request(
+    request: &MediaAssetListRequest,
+) -> Result<(), MediaAssetError> {
+    if request.user_id.is_nil() {
+        return Err(MediaAssetError::InvalidInput(
+            "media asset user_id is required".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn validate_media_asset_lookup_request(
+    request: &MediaAssetLookupRequest,
+) -> Result<(), MediaAssetError> {
+    if request.asset_id.is_nil() {
+        return Err(MediaAssetError::InvalidInput(
+            "media asset asset_id is required".to_string(),
         ));
     }
     Ok(())
@@ -214,6 +251,7 @@ pub async fn list_media_assets(
     pool: &PgPool,
     request: &MediaAssetListRequest,
 ) -> Result<MediaAssetListResponseContract, MediaAssetError> {
+    validate_media_asset_list_request(request)?;
     let rows = sqlx::query(
         "SELECT id, user_id, filename, storage_path, mime_type, file_size, checksum, width, height, created_at
          FROM media_assets
@@ -236,6 +274,7 @@ pub async fn lookup_media_asset(
     pool: &PgPool,
     request: &MediaAssetLookupRequest,
 ) -> Result<Option<MediaAssetCreateResponseContract>, MediaAssetError> {
+    validate_media_asset_lookup_request(request)?;
     let row = sqlx::query(
         "SELECT id, user_id, filename, storage_path, mime_type, file_size, checksum, width, height, created_at
          FROM media_assets
@@ -253,7 +292,8 @@ mod tests {
     use super::{
         MediaAssetCreateRequest, MediaAssetDeleteRequest, MediaAssetListRequest,
         MediaAssetLookupRequest, validate_media_asset_create_request,
-        validate_media_asset_delete_request,
+        validate_media_asset_delete_request, validate_media_asset_list_request,
+        validate_media_asset_lookup_request,
     };
     use uuid::Uuid;
 
@@ -274,6 +314,17 @@ mod tests {
     #[test]
     fn validates_media_asset_create_request() {
         validate_media_asset_create_request(&valid_request()).expect("request should be valid");
+    }
+
+    #[test]
+    fn rejects_create_request_with_nil_user_id() {
+        let mut request = valid_request();
+        request.user_id = Uuid::nil();
+
+        let error = validate_media_asset_create_request(&request)
+            .expect_err("nil media asset user_id should fail before DB lookup");
+
+        assert_eq!(error.message(), "media asset user_id is required");
     }
 
     #[test]
@@ -323,6 +374,26 @@ mod tests {
     }
 
     #[test]
+    fn rejects_delete_request_with_nil_identity() {
+        let mut request = MediaAssetDeleteRequest {
+            user_id: Uuid::nil(),
+            asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap(),
+            storage_path: "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png"
+                .to_string(),
+        };
+
+        let error = validate_media_asset_delete_request(&request)
+            .expect_err("nil delete user_id should fail before DB lookup");
+        assert_eq!(error.message(), "media asset user_id is required");
+
+        request.user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        request.asset_id = Uuid::nil();
+        let error = validate_media_asset_delete_request(&request)
+            .expect_err("nil delete asset_id should fail before DB lookup");
+        assert_eq!(error.message(), "media asset asset_id is required");
+    }
+
+    #[test]
     fn constructs_media_asset_list_request() {
         let request = MediaAssetListRequest {
             user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap(),
@@ -332,6 +403,18 @@ mod tests {
             request.user_id,
             Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap()
         );
+        validate_media_asset_list_request(&request).expect("list request should be valid");
+    }
+
+    #[test]
+    fn rejects_list_request_with_nil_user_id() {
+        let request = MediaAssetListRequest {
+            user_id: Uuid::nil(),
+        };
+
+        let error = validate_media_asset_list_request(&request)
+            .expect_err("nil list user_id should fail before DB lookup");
+        assert_eq!(error.message(), "media asset user_id is required");
     }
 
     #[test]
@@ -344,6 +427,18 @@ mod tests {
             request.asset_id,
             Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap()
         );
+        validate_media_asset_lookup_request(&request).expect("lookup request should be valid");
+    }
+
+    #[test]
+    fn rejects_lookup_request_with_nil_asset_id() {
+        let request = MediaAssetLookupRequest {
+            asset_id: Uuid::nil(),
+        };
+
+        let error = validate_media_asset_lookup_request(&request)
+            .expect_err("nil lookup asset_id should fail before DB lookup");
+        assert_eq!(error.message(), "media asset asset_id is required");
     }
 
     #[test]

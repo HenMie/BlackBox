@@ -280,6 +280,7 @@ use crate::{
     storage_artifact_handoff_contracts, table_fill_finalize_plan, user_profile_contracts,
     validate_generated_image_upload_message_media_link_request,
     validate_media_asset_create_request, validate_media_asset_delete_request,
+    validate_media_asset_list_request, validate_media_asset_lookup_request,
     validate_media_upload_create_request, validate_media_upload_delete_request,
     validate_memory_rebuild_start_mode, validate_message_media_link_owner_gate,
     validate_message_media_link_owner_gate_request, validate_message_media_link_request,
@@ -2944,6 +2945,7 @@ async fn media_asset_list(
     State(state): State<AppState>,
     Json(request): Json<MediaAssetListRequest>,
 ) -> Result<Json<MediaAssetListResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    validate_media_asset_list_request(&request).map_err(map_media_asset_error)?;
     let pool = state
         .db_pool
         .as_ref()
@@ -2958,6 +2960,7 @@ async fn media_asset_lookup(
     State(state): State<AppState>,
     Json(request): Json<MediaAssetLookupRequest>,
 ) -> Result<Json<Option<MediaAssetCreateResponseContract>>, (StatusCode, Json<ErrorPayload>)> {
+    validate_media_asset_lookup_request(&request).map_err(map_media_asset_error)?;
     let pool = state
         .db_pool
         .as_ref()
@@ -13091,6 +13094,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_rejects_internal_media_asset_create_nil_user_before_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000000",
+            "filename": "photo.png",
+            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png",
+            "mime_type": "image/png",
+            "file_size": 3,
+            "checksum": "abc123",
+            "width": 1,
+            "height": 2
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/asset/create")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "media asset user_id is required");
+    }
+
+    #[tokio::test]
     async fn router_rejects_internal_media_asset_delete_invalid_payload_before_db_pool() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
@@ -13119,6 +13158,37 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["error"], "Invalid storage path");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_media_asset_delete_nil_asset_before_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000123",
+            "asset_id": "00000000-0000-0000-0000-000000000000",
+            "storage_path": "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png"
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/asset/delete")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "media asset asset_id is required");
     }
 
     #[tokio::test]
@@ -13328,6 +13398,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_rejects_internal_media_asset_list_nil_user_before_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000000"
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/asset/list")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "media asset user_id is required");
+    }
+
+    #[tokio::test]
     async fn router_rejects_internal_media_asset_lookup_without_db_pool() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
@@ -13354,6 +13453,35 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["error"], "database pool is not configured");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_internal_media_asset_lookup_nil_asset_before_db_pool() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::json!({
+            "asset_id": "00000000-0000-0000-0000-000000000000"
+        });
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/media/asset/lookup")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "media asset asset_id is required");
     }
 
     #[tokio::test]

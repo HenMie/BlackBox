@@ -560,7 +560,8 @@ pub use media_asset::{
     MediaAssetDeleteResponseContract, MediaAssetError, MediaAssetListRequest,
     MediaAssetListResponseContract, MediaAssetLookupRequest, create_media_asset,
     delete_media_asset, list_media_assets, lookup_media_asset, validate_media_asset_create_request,
-    validate_media_asset_delete_request,
+    validate_media_asset_delete_request, validate_media_asset_list_request,
+    validate_media_asset_lookup_request,
 };
 pub use media_generated_image_storage_readiness::{
     MEDIA_GENERATED_IMAGE_STORAGE_READINESS_STOP_LINE, MediaGeneratedImageStorageReadinessChecks,
