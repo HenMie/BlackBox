@@ -557,18 +557,21 @@ fn ensure_directory_segment_no_follow(path: &Path) -> io::Result<Option<CleanupS
     }
 }
 
-fn ensure_cleanup_quarantine_parent_no_follow(
-    storage_root: &Path,
-    quarantine_directory: &Path,
+fn ensure_cleanup_parent_no_follow(
+    root: &Path,
+    allowed_directory: &Path,
     parent: &Path,
 ) -> io::Result<Option<CleanupSkipReason>> {
-    if !parent.starts_with(quarantine_directory) {
+    if !cleanup_directory_exists_no_follow(root)? {
+        return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
+    }
+    if !parent.starts_with(allowed_directory) {
         return Ok(Some(CleanupSkipReason::OutsideDirectory));
     }
-    let Ok(relative_parent) = parent.strip_prefix(storage_root) else {
+    let Ok(relative_parent) = parent.strip_prefix(root) else {
         return Ok(Some(CleanupSkipReason::OutsideDirectory));
     };
-    let Ok(mut current) = storage_root.canonicalize() else {
+    let Ok(mut current) = root.canonicalize() else {
         return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
     };
 
@@ -588,6 +591,14 @@ fn ensure_cleanup_quarantine_parent_no_follow(
     }
 
     Ok(None)
+}
+
+fn ensure_cleanup_quarantine_parent_no_follow(
+    storage_root: &Path,
+    quarantine_directory: &Path,
+    parent: &Path,
+) -> io::Result<Option<CleanupSkipReason>> {
+    ensure_cleanup_parent_no_follow(storage_root, quarantine_directory, parent)
 }
 
 fn quarantine_cleanup_candidate_from_directory(
@@ -730,8 +741,23 @@ pub fn restore_quarantined_cleanup_candidates(
             skipped_candidates.push(quarantined.original.clone());
             continue;
         }
-        if let Some(parent) = quarantined.original.path.parent() {
-            fs::create_dir_all(parent)?;
+        let Some(parent) = quarantined.original.path.parent() else {
+            skipped_candidate_reasons.push(CleanupSkippedCandidate {
+                candidate: quarantined.original.clone(),
+                reason: CleanupSkipReason::MissingParent,
+            });
+            skipped_candidates.push(quarantined.original.clone());
+            continue;
+        };
+        if let Some(reason) =
+            ensure_cleanup_parent_no_follow(&report.directory, &report.directory, parent)?
+        {
+            skipped_candidate_reasons.push(CleanupSkippedCandidate {
+                candidate: quarantined.original.clone(),
+                reason,
+            });
+            skipped_candidates.push(quarantined.original.clone());
+            continue;
         }
         fs::rename(&quarantined.quarantined.path, &quarantined.original.path)?;
         restored_candidates.push(quarantined.original.clone());
@@ -2416,6 +2442,68 @@ mod tests {
         assert!(
             !broken_target.exists(),
             "test target remains broken; no restore should follow it"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn restore_quarantined_cleanup_candidates_skips_symlinked_restore_parent() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-restore-parent-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::UploadMediaGeneratedImage,
+            user_id,
+        )
+        .expect("generated-image scope should be valid");
+        let month_dir = scope.directory.join("2026").join("04");
+        std::fs::create_dir_all(&month_dir).expect("month dir should exist");
+        let generated = month_dir.join("00000001_generated_old.png");
+        std::fs::write(&generated, b"generated").expect("generated image should be written");
+
+        let plan = plan_cleanup_candidates_for_scope(&scope, 0).expect("plan should succeed");
+        let report = quarantine_cleanup_candidate_plan(plan).expect("quarantine should succeed");
+        assert_eq!(report.quarantined_candidates.len(), 1);
+        assert!(!generated.exists());
+
+        std::fs::remove_dir(&month_dir).expect("empty original month dir should be removable");
+        let redirect_dir = scope.directory.join("redirect");
+        std::fs::create_dir_all(&redirect_dir).expect("redirect dir should exist");
+        std::os::unix::fs::symlink(&redirect_dir, &month_dir)
+            .expect("restore parent symlink should be created");
+
+        let restore_report =
+            restore_quarantined_cleanup_candidates(&report).expect("restore should report skip");
+
+        assert!(!restore_report.rollback_drill_ready);
+        assert!(restore_report.restored_candidates.is_empty());
+        assert_eq!(
+            names(&restore_report.skipped_candidates),
+            vec!["00000001_generated_old.png"]
+        );
+        assert_eq!(
+            restore_report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::OutsideDirectory
+        );
+        assert!(
+            std::fs::symlink_metadata(&month_dir)
+                .expect("restore parent symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "restore must not replace or follow a symlinked original parent"
+        );
+        assert!(
+            report.quarantined_candidates[0].quarantined.path.exists(),
+            "skipped restore must leave quarantine copy intact"
+        );
+        assert!(
+            !redirect_dir.join("00000001_generated_old.png").exists(),
+            "restore must not write through the symlinked parent"
         );
 
         let _ = std::fs::remove_dir_all(&storage_root);
