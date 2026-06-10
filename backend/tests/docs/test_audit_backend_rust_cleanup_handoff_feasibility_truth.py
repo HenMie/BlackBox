@@ -542,14 +542,14 @@ def test_rust_cleanup_planner_missing_restore_generated_image_coverage_fails_aud
     assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
 
 
-def test_rust_cleanup_tar_gz_glob_parity_missing_fails_audit():
+def test_rust_cleanup_archive_shape_guard_missing_fails_audit():
     module = _load_module()
     planner = (REPO_ROOT / "rust/crates/api-shell/src/cleanup_plan.rs").read_text()
     summary = _summary(
         module,
         rust_cleanup_planner=planner.replace(
-            'fn is_tar_gz_archive_candidate(filename: &str) -> bool {\n    filename.ends_with(".tar.gz")\n}',
-            'fn is_tar_gz_archive_candidate(filename: &str) -> bool {\n    filename.ends_with(".gz")\n}',
+            "Uuid::parse_str(job_id).is_ok_and(|parsed| parsed.to_string() == job_id)",
+            "job_id.ends_with(\".tar\")",
             1,
         ),
     )

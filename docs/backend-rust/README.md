@@ -787,9 +787,9 @@ work:
    `candidate_write` mode, and that the disabled path still lets
    `backup_user_task`, `backup_cron_task`, and `export_user_task` succeed with
    zero cleaned artifacts without calling the old cleaner, while Rust cleanup
-   candidate collection now mirrors Python backup/export `*.tar.gz` archive
-   selection, restore staging scratch dirs, and generated-image upload
-   candidates, and Rust candidate backup/export/restore-stage/generated-image
+   candidate collection now narrows backup cleanup to `YYYY-MM-DD.tar.gz` archives
+   and export cleanup to `{job_id}.tar.gz` UUID archives, while restore staging
+   scratch dirs and generated-image upload candidates remain covered, and Rust candidate backup/export/restore-stage/generated-image
    retention execution is candidate_write-gated prep with per-cleanup executable
    safety observations whose observation says it does not prove DB metadata
    orphan absence, but no cleanup-handoff runner is recorded yet. The Rust

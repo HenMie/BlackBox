@@ -462,13 +462,24 @@ def audit_rust_cleanup_planner(content: str) -> dict[str, bool]:
             "generated_image_cleanup_plan_recurses_user_uploads_without_touching_plain_uploads",
             "execute_cleanup_candidate_plan_removes_restore_directories_and_generated_images_with_revalidation",
         ),
-        "rust_cleanup_candidate_selection_matches_python_tar_gz_glob": _has_all(
+        "rust_cleanup_candidate_selection_requires_class_specific_archive_shapes": _has_all(
             normalized,
-            'fn is_tar_gz_archive_candidate(filename: &str) -> bool { filename.ends_with(".tar.gz") }',
+            "fn is_archive_cleanup_candidate(artifact_class: CleanupArtifactClass, filename: &str) -> bool",
+            "CleanupArtifactClass::Backup => is_backup_archive_candidate(filename)",
+            "CleanupArtifactClass::Export => is_export_archive_candidate(filename)",
+            "fn is_backup_archive_candidate(filename: &str) -> bool",
+            'date.len() == "YYYY-MM-DD".len()',
+            'NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()',
+            "fn is_export_archive_candidate(filename: &str) -> bool",
+            "Uuid::parse_str(job_id).is_ok_and",
+            "manual-copy.tar.gz",
+            "2026-02-30.tar.gz",
+            "manual-export.tar.gz",
+            "00000000-0000-0000-0000-000000000001-copy.tar.gz",
+            "export_cleanup_plan_identifies_oldest_job_archives_without_deleting",
             "partial-backup.gz",
             "partial-export.gz",
-        )
-        and 'path.extension().and_then(|ext| ext.to_str()) != Some("gz")' not in normalized,
+        ),
     }
 
 
@@ -553,7 +564,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "phase5_blockers_record_cleanup_handoff_runner_missing": _has_all(
             truthful_statement,
-            "Rust cleanup candidate collection now mirrors Python backup/export `*.tar.gz` archive selection",
+            "Rust cleanup candidate collection now narrows backup cleanup to `YYYY-MM-DD.tar.gz` archives and export cleanup to `{job_id}.tar.gz` UUID archives",
             "restore staging scratch dirs plus generated-image upload candidates",
             "Rust candidate backup/export/restore-stage/generated-image retention execution remains candidate_write-gated prep.",
             "`RUST_STORAGE_CLEANUP_OWNER_ENABLED` with default `False` as a standalone cleanup owner",
@@ -603,7 +614,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`RUST_STORAGE_CLEANUP_OWNER_ENABLED` now",
             "standalone cleanup owner switch",
             "Python cleanup only stops when that Rust-owner switch is enabled in",
-            "Rust cleanup candidate collection now mirrors Python backup/export `*.tar.gz` archive",
+            "Rust cleanup candidate collection now narrows backup cleanup to `YYYY-MM-DD.tar.gz` archives and export cleanup to `{job_id}.tar.gz` UUID archives",
             "Rust candidate backup/export/restore-stage/generated-image",
             "per-cleanup executable safety observations",
             "does not prove DB metadata orphan absence",
@@ -649,8 +660,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`",
             "`RUST_STORAGE_CLEANUP_OWNER_ENABLED` cleanup owner switch with default `False`",
             "Python cleanup only stops when that Rust-owner switch is",
-            "Rust cleanup candidate collection now mirrors Python",
-            "backup/export `*.tar.gz` archive selection, restore staging scratch dirs, and",
+            "Rust cleanup candidate collection now narrows backup cleanup to `YYYY-MM-DD.tar.gz` archives",
+            "export cleanup to `{job_id}.tar.gz` UUID archives, restore staging scratch dirs, and",
             "generated-image upload candidates",
             "Rust candidate backup/export/restore-stage/generated-image",
             "retention execution is",
@@ -897,8 +908,8 @@ def build_summary(
             "the Python cleanup call sites, storage ADR, mixed old/new storage drill, "
             "route-owner manifest, Phase 5 blocker matrix, README index, and verification map. "
             "The repo still lacks a truthful live cleanup-handoff proof runner because "
-            "Rust cleanup candidate collection now mirrors Python `*.tar.gz` archive "
-            "selection and candidate backup/export workers can execute retention cleanup. "
+            "Rust cleanup candidate collection now narrows backup cleanup to dated backup archives "
+            "and export cleanup to job-id export archives while candidate backup/export workers can execute retention cleanup. "
             "Python old-cleaner stop-writing now has a standalone default-off Rust cleanup owner "
             "switch that only suppresses Python backup/export cleanup in candidate_write mode, "
             "but the repo still lacks a live cleanup-handoff runner and real rollback/sign-off evidence."

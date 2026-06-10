@@ -362,9 +362,9 @@ remaining stop-line into a vague “approval pending” summary.
   `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and
   `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` all sharing
   the same `/app/backend/storage` bind mount source in `docker inspect`.
-- Rust cleanup candidate collection now mirrors Python backup/export `*.tar.gz` archive
-  selection and also covers restore staging scratch dirs plus generated-image
-  upload candidates. Rust candidate backup/export/restore-stage/generated-image
+- Rust cleanup candidate collection now narrows backup cleanup to `YYYY-MM-DD.tar.gz` archives
+  and export cleanup to `{job_id}.tar.gz` UUID archives while also covering restore staging
+  scratch dirs plus generated-image upload candidates. Rust candidate backup/export/restore-stage/generated-image
   retention execution remains candidate_write-gated prep. `backend/app/config.py` now exposes
   `RUST_STORAGE_CLEANUP_OWNER_ENABLED` with default `False` as a standalone cleanup owner
   switch; `backend/app/services/backup.py` only skips the old Python backup/export cleaner

@@ -4,10 +4,11 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub const CLEANUP_RETENTION_PREVIEW_STOP_LINE: &str = "Rust cleanup retention preview is non-mutating Phase 3 prep only: it enumerates scoped backup/export .tar.gz, restore staging, and generated-image cleanup candidates with owner attribution and does not delete files, disable Python cleanup, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
+pub const CLEANUP_RETENTION_PREVIEW_STOP_LINE: &str = "Rust cleanup retention preview is non-mutating Phase 3 prep only: it enumerates scoped dated backup archives, UUID export archives, restore staging, and generated-image cleanup candidates with owner attribution and does not delete files, disable Python cleanup, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
 pub const CLEANUP_EXECUTION_SAFETY_OBSERVATION_STOP_LINE: &str = "Rust cleanup execution safety observation is filesystem-side retention execution evidence only: it records removed-path uniqueness, scope confinement, owner scope, outside-scope skips, and duplicate-delete signals; it does not prove DB metadata orphan absence, old-cleaner disablement, cleanup handoff, storage/artifact handoff, storage ownership transfer, broad /api cutover, or Python retirement.";
 pub const CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE: &str = "Rust cleanup quarantine rollback drill is filesystem-side rollback safety evidence only: it revalidates scoped candidates, moves them into a same-user quarantine directory, and can restore them to their original paths, but it does not prove old-cleaner disablement, DB metadata orphan absence, cleanup handoff, storage/artifact handoff, storage ownership transfer, broad /api cutover, Phase 5 decommission, or Python retirement.";
 
@@ -241,7 +242,7 @@ fn plan_backup_cleanup_candidates_with_owner(
     let directory_exists =
         cleanup_artifact_directory_exists_no_follow(backups_dir, CleanupArtifactClass::Backup)?;
     let (mut candidates, ignored_non_archive_count) = if directory_exists {
-        collect_archive_candidates(backups_dir)?
+        collect_archive_candidates(backups_dir, CleanupArtifactClass::Backup)?
     } else {
         (vec![], 0)
     };
@@ -286,7 +287,7 @@ fn plan_export_cleanup_candidates_with_owner(
     let directory_exists =
         cleanup_artifact_directory_exists_no_follow(exports_dir, CleanupArtifactClass::Export)?;
     let (mut candidates, ignored_non_archive_count) = if directory_exists {
-        collect_archive_candidates(exports_dir)?
+        collect_archive_candidates(exports_dir, CleanupArtifactClass::Export)?
     } else {
         (vec![], 0)
     };
@@ -1158,7 +1159,13 @@ fn cleanup_owner_scope_enforced(report: &CleanupExecutionReport) -> bool {
             .removed_candidates
             .iter()
             .chain(&report.skipped_candidates)
-            .all(|candidate| is_tar_gz_archive_candidate(&candidate.filename)),
+            .all(|candidate| {
+                cleanup_candidate_name_allowed(
+                    report.artifact_class,
+                    Some(owner_user_id),
+                    &candidate.filename,
+                )
+            }),
         CleanupArtifactClass::RestoreArtifact => report
             .removed_candidates
             .iter()
@@ -1227,6 +1234,7 @@ pub fn cleanup_execution_safety_observation(
 
 fn collect_archive_candidates(
     dir: &Path,
+    artifact_class: CleanupArtifactClass,
 ) -> io::Result<(Vec<CleanupCandidateWithModifiedTime>, usize)> {
     if !cleanup_directory_exists_no_follow(dir)? {
         return Ok((vec![], 0));
@@ -1240,7 +1248,7 @@ fn collect_archive_candidates(
         };
         let path = entry.path();
         let filename = entry.file_name().to_string_lossy().to_string();
-        if !is_tar_gz_archive_candidate(&filename) {
+        if !is_archive_cleanup_candidate(artifact_class, &filename) {
             ignored_non_archive_count += 1;
             continue;
         }
@@ -1460,9 +1468,8 @@ fn cleanup_candidate_name_allowed(
     filename: &str,
 ) -> bool {
     match artifact_class {
-        CleanupArtifactClass::Backup | CleanupArtifactClass::Export => {
-            is_tar_gz_archive_candidate(filename)
-        }
+        CleanupArtifactClass::Backup => is_backup_archive_candidate(filename),
+        CleanupArtifactClass::Export => is_export_archive_candidate(filename),
         CleanupArtifactClass::RestoreArtifact => {
             is_restore_stage_candidate(filename, owner_user_id)
         }
@@ -1483,11 +1490,49 @@ fn cleanup_candidate_parent_allowed(
     }
 }
 
-fn is_tar_gz_archive_candidate(filename: &str) -> bool {
-    filename.ends_with(".tar.gz")
+fn is_archive_cleanup_candidate(artifact_class: CleanupArtifactClass, filename: &str) -> bool {
+    match artifact_class {
+        CleanupArtifactClass::Backup => is_backup_archive_candidate(filename),
+        CleanupArtifactClass::Export => is_export_archive_candidate(filename),
+        CleanupArtifactClass::RestoreArtifact | CleanupArtifactClass::UploadMediaGeneratedImage => {
+            false
+        }
+    }
+}
+
+fn is_plain_tar_gz_archive_basename(filename: &str) -> bool {
+    is_tar_gz_archive_candidate(filename)
         && !filename.contains('/')
         && !filename.contains('\\')
         && filename != ".tar.gz"
+}
+
+fn is_tar_gz_archive_candidate(filename: &str) -> bool {
+    filename.ends_with(".tar.gz")
+}
+
+fn is_backup_archive_candidate(filename: &str) -> bool {
+    let Some(date) = filename.strip_suffix(".tar.gz") else {
+        return false;
+    };
+    is_plain_tar_gz_archive_basename(filename)
+        && date.len() == "YYYY-MM-DD".len()
+        && date
+            .chars()
+            .enumerate()
+            .all(|(index, character)| match index {
+                4 | 7 => character == '-',
+                _ => character.is_ascii_digit(),
+            })
+        && NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+}
+
+fn is_export_archive_candidate(filename: &str) -> bool {
+    let Some(job_id) = filename.strip_suffix(".tar.gz") else {
+        return false;
+    };
+    is_plain_tar_gz_archive_basename(filename)
+        && Uuid::parse_str(job_id).is_ok_and(|parsed| parsed.to_string() == job_id)
 }
 
 fn is_restore_stage_candidate(filename: &str, owner_user_id: Option<Uuid>) -> bool {
@@ -1607,13 +1652,19 @@ mod tests {
         }
         std::fs::write(backups_dir.join("ignore.txt"), b"ignore").expect("ignored file");
         std::fs::write(backups_dir.join("partial-backup.gz"), b"ignore").expect("non tar.gz file");
+        std::fs::write(backups_dir.join("manual-copy.tar.gz"), b"ignore")
+            .expect("non-date tar.gz file");
+        std::fs::write(backups_dir.join("2026-02-30.tar.gz"), b"ignore")
+            .expect("invalid-date tar.gz file");
+        std::fs::write(backups_dir.join("20260401.tar.gz"), b"ignore")
+            .expect("compact-date tar.gz file");
 
         let plan = plan_backup_cleanup_candidates(&backups_dir, 7).expect("planner should succeed");
 
         assert_eq!(plan.artifact_class, CleanupArtifactClass::Backup);
         assert!(plan.directory_exists);
         assert_eq!(plan.keep, 7);
-        assert_eq!(plan.ignored_non_archive_count, 2);
+        assert_eq!(plan.ignored_non_archive_count, 5);
         assert_eq!(
             names(&plan.removal_candidates),
             vec![
@@ -1634,6 +1685,9 @@ mod tests {
         }
         assert!(backups_dir.join("ignore.txt").exists());
         assert!(backups_dir.join("partial-backup.gz").exists());
+        assert!(backups_dir.join("manual-copy.tar.gz").exists());
+        assert!(backups_dir.join("2026-02-30.tar.gz").exists());
+        assert!(backups_dir.join("20260401.tar.gz").exists());
 
         let _ = std::fs::remove_dir_all(&backups_dir);
     }
@@ -2321,19 +2375,29 @@ mod tests {
     }
 
     #[test]
-    fn export_cleanup_plan_identifies_oldest_archives_without_deleting() {
+    fn export_cleanup_plan_identifies_oldest_job_archives_without_deleting() {
         let exports_dir =
             std::env::temp_dir().join(format!("blackbox-export-cleanup-plan-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&exports_dir).expect("exports dir should exist");
+        let job_ids = (1..=12)
+            .map(|idx| format!("00000000-0000-0000-0000-{idx:012}"))
+            .collect::<Vec<_>>();
 
-        for idx in 0..12 {
-            let file = exports_dir.join(format!("{idx:02}.tar.gz"));
-            std::fs::write(&file, format!("archive-{idx}"))
+        for job_id in &job_ids {
+            let file = exports_dir.join(format!("{job_id}.tar.gz"));
+            std::fs::write(&file, format!("archive-{job_id}"))
                 .expect("archive file should be written");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         std::fs::write(exports_dir.join("ignore.txt"), b"ignore").expect("ignored file");
         std::fs::write(exports_dir.join("partial-export.gz"), b"ignore").expect("non tar.gz file");
+        std::fs::write(exports_dir.join("manual-export.tar.gz"), b"ignore")
+            .expect("non-job tar.gz file");
+        std::fs::write(
+            exports_dir.join("00000000-0000-0000-0000-000000000001-copy.tar.gz"),
+            b"ignore",
+        )
+        .expect("job-copy tar.gz file");
 
         let plan = plan_export_cleanup_candidates(&exports_dir, 10)
             .expect("export planner should succeed");
@@ -2341,21 +2405,30 @@ mod tests {
         assert_eq!(plan.artifact_class, CleanupArtifactClass::Export);
         assert!(plan.directory_exists);
         assert_eq!(plan.keep, 10);
-        assert_eq!(plan.ignored_non_archive_count, 2);
-        assert_eq!(
-            names(&plan.removal_candidates),
-            vec!["00.tar.gz", "01.tar.gz"]
-        );
+        assert_eq!(plan.ignored_non_archive_count, 4);
+        let mut expected_removed = job_ids
+            .iter()
+            .take(2)
+            .map(|job_id| format!("{job_id}.tar.gz"))
+            .collect::<Vec<_>>();
+        expected_removed.sort();
+        assert_eq!(names(&plan.removal_candidates), expected_removed);
         assert_eq!(plan.retained_candidates.len(), 10);
 
-        for idx in 0..12 {
+        for job_id in &job_ids {
             assert!(
-                exports_dir.join(format!("{idx:02}.tar.gz")).exists(),
-                "dry-run planner must not delete export {idx:02}"
+                exports_dir.join(format!("{job_id}.tar.gz")).exists(),
+                "dry-run planner must not delete export {job_id}"
             );
         }
         assert!(exports_dir.join("ignore.txt").exists());
         assert!(exports_dir.join("partial-export.gz").exists());
+        assert!(exports_dir.join("manual-export.tar.gz").exists());
+        assert!(
+            exports_dir
+                .join("00000000-0000-0000-0000-000000000001-copy.tar.gz")
+                .exists()
+        );
 
         let _ = std::fs::remove_dir_all(&exports_dir);
     }
