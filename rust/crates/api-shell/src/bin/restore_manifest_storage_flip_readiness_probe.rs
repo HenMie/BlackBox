@@ -76,10 +76,13 @@ fn sample_restore_manifest_storage_flip_packet() -> RestoreManifestStorageFlipPa
         storage_artifact_owner: "Rust".to_string(),
         rollback_target: "Python".to_string(),
         accepted_evidence_refs: vec![
-            "rust_restore_execution_effects_packet current packet".to_string(),
-            "same_effects_python_rollback_visibility current packet".to_string(),
-            "no_dual_consumer_or_duplicate_closeout_after_rollback current observation".to_string(),
-            "external_storage_signoff_for_restore_transfer approval".to_string(),
+            ".omx/artifacts/rust_restore_execution_effects_packet-current/summary.json".to_string(),
+            ".omx/artifacts/same_effects_python_rollback_visibility-current/summary.json"
+                .to_string(),
+            ".omx/artifacts/no_dual_consumer_or_duplicate_closeout_after_rollback-current/summary.json"
+                .to_string(),
+            ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
+                .to_string(),
         ],
         restore_execution_effects_packet_ref:
             ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json".to_string(),
@@ -92,7 +95,9 @@ fn sample_restore_manifest_storage_flip_packet() -> RestoreManifestStorageFlipPa
         accepted_upload_effect_paths: vec!["uploads/restore/sample.png".to_string()],
         fallback_reextraction_observed: false,
         orphan_upload_paths_observed: false,
-        approval_ref: "probe-only external storage signoff approval packet".to_string(),
+        approval_ref:
+            ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
+                .to_string(),
         audit_command: "python3 scripts/audit_backend_rust_restore_manifest_storage_flip_truth.py"
             .to_string(),
         stop_line: RestoreManifestStorageFlipPacketStopLine {
@@ -247,9 +252,10 @@ mod tests {
         let mut options = default_options();
         options.sample_accepted_packet = true;
         options.external_storage_signoff_for_restore_transfer_ref =
-            "external storage signoff approval packet".to_string();
+            ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
+                .to_string();
         options.rollback_after_rust_restore_effects_ref =
-            "rollback after Rust restore effects acceptance".to_string();
+            ".omx/artifacts/rollback_after_rust_restore_effects-current/summary.json".to_string();
         let summary = materialize_probe_summary(&options);
 
         assert!(

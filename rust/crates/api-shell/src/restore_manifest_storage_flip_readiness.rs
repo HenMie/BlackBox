@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::restore_archive::restore_upload_effect_path_shape_ready;
+use crate::restore_archive::{
+    restore_artifact_summary_ref_shape_ready, restore_upload_effect_path_shape_ready,
+};
 
 pub const RESTORE_MANIFEST_STORAGE_FLIP_READINESS_STOP_LINE: &str = "Restore route-owner manifest storage-flip readiness is Rust materialized proof-shape evidence only: it can bind current restore dependency rows, external sign-off references, rollback-after-effects references, and an optional accepted manifest flip packet, but it does not execute restore/import, transfer restore runtime ownership, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
@@ -280,9 +282,9 @@ fn nonclaims_preserved(non_claims: &[String]) -> bool {
 
 fn accepted_evidence_refs_contain_required_terms(refs: &[String]) -> bool {
     if refs.is_empty()
-        || !refs
-            .iter()
-            .all(|reference| has_material_evidence(reference))
+        || !refs.iter().all(|reference| {
+            has_material_evidence(reference) && restore_artifact_summary_ref_shape_ready(reference)
+        })
     {
         return false;
     }
@@ -309,8 +311,11 @@ fn manifest_flip_packet_field_shape_ready(
         && packet.rollback_target == "Python"
         && accepted_evidence_refs_contain_required_terms(&packet.accepted_evidence_refs)
         && has_material_evidence(&packet.restore_execution_effects_packet_ref)
+        && restore_artifact_summary_ref_shape_ready(&packet.restore_execution_effects_packet_ref)
         && has_material_evidence(&packet.same_effects_visibility_packet_ref)
+        && restore_artifact_summary_ref_shape_ready(&packet.same_effects_visibility_packet_ref)
         && has_material_evidence(&packet.no_dual_closeout_observation_ref)
+        && restore_artifact_summary_ref_shape_ready(&packet.no_dual_closeout_observation_ref)
         && !packet.accepted_upload_effect_paths.is_empty()
         && packet
             .accepted_upload_effect_paths
@@ -319,6 +324,7 @@ fn manifest_flip_packet_field_shape_ready(
         && !packet.fallback_reextraction_observed
         && !packet.orphan_upload_paths_observed
         && has_material_evidence(&packet.approval_ref)
+        && restore_artifact_summary_ref_shape_ready(&packet.approval_ref)
         && packet
             .audit_command
             .contains("audit_backend_rust_restore_manifest_storage_flip_truth.py")
@@ -335,9 +341,15 @@ pub fn materialize_restore_manifest_storage_flip_readiness_summary(
     let required_dependency_rows_present = missing_dependency_rows.is_empty();
     let dependency_rows_ready = dependency_rows_ready(&request.dependency_rows);
     let external_storage_signoff_for_restore_transfer_ready =
-        has_material_evidence(&request.external_storage_signoff_for_restore_transfer_ref);
+        has_material_evidence(&request.external_storage_signoff_for_restore_transfer_ref)
+            && restore_artifact_summary_ref_shape_ready(
+                &request.external_storage_signoff_for_restore_transfer_ref,
+            );
     let rollback_after_rust_restore_effects_ready =
-        has_material_evidence(&request.rollback_after_rust_restore_effects_ref);
+        has_material_evidence(&request.rollback_after_rust_restore_effects_ref)
+            && restore_artifact_summary_ref_shape_ready(
+                &request.rollback_after_rust_restore_effects_ref,
+            );
     let manifest_flip_dependency_acceptance_ready = dependency_rows_ready
         && external_storage_signoff_for_restore_transfer_ready
         && rollback_after_rust_restore_effects_ready;
@@ -434,11 +446,13 @@ mod tests {
             storage_artifact_owner: "Rust".to_string(),
             rollback_target: "Python".to_string(),
             accepted_evidence_refs: vec![
-                "rust_restore_execution_effects_packet current packet".to_string(),
-                "same_effects_python_rollback_visibility current packet".to_string(),
-                "no_dual_consumer_or_duplicate_closeout_after_rollback current observation"
+                ".omx/artifacts/rust_restore_execution_effects_packet-current/summary.json".to_string(),
+                ".omx/artifacts/same_effects_python_rollback_visibility-current/summary.json"
                     .to_string(),
-                "external_storage_signoff_for_restore_transfer approval".to_string(),
+                ".omx/artifacts/no_dual_consumer_or_duplicate_closeout_after_rollback-current/summary.json"
+                    .to_string(),
+                ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
+                    .to_string(),
             ],
             restore_execution_effects_packet_ref:
                 ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
@@ -452,7 +466,9 @@ mod tests {
             accepted_upload_effect_paths: vec!["uploads/restore/sample.png".to_string()],
             fallback_reextraction_observed: false,
             orphan_upload_paths_observed: false,
-            approval_ref: "external storage signoff approval packet".to_string(),
+            approval_ref:
+                ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
+                    .to_string(),
             audit_command:
                 "python3 scripts/audit_backend_rust_restore_manifest_storage_flip_truth.py"
                     .to_string(),
@@ -558,9 +574,10 @@ mod tests {
             row.evidence_scope = " -- :: // __ ".to_string();
         }
         request.external_storage_signoff_for_restore_transfer_ref =
-            "external storage signoff approval packet".to_string();
+            ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
+                .to_string();
         request.rollback_after_rust_restore_effects_ref =
-            "rollback after Rust restore effects acceptance".to_string();
+            ".omx/artifacts/rollback_after_rust_restore_effects-current/summary.json".to_string();
         request.manifest_flip_packet = Some(sample_packet());
 
         let summary = materialize_restore_manifest_storage_flip_readiness_summary(request);
@@ -603,9 +620,10 @@ mod tests {
     fn accepted_manifest_flip_packet_stays_below_handoff_and_retirement() {
         let mut request = request_with_current_rows();
         request.external_storage_signoff_for_restore_transfer_ref =
-            "external storage signoff approval packet".to_string();
+            ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
+                .to_string();
         request.rollback_after_rust_restore_effects_ref =
-            "rollback after Rust restore effects acceptance".to_string();
+            ".omx/artifacts/rollback_after_rust_restore_effects-current/summary.json".to_string();
         request.manifest_flip_packet = Some(sample_packet());
         let summary = materialize_restore_manifest_storage_flip_readiness_summary(request);
 
@@ -638,9 +656,10 @@ mod tests {
         packet.fallback_reextraction_observed = true;
         packet.orphan_upload_paths_observed = true;
         request.external_storage_signoff_for_restore_transfer_ref =
-            "external storage signoff approval packet".to_string();
+            ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
+                .to_string();
         request.rollback_after_rust_restore_effects_ref =
-            "rollback after Rust restore effects acceptance".to_string();
+            ".omx/artifacts/rollback_after_rust_restore_effects-current/summary.json".to_string();
         request.manifest_flip_packet = Some(packet);
         let summary = materialize_restore_manifest_storage_flip_readiness_summary(request);
 
@@ -661,9 +680,10 @@ mod tests {
     fn manifest_flip_packet_rejects_separator_only_owner_and_proof_refs() {
         let mut request = request_with_current_rows();
         request.external_storage_signoff_for_restore_transfer_ref =
-            "external storage signoff approval packet".to_string();
+            ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
+                .to_string();
         request.rollback_after_rust_restore_effects_ref =
-            "rollback after Rust restore effects acceptance".to_string();
+            ".omx/artifacts/rollback_after_rust_restore_effects-current/summary.json".to_string();
         let mut packet = sample_packet();
         packet.traffic_owner = ":::".to_string();
         packet.db_write_owner = "---".to_string();
@@ -694,9 +714,10 @@ mod tests {
     fn manifest_flip_packet_rejects_separator_only_upload_paths_and_evidence_refs() {
         let mut request = request_with_current_rows();
         request.external_storage_signoff_for_restore_transfer_ref =
-            "external storage signoff approval packet".to_string();
+            ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
+                .to_string();
         request.rollback_after_rust_restore_effects_ref =
-            "rollback after Rust restore effects acceptance".to_string();
+            ".omx/artifacts/rollback_after_rust_restore_effects-current/summary.json".to_string();
         let mut packet = sample_packet();
         packet.accepted_upload_effect_paths = vec!["///".to_string()];
         packet.accepted_evidence_refs = vec![
@@ -761,12 +782,88 @@ mod tests {
     }
 
     #[test]
-    fn manifest_flip_packet_rejects_traversing_upload_effect_path() {
+    fn material_non_artifact_signoff_or_rollback_refs_do_not_accept_manifest_dependencies() {
         let mut request = request_with_current_rows();
         request.external_storage_signoff_for_restore_transfer_ref =
             "external storage signoff approval packet".to_string();
         request.rollback_after_rust_restore_effects_ref =
             "rollback after Rust restore effects acceptance".to_string();
+        request.manifest_flip_packet = Some(sample_packet());
+        let summary = materialize_restore_manifest_storage_flip_readiness_summary(request);
+
+        assert!(
+            summary
+                .manifest_flip_packet_checks
+                .manifest_flip_field_shape_ready
+        );
+        assert!(
+            !summary
+                .dependency_checks
+                .external_storage_signoff_for_restore_transfer_ready
+        );
+        assert!(
+            !summary
+                .dependency_checks
+                .rollback_after_rust_restore_effects_ready
+        );
+        assert!(
+            !summary
+                .dependency_checks
+                .manifest_flip_dependency_acceptance_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .route_owner_manifest_restore_storage_flip_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn manifest_flip_packet_rejects_material_non_artifact_summary_refs() {
+        let mut request = request_with_current_rows();
+        request.external_storage_signoff_for_restore_transfer_ref =
+            ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
+                .to_string();
+        request.rollback_after_rust_restore_effects_ref =
+            ".omx/artifacts/rollback_after_rust_restore_effects-current/summary.json".to_string();
+        let mut packet = sample_packet();
+        packet.accepted_evidence_refs = vec![
+            "rust_restore_execution_effects_packet current packet".to_string(),
+            "same_effects_python_rollback_visibility current packet".to_string(),
+            "no_dual_consumer_or_duplicate_closeout_after_rollback current observation".to_string(),
+            "external_storage_signoff_for_restore_transfer approval".to_string(),
+        ];
+        packet.restore_execution_effects_packet_ref = "restore-execution/summary.json".to_string();
+        packet.same_effects_visibility_packet_ref = "restore-visibility/summary.json".to_string();
+        packet.no_dual_closeout_observation_ref = "restore-no-dual/summary.json".to_string();
+        packet.approval_ref = "restore-signoff/summary.json".to_string();
+        request.manifest_flip_packet = Some(packet);
+        let summary = materialize_restore_manifest_storage_flip_readiness_summary(request);
+
+        assert!(
+            !summary
+                .manifest_flip_packet_checks
+                .manifest_flip_field_shape_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .route_owner_manifest_restore_storage_flip_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn manifest_flip_packet_rejects_traversing_upload_effect_path() {
+        let mut request = request_with_current_rows();
+        request.external_storage_signoff_for_restore_transfer_ref =
+            ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
+                .to_string();
+        request.rollback_after_rust_restore_effects_ref =
+            ".omx/artifacts/rollback_after_rust_restore_effects-current/summary.json".to_string();
         let mut packet = sample_packet();
         packet.accepted_upload_effect_paths = vec!["uploads/../escape.txt".to_string()];
         request.manifest_flip_packet = Some(packet);

@@ -246,10 +246,13 @@ fn signoff_verdict_field_shape_ready(
             .all(|path| has_material_evidence(path) && restore_upload_effect_path_shape_ready(path))
         && has_evidence(&verdict.restore_execution_effects_packet_ref)
         && has_material_evidence(&verdict.restore_execution_effects_packet_ref)
+        && restore_artifact_summary_ref_shape_ready(&verdict.restore_execution_effects_packet_ref)
         && has_evidence(&verdict.same_effects_visibility_packet_ref)
         && has_material_evidence(&verdict.same_effects_visibility_packet_ref)
+        && restore_artifact_summary_ref_shape_ready(&verdict.same_effects_visibility_packet_ref)
         && has_evidence(&verdict.no_dual_closeout_observation_ref)
         && has_material_evidence(&verdict.no_dual_closeout_observation_ref)
+        && restore_artifact_summary_ref_shape_ready(&verdict.no_dual_closeout_observation_ref)
         && !verdict.fallback_reextraction_observed
         && !verdict.orphan_upload_paths_observed
         && verdict.remaining_preconditions.is_empty()
@@ -622,6 +625,31 @@ mod tests {
     }
 
     #[test]
+    fn signoff_verdict_rejects_material_non_artifact_summary_refs() {
+        let mut verdict = sample_verdict();
+        verdict.restore_execution_effects_packet_ref = "restore-execution/summary.json".to_string();
+        verdict.same_effects_visibility_packet_ref = "restore-visibility/summary.json".to_string();
+        verdict.no_dual_closeout_observation_ref = "restore-no-dual/summary.json".to_string();
+        let mut request = request_with_current_rows();
+        request.signoff_verdict = Some(verdict);
+        let summary = materialize_restore_external_storage_signoff_readiness_summary(request);
+
+        assert!(
+            !summary
+                .signoff_verdict_checks
+                .signoff_verdict_field_shape_ready
+        );
+        assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
+        assert!(
+            !summary
+                .stop_line
+                .external_storage_signoff_for_restore_transfer_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
     fn signoff_verdict_rejects_traversing_upload_effect_path() {
         let mut verdict = sample_verdict();
         verdict.accepted_upload_effect_paths = vec!["uploads/../escape.txt".to_string()];
@@ -644,8 +672,11 @@ mod tests {
     }
 
     #[test]
-    fn signoff_verdict_rejects_docs_path_route_owner_manifest_ref() {
+    fn signoff_verdict_rejects_docs_path_or_non_artifact_summary_refs() {
         let mut verdict = sample_verdict();
+        verdict.restore_execution_effects_packet_ref = "restore-execution/summary.json".to_string();
+        verdict.same_effects_visibility_packet_ref = "restore-visibility/summary.json".to_string();
+        verdict.no_dual_closeout_observation_ref = "restore-no-dual/summary.json".to_string();
         verdict.route_owner_manifest_restore_storage_flip_ref =
             "docs/backend-rust/route-owner-manifest-v0.md".to_string();
         let mut request = request_with_current_rows();

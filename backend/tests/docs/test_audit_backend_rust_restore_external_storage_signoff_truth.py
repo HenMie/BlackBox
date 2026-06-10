@@ -273,9 +273,9 @@ def _signoff_summary(*, non_claims: list[str] | None = None, verdict: dict | Non
         "approved_restore_transfer_boundary": "restore/upload extraction transfer",
         "accepted_restore_artifact_classes": ["restore_artifact"],
         "accepted_upload_effect_paths": ["uploads/images/rust-restored.png"],
-        "restore_execution_effects_packet_ref": "restore-execution/summary.json",
-        "same_effects_visibility_packet_ref": "restore-visibility/summary.json",
-        "no_dual_closeout_observation_ref": "restore-no-dual/summary.json",
+        "restore_execution_effects_packet_ref": ".omx/artifacts/restore-execution/summary.json",
+        "same_effects_visibility_packet_ref": ".omx/artifacts/restore-visibility/summary.json",
+        "no_dual_closeout_observation_ref": ".omx/artifacts/restore-no-dual/summary.json",
         "fallback_reextraction_observed": False,
         "orphan_upload_paths_observed": False,
         "remaining_preconditions": [],
@@ -352,6 +352,35 @@ def test_external_signoff_with_separator_only_material_does_not_satisfy_gate():
     verdict["same_effects_visibility_packet_ref"] = " -- :: // __ "
     verdict["no_dual_closeout_observation_ref"] = " -- :: // __ "
     verdict["route_owner_manifest_restore_storage_flip_ref"] = " -- :: // __ "
+
+    summary = _summary(
+        module,
+        external_storage_signoff_summary=_signoff_summary(verdict=verdict),
+    )
+
+    assert summary["checks"]["signoff_verdict"][
+        "signoff_verdict_field_shape_ready"
+    ] is False
+    assert summary["checks"]["signoff_verdict"][
+        "external_storage_signoff_verdict_ready"
+    ] is False
+    assert summary["restore_external_storage_signoff_gates"][
+        "external_storage_signoff_for_restore_transfer_ready"
+    ] is False
+    assert summary["restore_external_storage_signoff_gates"][
+        "external_storage_signoff_verdict_ready"
+    ] is False
+    assert summary["restore_external_storage_signoff_gates"][
+        "storage_artifact_handoff_ready"
+    ] is False
+
+
+def test_external_signoff_with_material_non_artifact_refs_does_not_satisfy_gate():
+    module = _load_module()
+    verdict = _signoff_summary()["signoff_verdict"]
+    verdict["restore_execution_effects_packet_ref"] = "restore-execution/summary.json"
+    verdict["same_effects_visibility_packet_ref"] = "restore-visibility/summary.json"
+    verdict["no_dual_closeout_observation_ref"] = "restore-no-dual/summary.json"
 
     summary = _summary(
         module,

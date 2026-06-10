@@ -276,18 +276,18 @@ def _manifest_flip_summary(
         "storage_artifact_owner": "Rust",
         "rollback_target": "Python",
         "accepted_evidence_refs": {
-            "rust_restore_execution_effects_packet": "restore-execution/summary.json",
-            "same_effects_python_rollback_visibility": "restore-visibility/summary.json",
-            "no_dual_consumer_or_duplicate_closeout_after_rollback": "restore-no-dual/summary.json",
-            "external_storage_signoff_for_restore_transfer": "restore-signoff/summary.json",
+            "rust_restore_execution_effects_packet": ".omx/artifacts/restore-execution/summary.json",
+            "same_effects_python_rollback_visibility": ".omx/artifacts/restore-visibility/summary.json",
+            "no_dual_consumer_or_duplicate_closeout_after_rollback": ".omx/artifacts/restore-no-dual/summary.json",
+            "external_storage_signoff_for_restore_transfer": ".omx/artifacts/restore-signoff/summary.json",
         },
-        "restore_execution_effects_packet_ref": "restore-execution/summary.json",
-        "same_effects_visibility_packet_ref": "restore-visibility/summary.json",
-        "no_dual_closeout_observation_ref": "restore-no-dual/summary.json",
+        "restore_execution_effects_packet_ref": ".omx/artifacts/restore-execution/summary.json",
+        "same_effects_visibility_packet_ref": ".omx/artifacts/restore-visibility/summary.json",
+        "no_dual_closeout_observation_ref": ".omx/artifacts/restore-no-dual/summary.json",
         "accepted_upload_effect_paths": ["uploads/images/rust-restored.png"],
         "fallback_reextraction_observed": False,
         "orphan_upload_paths_observed": False,
-        "approval_ref": "restore-signoff/summary.json",
+        "approval_ref": ".omx/artifacts/restore-signoff/summary.json",
         "audit_command": (
             "python3 scripts/audit_backend_rust_restore_manifest_storage_flip_truth.py "
             "--artifacts-dir .omx/artifacts/restore-manifest-storage-flip-truth-audit"
@@ -415,6 +415,42 @@ def test_manifest_flip_packet_rejects_separator_only_identity_material():
     packet["no_dual_closeout_observation_ref"] = "//"
     packet["accepted_upload_effect_paths"] = ["..."]
     packet["approval_ref"] = "__"
+
+    summary = _summary(
+        module,
+        restore_manifest_storage_flip_summary=_manifest_flip_summary(packet=packet),
+    )
+
+    assert summary["checks"]["manifest_flip_evidence"][
+        "manifest_flip_field_shape_ready"
+    ] is False
+    assert summary["checks"]["manifest_flip_evidence"][
+        "route_owner_manifest_restore_storage_flip_ready"
+    ] is False
+    assert summary["restore_manifest_storage_flip_gates"][
+        "route_owner_manifest_restore_storage_flip_ready"
+    ] is False
+    assert summary["restore_manifest_storage_flip_gates"][
+        "storage_artifact_handoff_ready"
+    ] is False
+    assert summary["restore_manifest_storage_flip_gates"][
+        "python_retirement_ready"
+    ] is False
+
+
+def test_manifest_flip_packet_rejects_material_non_artifact_refs():
+    module = _load_module()
+    packet = _manifest_flip_summary()["manifest_flip_packet"]
+    packet["accepted_evidence_refs"] = {
+        "rust_restore_execution_effects_packet": "restore-execution/summary.json",
+        "same_effects_python_rollback_visibility": "restore-visibility/summary.json",
+        "no_dual_consumer_or_duplicate_closeout_after_rollback": "restore-no-dual/summary.json",
+        "external_storage_signoff_for_restore_transfer": "restore-signoff/summary.json",
+    }
+    packet["restore_execution_effects_packet_ref"] = "restore-execution/summary.json"
+    packet["same_effects_visibility_packet_ref"] = "restore-visibility/summary.json"
+    packet["no_dual_closeout_observation_ref"] = "restore-no-dual/summary.json"
+    packet["approval_ref"] = "restore-signoff/summary.json"
 
     summary = _summary(
         module,

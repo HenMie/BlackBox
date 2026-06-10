@@ -357,6 +357,27 @@ def _has_material_value(value: Any) -> bool:
     return isinstance(value, str) and bool(value) and _has_identity_material(value)
 
 
+def _artifact_summary_ref_shape_ready(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    prefix = ".omx/artifacts/"
+    if not value.startswith(prefix) or "\\" in value or not value.endswith("/summary.json"):
+        return False
+    relative = value[len(prefix) :]
+    if not relative:
+        return False
+    return all(
+        segment
+        and segment not in {".", ".."}
+        and all(
+            character.isascii()
+            and (character.isalnum() or character in {"-", "_", "."})
+            for character in segment
+        )
+        for segment in relative.split("/")
+    )
+
+
 def _dependency_row(
     *,
     ready: bool,
@@ -461,17 +482,24 @@ def _signoff_field_shape_ready(verdict: dict[str, Any]) -> bool:
             for path in verdict.get("accepted_upload_effect_paths", [])
         )
         and _has_material_value(verdict.get("restore_execution_effects_packet_ref"))
+        and _artifact_summary_ref_shape_ready(
+            verdict.get("restore_execution_effects_packet_ref")
+        )
         and _has_material_value(verdict.get("same_effects_visibility_packet_ref"))
+        and _artifact_summary_ref_shape_ready(
+            verdict.get("same_effects_visibility_packet_ref")
+        )
         and _has_material_value(verdict.get("no_dual_closeout_observation_ref"))
+        and _artifact_summary_ref_shape_ready(
+            verdict.get("no_dual_closeout_observation_ref")
+        )
         and verdict.get("fallback_reextraction_observed") is False
         and verdict.get("orphan_upload_paths_observed") is False
         and verdict.get("remaining_preconditions") == []
         and isinstance(route_owner_manifest_restore_storage_flip_ref, str)
         and _has_material_value(route_owner_manifest_restore_storage_flip_ref)
-        and _has_all(
-            route_owner_manifest_restore_storage_flip_ref,
-            ".omx/artifacts/",
-            "/summary.json",
+        and _artifact_summary_ref_shape_ready(
+            route_owner_manifest_restore_storage_flip_ref
         )
     )
 
@@ -570,8 +598,11 @@ def restore_external_storage_signoff_readiness_gates(
         'artifact_class == "restore_artifact"',
         "!verdict.accepted_upload_effect_paths.is_empty()",
         "has_evidence(&verdict.restore_execution_effects_packet_ref)",
+        "restore_artifact_summary_ref_shape_ready(&verdict.restore_execution_effects_packet_ref)",
         "has_evidence(&verdict.same_effects_visibility_packet_ref)",
+        "restore_artifact_summary_ref_shape_ready(&verdict.same_effects_visibility_packet_ref)",
         "has_evidence(&verdict.no_dual_closeout_observation_ref)",
+        "restore_artifact_summary_ref_shape_ready(&verdict.no_dual_closeout_observation_ref)",
         "!verdict.fallback_reextraction_observed",
         "!verdict.orphan_upload_paths_observed",
         "verdict.remaining_preconditions.is_empty()",

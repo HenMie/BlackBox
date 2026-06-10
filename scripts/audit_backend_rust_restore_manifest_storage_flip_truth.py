@@ -96,6 +96,27 @@ def _has_material_evidence(value: Any) -> bool:
     )
 
 
+def _artifact_summary_ref_shape_ready(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    prefix = ".omx/artifacts/"
+    if not value.startswith(prefix) or "\\" in value or not value.endswith("/summary.json"):
+        return False
+    relative = value[len(prefix) :]
+    if not relative:
+        return False
+    return all(
+        segment
+        and segment not in {".", ".."}
+        and all(
+            character.isascii()
+            and (character.isalnum() or character in {"-", "_", "."})
+            for character in segment
+        )
+        for segment in relative.split("/")
+    )
+
+
 def _section(markdown: str, heading: str) -> str:
     lines = markdown.splitlines()
     try:
@@ -301,12 +322,17 @@ def required_manifest_flip_fields() -> list[str]:
 def _evidence_refs_contain_required_terms(refs: Any) -> bool:
     if isinstance(refs, dict):
         if not refs or not all(
-            _has_material_evidence(value) for value in refs.values()
+            _has_material_evidence(value)
+            and _artifact_summary_ref_shape_ready(value)
+            for value in refs.values()
         ):
             return False
         haystack = " ".join(str(item) for pair in refs.items() for item in pair)
     elif isinstance(refs, list):
-        if not refs or not all(_has_material_evidence(item) for item in refs):
+        if not refs or not all(
+            _has_material_evidence(item) and _artifact_summary_ref_shape_ready(item)
+            for item in refs
+        ):
             return False
         haystack = " ".join(str(item) for item in refs)
     else:
@@ -447,8 +473,17 @@ def _manifest_flip_field_shape_ready(packet: dict[str, Any]) -> bool:
         and packet.get("rollback_target") == "Python"
         and _evidence_refs_contain_required_terms(packet.get("accepted_evidence_refs"))
         and _has_material_evidence(packet.get("restore_execution_effects_packet_ref"))
+        and _artifact_summary_ref_shape_ready(
+            packet.get("restore_execution_effects_packet_ref")
+        )
         and _has_material_evidence(packet.get("same_effects_visibility_packet_ref"))
+        and _artifact_summary_ref_shape_ready(
+            packet.get("same_effects_visibility_packet_ref")
+        )
         and _has_material_evidence(packet.get("no_dual_closeout_observation_ref"))
+        and _artifact_summary_ref_shape_ready(
+            packet.get("no_dual_closeout_observation_ref")
+        )
         and isinstance(packet.get("accepted_upload_effect_paths"), list)
         and len(packet.get("accepted_upload_effect_paths", [])) > 0
         and all(
@@ -458,6 +493,7 @@ def _manifest_flip_field_shape_ready(packet: dict[str, Any]) -> bool:
         and packet.get("fallback_reextraction_observed") is False
         and packet.get("orphan_upload_paths_observed") is False
         and _has_material_evidence(packet.get("approval_ref"))
+        and _artifact_summary_ref_shape_ready(packet.get("approval_ref"))
         and isinstance(packet.get("audit_command"), str)
         and "audit_backend_rust_restore_manifest_storage_flip_truth.py"
         in packet.get("audit_command", "")
@@ -591,14 +627,19 @@ def restore_manifest_storage_flip_readiness_gates(
         'packet.rollback_target == "Python"',
         "accepted_evidence_refs_contain_required_terms",
         "has_material_evidence(&packet.restore_execution_effects_packet_ref)",
+        "restore_artifact_summary_ref_shape_ready(&packet.restore_execution_effects_packet_ref)",
         "has_material_evidence(&packet.same_effects_visibility_packet_ref)",
+        "restore_artifact_summary_ref_shape_ready(&packet.same_effects_visibility_packet_ref)",
         "has_material_evidence(&packet.no_dual_closeout_observation_ref)",
+        "restore_artifact_summary_ref_shape_ready(&packet.no_dual_closeout_observation_ref)",
         "!packet.accepted_upload_effect_paths.is_empty()",
         "has_material_evidence(path)",
         "!packet.fallback_reextraction_observed",
         "!packet.orphan_upload_paths_observed",
         "has_material_evidence(&packet.approval_ref)",
+        "restore_artifact_summary_ref_shape_ready(&packet.approval_ref)",
         "has_material_evidence(&request.external_storage_signoff_for_restore_transfer_ref)",
+        "restore_artifact_summary_ref_shape_ready(",
         "has_material_evidence(&request.rollback_after_rust_restore_effects_ref)",
         "dependency_rows_reject_separator_only_refs_without_manifest_or_handoff_claims",
         'contains("audit_backend_rust_restore_manifest_storage_flip_truth.py")',
