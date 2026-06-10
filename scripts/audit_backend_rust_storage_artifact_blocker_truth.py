@@ -873,10 +873,12 @@ def storage_artifact_blocker_readiness_gates(
     material_audit_refs_guard_ready = _has_all(
         readiness_source,
         "fn has_material_evidence(value: &str) -> bool",
-        "has_material_evidence(&request.storage_artifact_blocker_audit_ref)",
-        "has_material_evidence(&request.storage_artifact_handoff_current_summary_ref)",
+        "restore_artifact_summary_ref_shape_ready(&request.storage_artifact_blocker_audit_ref)",
+        "restore_artifact_summary_ref_shape_ready(",
+        "&request.storage_artifact_handoff_current_summary_ref",
         "has_material_evidence(&request.restore_artifact_partial_prerequisites_ref)",
         "rejects_separator_only_audit_refs_as_hollow_evidence",
+        "rejects_docs_path_current_summary_refs_as_blocker_evidence",
     )
     false_handoff_gates_preserved = _has_all(
         readiness_source,

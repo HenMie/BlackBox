@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::restore_archive::restore_artifact_summary_ref_shape_ready;
+
 pub const STORAGE_ARTIFACT_BLOCKER_READINESS_STOP_LINE: &str = "Storage/artifact blocker readiness is Rust materialized proof-shape evidence only: it can bind the current repo-facing blocker truth packet, current handoff-blocked context, and partial restore prerequisites, but it does not transfer storage/artifact ownership, prove cleanup handoff, flip the route-owner manifest storage owner, approve external storage sign-off, prove rollback discoverability after real handoff, broaden /api, or retire Python.";
 
 const REQUIRED_BLOCKER_PACKET_FIELDS: [&str; 15] = [
@@ -188,10 +190,13 @@ pub fn materialize_storage_artifact_blocker_readiness_summary(
         packet.is_some_and(handoff_blocked_context_ready) && nonclaims_preserved;
     let restore_partial_prerequisites_context_ready =
         packet.is_some_and(restore_partial_prerequisites_context_ready) && nonclaims_preserved;
-    let audit_refs_bound = has_material_evidence(&request.storage_artifact_blocker_audit_ref)
-        && has_material_evidence(&request.storage_artifact_handoff_current_summary_ref)
-        && has_material_evidence(&request.restore_artifact_partial_prerequisites_ref)
-        && nonclaims_preserved;
+    let audit_refs_bound =
+        restore_artifact_summary_ref_shape_ready(&request.storage_artifact_blocker_audit_ref)
+            && restore_artifact_summary_ref_shape_ready(
+                &request.storage_artifact_handoff_current_summary_ref,
+            )
+            && has_material_evidence(&request.restore_artifact_partial_prerequisites_ref)
+            && nonclaims_preserved;
     let blocker_truth_packet_field_shape_ready =
         blocker_truth_packet_field_shape_ready(packet) && audit_refs_bound && nonclaims_preserved;
     let storage_artifact_blocker_packet_ready = blocker_truth_packet_field_shape_ready;
@@ -395,6 +400,31 @@ mod tests {
         request.storage_artifact_blocker_audit_ref = "///".to_string();
         request.storage_artifact_handoff_current_summary_ref = "---".to_string();
         request.restore_artifact_partial_prerequisites_ref = " :: ".to_string();
+
+        let summary = materialize_storage_artifact_blocker_readiness_summary(request);
+
+        assert!(!summary.packet_checks.audit_refs_bound);
+        assert!(summary.packet_checks.repo_facing_blocker_truth_ready);
+        assert!(summary.packet_checks.handoff_blocked_context_ready);
+        assert!(
+            summary
+                .packet_checks
+                .restore_partial_prerequisites_context_ready
+        );
+        assert!(!summary.packet_checks.blocker_truth_packet_field_shape_ready);
+        assert!(!summary.stop_line.storage_artifact_blocker_packet_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.cleanup_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_docs_path_current_summary_refs_as_blocker_evidence() {
+        let mut request = blocker_request(Some(current_blocker_packet()));
+        request.storage_artifact_blocker_audit_ref =
+            "docs/backend-rust/storage-artifact-blocker-summary.md".to_string();
+        request.storage_artifact_handoff_current_summary_ref =
+            "docs/backend-rust/storage-artifact-handoff-current.md".to_string();
 
         let summary = materialize_storage_artifact_blocker_readiness_summary(request);
 
