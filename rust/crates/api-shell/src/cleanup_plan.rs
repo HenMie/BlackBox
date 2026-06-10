@@ -1281,6 +1281,9 @@ fn cleanup_candidate_parent_allowed(
 
 fn is_tar_gz_archive_candidate(filename: &str) -> bool {
     filename.ends_with(".tar.gz")
+        && !filename.contains('/')
+        && !filename.contains('\\')
+        && filename != ".tar.gz"
 }
 
 fn is_restore_stage_candidate(filename: &str, owner_user_id: Option<Uuid>) -> bool {
@@ -3193,6 +3196,12 @@ mod tests {
         std::fs::create_dir_all(&scope.directory).expect("user backup dir should exist");
         let non_archive = scope.directory.join("must-survive.txt");
         std::fs::write(&non_archive, b"not-an-archive").expect("non archive should exist");
+        let path_shaped_archive = scope.directory.join("..\\2026-04-02.tar.gz");
+        std::fs::write(&path_shaped_archive, b"path-shaped archive")
+            .expect("path-shaped archive leaf should exist");
+        let separator_only_archive = scope.directory.join(".tar.gz");
+        std::fs::write(&separator_only_archive, b"separator-only archive")
+            .expect("separator-only archive leaf should exist");
         let archive = scope.directory.join("2026-04-01.tar.gz");
         std::fs::write(&archive, b"archive").expect("archive should exist");
 
@@ -3209,6 +3218,14 @@ mod tests {
                     path: non_archive.clone(),
                 },
                 CleanupCandidateFile {
+                    filename: "..\\2026-04-02.tar.gz".to_string(),
+                    path: path_shaped_archive.clone(),
+                },
+                CleanupCandidateFile {
+                    filename: ".tar.gz".to_string(),
+                    path: separator_only_archive.clone(),
+                },
+                CleanupCandidateFile {
                     filename: "2026-04-01.tar.gz".to_string(),
                     path: archive.clone(),
                 },
@@ -3218,18 +3235,42 @@ mod tests {
         .expect("basename mismatch should be skipped instead of deleting");
 
         assert_eq!(names(&report.removed_candidates), vec!["2026-04-01.tar.gz"]);
-        assert_eq!(names(&report.skipped_candidates), vec!["2026-04-02.tar.gz"]);
+        let skipped_names = names(&report.skipped_candidates);
+        assert!(skipped_names.contains(&"2026-04-02.tar.gz".to_string()));
+        assert!(skipped_names.contains(&"..\\2026-04-02.tar.gz".to_string()));
+        assert!(skipped_names.contains(&".tar.gz".to_string()));
+        assert_eq!(skipped_names.len(), 3);
+        let mut skipped_name_reasons = report
+            .skipped_candidate_reasons
+            .iter()
+            .map(|skipped| (skipped.candidate.filename.clone(), skipped.reason))
+            .collect::<Vec<_>>();
+        skipped_name_reasons.sort_by(|left, right| left.0.cmp(&right.0));
         assert_eq!(
-            report
-                .skipped_candidate_reasons
-                .iter()
-                .map(|skipped| skipped.reason)
-                .collect::<Vec<_>>(),
-            vec![CleanupSkipReason::CandidatePathMismatch]
+            skipped_name_reasons,
+            vec![
+                (
+                    "..\\2026-04-02.tar.gz".to_string(),
+                    CleanupSkipReason::InvalidArchiveName
+                ),
+                (".tar.gz".to_string(), CleanupSkipReason::InvalidArchiveName),
+                (
+                    "2026-04-02.tar.gz".to_string(),
+                    CleanupSkipReason::CandidatePathMismatch
+                )
+            ]
         );
         assert!(
             non_archive.exists(),
             "cleanup execution must re-check candidate basename and archive shape before deletion"
+        );
+        assert!(
+            path_shaped_archive.exists(),
+            "cleanup execution must reject path-shaped archive candidate names before deletion"
+        );
+        assert!(
+            separator_only_archive.exists(),
+            "cleanup execution must reject separator-only archive candidate names before deletion"
         );
         assert!(!archive.exists());
 
