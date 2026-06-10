@@ -1443,7 +1443,27 @@ fn rollback_media_upload_file_after_visibility_failure(
             storage_path: storage_path.to_string(),
         },
     ) {
-        Ok(_) => visibility_error,
+        Ok(response) if response.deleted => visibility_error,
+        Ok(_) => {
+            match probe_media_file_visibility(
+                storage_root,
+                &MediaFileVisibilityRequest {
+                    storage_path: storage_path.to_string(),
+                },
+            ) {
+                Ok(visibility) if !visibility.exists => visibility_error,
+                Ok(_) => MediaUploadError::FileVisibilityWithRollbackFailure {
+                    visibility: Box::new(visibility_error),
+                    rollback: MediaFileError::Io(std::io::Error::other(
+                        "media file still exists after rollback",
+                    )),
+                },
+                Err(rollback) => MediaUploadError::FileVisibilityWithRollbackFailure {
+                    visibility: Box::new(visibility_error),
+                    rollback,
+                },
+            }
+        }
         Err(rollback) => MediaUploadError::FileVisibilityWithRollbackFailure {
             visibility: Box::new(visibility_error),
             rollback,
@@ -2092,6 +2112,40 @@ mod tests {
         assert!(
             !full_path.exists(),
             "visibility failure must roll back the just-written media file before any MediaAsset insert"
+        );
+        remove_temp_storage_root(&storage_root);
+    }
+
+    #[test]
+    fn reports_incomplete_visibility_rollback_when_target_remains_visible() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-upload-visibility-rollback-incomplete-{}",
+            Uuid::new_v4()
+        ));
+        let request = valid_request();
+        let full_path = storage_path_under(&storage_root, &request.storage_path);
+        fs::create_dir_all(&full_path).expect("directory at media path should be created");
+
+        let error = verify_media_upload_write_visibility_or_rollback(
+            &storage_root,
+            &request,
+            request.content_bytes.len(),
+        )
+        .expect_err("non-file target should fail visibility proof and incomplete rollback");
+
+        assert!(
+            error
+                .message()
+                .contains("rollback failed after media file visibility check")
+        );
+        assert!(
+            error
+                .message()
+                .contains("media file still exists after rollback")
+        );
+        assert!(
+            full_path.is_dir(),
+            "incomplete rollback must leave the visible non-file target for explicit cleanup instead of treating rollback as success"
         );
         remove_temp_storage_root(&storage_root);
     }
