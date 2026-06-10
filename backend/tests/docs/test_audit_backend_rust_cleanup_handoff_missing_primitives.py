@@ -659,6 +659,35 @@ def test_cleanup_missing_primitives_readiness_probe_rejects_false_handoff_gate_o
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 
+def test_cleanup_missing_primitives_readiness_probe_requires_summary_ref_shape_guard():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/cleanup_missing_primitives_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_missing_primitives_readiness_rs=readiness.replace(
+            "restore_artifact_summary_ref_shape_ready(",
+            "has_evidence(",
+        ),
+    )
+
+    probe_summary = summary["cleanup_missing_primitives_readiness_probe"]
+    assert probe_summary["materializer_shape_ready"] is False
+    assert (
+        probe_summary["cleanup_missing_primitives_readiness_probe_ready"]
+        is False
+    )
+    assert (
+        summary["stop_line"][
+            "cleanup_missing_primitives_readiness_probe_ready"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
 def _cleanup_handoff_summary(
     *,
     non_claims: list[str] | None = None,

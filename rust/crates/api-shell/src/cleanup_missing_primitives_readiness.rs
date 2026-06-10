@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::restore_archive::restore_artifact_summary_ref_shape_ready;
+
 pub const CLEANUP_MISSING_PRIMITIVES_READINESS_STOP_LINE: &str = "Cleanup missing-primitives readiness is Rust materialized blocker-shape evidence only: it binds the current cleanup-handoff audit packet, pre-handoff cleanup quarantine rollback-drill evidence, and five required missing cleanup primitives, but it does not execute cleanup, disable Python cleanup, does not prove rollback discoverability after real handoff, transfer cleanup authority, transfer storage/artifact ownership, flip route-owner manifest storage fields, approve external storage sign-off, broaden /api, or retire Python.";
 
 const REQUIRED_MISSING_PRIMITIVE_IDS: [&str; 5] = [
@@ -285,10 +287,13 @@ pub fn materialize_cleanup_missing_primitives_readiness_summary(
         required_missing_primitives_marked_missing(&request.missing_primitives);
     let missing_primitives_truth_bound =
         missing_primitives_truth_bound(&request.missing_primitives) && nonclaims_preserved;
-    let audit_refs_bound = has_evidence(&request.cleanup_handoff_missing_primitives_audit_ref)
-        && has_evidence(&request.cleanup_handoff_current_summary_ref)
-        && has_evidence(&request.storage_artifact_blocker_audit_ref)
-        && nonclaims_preserved;
+    let audit_refs_bound = restore_artifact_summary_ref_shape_ready(
+        &request.cleanup_handoff_missing_primitives_audit_ref,
+    ) && restore_artifact_summary_ref_shape_ready(
+        &request.cleanup_handoff_current_summary_ref,
+    ) && restore_artifact_summary_ref_shape_ready(
+        &request.storage_artifact_blocker_audit_ref,
+    ) && nonclaims_preserved;
     let cleanup_quarantine_rollback_drill_evidence_bound =
         has_evidence(&request.cleanup_quarantine_rollback_drill_evidence_ref)
             && nonclaims_preserved;
@@ -475,6 +480,24 @@ mod tests {
         );
         assert!(!summary.stop_line.cleanup_authority_handoff_ready);
         assert!(!summary.stop_line.old_python_cleanup_disabled_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn docs_path_refs_do_not_bind_missing_primitives_packet() {
+        let mut request = current_request();
+        request.cleanup_handoff_current_summary_ref =
+            "docs/backend-rust/cleanup-handoff-current-summary.md".to_string();
+        let summary = materialize_cleanup_missing_primitives_readiness_summary(request);
+
+        assert!(!summary.checks.audit_refs_bound);
+        assert!(
+            !summary
+                .stop_line
+                .cleanup_handoff_missing_primitives_packet_ready
+        );
+        assert!(!summary.stop_line.cleanup_authority_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }
 

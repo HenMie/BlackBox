@@ -691,6 +691,8 @@ def cleanup_missing_primitives_readiness_probe_gates(
         "materialize_cleanup_missing_primitives_readiness_summary",
         "cleanup_handoff_missing_primitives_packet_ready",
         "cleanup_quarantine_rollback_drill_evidence_ref",
+        "restore_artifact_summary_ref_shape_ready(",
+        "docs_path_refs_do_not_bind_missing_primitives_packet",
     )
     missing_primitives_truth_bound = _has_all(
         readiness_source,
