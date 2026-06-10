@@ -1446,10 +1446,11 @@ fn rollback_media_upload_file_after_visibility_failure(
     }
 }
 
-fn rollback_media_upload_file_or_error(
+fn delete_media_upload_file_with_absence_check(
     storage_root: &Path,
     storage_path: &str,
-) -> Result<(), MediaFileError> {
+    visible_error_message: &'static str,
+) -> Result<bool, MediaFileError> {
     let response = delete_media_file(
         storage_root,
         &MediaFileDeleteRequest {
@@ -1457,7 +1458,7 @@ fn rollback_media_upload_file_or_error(
         },
     )?;
     if response.deleted {
-        return Ok(());
+        return Ok(true);
     }
 
     let visibility = probe_media_file_visibility(
@@ -1467,12 +1468,24 @@ fn rollback_media_upload_file_or_error(
         },
     )?;
     if !visibility.exists {
-        return Ok(());
+        return Ok(false);
     }
 
     Err(MediaFileError::Io(std::io::Error::other(
-        "media file still exists after rollback",
+        visible_error_message,
     )))
+}
+
+fn rollback_media_upload_file_or_error(
+    storage_root: &Path,
+    storage_path: &str,
+) -> Result<(), MediaFileError> {
+    delete_media_upload_file_with_absence_check(
+        storage_root,
+        storage_path,
+        "media file still exists after rollback",
+    )
+    .map(|_| ())
 }
 
 fn rollback_media_upload_file_after_asset_failure(
@@ -1627,16 +1640,15 @@ fn materialize_media_upload_delete_after_asset_response(
         });
     }
 
-    let file_response = delete_media_file(
+    let file_deleted = delete_media_upload_file_with_absence_check(
         storage_root,
-        &MediaFileDeleteRequest {
-            storage_path: request.storage_path.clone(),
-        },
+        &request.storage_path,
+        "media file still exists after asset delete",
     )?;
 
     Ok(MediaUploadDeleteResponseContract {
         asset: asset_response,
-        file_deleted: file_response.deleted,
+        file_deleted,
     })
 }
 
@@ -4076,6 +4088,39 @@ mod tests {
         assert!(
             full_path.exists(),
             "a DB delete miss must not remove a same-user storage_path that may belong to another visible asset"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[test]
+    fn delete_media_upload_reports_visible_target_after_asset_delete() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-upload-delete-visible-after-asset-{}",
+            Uuid::new_v4()
+        ));
+        let request = valid_delete_request();
+        let full_path = storage_path_under(&storage_root, &request.storage_path);
+        fs::create_dir_all(&full_path).expect("directory at media path should be created");
+
+        let error = materialize_media_upload_delete_after_asset_response(
+            &storage_root,
+            &request,
+            MediaAssetDeleteResponseContract {
+                asset_id: request.asset_id,
+                storage_path: request.storage_path.clone(),
+                asset_deleted: true,
+            },
+        )
+        .expect_err("visible non-file target after asset delete must not be treated as a successful file delete");
+
+        assert!(
+            error
+                .message()
+                .contains("media file still exists after asset delete")
+        );
+        assert!(
+            full_path.is_dir(),
+            "incomplete file delete after asset removal must leave the visible non-file target for explicit cleanup instead of reporting success"
         );
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }
