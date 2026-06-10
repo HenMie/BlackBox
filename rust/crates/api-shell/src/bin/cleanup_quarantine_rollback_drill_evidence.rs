@@ -109,6 +109,19 @@ fn write_file(path: &Path, contents: &str) -> Result<(), String> {
     fs::write(path, contents).map_err(|err| format!("write {}: {err}", display_path(path)))
 }
 
+fn path_exists_no_follow(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}
+
+fn artifact_path_exists_no_follow(artifact_class: CleanupArtifactClass, path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| match artifact_class {
+        CleanupArtifactClass::RestoreArtifact => metadata.file_type().is_dir(),
+        CleanupArtifactClass::Backup
+        | CleanupArtifactClass::Export
+        | CleanupArtifactClass::UploadMediaGeneratedImage => metadata.file_type().is_file(),
+    })
+}
+
 fn write_artifact_candidate(
     artifact_class: CleanupArtifactClass,
     path: &Path,
@@ -162,10 +175,32 @@ fn seed_backup_or_export(
     fs::create_dir_all(&other_scope.directory)
         .map_err(|err| format!("create {}: {err}", display_path(&other_scope.directory)))?;
 
-    let scoped_quarantined = scope.directory.join("2026-04-01.tar.gz");
-    let scoped_retained = scope.directory.join("2026-04-02.tar.gz");
-    let outside_scope = other_scope.directory.join("2026-04-01.tar.gz");
-    let restore_conflict = scope.directory.join("2026-04-03.tar.gz");
+    let (scoped_quarantined_name, scoped_retained_name, outside_scope_name, restore_conflict_name) =
+        match artifact_class {
+            CleanupArtifactClass::Backup => (
+                "2026-04-01.tar.gz",
+                "2026-04-02.tar.gz",
+                "2026-04-01.tar.gz",
+                "2026-04-03.tar.gz",
+            ),
+            CleanupArtifactClass::Export => (
+                "00000000-0000-0000-0000-000000000001.tar.gz",
+                "00000000-0000-0000-0000-000000000002.tar.gz",
+                "00000000-0000-0000-0000-000000000001.tar.gz",
+                "00000000-0000-0000-0000-000000000003.tar.gz",
+            ),
+            CleanupArtifactClass::RestoreArtifact
+            | CleanupArtifactClass::UploadMediaGeneratedImage => {
+                return Err(format!(
+                    "unsupported archive seed artifact class: {:?}",
+                    artifact_class
+                ));
+            }
+        };
+    let scoped_quarantined = scope.directory.join(scoped_quarantined_name);
+    let scoped_retained = scope.directory.join(scoped_retained_name);
+    let outside_scope = other_scope.directory.join(outside_scope_name);
+    let restore_conflict = scope.directory.join(restore_conflict_name);
 
     write_artifact_candidate(artifact_class, &scoped_quarantined, "old scoped archive\n")?;
     std::thread::sleep(Duration::from_millis(5));
@@ -381,10 +416,12 @@ fn run_artifact_class_drill(
                 skipped.reason == seed.expected_outside_skip_reason
                     && skipped.candidate.path == seed.outside_scope_candidate.path
             })
-        && !seed.scoped_quarantined_candidate.path.exists()
-        && quarantined_path.as_ref().is_some_and(|path| path.exists())
-        && seed.scoped_retained_candidate.path.exists()
-        && seed.outside_scope_candidate.path.exists()
+        && !path_exists_no_follow(&seed.scoped_quarantined_candidate.path)
+        && quarantined_path
+            .as_ref()
+            .is_some_and(|path| artifact_path_exists_no_follow(artifact_class, path))
+        && artifact_path_exists_no_follow(artifact_class, &seed.scoped_retained_candidate.path)
+        && artifact_path_exists_no_follow(artifact_class, &seed.outside_scope_candidate.path)
         && quarantine_report.stop_line == CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE;
 
     let restore_report = restore_quarantined_cleanup_candidates(&quarantine_report)
@@ -392,8 +429,10 @@ fn run_artifact_class_drill(
     let restore_ready = restore_report.rollback_drill_ready
         && restore_report.restored_candidates.len() == 1
         && restore_report.skipped_candidates.is_empty()
-        && seed.scoped_quarantined_candidate.path.exists()
-        && quarantined_path.as_ref().is_some_and(|path| !path.exists())
+        && artifact_path_exists_no_follow(artifact_class, &seed.scoped_quarantined_candidate.path)
+        && quarantined_path
+            .as_ref()
+            .is_some_and(|path| !path_exists_no_follow(path))
         && restore_report.stop_line == CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE;
 
     write_artifact_candidate(
@@ -431,8 +470,8 @@ fn run_artifact_class_drill(
             .skipped_candidate_reasons
             .iter()
             .any(|skipped| skipped.reason == CleanupSkipReason::RestoreTargetExists)
-        && seed.restore_conflict_candidate.path.exists()
-        && conflict_quarantined_path.exists();
+        && artifact_path_exists_no_follow(artifact_class, &seed.restore_conflict_candidate.path)
+        && artifact_path_exists_no_follow(artifact_class, &conflict_quarantined_path);
 
     let stop_line_preserves_nonclaims = STOP_LINE.contains("does not disable Python cleanup")
         && STOP_LINE.contains("does not prove cleanup/storage/artifact handoff")
@@ -468,8 +507,14 @@ fn run_artifact_class_drill(
         restore_report,
         restore_conflict_guard: RestoreConflictGuardEvidence {
             report: conflict_restore_report,
-            original_target_preserved: seed.restore_conflict_candidate.path.exists(),
-            quarantine_copy_preserved: conflict_quarantined_path.exists(),
+            original_target_preserved: artifact_path_exists_no_follow(
+                artifact_class,
+                &seed.restore_conflict_candidate.path,
+            ),
+            quarantine_copy_preserved: artifact_path_exists_no_follow(
+                artifact_class,
+                &conflict_quarantined_path,
+            ),
         },
         checks: ArtifactClassChecks {
             cleanup_quarantine_rollback_drill_ready,
@@ -477,8 +522,14 @@ fn run_artifact_class_drill(
             quarantine_ready,
             restore_ready,
             restore_conflict_guard_ready,
-            outside_scope_candidate_preserved: seed.outside_scope_candidate.path.exists(),
-            retained_candidate_preserved: seed.scoped_retained_candidate.path.exists(),
+            outside_scope_candidate_preserved: artifact_path_exists_no_follow(
+                artifact_class,
+                &seed.outside_scope_candidate.path,
+            ),
+            retained_candidate_preserved: artifact_path_exists_no_follow(
+                artifact_class,
+                &seed.scoped_retained_candidate.path,
+            ),
             stop_line_preserves_nonclaims,
         },
     })
@@ -486,7 +537,7 @@ fn run_artifact_class_drill(
 
 fn main() -> Result<(), String> {
     let storage_root = parse_storage_root()?;
-    if storage_root.exists() {
+    if path_exists_no_follow(&storage_root) {
         fs::remove_dir_all(&storage_root)
             .map_err(|err| format!("remove existing {}: {err}", display_path(&storage_root)))?;
     }
@@ -584,4 +635,154 @@ fn main() -> Result<(), String> {
     fs::remove_dir_all(&storage_root)
         .map_err(|err| format!("cleanup {}: {err}", display_path(&storage_root)))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, fs};
+
+    use blackbox_api_shell::CleanupArtifactClass;
+    use uuid::Uuid;
+
+    use super::{
+        ARTIFACT_CLASSES, artifact_path_exists_no_follow, path_exists_no_follow,
+        run_artifact_class_drill,
+    };
+
+    #[test]
+    fn all_artifact_class_drills_generate_ready_evidence() {
+        let root = env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-field-evidence-all-classes-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-00000000c1ea")
+            .expect("fixed user id should parse");
+        let other_user_id = Uuid::parse_str("00000000-0000-0000-0000-00000000c1eb")
+            .expect("fixed other user id should parse");
+
+        for artifact_class in ARTIFACT_CLASSES {
+            let evidence = run_artifact_class_drill(&root, artifact_class, user_id, other_user_id)
+                .expect("artifact class drill should produce evidence");
+            assert!(
+                evidence.checks.cleanup_quarantine_rollback_drill_ready,
+                "{artifact_class:?} should produce ready quarantine rollback evidence"
+            );
+            assert!(
+                evidence.checks.stop_line_preserves_nonclaims,
+                "{artifact_class:?} must preserve non-claim stop lines"
+            );
+        }
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn artifact_path_exists_no_follow_matches_artifact_class_shape() {
+        let root = env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-field-evidence-shape-{}",
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(&root).expect("temp root should be creatable");
+        let regular = root.join("2026-04-01.tar.gz");
+        let directory = root.join(".restore-stage-2026-04-01.tar.gz");
+        fs::write(&regular, b"backup").expect("regular file should be writable");
+        fs::create_dir_all(&directory).expect("restore artifact directory should be creatable");
+
+        assert!(artifact_path_exists_no_follow(
+            CleanupArtifactClass::Backup,
+            &regular
+        ));
+        assert!(!artifact_path_exists_no_follow(
+            CleanupArtifactClass::Backup,
+            &directory
+        ));
+        assert!(artifact_path_exists_no_follow(
+            CleanupArtifactClass::RestoreArtifact,
+            &directory
+        ));
+        assert!(!artifact_path_exists_no_follow(
+            CleanupArtifactClass::RestoreArtifact,
+            &regular
+        ));
+        assert!(!artifact_path_exists_no_follow(
+            CleanupArtifactClass::Export,
+            &root.join("missing.tar.gz")
+        ));
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn artifact_path_exists_no_follow_rejects_symlinked_file_evidence() {
+        let root = env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-field-evidence-symlink-file-{}",
+            Uuid::new_v4()
+        ));
+        let outside_root = env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-field-evidence-symlink-file-target-{}",
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(&root).expect("temp root should be creatable");
+        fs::create_dir_all(&outside_root).expect("outside root should be creatable");
+        let outside_artifact = outside_root.join("2026-04-01.tar.gz");
+        fs::write(&outside_artifact, b"outside backup")
+            .expect("outside artifact should be writable");
+        let symlink_artifact = root.join("2026-04-01.tar.gz");
+        std::os::unix::fs::symlink(&outside_artifact, &symlink_artifact)
+            .expect("artifact symlink should be creatable");
+
+        assert!(path_exists_no_follow(&symlink_artifact));
+        assert!(!artifact_path_exists_no_follow(
+            CleanupArtifactClass::Backup,
+            &symlink_artifact
+        ));
+        assert!(
+            fs::symlink_metadata(&symlink_artifact)
+                .expect("symlink metadata should remain")
+                .file_type()
+                .is_symlink(),
+            "evidence helper must not follow symlinked artifact leaves"
+        );
+        assert!(outside_artifact.exists());
+
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside_root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn artifact_path_exists_no_follow_rejects_symlinked_restore_directory_evidence() {
+        let root = env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-field-evidence-symlink-dir-{}",
+            Uuid::new_v4()
+        ));
+        let outside_root = env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-field-evidence-symlink-dir-target-{}",
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(&root).expect("temp root should be creatable");
+        let outside_restore = outside_root.join(".restore-stage-2026-04-01.tar.gz");
+        fs::create_dir_all(&outside_restore).expect("outside restore dir should be creatable");
+        let symlink_restore = root.join(".restore-stage-2026-04-01.tar.gz");
+        std::os::unix::fs::symlink(&outside_restore, &symlink_restore)
+            .expect("restore symlink should be creatable");
+
+        assert!(path_exists_no_follow(&symlink_restore));
+        assert!(!artifact_path_exists_no_follow(
+            CleanupArtifactClass::RestoreArtifact,
+            &symlink_restore
+        ));
+        assert!(
+            fs::symlink_metadata(&symlink_restore)
+                .expect("symlink metadata should remain")
+                .file_type()
+                .is_symlink(),
+            "evidence helper must not follow symlinked restore artifact leaves"
+        );
+        assert!(outside_restore.exists());
+
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside_root);
+    }
 }
