@@ -206,6 +206,13 @@ pub fn materialize_export_history_response(
     }
 }
 
+fn is_export_archive_basename_tar_gz(filename: &str) -> bool {
+    filename.ends_with(".tar.gz")
+        && !filename.contains('/')
+        && !filename.contains('\\')
+        && filename != ".tar.gz"
+}
+
 pub fn materialize_export_artifact_cleanup_evidence(
     request: &ExportArtifactCleanupEvidenceRequest,
 ) -> Result<ExportArtifactCleanupEvidenceContract, &'static str> {
@@ -219,6 +226,9 @@ pub fn materialize_export_artifact_cleanup_evidence(
         .ok_or("export artifact filename is required")?;
     if !filename.ends_with(".tar.gz") {
         return Err("export artifact filename must end with .tar.gz");
+    }
+    if !is_export_archive_basename_tar_gz(&filename) {
+        return Err("export artifact filename must be a basename .tar.gz");
     }
     let size_bytes = public_record
         .size_bytes
@@ -492,6 +502,18 @@ mod tests {
         assert_eq!(
             wrong_extension_error,
             "export artifact filename must end with .tar.gz"
+        );
+
+        let mut nested_path = base_export.clone();
+        nested_path.filename = Some("../00000000-0000-0000-0000-000000000102.tar.gz".to_string());
+        let nested_path_error =
+            materialize_export_artifact_cleanup_evidence(&ExportArtifactCleanupEvidenceRequest {
+                export: nested_path,
+            })
+            .expect_err("path-shaped export artifact filename should fail");
+        assert_eq!(
+            nested_path_error,
+            "export artifact filename must be a basename .tar.gz"
         );
 
         let mut empty_file = base_export;
