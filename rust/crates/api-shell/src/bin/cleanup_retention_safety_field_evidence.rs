@@ -56,9 +56,17 @@ fn write_file(path: &Path, contents: &str) -> Result<(), String> {
     fs::write(path, contents).map_err(|err| format!("write {}: {err}", display_path(path)))
 }
 
+fn path_exists_no_follow(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}
+
+fn artifact_file_exists_no_follow(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
+}
+
 fn main() -> Result<(), String> {
     let storage_root = parse_storage_root()?;
-    if storage_root.exists() {
+    if path_exists_no_follow(&storage_root) {
         fs::remove_dir_all(&storage_root)
             .map_err(|err| format!("remove existing {}: {err}", display_path(&storage_root)))?;
     }
@@ -125,12 +133,12 @@ fn main() -> Result<(), String> {
         .any(|skipped| skipped.reason == CleanupSkipReason::MissingOwnerScope);
     let unscoped_response = cleanup_retention_execute_response_from_report(unscoped_report);
 
-    let removed_deleted = !scoped_removed.exists();
-    let retained_preserved = scoped_retained.exists();
-    let ignored_preserved = ignored_non_archive.exists();
-    let outside_preserved = outside_scope_candidate.exists();
-    let other_user_preserved = other_user_candidate.exists();
-    let unscoped_preserved = unscoped_candidate.exists();
+    let removed_deleted = !path_exists_no_follow(&scoped_removed);
+    let retained_preserved = artifact_file_exists_no_follow(&scoped_retained);
+    let ignored_preserved = artifact_file_exists_no_follow(&ignored_non_archive);
+    let outside_preserved = artifact_file_exists_no_follow(&outside_scope_candidate);
+    let other_user_preserved = artifact_file_exists_no_follow(&other_user_candidate);
+    let unscoped_preserved = artifact_file_exists_no_follow(&unscoped_candidate);
     let safety = &response.cleanup.safety;
     let ready = response.executed
         && response.removed_count == 1
@@ -216,4 +224,69 @@ fn main() -> Result<(), String> {
     fs::remove_dir_all(&storage_root)
         .map_err(|err| format!("cleanup {}: {err}", display_path(&storage_root)))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, fs};
+
+    use uuid::Uuid;
+
+    use super::{artifact_file_exists_no_follow, path_exists_no_follow};
+
+    #[test]
+    fn artifact_file_exists_no_follow_reports_regular_files_only() {
+        let root = env::temp_dir().join(format!(
+            "blackbox-cleanup-retention-field-evidence-file-{}",
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(&root).expect("temp root should be creatable");
+        let regular = root.join("2026-04-01.tar.gz");
+        let directory = root.join("directory.tar.gz");
+        fs::write(&regular, b"backup").expect("regular file should be writable");
+        fs::create_dir_all(&directory).expect("directory-shaped artifact should be creatable");
+
+        assert!(artifact_file_exists_no_follow(&regular));
+        assert!(!artifact_file_exists_no_follow(&directory));
+        assert!(!artifact_file_exists_no_follow(
+            &root.join("missing.tar.gz")
+        ));
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn artifact_file_exists_no_follow_rejects_symlinked_file_evidence() {
+        let root = env::temp_dir().join(format!(
+            "blackbox-cleanup-retention-field-evidence-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_root = env::temp_dir().join(format!(
+            "blackbox-cleanup-retention-field-evidence-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(&root).expect("temp root should be creatable");
+        fs::create_dir_all(&outside_root).expect("outside root should be creatable");
+        let outside_artifact = outside_root.join("2026-04-01.tar.gz");
+        fs::write(&outside_artifact, b"outside backup")
+            .expect("outside artifact should be writable");
+        let symlink_artifact = root.join("2026-04-01.tar.gz");
+        std::os::unix::fs::symlink(&outside_artifact, &symlink_artifact)
+            .expect("artifact symlink should be creatable");
+
+        assert!(path_exists_no_follow(&symlink_artifact));
+        assert!(!artifact_file_exists_no_follow(&symlink_artifact));
+        assert!(
+            fs::symlink_metadata(&symlink_artifact)
+                .expect("symlink metadata should remain")
+                .file_type()
+                .is_symlink(),
+            "field evidence helper must not replace or follow symlinked artifact leaves"
+        );
+        assert!(outside_artifact.exists());
+
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside_root);
+    }
 }
