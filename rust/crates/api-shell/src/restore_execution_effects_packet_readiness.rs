@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::restore_archive::{
-    restore_archive_filename_shape_ready, restore_upload_effect_path_shape_ready,
+    restore_archive_filename_shape_ready, restore_artifact_summary_ref_shape_ready,
+    restore_upload_effect_path_shape_ready,
 };
 
 pub const RESTORE_EXECUTION_EFFECTS_PACKET_READINESS_STOP_LINE: &str = "Restore execution-effects packet readiness is Rust materialized proof-shape evidence only: it can bind a typed live packet containing user/job/archive identity, staged upload effects, rebuild queue effects, warnings/error, and AsyncJob closeout echo data, but it does not execute restore/import, accept rollback-after-effects, transfer uploads extraction ownership, transfer restore runtime ownership, transfer storage/artifact ownership, broaden /api, or retire Python.";
@@ -183,6 +184,9 @@ pub fn materialize_restore_execution_effects_packet_readiness_summary(
     let live_packet_nonclaims_preserved = nonclaims_preserved(&non_claims);
     let official_restore_worker_image_proof_ready =
         has_material_evidence(&request.official_restore_worker_image_proof_ref)
+            && restore_artifact_summary_ref_shape_ready(
+                &request.official_restore_worker_image_proof_ref,
+            )
             && live_packet_nonclaims_preserved;
     let rust_restore_execution_effects_packet_ready = official_restore_worker_image_proof_ready
         && live_packet_field_shape_ready
@@ -316,8 +320,9 @@ mod tests {
         let summary = materialize_restore_execution_effects_packet_readiness_summary(
             RestoreExecutionEffectsPacketReadinessMaterializeRequest {
                 execution_effects_packet: Some(sample_packet()),
-                official_restore_worker_image_proof_ref: "official restore worker image proof"
-                    .to_string(),
+                official_restore_worker_image_proof_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
             },
         );
 
@@ -347,8 +352,9 @@ mod tests {
         let summary = materialize_restore_execution_effects_packet_readiness_summary(
             RestoreExecutionEffectsPacketReadinessMaterializeRequest {
                 execution_effects_packet: Some(packet),
-                official_restore_worker_image_proof_ref: "official restore worker image proof"
-                    .to_string(),
+                official_restore_worker_image_proof_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
             },
         );
 
@@ -377,8 +383,9 @@ mod tests {
         let summary = materialize_restore_execution_effects_packet_readiness_summary(
             RestoreExecutionEffectsPacketReadinessMaterializeRequest {
                 execution_effects_packet: Some(packet),
-                official_restore_worker_image_proof_ref: "official restore worker image proof"
-                    .to_string(),
+                official_restore_worker_image_proof_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
             },
         );
 
@@ -401,8 +408,9 @@ mod tests {
         let summary = materialize_restore_execution_effects_packet_readiness_summary(
             RestoreExecutionEffectsPacketReadinessMaterializeRequest {
                 execution_effects_packet: Some(packet),
-                official_restore_worker_image_proof_ref: "official restore worker image proof"
-                    .to_string(),
+                official_restore_worker_image_proof_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
             },
         );
 
@@ -423,8 +431,9 @@ mod tests {
         let summary = materialize_restore_execution_effects_packet_readiness_summary(
             RestoreExecutionEffectsPacketReadinessMaterializeRequest {
                 execution_effects_packet: Some(packet),
-                official_restore_worker_image_proof_ref: "official restore worker image proof"
-                    .to_string(),
+                official_restore_worker_image_proof_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
             },
         );
 
@@ -454,6 +463,29 @@ mod tests {
                 .stop_line
                 .rust_restore_execution_effects_packet_ready
         );
+    }
+
+    #[test]
+    fn path_confused_official_image_proof_ref_does_not_ready_packet() {
+        let summary = materialize_restore_execution_effects_packet_readiness_summary(
+            RestoreExecutionEffectsPacketReadinessMaterializeRequest {
+                execution_effects_packet: Some(sample_packet()),
+                official_restore_worker_image_proof_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/../tampered/summary.json"
+                        .to_string(),
+            },
+        );
+
+        assert!(summary.packet_checks.live_packet_field_shape_ready);
+        assert!(!summary.stop_line.official_restore_worker_image_proof_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rust_restore_execution_effects_packet_ready
+        );
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
     }
 
     #[test]

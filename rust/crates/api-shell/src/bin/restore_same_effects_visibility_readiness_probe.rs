@@ -73,7 +73,10 @@ fn materialize_probe_summary(
                 .then(sample_same_effects_visibility_packet),
             official_restore_worker_image_proof_ref: options
                 .official_image_proof
-                .then_some("official restore worker image proof".to_string())
+                .then_some(
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
+                )
                 .unwrap_or_default(),
             rust_restore_execution_effects_packet_ref: options
                 .execution_effects_packet_proof

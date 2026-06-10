@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::restore_archive::{
-    restore_archive_filename_shape_ready, restore_upload_effect_path_shape_ready,
+    restore_archive_filename_shape_ready, restore_artifact_summary_ref_shape_ready,
+    restore_upload_effect_path_shape_ready,
 };
 
 pub const RESTORE_SAME_EFFECTS_VISIBILITY_READINESS_STOP_LINE: &str = "Restore same-effects Python rollback visibility readiness is Rust materialized proof-shape evidence only: it can bind a typed packet proving the same Rust restore user/job/archive identity and staged upload effects are visible to the Python rollback target without fallback re-extraction or orphan uploads, but it does not accept rollback-after-effects, transfer uploads extraction ownership, transfer restore runtime ownership, transfer storage/artifact ownership, broaden /api, or retire Python.";
@@ -173,9 +174,15 @@ pub fn materialize_restore_same_effects_visibility_readiness_summary(
     let visibility_packet_nonclaims_preserved = nonclaims_preserved(&non_claims);
     let official_restore_worker_image_proof_ready =
         has_material_evidence(&request.official_restore_worker_image_proof_ref)
+            && restore_artifact_summary_ref_shape_ready(
+                &request.official_restore_worker_image_proof_ref,
+            )
             && visibility_packet_nonclaims_preserved;
     let rust_restore_execution_effects_packet_ready =
         has_material_evidence(&request.rust_restore_execution_effects_packet_ref)
+            && restore_artifact_summary_ref_shape_ready(
+                &request.rust_restore_execution_effects_packet_ref,
+            )
             && official_restore_worker_image_proof_ready;
     let same_effects_python_rollback_visibility_ready = rust_restore_execution_effects_packet_ready
         && visibility_packet_field_shape_ready
@@ -305,8 +312,9 @@ mod tests {
         let summary = materialize_restore_same_effects_visibility_readiness_summary(
             RestoreSameEffectsVisibilityReadinessMaterializeRequest {
                 visibility_packet: Some(sample_packet()),
-                official_restore_worker_image_proof_ref: "official restore worker image proof"
-                    .to_string(),
+                official_restore_worker_image_proof_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
                 rust_restore_execution_effects_packet_ref: String::new(),
             },
         );
@@ -331,8 +339,9 @@ mod tests {
         let summary = materialize_restore_same_effects_visibility_readiness_summary(
             RestoreSameEffectsVisibilityReadinessMaterializeRequest {
                 visibility_packet: Some(sample_packet()),
-                official_restore_worker_image_proof_ref: "official restore worker image proof"
-                    .to_string(),
+                official_restore_worker_image_proof_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
                 rust_restore_execution_effects_packet_ref:
                     ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
                         .to_string(),
@@ -371,8 +380,9 @@ mod tests {
         let summary = materialize_restore_same_effects_visibility_readiness_summary(
             RestoreSameEffectsVisibilityReadinessMaterializeRequest {
                 visibility_packet: Some(packet),
-                official_restore_worker_image_proof_ref: "official restore worker image proof"
-                    .to_string(),
+                official_restore_worker_image_proof_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
                 rust_restore_execution_effects_packet_ref:
                     ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
                         .to_string(),
@@ -403,8 +413,9 @@ mod tests {
         let summary = materialize_restore_same_effects_visibility_readiness_summary(
             RestoreSameEffectsVisibilityReadinessMaterializeRequest {
                 visibility_packet: Some(packet),
-                official_restore_worker_image_proof_ref: "official restore worker image proof"
-                    .to_string(),
+                official_restore_worker_image_proof_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
                 rust_restore_execution_effects_packet_ref:
                     ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
                         .to_string(),
@@ -430,8 +441,9 @@ mod tests {
         let summary = materialize_restore_same_effects_visibility_readiness_summary(
             RestoreSameEffectsVisibilityReadinessMaterializeRequest {
                 visibility_packet: Some(packet),
-                official_restore_worker_image_proof_ref: "official restore worker image proof"
-                    .to_string(),
+                official_restore_worker_image_proof_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
                 rust_restore_execution_effects_packet_ref:
                     ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
                         .to_string(),
@@ -455,8 +467,9 @@ mod tests {
         let summary = materialize_restore_same_effects_visibility_readiness_summary(
             RestoreSameEffectsVisibilityReadinessMaterializeRequest {
                 visibility_packet: Some(packet),
-                official_restore_worker_image_proof_ref: "official restore worker image proof"
-                    .to_string(),
+                official_restore_worker_image_proof_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
                 rust_restore_execution_effects_packet_ref:
                     ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
                         .to_string(),
@@ -471,6 +484,37 @@ mod tests {
         );
         assert!(!summary.stop_line.restore_runtime_handoff_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
+    }
+
+    #[test]
+    fn path_confused_proof_refs_do_not_ready_same_effects_visibility() {
+        let summary = materialize_restore_same_effects_visibility_readiness_summary(
+            RestoreSameEffectsVisibilityReadinessMaterializeRequest {
+                visibility_packet: Some(sample_packet()),
+                official_restore_worker_image_proof_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/../tampered/summary.json"
+                        .to_string(),
+                rust_restore_execution_effects_packet_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current\\summary.json"
+                        .to_string(),
+            },
+        );
+
+        assert!(summary.packet_checks.visibility_packet_field_shape_ready);
+        assert!(!summary.stop_line.official_restore_worker_image_proof_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rust_restore_execution_effects_packet_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .same_effects_python_rollback_visibility_ready
+        );
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
     }
 
     #[test]
