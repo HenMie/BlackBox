@@ -112,8 +112,6 @@ def build_restore_current_packet(
     )
     in_flight_rollback_ready = (
         bool(restore_rollback_policy_ref)
-        and restore_rollback_policy_current.get("restore_rollback_policy_current_ready")
-        is True
         and restore_rollback_policy_current.get(
             "restore_in_flight_rollback_policy_ready"
         )
@@ -121,8 +119,6 @@ def build_restore_current_packet(
     )
     rollback_after_effects_ready = (
         bool(restore_rollback_policy_ref)
-        and restore_rollback_policy_current.get("restore_rollback_policy_current_ready")
-        is True
         and restore_rollback_policy_current.get(
             "rollback_after_rust_restore_effects_ready"
         )

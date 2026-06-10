@@ -71,6 +71,12 @@ def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
 
 
+def _has_material_evidence(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and any(
+        character.isalnum() for character in value
+    )
+
+
 def _section(markdown: str, heading: str) -> str:
     lines = markdown.splitlines()
     try:
@@ -296,8 +302,7 @@ def _evidence_ref_ready(status: Any) -> bool:
         return False
     return (
         status.get("ready") is True
-        and isinstance(status.get("evidence_ref"), str)
-        and bool(status.get("evidence_ref"))
+        and _has_material_evidence(status.get("evidence_ref"))
     )
 
 

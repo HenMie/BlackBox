@@ -188,7 +188,8 @@ def test_restore_current_packet_rejects_missing_status_closeout_or_rollback_refs
         ),
         restore_closeout_ref="restore-closeout/summary.json",
         restore_rollback_policy_summary=_restore_rollback_policy_summary(
-            restore_rollback_policy_current_ready=False
+            restore_in_flight_rollback_policy_ready=False,
+            rollback_after_rust_restore_effects_ready=False,
         ),
         restore_rollback_policy_ref="restore-rollback-policy/summary.json",
     )
@@ -205,6 +206,51 @@ def test_restore_current_packet_rejects_missing_status_closeout_or_rollback_refs
         "ready": False,
         "evidence_ref": "",
     }
+
+
+def test_restore_current_packet_allows_partial_in_flight_rollback_policy_evidence():
+    module = _load_module()
+
+    packet = module.build_restore_current_packet(
+        restore_handoff_summary=_restore_handoff_summary(),
+        restore_handoff_ref="restore/summary.json",
+        restore_live_probe_summary=_restore_live_probe_summary(),
+        restore_live_probe_ref="restore-live/summary.json",
+        public_route_family_summary=_stop_line_summary(
+            public_route_family_matrix_truth_ready=True
+        ),
+        public_route_family_ref="route-family/summary.json",
+        route_owner_schema_summary=_stop_line_summary(
+            route_owner_manifest_schema_truth_ready=True
+        ),
+        route_owner_schema_ref="route-owner/summary.json",
+        storage_artifact_blocker_summary=_stop_line_summary(
+            storage_artifact_blocker_truth_ready=True
+        ),
+        storage_artifact_blocker_ref="storage/summary.json",
+        restore_closeout_summary=_restore_closeout_summary(),
+        restore_closeout_ref="restore-closeout/summary.json",
+        restore_rollback_policy_summary=_restore_rollback_policy_summary(
+            restore_rollback_policy_current_ready=False,
+            restore_in_flight_rollback_policy_ready=True,
+            rollback_after_rust_restore_effects_ready=False,
+        ),
+        restore_rollback_policy_ref="restore-rollback-policy/summary.json",
+    )
+
+    assert packet["restore_in_flight_rollback_policy_evidence"] == {
+        "ready": True,
+        "evidence_ref": (
+            "restore-rollback-policy/summary.json"
+            "#restore_rollback_policy_current.restore_in_flight_rollback_policy_ready"
+        ),
+    }
+    assert packet["rollback_after_rust_restore_effects_evidence"] == {
+        "ready": False,
+        "evidence_ref": "",
+    }
+    assert "not restore runtime handoff" in packet["non_claims"]
+    assert "not storage/artifact ownership handoff" in packet["non_claims"]
 
 
 def test_restore_current_packet_rejects_missing_live_probe_observation():

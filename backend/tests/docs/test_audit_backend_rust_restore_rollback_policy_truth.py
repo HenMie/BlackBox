@@ -163,6 +163,39 @@ def test_restore_rollback_policy_summary_can_satisfy_rollback_gates_only():
     ] is False
 
 
+def test_restore_rollback_policy_summary_can_bind_partial_current_policy_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_rollback_policy_summary=_restore_rollback_policy_summary(
+            rollback_after_rust_restore_effects={
+                "ready": False,
+                "evidence_ref": "",
+            },
+        ),
+    )
+
+    assert summary["restore_rollback_policy_current"] == {
+        "restore_rollback_policy_current_ready": False,
+        "restore_in_flight_rollback_policy_ready": True,
+        "rollback_after_rust_restore_effects_ready": False,
+        "restore_executor_live_handoff_ready": True,
+        "queue_drain_no_dual_consumer_observation_ready": True,
+        "restore_rollback_policy_dependency_chain_ready": True,
+        "restore_rollback_policy_nonclaims_preserved": True,
+    }
+    assert summary["restore_rollback_policy_gates"][
+        "restore_in_flight_rollback_policy_ready"
+    ] is True
+    assert summary["restore_rollback_policy_gates"][
+        "rollback_after_rust_restore_effects_ready"
+    ] is False
+    assert summary["restore_rollback_policy_gates"][
+        "restore_runtime_handoff_ready"
+    ] is False
+    assert "rollback policy plan evidence only" in summary["conclusion"]
+
+
 def test_restore_rollback_policy_summary_rejects_missing_after_effects_evidence():
     module = _load_module()
     summary = _summary(
@@ -177,6 +210,26 @@ def test_restore_rollback_policy_summary_rejects_missing_after_effects_evidence(
 
     assert summary["restore_rollback_policy_current"][
         "rollback_after_rust_restore_effects_ready"
+    ] is False
+    assert summary["restore_rollback_policy_current"][
+        "restore_rollback_policy_current_ready"
+    ] is False
+
+
+def test_restore_rollback_policy_summary_rejects_separator_only_evidence_refs():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_rollback_policy_summary=_restore_rollback_policy_summary(
+            restore_executor_live_handoff={
+                "ready": True,
+                "evidence_ref": "----////",
+            },
+        ),
+    )
+
+    assert summary["restore_rollback_policy_current"][
+        "restore_executor_live_handoff_ready"
     ] is False
     assert summary["restore_rollback_policy_current"][
         "restore_rollback_policy_current_ready"
