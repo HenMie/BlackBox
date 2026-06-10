@@ -260,7 +260,7 @@ fn claim_cycle_requeue_evidence(claim_cycle: &RedisReliableQueueClaimCyclePlan) 
 }
 
 fn has_evidence(value: &str) -> bool {
-    !value.trim().is_empty()
+    !value.trim().is_empty() && has_identity_material(value)
 }
 
 fn has_identity_material(value: &str) -> bool {
@@ -844,6 +844,77 @@ mod tests {
                 .owner_flip_decision
                 .missing_evidence
                 .contains(&"in-flight rollback policy is not recorded")
+        );
+    }
+
+    #[test]
+    fn error_log_cleanup_handoff_blocks_separator_only_proof_refs() {
+        let mut input = ready_input();
+        let separator_only_ref = " -- :: // __ ";
+        input.rust_admin_trigger_evidence = separator_only_ref.to_string();
+        input.rust_worker_runtime_evidence = separator_only_ref.to_string();
+        input.visibility_timeout_or_queue_lease_evidence = separator_only_ref.to_string();
+        input.retry_dead_letter_policy_evidence = separator_only_ref.to_string();
+        input.python_old_emitter_shutdown_evidence = separator_only_ref.to_string();
+        input.python_old_consumer_shutdown_evidence = separator_only_ref.to_string();
+        input.status_closeout_parity_evidence = separator_only_ref.to_string();
+        input.in_flight_rollback_policy_evidence = separator_only_ref.to_string();
+        input.rollback_target_evidence = separator_only_ref.to_string();
+
+        let decision = evaluate_error_log_cleanup_handoff_evidence(input);
+
+        assert!(!decision.error_log_cleanup_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"Rust admin cleanup trigger evidence is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"Python old-emitter shutdown proof is missing")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"Rust worker runtime readiness is not proven")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"reliable queue or visibility-timeout readiness is not proven")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"retry/dead-letter policy is not proven")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"Python old-consumer shutdown proof is missing")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"status closeout parity is not proven")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"in-flight rollback policy is not recorded")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"Python rollback target verification is missing")
         );
     }
 

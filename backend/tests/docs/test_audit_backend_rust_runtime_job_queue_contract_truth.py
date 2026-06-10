@@ -1900,6 +1900,29 @@ def test_error_log_cleanup_handoff_evidence_missing_same_envelope_check_fails_au
     assert summary["stop_line"]["error_log_cleanup_handoff_evidence_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
+
+def test_error_log_cleanup_handoff_evidence_requires_identity_material_refs():
+    module = _load_module()
+    evidence = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/error_log_cleanup_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        error_log_cleanup_handoff_evidence_rs=evidence.replace(
+            "!value.trim().is_empty() && has_identity_material(value)",
+            "!value.trim().is_empty()",
+            1,
+        ),
+    )
+
+    assert summary["details"]["error_log_cleanup_handoff_evidence"][
+        "error_log_cleanup_handoff_maps_to_worker_owner_flip_guard"
+    ] is False
+    assert summary["stop_line"]["error_log_cleanup_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_moments_diary_worker_contract_missing_task_name_fails_audit():
     module = _load_module()
     contracts = (

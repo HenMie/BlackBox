@@ -1244,6 +1244,8 @@ def audit_error_log_cleanup_handoff_evidence_source(source: str) -> dict[str, bo
         ),
         "error_log_cleanup_handoff_maps_to_worker_owner_flip_guard": _has_all(
             normalized,
+            "fn has_identity_material(value: &str) -> bool",
+            "!value.trim().is_empty() && has_identity_material(value)",
             "rust_worker_runtime_ready: has_evidence(&input.rust_worker_runtime_evidence)",
             "reliable_queue_or_visibility_timeout_ready: has_evidence(",
             "retry_dead_letter_policy_ready: has_evidence(&input.retry_dead_letter_policy_evidence)",
@@ -1253,6 +1255,7 @@ def audit_error_log_cleanup_handoff_evidence_source(source: str) -> dict[str, bo
             "status_closeout_parity_proven: has_evidence(&input.status_closeout_parity_evidence)",
             "in_flight_rollback_policy_recorded: has_evidence(",
             "rollback_target_verified: has_evidence(&input.rollback_target_evidence)",
+            "error_log_cleanup_handoff_blocks_separator_only_proof_refs",
         ),
         "error_log_cleanup_handoff_stop_line_keeps_nonclaims_explicit": _has_all(
             normalized,
