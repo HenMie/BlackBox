@@ -113,6 +113,18 @@ def build_restore_current_packet(
             and restore_gates.get("restore_stage_swap_parity_truth_ready") is True,
             f"{restore_handoff_ref}#restore_handoff_gates.stage_and_swap_parity_plan_ready",
         ),
+        "restore_status_closeout_parity_evidence": _ready_ref(
+            restore_gates.get("restore_status_closeout_parity_ready") is True,
+            f"{restore_handoff_ref}#restore_handoff_gates.restore_status_closeout_parity_ready",
+        ),
+        "restore_in_flight_rollback_policy_evidence": _ready_ref(
+            restore_gates.get("restore_in_flight_rollback_policy_ready") is True,
+            f"{restore_handoff_ref}#restore_handoff_gates.restore_in_flight_rollback_policy_ready",
+        ),
+        "rollback_after_rust_restore_effects_evidence": _ready_ref(
+            restore_gates.get("rollback_after_rust_restore_effects_ready") is True,
+            f"{restore_handoff_ref}#restore_handoff_gates.rollback_after_rust_restore_effects_ready",
+        ),
         "stop_line": {
             "restore_handoff_evidence_truth_ready": restore_stop.get(
                 "restore_handoff_evidence_truth_ready"
@@ -137,6 +149,7 @@ def build_restore_current_packet(
         },
         "non_claims": [
             "not restore/import execution",
+            "not restore/import status closeout handoff",
             "not restore runtime handoff",
             "not storage/artifact ownership handoff",
             "not broad /api cutover",

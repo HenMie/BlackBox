@@ -111,6 +111,9 @@ def test_restore_handoff_evidence_truth_is_ready_but_live_handoff_false():
         "restore_worker_runtime_unit_current_ready": False,
         "restore_live_probe_observation_ready": False,
         "restore_stage_swap_plan_current_ready": False,
+        "restore_status_closeout_parity_evidence_ready": False,
+        "restore_in_flight_rollback_policy_evidence_ready": False,
+        "rollback_after_rust_restore_effects_evidence_ready": False,
         "restore_handoff_dependency_chain_ready": False,
         "restore_handoff_nonclaims_preserved": False,
     }
@@ -119,6 +122,9 @@ def test_restore_handoff_evidence_truth_is_ready_but_live_handoff_false():
 def _restore_handoff_summary(
     *,
     restore_live_probe_observation: dict | None = None,
+    restore_status_closeout_parity_evidence: dict | None = None,
+    restore_in_flight_rollback_policy_evidence: dict | None = None,
+    rollback_after_rust_restore_effects_evidence: dict | None = None,
     stop_line: dict | None = None,
     non_claims: list[str] | None = None,
 ):
@@ -140,6 +146,21 @@ def _restore_handoff_summary(
             "ready": True,
             "evidence_ref": "restore-handoff/stage-swap-parity-plan.json",
         },
+        "restore_status_closeout_parity_evidence": restore_status_closeout_parity_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "restore-handoff/status-closeout-parity.json",
+        },
+        "restore_in_flight_rollback_policy_evidence": restore_in_flight_rollback_policy_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "restore-handoff/in-flight-rollback-policy.json",
+        },
+        "rollback_after_rust_restore_effects_evidence": rollback_after_rust_restore_effects_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "restore-handoff/rollback-after-rust-effects.json",
+        },
         "stop_line": stop_line
         or {
             "restore_handoff_evidence_truth_ready": True,
@@ -151,6 +172,7 @@ def _restore_handoff_summary(
         "non_claims": non_claims
         or [
             "not restore/import execution",
+            "not restore/import status closeout handoff",
             "not restore runtime handoff",
             "not storage/artifact ownership handoff",
             "not broad /api cutover",
@@ -172,12 +194,62 @@ def test_restore_handoff_summary_can_satisfy_current_evidence_gate_only():
         "restore_worker_runtime_unit_current_ready": True,
         "restore_live_probe_observation_ready": True,
         "restore_stage_swap_plan_current_ready": True,
+        "restore_status_closeout_parity_evidence_ready": True,
+        "restore_in_flight_rollback_policy_evidence_ready": True,
+        "rollback_after_rust_restore_effects_evidence_ready": True,
         "restore_handoff_dependency_chain_ready": True,
         "restore_handoff_nonclaims_preserved": True,
     }
     assert summary["restore_handoff_gates"]["restore_runtime_handoff_ready"] is False
     assert summary["restore_handoff_gates"]["storage_artifact_handoff_ready"] is False
     assert summary["restore_handoff_gates"]["python_retirement_ready"] is False
+    assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is True
+
+
+def test_restore_handoff_summary_rejects_missing_status_closeout_and_rollback_evidence():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_handoff_summary=_restore_handoff_summary(
+            restore_status_closeout_parity_evidence={
+                "ready": True,
+                "evidence_ref": "",
+            },
+            restore_in_flight_rollback_policy_evidence={
+                "ready": True,
+                "evidence_ref": "",
+            },
+            rollback_after_rust_restore_effects_evidence={
+                "ready": True,
+                "evidence_ref": "",
+            },
+        ),
+    )
+
+    assert (
+        summary["restore_handoff_current"][
+            "restore_status_closeout_parity_evidence_ready"
+        ]
+        is False
+    )
+    assert (
+        summary["restore_handoff_current"][
+            "restore_in_flight_rollback_policy_evidence_ready"
+        ]
+        is False
+    )
+    assert (
+        summary["restore_handoff_current"][
+            "rollback_after_rust_restore_effects_evidence_ready"
+        ]
+        is False
+    )
+    assert (
+        summary["restore_handoff_current"][
+            "restore_handoff_evidence_current_ready"
+        ]
+        is False
+    )
     assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is True
 
 

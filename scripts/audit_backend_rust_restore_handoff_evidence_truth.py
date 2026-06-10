@@ -530,6 +530,9 @@ def restore_handoff_current_summary_gates(
             "restore_worker_runtime_unit_current_ready": False,
             "restore_live_probe_observation_ready": False,
             "restore_stage_swap_plan_current_ready": False,
+            "restore_status_closeout_parity_evidence_ready": False,
+            "restore_in_flight_rollback_policy_evidence_ready": False,
+            "rollback_after_rust_restore_effects_evidence_ready": False,
             "restore_handoff_dependency_chain_ready": False,
             "restore_handoff_nonclaims_preserved": False,
         }
@@ -546,6 +549,15 @@ def restore_handoff_current_summary_gates(
     stage_swap_ready = _evidence_ref_ready(
         restore_handoff_summary.get("stage_swap_parity_plan")
     )
+    status_closeout_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("restore_status_closeout_parity_evidence")
+    )
+    in_flight_rollback_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("restore_in_flight_rollback_policy_evidence")
+    )
+    rollback_after_effects_ready = _evidence_ref_ready(
+        restore_handoff_summary.get("rollback_after_rust_restore_effects_evidence")
+    )
 
     stop_line = restore_handoff_summary.get("stop_line", {})
     if not isinstance(stop_line, dict):
@@ -561,6 +573,7 @@ def restore_handoff_current_summary_gates(
     non_claims = " ".join(restore_handoff_summary.get("non_claims", []))
     nonclaims_preserved = (
         "not restore/import execution" in non_claims
+        and "not restore/import status closeout handoff" in non_claims
         and "not restore runtime handoff" in non_claims
         and "not storage/artifact ownership handoff" in non_claims
         and "not broad /api cutover" in non_claims
@@ -571,6 +584,9 @@ def restore_handoff_current_summary_gates(
         and worker_runtime_ready
         and live_probe_ready
         and stage_swap_ready
+        and status_closeout_ready
+        and in_flight_rollback_ready
+        and rollback_after_effects_ready
         and dependency_ready
         and nonclaims_preserved
     )
@@ -581,6 +597,9 @@ def restore_handoff_current_summary_gates(
         "restore_worker_runtime_unit_current_ready": worker_runtime_ready,
         "restore_live_probe_observation_ready": live_probe_ready,
         "restore_stage_swap_plan_current_ready": stage_swap_ready,
+        "restore_status_closeout_parity_evidence_ready": status_closeout_ready,
+        "restore_in_flight_rollback_policy_evidence_ready": in_flight_rollback_ready,
+        "rollback_after_rust_restore_effects_evidence_ready": rollback_after_effects_ready,
         "restore_handoff_dependency_chain_ready": dependency_ready,
         "restore_handoff_nonclaims_preserved": nonclaims_preserved,
     }

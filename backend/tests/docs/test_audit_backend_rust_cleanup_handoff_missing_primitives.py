@@ -257,6 +257,9 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "restore_worker_runtime_unit_current_ready": False,
         "restore_live_probe_observation_ready": False,
         "restore_stage_swap_plan_current_ready": False,
+        "restore_status_closeout_parity_evidence_ready": False,
+        "restore_in_flight_rollback_policy_evidence_ready": False,
+        "rollback_after_rust_restore_effects_evidence_ready": False,
         "restore_handoff_dependency_chain_ready": False,
         "restore_handoff_nonclaims_preserved": False,
     }
@@ -904,6 +907,9 @@ def test_export_cleanup_disabled_current_summary_rejects_missing_nonclaims():
 def _restore_handoff_current_summary(
     *,
     restore_live_probe_observation: dict | None = None,
+    restore_status_closeout_parity_evidence: dict | None = None,
+    restore_in_flight_rollback_policy_evidence: dict | None = None,
+    rollback_after_rust_restore_effects_evidence: dict | None = None,
     stop_line_overrides: dict | None = None,
     non_claims: list[str] | None = None,
 ) -> dict:
@@ -934,10 +940,26 @@ def _restore_handoff_current_summary(
             "ready": True,
             "evidence_ref": "restore-handoff/stage-swap-parity-plan.json",
         },
+        "restore_status_closeout_parity_evidence": restore_status_closeout_parity_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "restore-handoff/status-closeout-parity.json",
+        },
+        "restore_in_flight_rollback_policy_evidence": restore_in_flight_rollback_policy_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "restore-handoff/in-flight-rollback-policy.json",
+        },
+        "rollback_after_rust_restore_effects_evidence": rollback_after_rust_restore_effects_evidence
+        or {
+            "ready": True,
+            "evidence_ref": "restore-handoff/rollback-after-rust-effects.json",
+        },
         "stop_line": stop_line,
         "non_claims": non_claims
         or [
             "not restore/import execution",
+            "not restore/import status closeout handoff",
             "not restore runtime handoff",
             "not storage/artifact ownership handoff",
             "not broad /api cutover",
@@ -959,6 +981,9 @@ def test_restore_handoff_current_summary_is_evidence_only():
         "restore_worker_runtime_unit_current_ready": True,
         "restore_live_probe_observation_ready": True,
         "restore_stage_swap_plan_current_ready": True,
+        "restore_status_closeout_parity_evidence_ready": True,
+        "restore_in_flight_rollback_policy_evidence_ready": True,
+        "rollback_after_rust_restore_effects_evidence_ready": True,
         "restore_handoff_dependency_chain_ready": True,
         "restore_handoff_nonclaims_preserved": True,
     }
@@ -966,6 +991,31 @@ def test_restore_handoff_current_summary_is_evidence_only():
     assert restore_evidence["artifact_class_cleanup_handoff_ready"] is False
     assert restore_evidence["rust_write_ready"] is False
     assert summary["proof_runner_supported"] is False
+
+
+def test_restore_handoff_current_summary_rejects_missing_closeout_and_rollback_refs():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_handoff_summary=_restore_handoff_current_summary(
+            restore_status_closeout_parity_evidence={"ready": True, "evidence_ref": ""},
+            restore_in_flight_rollback_policy_evidence={"ready": True, "evidence_ref": ""},
+            rollback_after_rust_restore_effects_evidence={"ready": True, "evidence_ref": ""},
+        ),
+    )
+
+    assert summary["restore_handoff_current_summary"][
+        "restore_status_closeout_parity_evidence_ready"
+    ] is False
+    assert summary["restore_handoff_current_summary"][
+        "restore_in_flight_rollback_policy_evidence_ready"
+    ] is False
+    assert summary["restore_handoff_current_summary"][
+        "rollback_after_rust_restore_effects_evidence_ready"
+    ] is False
+    assert summary["restore_handoff_current_summary"][
+        "restore_handoff_evidence_current_ready"
+    ] is False
 
 
 def test_restore_handoff_current_summary_rejects_missing_live_probe():
