@@ -227,6 +227,10 @@ fn is_archive_basename_tar_gz(filename: &str) -> bool {
         && filename != ".tar.gz"
 }
 
+pub(crate) fn restore_archive_filename_shape_ready(filename: &str) -> bool {
+    is_archive_basename_tar_gz(filename)
+}
+
 fn open_restore_archive(
     archive_path: &Path,
 ) -> Result<Archive<GzDecoder<File>>, RestoreArchiveInspectionError> {

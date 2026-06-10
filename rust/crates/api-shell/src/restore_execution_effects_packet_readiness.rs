@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::restore_archive::restore_upload_effect_path_shape_ready;
+use crate::restore_archive::{
+    restore_archive_filename_shape_ready, restore_upload_effect_path_shape_ready,
+};
 
 pub const RESTORE_EXECUTION_EFFECTS_PACKET_READINESS_STOP_LINE: &str = "Restore execution-effects packet readiness is Rust materialized proof-shape evidence only: it can bind a typed live packet containing user/job/archive identity, staged upload effects, rebuild queue effects, warnings/error, and AsyncJob closeout echo data, but it does not execute restore/import, accept rollback-after-effects, transfer uploads extraction ownership, transfer restore runtime ownership, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
@@ -147,6 +149,7 @@ fn packet_field_shape_ready(packet: Option<&RestoreExecutionEffectsPacket>) -> b
     has_material_evidence(&packet.user_id)
         && has_material_evidence(&packet.job_id)
         && has_material_evidence(&packet.filename)
+        && restore_archive_filename_shape_ready(&packet.filename)
         && packet.status == "ok"
         && !packet.staged_upload_files.is_empty()
         && all_restore_upload_effect_paths_ready(&packet.staged_upload_files)
@@ -410,6 +413,28 @@ mod tests {
                 .rust_restore_execution_effects_packet_ready
         );
         assert!(!summary.stop_line.uploads_extraction_owner_transfer_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+    }
+
+    #[test]
+    fn rejects_packet_with_path_shaped_archive_filename() {
+        let mut packet = sample_packet();
+        packet.filename = "../2026-06-01.tar.gz".to_string();
+        let summary = materialize_restore_execution_effects_packet_readiness_summary(
+            RestoreExecutionEffectsPacketReadinessMaterializeRequest {
+                execution_effects_packet: Some(packet),
+                official_restore_worker_image_proof_ref: "official restore worker image proof"
+                    .to_string(),
+            },
+        );
+
+        assert!(!summary.packet_checks.live_packet_field_shape_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rust_restore_execution_effects_packet_ready
+        );
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
     }
 

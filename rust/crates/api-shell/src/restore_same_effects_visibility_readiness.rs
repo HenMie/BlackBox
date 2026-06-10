@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::restore_archive::restore_upload_effect_path_shape_ready;
+use crate::restore_archive::{
+    restore_archive_filename_shape_ready, restore_upload_effect_path_shape_ready,
+};
 
 pub const RESTORE_SAME_EFFECTS_VISIBILITY_READINESS_STOP_LINE: &str = "Restore same-effects Python rollback visibility readiness is Rust materialized proof-shape evidence only: it can bind a typed packet proving the same Rust restore user/job/archive identity and staged upload effects are visible to the Python rollback target without fallback re-extraction or orphan uploads, but it does not accept rollback-after-effects, transfer uploads extraction ownership, transfer restore runtime ownership, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
@@ -144,6 +146,7 @@ fn visibility_packet_field_shape_ready(
     has_material_evidence(&packet.user_id)
         && has_material_evidence(&packet.job_id)
         && has_material_evidence(&packet.filename)
+        && restore_archive_filename_shape_ready(&packet.filename)
         && !packet.staged_upload_files.is_empty()
         && all_restore_upload_effect_paths_ready(&packet.staged_upload_files)
         && packet.queued_rebuild_jobs.iter().all(|job| {
@@ -442,6 +445,31 @@ mod tests {
                 .same_effects_python_rollback_visibility_ready
         );
         assert!(!summary.stop_line.uploads_extraction_owner_transfer_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+    }
+
+    #[test]
+    fn rejects_visibility_packet_with_path_shaped_archive_filename() {
+        let mut packet = sample_packet();
+        packet.filename = "nested/2026-06-01.tar.gz".to_string();
+        let summary = materialize_restore_same_effects_visibility_readiness_summary(
+            RestoreSameEffectsVisibilityReadinessMaterializeRequest {
+                visibility_packet: Some(packet),
+                official_restore_worker_image_proof_ref: "official restore worker image proof"
+                    .to_string(),
+                rust_restore_execution_effects_packet_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
+            },
+        );
+
+        assert!(!summary.packet_checks.visibility_packet_field_shape_ready);
+        assert!(
+            !summary
+                .stop_line
+                .same_effects_python_rollback_visibility_ready
+        );
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
     }
 
