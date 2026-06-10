@@ -758,6 +758,8 @@ def audit_worker_handoff_evidence_source(source: str) -> dict[str, bool]:
         ),
         "worker_handoff_evidence_maps_to_owner_flip_guard_inputs": _has_all(
             normalized,
+            "fn has_identity_material(value: &str) -> bool",
+            "!value.trim().is_empty() && has_identity_material(value)",
             "rust_worker_runtime_ready: has_evidence(&input.rust_worker_runtime_evidence)",
             "reliable_queue_or_visibility_timeout_ready: has_evidence(",
             "retry_dead_letter_policy_ready: has_evidence(&input.retry_dead_letter_policy_evidence)",
@@ -768,6 +770,7 @@ def audit_worker_handoff_evidence_source(source: str) -> dict[str, bool]:
             "in_flight_rollback_policy_recorded: has_evidence(",
             "worker_rollback_policy_strategy(&input.in_flight_rollback_policy_evidence).is_some()",
             "rollback_target_verified: has_evidence(&input.rollback_target_evidence)",
+            "worker_handoff_evidence_blocks_separator_only_proof_refs",
         ),
         "worker_handoff_evidence_requires_explicit_rollback_strategy": _has_all(
             normalized,
