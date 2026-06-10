@@ -131,7 +131,13 @@ pub fn cleanup_handoff_feasibility_non_claims() -> Vec<String> {
 }
 
 fn has_evidence(value: &str) -> bool {
-    !value.trim().is_empty()
+    !value.trim().is_empty() && has_identity_material(value)
+}
+
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
 }
 
 fn nonclaims_preserved(non_claims: &[String]) -> bool {
@@ -367,6 +373,36 @@ mod tests {
         assert!(summary.checks.cleanup_handoff_current_state_bound);
         assert!(!summary.stop_line.cleanup_handoff_feasibility_packet_ready);
         assert!(!summary.stop_line.cleanup_authority_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn separator_only_refs_do_not_bind_feasibility_packet() {
+        let mut request = current_request();
+        request.cleanup_handoff_feasibility_audit_ref = "---".to_string();
+        request.rust_cleanup_planner_ref = "///".to_string();
+        request.rust_candidate_writer_cleanup_ref = ":::".to_string();
+        request.python_cleanup_sources_ref = "---///".to_string();
+        request.storage_migration_adr_ref = "::::".to_string();
+        request.storage_mixed_drill_ref = "///---".to_string();
+        request.route_owner_manifest_ref = "///".to_string();
+        request.phase5_blockers_ref = "---".to_string();
+        request.verification_evidence_ref = ":::/---".to_string();
+
+        let summary = materialize_cleanup_handoff_feasibility_readiness_summary(request);
+
+        assert!(summary.checks.feasibility_truth_packet_field_shape_ready);
+        assert!(!summary.checks.feasibility_refs_bound);
+        assert!(summary.checks.cleanup_handoff_current_state_bound);
+        assert!(summary.checks.cleanup_handoff_still_blocked);
+        assert!(!summary.stop_line.cleanup_handoff_feasibility_packet_ready);
+        assert!(
+            summary
+                .stop_line
+                .cleanup_handoff_current_state_still_blocked
+        );
+        assert!(!summary.stop_line.cleanup_authority_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }
 
