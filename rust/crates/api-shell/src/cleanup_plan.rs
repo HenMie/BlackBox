@@ -1024,6 +1024,16 @@ fn validate_quarantined_cleanup_candidate_scope(
     {
         return Ok(Some(CleanupSkipReason::OutsideDirectory));
     }
+    let Some(storage_root) =
+        cleanup_storage_root_for_directory(&report.directory, report.artifact_class)
+    else {
+        return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
+    };
+    if let Some(reason) =
+        validate_cleanup_parent_segments_no_follow(&storage_root, &report.quarantine_directory)?
+    {
+        return Ok(Some(reason));
+    }
     let expected_quarantined_path = quarantine_target_for_candidate(
         &report.directory,
         &report.quarantine_directory,
@@ -3553,6 +3563,101 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn restore_quarantined_cleanup_candidates_rejects_symlinked_quarantine_directory() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-source-root-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let outside_quarantine_dir = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-source-root-target-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("backup scope should exist");
+
+        let expected_quarantine_dir = storage_root
+            .join(".cleanup-quarantine")
+            .join(user_id.to_string())
+            .join("backup");
+        std::fs::create_dir_all(
+            expected_quarantine_dir
+                .parent()
+                .expect("quarantine user dir"),
+        )
+        .expect("quarantine user dir should exist");
+        std::fs::create_dir_all(&outside_quarantine_dir)
+            .expect("outside quarantine target should exist");
+        std::os::unix::fs::symlink(&outside_quarantine_dir, &expected_quarantine_dir)
+            .expect("expected quarantine directory symlink should be created");
+
+        let quarantine_copy = expected_quarantine_dir.join("2026-04-01.tar.gz");
+        std::fs::write(
+            outside_quarantine_dir.join("2026-04-01.tar.gz"),
+            b"must-not-restore",
+        )
+        .expect("outside quarantine copy should exist");
+        let restore_target = scope.directory.join("2026-04-01.tar.gz");
+        let report = CleanupQuarantineReport {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: scope.directory.clone(),
+            owner_user_id: Some(user_id),
+            keep: 0,
+            quarantine_directory: expected_quarantine_dir.clone(),
+            retained_candidates: vec![],
+            quarantined_candidates: vec![CleanupQuarantinedCandidate {
+                original: CleanupCandidateFile {
+                    filename: "2026-04-01.tar.gz".to_string(),
+                    path: restore_target.clone(),
+                },
+                quarantined: CleanupCandidateFile {
+                    filename: "2026-04-01.tar.gz".to_string(),
+                    path: quarantine_copy.clone(),
+                },
+            }],
+            skipped_candidates: vec![],
+            skipped_candidate_reasons: vec![],
+            ignored_non_archive_count: 0,
+            stop_line: CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE.to_string(),
+        };
+
+        let restore_report =
+            restore_quarantined_cleanup_candidates(&report).expect("restore should report skip");
+
+        assert!(!restore_report.rollback_drill_ready);
+        assert!(restore_report.restored_candidates.is_empty());
+        assert_eq!(
+            names(&restore_report.skipped_candidates),
+            vec!["2026-04-01.tar.gz"]
+        );
+        assert_eq!(
+            restore_report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::OutsideDirectory,
+            "rollback restore must reject a symlinked quarantine source root"
+        );
+        assert!(
+            std::fs::symlink_metadata(&expected_quarantine_dir)
+                .expect("quarantine directory symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "restore must not replace or follow the symlinked quarantine directory"
+        );
+        assert!(
+            outside_quarantine_dir.join("2026-04-01.tar.gz").exists(),
+            "forged quarantine source behind a symlink must stay in place"
+        );
+        assert!(
+            !restore_target.exists(),
+            "restore must not materialize original path from a symlinked quarantine source"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+        let _ = std::fs::remove_dir_all(&outside_quarantine_dir);
     }
 
     #[test]
