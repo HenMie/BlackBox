@@ -670,6 +670,13 @@ pub fn materialize_restore_artifact_cleanup_evidence(
     {
         return Err("restore artifact rollback archive uploads must match preflight uploads");
     }
+    if request
+        .rollback_discoverability
+        .upload_stage_would_replace_existing
+        != request.preflight.upload_stage_would_replace_existing
+    {
+        return Err("restore artifact rollback replacement readiness must match preflight");
+    }
 
     let import_table_count = request.preflight.import_table_rows.len();
     let upload_file_count = request.preflight.upload_file_entries.len();
@@ -1775,6 +1782,22 @@ mod tests {
         assert_eq!(
             upload_mismatch_error,
             "restore artifact rollback archive uploads must match preflight uploads"
+        );
+
+        let mut replacement_mismatch = upload_mismatch;
+        replacement_mismatch
+            .rollback_discoverability
+            .archive_upload_file_entries
+            .pop();
+        replacement_mismatch
+            .rollback_discoverability
+            .upload_stage_would_replace_existing = false;
+        let replacement_mismatch_error =
+            materialize_restore_artifact_cleanup_evidence(&replacement_mismatch)
+                .expect_err("rollback/preflight replacement-readiness drift should fail");
+        assert_eq!(
+            replacement_mismatch_error,
+            "restore artifact rollback replacement readiness must match preflight"
         );
     }
 
