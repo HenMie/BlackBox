@@ -1583,6 +1583,37 @@ pub async fn delete_media_upload(
     materialize_media_upload_delete_after_asset_response(storage_root, request, asset_response)
 }
 
+fn ensure_generated_image_link_failure_rollback_completed(
+    storage_root: &Path,
+    rollback: &MediaUploadDeleteResponseContract,
+) -> Result<(), MediaUploadError> {
+    if !rollback.asset.asset_deleted {
+        return Err(MediaUploadError::InvalidInput(
+            "generated-image link rollback must delete the just-created media asset and file"
+                .to_string(),
+        ));
+    }
+
+    if rollback.file_deleted {
+        return Ok(());
+    }
+
+    let visibility = probe_media_file_visibility(
+        storage_root,
+        &MediaFileVisibilityRequest {
+            storage_path: rollback.asset.storage_path.clone(),
+        },
+    )?;
+    if visibility.exists {
+        return Err(MediaUploadError::InvalidInput(
+            "generated-image link rollback must delete the just-created media asset and file"
+                .to_string(),
+        ));
+    }
+
+    Ok(())
+}
+
 pub async fn create_generated_image_upload_and_link_message_media(
     pool: &PgPool,
     storage_root: &Path,
@@ -1618,7 +1649,18 @@ pub async fn create_generated_image_upload_and_link_message_media(
             )
             .await;
             match rollback {
-                Ok(_) => Err(MediaUploadError::MessageMedia(message_media)),
+                Ok(rollback) => {
+                    match ensure_generated_image_link_failure_rollback_completed(
+                        storage_root,
+                        &rollback,
+                    ) {
+                        Ok(()) => Err(MediaUploadError::MessageMedia(message_media)),
+                        Err(rollback) => Err(MediaUploadError::MessageMediaWithRollbackFailure {
+                            message_media,
+                            rollback: Box::new(rollback),
+                        }),
+                    }
+                }
                 Err(rollback) => Err(MediaUploadError::MessageMediaWithRollbackFailure {
                     message_media,
                     rollback: Box::new(rollback),
@@ -1673,6 +1715,7 @@ mod tests {
         MediaUploadDeleteRequest, MediaUploadWriteVisibilityEvidenceRequest,
         UploadMediaGeneratedImageCleanupEvidenceRequest, compute_media_upload_sha256_hex,
         create_media_upload, delete_media_upload,
+        ensure_generated_image_link_failure_rollback_completed,
         materialize_generated_image_rollback_visibility_prepare,
         materialize_generated_image_upload_link_visibility_evidence,
         materialize_media_upload_delete_after_asset_response,
@@ -4166,5 +4209,54 @@ mod tests {
             "incomplete file delete after asset removal must leave the visible non-file target for explicit cleanup instead of reporting success"
         );
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[test]
+    fn generated_image_link_failure_rollback_requires_asset_and_file_deletion() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-generated-image-link-rollback-incomplete-{}",
+            Uuid::new_v4()
+        ));
+        let request = valid_delete_request();
+        let response = super::MediaUploadDeleteResponseContract {
+            asset: MediaAssetDeleteResponseContract {
+                asset_id: request.asset_id,
+                storage_path: request.storage_path,
+                asset_deleted: false,
+            },
+            file_deleted: false,
+        };
+
+        let error =
+            ensure_generated_image_link_failure_rollback_completed(&storage_root, &response)
+                .expect_err("generated-image rollback must not accept an asset delete miss");
+
+        assert_eq!(
+            error.message(),
+            "generated-image link rollback must delete the just-created media asset and file"
+        );
+        remove_temp_storage_root(&storage_root);
+    }
+
+    #[test]
+    fn generated_image_link_failure_rollback_allows_already_absent_file_after_asset_delete() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-generated-image-link-rollback-absent-file-{}",
+            Uuid::new_v4()
+        ));
+        let request = valid_delete_request();
+        let response = super::MediaUploadDeleteResponseContract {
+            asset: MediaAssetDeleteResponseContract {
+                asset_id: request.asset_id,
+                storage_path: request.storage_path,
+                asset_deleted: true,
+            },
+            file_deleted: false,
+        };
+
+        ensure_generated_image_link_failure_rollback_completed(&storage_root, &response).expect(
+            "missing file plus deleted asset should be a complete generated-image rollback",
+        );
+        remove_temp_storage_root(&storage_root);
     }
 }
