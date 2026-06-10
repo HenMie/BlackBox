@@ -848,6 +848,8 @@ def audit_memory_rebuild_table_fill_handoff_evidence_source(source: str) -> dict
         ),
         "table_fill_handoff_evidence_maps_to_owner_flip_guard_inputs": _has_all(
             normalized,
+            "fn has_identity_material(value: &str) -> bool",
+            "!value.trim().is_empty() && has_identity_material(value)",
             "rust_table_fill_runtime_ready: has_evidence(&input.rust_table_fill_runtime_evidence)",
             "rust_finalize_followup_ready: has_evidence(&input.rust_finalize_followup_evidence)",
             "python_old_emitter_shutdown_proven: has_evidence(",
@@ -855,6 +857,7 @@ def audit_memory_rebuild_table_fill_handoff_evidence_source(source: str) -> dict
             "no_dual_consumer_observed: no_dual_consumer_observed(",
             "in_flight_rollback_policy_recorded: has_evidence(",
             "rollback_target_verified: has_evidence(&input.rollback_target_evidence)",
+            "table_fill_handoff_evidence_blocks_separator_only_proof_refs",
         ),
         "table_fill_handoff_evidence_stop_line_keeps_nonclaims_explicit": _has_all(
             normalized,
