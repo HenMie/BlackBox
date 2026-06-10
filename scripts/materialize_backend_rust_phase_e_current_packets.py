@@ -75,9 +75,19 @@ def build_restore_current_packet(
     route_owner_schema_ref: str,
     storage_artifact_blocker_summary: dict[str, Any],
     storage_artifact_blocker_ref: str,
+    restore_closeout_summary: dict[str, Any] | None = None,
+    restore_closeout_ref: str = "",
+    restore_rollback_policy_summary: dict[str, Any] | None = None,
+    restore_rollback_policy_ref: str = "",
 ) -> dict[str, Any]:
     restore_stop = _stop_line(restore_handoff_summary)
     restore_gates = _gates(restore_handoff_summary, "restore_handoff_gates")
+    restore_closeout_current = _gates(
+        restore_closeout_summary or {}, "restore_closeout_current"
+    )
+    restore_rollback_policy_current = _gates(
+        restore_rollback_policy_summary or {}, "restore_rollback_policy_current"
+    )
     live_probe_stop = _stop_line(restore_live_probe_summary)
     public_route_stop = _stop_line(public_route_family_summary)
     route_owner_stop = _stop_line(route_owner_schema_summary)
@@ -91,6 +101,32 @@ def build_restore_current_packet(
         and live_probe_stop.get("queue_drain_no_dual_consumer_observation_ready")
         is True
         and live_probe_stop.get("restore_executor_live_handoff_ready") is True
+    )
+    status_closeout_ready = (
+        bool(restore_closeout_ref)
+        and restore_closeout_current.get("restore_closeout_current_ready") is True
+        and restore_closeout_current.get(
+            "restore_status_closeout_parity_evidence_ready"
+        )
+        is True
+    )
+    in_flight_rollback_ready = (
+        bool(restore_rollback_policy_ref)
+        and restore_rollback_policy_current.get("restore_rollback_policy_current_ready")
+        is True
+        and restore_rollback_policy_current.get(
+            "restore_in_flight_rollback_policy_ready"
+        )
+        is True
+    )
+    rollback_after_effects_ready = (
+        bool(restore_rollback_policy_ref)
+        and restore_rollback_policy_current.get("restore_rollback_policy_current_ready")
+        is True
+        and restore_rollback_policy_current.get(
+            "rollback_after_rust_restore_effects_ready"
+        )
+        is True
     )
 
     return {
@@ -114,16 +150,16 @@ def build_restore_current_packet(
             f"{restore_handoff_ref}#restore_handoff_gates.stage_and_swap_parity_plan_ready",
         ),
         "restore_status_closeout_parity_evidence": _ready_ref(
-            restore_gates.get("restore_status_closeout_parity_ready") is True,
-            f"{restore_handoff_ref}#restore_handoff_gates.restore_status_closeout_parity_ready",
+            status_closeout_ready,
+            f"{restore_closeout_ref}#restore_closeout_current.restore_status_closeout_parity_evidence_ready",
         ),
         "restore_in_flight_rollback_policy_evidence": _ready_ref(
-            restore_gates.get("restore_in_flight_rollback_policy_ready") is True,
-            f"{restore_handoff_ref}#restore_handoff_gates.restore_in_flight_rollback_policy_ready",
+            in_flight_rollback_ready,
+            f"{restore_rollback_policy_ref}#restore_rollback_policy_current.restore_in_flight_rollback_policy_ready",
         ),
         "rollback_after_rust_restore_effects_evidence": _ready_ref(
-            restore_gates.get("rollback_after_rust_restore_effects_ready") is True,
-            f"{restore_handoff_ref}#restore_handoff_gates.rollback_after_rust_restore_effects_ready",
+            rollback_after_effects_ready,
+            f"{restore_rollback_policy_ref}#restore_rollback_policy_current.rollback_after_rust_restore_effects_ready",
         ),
         "stop_line": {
             "restore_handoff_evidence_truth_ready": restore_stop.get(
@@ -161,6 +197,8 @@ def build_restore_current_packet(
             "public_route_family": public_route_family_ref,
             "route_owner_schema": route_owner_schema_ref,
             "storage_artifact_blocker": storage_artifact_blocker_ref,
+            "restore_closeout": restore_closeout_ref,
+            "restore_rollback_policy": restore_rollback_policy_ref,
         },
     }
 
@@ -243,6 +281,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--restore-handoff-summary", type=Path, required=True)
     parser.add_argument("--restore-live-probe-summary", type=Path, required=True)
+    parser.add_argument("--restore-closeout-summary", type=Path)
+    parser.add_argument("--restore-rollback-policy-summary", type=Path)
     parser.add_argument("--media-owner-summary", type=Path, required=True)
     parser.add_argument("--broad-api-summary", type=Path, required=True)
     parser.add_argument("--public-route-family-summary", type=Path, required=True)
@@ -265,6 +305,26 @@ def main() -> int:
         "storage_artifact_blocker": args.storage_artifact_blocker_summary,
     }
     refs = _source_refs(**paths)
+    restore_closeout_summary = (
+        _read_json(args.restore_closeout_summary)
+        if args.restore_closeout_summary is not None
+        else None
+    )
+    restore_rollback_policy_summary = (
+        _read_json(args.restore_rollback_policy_summary)
+        if args.restore_rollback_policy_summary is not None
+        else None
+    )
+    restore_closeout_ref = (
+        _display(_resolve_json_path(args.restore_closeout_summary))
+        if args.restore_closeout_summary is not None
+        else ""
+    )
+    restore_rollback_policy_ref = (
+        _display(_resolve_json_path(args.restore_rollback_policy_summary))
+        if args.restore_rollback_policy_summary is not None
+        else ""
+    )
     restore_packet = build_restore_current_packet(
         restore_handoff_summary=_read_json(args.restore_handoff_summary),
         restore_handoff_ref=refs["restore_handoff"],
@@ -276,6 +336,10 @@ def main() -> int:
         route_owner_schema_ref=refs["route_owner_schema"],
         storage_artifact_blocker_summary=_read_json(args.storage_artifact_blocker_summary),
         storage_artifact_blocker_ref=refs["storage_artifact_blocker"],
+        restore_closeout_summary=restore_closeout_summary,
+        restore_closeout_ref=restore_closeout_ref,
+        restore_rollback_policy_summary=restore_rollback_policy_summary,
+        restore_rollback_policy_ref=restore_rollback_policy_ref,
     )
     media_packet = build_media_current_packet(
         media_owner_summary=_read_json(args.media_owner_summary),
