@@ -213,6 +213,13 @@ fn push_unique_upload_file_entry(
     Ok(())
 }
 
+fn is_archive_basename_tar_gz(filename: &str) -> bool {
+    filename.ends_with(".tar.gz")
+        && !filename.contains('/')
+        && !filename.contains('\\')
+        && filename != ".tar.gz"
+}
+
 fn open_restore_archive(
     archive_path: &Path,
 ) -> Result<Archive<GzDecoder<File>>, RestoreArchiveInspectionError> {
@@ -643,6 +650,9 @@ pub fn materialize_restore_artifact_cleanup_evidence(
 ) -> Result<RestoreArtifactCleanupEvidenceContract, &'static str> {
     if !request.archive_filename.ends_with(".tar.gz") {
         return Err("restore artifact archive_filename must end with .tar.gz");
+    }
+    if !is_archive_basename_tar_gz(&request.archive_filename) {
+        return Err("restore artifact archive_filename must be a basename .tar.gz");
     }
     if request.archive_size_bytes <= 0 {
         return Err("restore artifact archive_size_bytes must be positive");
@@ -1712,6 +1722,15 @@ mod tests {
         assert_eq!(
             wrong_extension_error,
             "restore artifact archive_filename must end with .tar.gz"
+        );
+
+        let mut nested_path = base_request.clone();
+        nested_path.archive_filename = "../restore-artifact.tar.gz".to_string();
+        let nested_path_error = materialize_restore_artifact_cleanup_evidence(&nested_path)
+            .expect_err("restore archive evidence should reject path-shaped names");
+        assert_eq!(
+            nested_path_error,
+            "restore artifact archive_filename must be a basename .tar.gz"
         );
 
         let mut empty_file = base_request.clone();
