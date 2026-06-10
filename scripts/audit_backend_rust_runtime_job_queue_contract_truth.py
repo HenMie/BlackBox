@@ -1019,6 +1019,7 @@ def audit_scheduler_handoff_evidence_source(source: str) -> dict[str, bool]:
             "scheduler_duplicate_policy_strategy(",
             "&input.in_flight_duplicate_policy_evidence",
             "rollback_target_verified: has_evidence(&input.rollback_target_evidence)",
+            "scheduler_rollback_target_strategy(&input.rollback_target_evidence).is_some()",
             "scheduler_handoff_evidence_blocks_separator_only_proof_refs",
         ),
         "scheduler_handoff_evidence_requires_explicit_rollback_behavior_strategy": _has_all(
@@ -1044,6 +1045,16 @@ def audit_scheduler_handoff_evidence_source(source: str) -> dict[str, bool]:
             '"drain" => Some(SchedulerDuplicatePolicyStrategy::Drain)',
             '"fail" => Some(SchedulerDuplicatePolicyStrategy::Fail)',
             "scheduler_handoff_evidence_blocks_vague_duplicate_policy_text",
+        ),
+        "scheduler_handoff_evidence_requires_explicit_rollback_target_strategy": _has_all(
+            normalized,
+            "pub enum SchedulerRollbackTargetStrategy",
+            "PythonTaskiqScheduler",
+            "PythonCronEmitter",
+            "pub fn scheduler_rollback_target_strategy(",
+            '"python_taskiq_scheduler" => Some(SchedulerRollbackTargetStrategy::PythonTaskiqScheduler)',
+            '"python_cron_emitter" => Some(SchedulerRollbackTargetStrategy::PythonCronEmitter)',
+            "scheduler_handoff_evidence_blocks_vague_rollback_target_text",
         ),
         "scheduler_handoff_evidence_stop_line_keeps_nonclaims_explicit": _has_all(
             normalized,

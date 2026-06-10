@@ -18114,7 +18114,7 @@ mod tests {
             },
             "rollback_behavior_evidence": "rollback_to_python: reenable Python scheduler and remove Rust cron lane",
             "in_flight_duplicate_policy_evidence": "suppress duplicate in-flight schedule_key before rollback",
-            "rollback_target_evidence": "Python scheduler rollback target verified"
+            "rollback_target_evidence": "python_taskiq_scheduler: Python scheduler rollback target verified"
         });
         let response = app
             .clone()

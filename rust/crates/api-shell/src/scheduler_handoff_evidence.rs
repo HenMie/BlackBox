@@ -82,6 +82,13 @@ pub enum SchedulerRollbackBehaviorStrategy {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SchedulerRollbackTargetStrategy {
+    PythonTaskiqScheduler,
+    PythonCronEmitter,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchedulerHandoffEvidenceInput {
     pub domain: String,
     pub job_semantics_approval_evidence: String,
@@ -187,7 +194,8 @@ pub fn evaluate_scheduler_handoff_evidence(
             &input.in_flight_duplicate_policy_evidence,
         )
         .is_some(),
-        rollback_target_verified: has_evidence(&input.rollback_target_evidence),
+        rollback_target_verified: has_evidence(&input.rollback_target_evidence)
+            && scheduler_rollback_target_strategy(&input.rollback_target_evidence).is_some(),
     };
     let owner_flip_decision = evaluate_scheduler_owner_flip_guard(guard_input);
 
@@ -349,6 +357,14 @@ pub fn scheduler_rollback_behavior_strategy(
     }
 }
 
+pub fn scheduler_rollback_target_strategy(value: &str) -> Option<SchedulerRollbackTargetStrategy> {
+    match leading_policy_token(value).as_str() {
+        "python_taskiq_scheduler" => Some(SchedulerRollbackTargetStrategy::PythonTaskiqScheduler),
+        "python_cron_emitter" => Some(SchedulerRollbackTargetStrategy::PythonCronEmitter),
+        _ => None,
+    }
+}
+
 fn scheduler_uniqueness_observed(observation: &SchedulerUniquenessObservation) -> bool {
     has_evidence(&observation.lock_key)
         && has_evidence(&observation.domain)
@@ -402,11 +418,12 @@ mod tests {
         SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE, SchedulerDuplicatePolicyStrategy,
         SchedulerHandoffEvidenceBuildError, SchedulerHandoffEvidenceInput,
         SchedulerNoDualObservationBuildError, SchedulerRollbackBehaviorStrategy,
-        SchedulerUniquenessObservation, SchedulerUniquenessObservationBuildError,
+        SchedulerRollbackTargetStrategy, SchedulerUniquenessObservation,
+        SchedulerUniquenessObservationBuildError,
         build_scheduler_handoff_evidence_from_lease_observations,
         build_scheduler_no_dual_observation, build_scheduler_uniqueness_observation,
         evaluate_scheduler_handoff_evidence, scheduler_duplicate_policy_strategy,
-        scheduler_rollback_behavior_strategy,
+        scheduler_rollback_behavior_strategy, scheduler_rollback_target_strategy,
     };
     use crate::{
         BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN,
@@ -457,7 +474,8 @@ mod tests {
                     .to_string(),
             in_flight_duplicate_policy_evidence:
                 "suppress duplicate in-flight schedule_key before rollback".to_string(),
-            rollback_target_evidence: "Python scheduler rollback target verified".to_string(),
+            rollback_target_evidence:
+                "python_taskiq_scheduler: Python scheduler rollback target verified".to_string(),
         }
     }
 
@@ -512,7 +530,7 @@ mod tests {
             "Python cron emitter disabled and container restarted",
             "rollback_to_python: reenable Python scheduler and remove Rust cron lane",
             "suppress duplicate in-flight schedule_key before rollback",
-            "Python scheduler rollback target verified",
+            "python_taskiq_scheduler: Python scheduler rollback target verified",
         )
     }
 
@@ -610,7 +628,7 @@ mod tests {
             "Python cron emitter disabled and container restarted",
             "rollback_to_python: reenable Python scheduler and remove Rust cron lane",
             "suppress duplicate in-flight schedule_key before rollback",
-            "Python scheduler rollback target verified",
+            "python_taskiq_scheduler: Python scheduler rollback target verified",
         )
         .expect_err("no-dual builder must require Python emitter shutdown");
 
@@ -1201,6 +1219,44 @@ mod tests {
                 .owner_flip_decision
                 .missing_evidence
                 .contains(&"in-flight duplicate rollback policy is not recorded")
+        );
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_requires_explicit_rollback_target_strategy() {
+        assert_eq!(
+            scheduler_rollback_target_strategy(
+                "python_taskiq_scheduler: Python TaskIQ scheduler remains rollback target"
+            ),
+            Some(SchedulerRollbackTargetStrategy::PythonTaskiqScheduler)
+        );
+        assert_eq!(
+            scheduler_rollback_target_strategy(
+                "python_cron_emitter: Python cron emitter remains rollback target"
+            ),
+            Some(SchedulerRollbackTargetStrategy::PythonCronEmitter)
+        );
+        assert_eq!(
+            scheduler_rollback_target_strategy("operator recorded rollback target notes"),
+            None
+        );
+        assert_eq!(scheduler_rollback_target_strategy(""), None);
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_blocks_vague_rollback_target_text() {
+        let mut input = ready_input("backup_cron");
+        input.rollback_target_evidence =
+            "operator recorded rollback target notes for active scheduler work".to_string();
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"Python rollback target verification is missing")
         );
     }
 

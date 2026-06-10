@@ -975,10 +975,12 @@ pub use scheduler_handoff_evidence::{
     SchedulerHandoffEvidenceBuildError, SchedulerHandoffEvidenceDecision,
     SchedulerHandoffEvidenceInput, SchedulerNoDualObservation,
     SchedulerNoDualObservationBuildError, SchedulerRollbackBehaviorStrategy,
-    SchedulerUniquenessObservation, SchedulerUniquenessObservationBuildError,
+    SchedulerRollbackTargetStrategy, SchedulerUniquenessObservation,
+    SchedulerUniquenessObservationBuildError,
     build_scheduler_handoff_evidence_from_lease_observations, build_scheduler_no_dual_observation,
     build_scheduler_uniqueness_observation, evaluate_scheduler_handoff_evidence,
     scheduler_duplicate_policy_strategy, scheduler_rollback_behavior_strategy,
+    scheduler_rollback_target_strategy,
 };
 pub use scheduler_lock::{
     SchedulerLease, SchedulerLeaseBuildError, SchedulerLeaseDecision, SchedulerLeaseObservation,
