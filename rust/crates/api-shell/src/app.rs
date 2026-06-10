@@ -11372,7 +11372,7 @@ mod tests {
         .expect("json");
         assert_eq!(
             json["error"],
-            "unsafe restore upload archive path: uploads/../escape.txt"
+            "unsafe restore upload archive path: uploads\\..\\escape.txt"
         );
         assert_eq!(
             fs::read(uploads_dir.join("old.txt")).expect("old upload should survive"),
@@ -12555,7 +12555,7 @@ mod tests {
         .expect("json");
         assert_eq!(
             json["error"],
-            "unsafe restore upload archive path: uploads/../escape.txt"
+            "unsafe restore upload archive path: uploads\\..\\escape.txt"
         );
 
         let _ = fs::remove_dir_all(storage_root);

@@ -183,6 +183,18 @@ fn normalize_archive_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
+fn reject_raw_backslash_upload_archive_path(
+    raw_path: &str,
+    normalized_path: &str,
+) -> Result<(), RestoreArchiveInspectionError> {
+    if normalized_path.starts_with("uploads/") && raw_path.contains('\\') {
+        return Err(RestoreArchiveInspectionError::UnsafeUploadPath(
+            raw_path.to_string(),
+        ));
+    }
+    Ok(())
+}
+
 fn validate_upload_archive_path(path: &str) -> Result<(), RestoreArchiveInspectionError> {
     let relative = path
         .strip_prefix("uploads/")
@@ -424,7 +436,9 @@ pub fn inspect_restore_archive(
             .path()
             .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?
             .into_owned();
+        let raw_path = entry_path.to_string_lossy();
         let normalized_path = normalize_archive_path(&entry_path);
+        reject_raw_backslash_upload_archive_path(&raw_path, &normalized_path)?;
 
         if normalized_path == "data.json" {
             if entry.header().entry_type().is_file() {
@@ -478,7 +492,9 @@ pub fn read_restore_archive_payload(
             .path()
             .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?
             .into_owned();
+        let raw_path = entry_path.to_string_lossy();
         let normalized_path = normalize_archive_path(&entry_path);
+        reject_raw_backslash_upload_archive_path(&raw_path, &normalized_path)?;
 
         if normalized_path == "data.json" {
             if entry.header().entry_type().is_file() {
@@ -985,7 +1001,9 @@ pub fn stage_restore_upload_files(
                 .path()
                 .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?
                 .into_owned();
+            let raw_path = entry_path.to_string_lossy();
             let normalized_path = normalize_archive_path(&entry_path);
+            reject_raw_backslash_upload_archive_path(&raw_path, &normalized_path)?;
             if !normalized_path.starts_with("uploads/") || !entry.header().entry_type().is_file() {
                 continue;
             }
@@ -1296,7 +1314,7 @@ mod tests {
 
         assert_eq!(
             err,
-            RestoreArchiveInspectionError::UnsafeUploadPath("uploads/../outside.txt".to_string())
+            RestoreArchiveInspectionError::UnsafeUploadPath("uploads\\..\\outside.txt".to_string())
         );
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
     }
@@ -1721,7 +1739,7 @@ mod tests {
 
         assert_eq!(
             err,
-            RestoreArchiveInspectionError::UnsafeUploadPath("uploads/../outside.txt".to_string())
+            RestoreArchiveInspectionError::UnsafeUploadPath("uploads\\..\\outside.txt".to_string())
         );
         assert_eq!(
             fs::read(uploads_dir.join("old.txt")).expect("old upload should survive"),
@@ -2053,7 +2071,7 @@ mod tests {
 
         assert_eq!(
             err,
-            RestoreArchiveInspectionError::UnsafeUploadPath("uploads/../outside.txt".to_string())
+            RestoreArchiveInspectionError::UnsafeUploadPath("uploads\\..\\outside.txt".to_string())
         );
         assert_eq!(
             fs::read(uploads_dir.join("old.txt")).expect("existing upload should survive"),
@@ -2430,7 +2448,7 @@ mod tests {
 
         assert_eq!(
             err,
-            RestoreArchiveInspectionError::UnsafeUploadPath("uploads/../outside.txt".to_string())
+            RestoreArchiveInspectionError::UnsafeUploadPath("uploads\\..\\outside.txt".to_string())
         );
         assert_eq!(
             fs::read(uploads_dir.join("old.txt")).expect("old upload should survive"),
