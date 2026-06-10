@@ -1340,7 +1340,13 @@ fn is_required_artifact_class(artifact_class: &str) -> bool {
 }
 
 fn has_evidence(value: &str) -> bool {
-    !value.trim().is_empty()
+    !value.trim().is_empty() && has_identity_material(value)
+}
+
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
 }
 
 #[cfg(test)]
@@ -1678,6 +1684,103 @@ mod tests {
         assert!(!backup_status.old_cleanup_path_disabled_ready);
         assert!(backup_status.no_duplicate_deletion_or_orphan_ready);
         assert!(!backup_status.artifact_class_cleanup_handoff_ready);
+    }
+
+    #[test]
+    fn cleanup_handoff_evidence_rejects_separator_only_refs_as_hollow_evidence() {
+        let mut input = ready_input();
+        input.artifact_write_observations[0].rust_write_evidence_ref = "///---".to_string();
+        input.artifact_write_observations[1].old_owner_stop_writing_evidence_ref =
+            ":::/---".to_string();
+        input.old_cleanup_path_disabled_observations[0].old_cleanup_disabled_evidence_ref =
+            "///".to_string();
+        input
+            .rollback_discoverability_after_real_handoff
+            .artifact_class_observations[0]
+            .post_handoff_drill_evidence_ref = "---".to_string();
+        input.external_storage_signoff_verdict.approver_ref = "///".to_string();
+
+        let decision = evaluate_cleanup_handoff_evidence(input);
+
+        assert!(!decision.cleanup_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"Rust write/discover proof for every artifact class is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"old owner stop-writing proof for every artifact class is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"old cleanup path disablement proof is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"rollback discoverability after real handoff proof is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"external storage sign-off verdict is missing")
+        );
+    }
+
+    #[test]
+    fn class_scoped_cleanup_materializers_reject_separator_only_refs() {
+        let partial = materialize_cleanup_partial_artifact_write_observation(
+            CleanupPartialArtifactWriteObservationRequest {
+                artifact_class: "backup_artifact".to_string(),
+                rust_write_evidence_ref: "///---".to_string(),
+                rust_discover_or_serve_evidence_ref: "discover".to_string(),
+            },
+        )
+        .expect_err("separator-only partial write evidence should fail");
+        assert_eq!(partial, "rust_write_evidence_ref is required");
+
+        let write_stop = materialize_cleanup_artifact_write_stop_writing_observation(
+            CleanupArtifactWriteStopWritingObservationRequest {
+                artifact_class: "backup_artifact".to_string(),
+                rust_write_evidence_ref: "write".to_string(),
+                rust_discover_or_serve_evidence_ref: "///---".to_string(),
+                old_owner_stop_writing_evidence_ref: "stop-writing".to_string(),
+            },
+        )
+        .expect_err("separator-only discover evidence should fail");
+        assert_eq!(
+            write_stop,
+            "rust_discover_or_serve_evidence_ref is required"
+        );
+
+        let old_cleanup = materialize_cleanup_old_cleanup_disablement_observation(
+            CleanupOldCleanupDisablementObservationRequest {
+                artifact_class: "export_artifact".to_string(),
+                old_cleanup_disabled_evidence_ref: "---".to_string(),
+                no_duplicate_deletion_or_orphan_evidence_ref: "duplicate/orphan evidence"
+                    .to_string(),
+            },
+        )
+        .expect_err("separator-only old cleanup evidence should fail");
+        assert_eq!(old_cleanup, "old_cleanup_disabled_evidence_ref is required");
+
+        let rollback = materialize_cleanup_rollback_artifact_discoverability_observation(
+            CleanupRollbackDiscoverabilityArtifactObservationRequest {
+                artifact_class: "restore_artifact".to_string(),
+                python_rollback_list_evidence_ref: "list evidence".to_string(),
+                python_rollback_read_or_serve_evidence_ref: "read evidence".to_string(),
+                no_duplicate_deletion_or_orphan_evidence_ref: "///".to_string(),
+                post_handoff_drill_evidence_ref: "post-handoff drill".to_string(),
+            },
+        )
+        .expect_err("separator-only rollback safety evidence should fail");
+        assert_eq!(
+            rollback,
+            "no_duplicate_deletion_or_orphan_evidence_ref is required"
+        );
     }
 
     #[test]
