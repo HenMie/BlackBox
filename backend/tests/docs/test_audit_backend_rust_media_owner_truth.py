@@ -712,6 +712,25 @@ def test_rust_upload_delete_file_preservation_regression_missing_fails_audit():
     assert summary["stop_line"]["media_owner_truth_ready"] is False
 
 
+def test_rust_upload_delete_absence_check_helper_missing_fails_audit():
+    module = _load_module()
+    rust_media_upload = (
+        REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+    ).read_text()
+
+    summary = _build_summary(
+        module,
+        rust_media_upload=rust_media_upload.replace(
+            "fn delete_media_upload_file_with_absence_check(",
+            "fn removed_upload_delete_absence_check(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["media_route_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
 def test_rust_media_asset_create_route_validation_order_missing_fails_audit():
     module = _load_module()
     rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
