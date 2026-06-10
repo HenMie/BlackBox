@@ -162,7 +162,9 @@ pub fn materialize_worker_queue_drain_observation_from_reliable_queue(
         return Err(WorkerQueueDrainObservationBuildError::MissingOldOwnerQueueName);
     }
     let old_owner_domain_filter_evidence = old_owner_domain_filter_evidence.into();
-    if old_owner_domain_filter_evidence.trim().is_empty() {
+    if old_owner_domain_filter_evidence.trim().is_empty()
+        || !has_identity_material(&old_owner_domain_filter_evidence)
+    {
         return Err(WorkerQueueDrainObservationBuildError::MissingOldOwnerDomainFilterEvidence);
     }
 
@@ -517,6 +519,28 @@ mod tests {
         assert_eq!(
             error,
             WorkerQueueDrainObservationBuildError::ExpiredProcessingRequeueNotChecked
+        );
+    }
+
+    #[test]
+    fn worker_handoff_typed_queue_drain_rejects_separator_only_old_owner_filter_evidence() {
+        let names = default_redis_reliable_queue_names("backup_artifact_execute");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 70_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_domain("backup_artifact_execute", 70_000);
+
+        let error = materialize_worker_queue_drain_observation_from_reliable_queue(
+            &depths,
+            &claim_cycle,
+            "taskiq",
+            0,
+            " -- :: // __ ",
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            WorkerQueueDrainObservationBuildError::MissingOldOwnerDomainFilterEvidence
         );
     }
 
