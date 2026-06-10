@@ -952,41 +952,75 @@ fn cleanup_path_descends_without_parent_components(directory: &Path, path: &Path
         .all(|component| matches!(component, Component::CurDir | Component::Normal(_)))
 }
 
+fn cleanup_path_has_no_parent_components(path: &Path) -> bool {
+    path.components()
+        .all(|component| !matches!(component, Component::ParentDir))
+}
+
+fn path_file_name_equals(path: &Path, expected: &str) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name == expected)
+}
+
+fn path_parent_file_name_equals(path: &Path, expected: &str) -> bool {
+    path.parent()
+        .is_some_and(|parent| path_file_name_equals(parent, expected))
+}
+
+fn cleanup_report_directory_shape_matches_artifact_class(
+    artifact_class: CleanupArtifactClass,
+    directory: &Path,
+    owner_user_id: Uuid,
+) -> bool {
+    if !cleanup_path_has_no_parent_components(directory) {
+        return false;
+    }
+    let owner = owner_user_id.to_string();
+    match artifact_class {
+        CleanupArtifactClass::Backup => {
+            path_file_name_equals(directory, &owner)
+                && path_parent_file_name_equals(directory, "backups")
+        }
+        CleanupArtifactClass::Export => {
+            path_file_name_equals(directory, &owner)
+                && path_parent_file_name_equals(directory, "exports")
+        }
+        CleanupArtifactClass::RestoreArtifact => path_file_name_equals(directory, "uploads"),
+        CleanupArtifactClass::UploadMediaGeneratedImage => {
+            path_file_name_equals(directory, &owner)
+                && path_parent_file_name_equals(directory, "uploads")
+        }
+    }
+}
+
 fn cleanup_owner_scope_enforced(report: &CleanupExecutionReport) -> bool {
     let Some(owner_user_id) = report.owner_user_id else {
         return false;
     };
-    let owner = owner_user_id.to_string();
+    if !cleanup_report_directory_shape_matches_artifact_class(
+        report.artifact_class,
+        &report.directory,
+        owner_user_id,
+    ) {
+        return false;
+    }
     match report.artifact_class {
-        CleanupArtifactClass::Backup | CleanupArtifactClass::Export => {
-            report
-                .directory
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name == owner)
-                && report
-                    .removed_candidates
-                    .iter()
-                    .chain(&report.skipped_candidates)
-                    .all(|candidate| is_tar_gz_archive_candidate(&candidate.filename))
-        }
+        CleanupArtifactClass::Backup | CleanupArtifactClass::Export => report
+            .removed_candidates
+            .iter()
+            .chain(&report.skipped_candidates)
+            .all(|candidate| is_tar_gz_archive_candidate(&candidate.filename)),
         CleanupArtifactClass::RestoreArtifact => report
             .removed_candidates
             .iter()
             .chain(&report.skipped_candidates)
             .all(|candidate| is_restore_stage_candidate(&candidate.filename, Some(owner_user_id))),
-        CleanupArtifactClass::UploadMediaGeneratedImage => {
-            report
-                .directory
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name == owner)
-                && report
-                    .removed_candidates
-                    .iter()
-                    .chain(&report.skipped_candidates)
-                    .all(|candidate| is_generated_image_candidate(&candidate.filename))
-        }
+        CleanupArtifactClass::UploadMediaGeneratedImage => report
+            .removed_candidates
+            .iter()
+            .chain(&report.skipped_candidates)
+            .all(|candidate| is_generated_image_candidate(&candidate.filename)),
     }
 }
 
@@ -3194,6 +3228,65 @@ mod tests {
                 && observation.stop_line.contains("Python retirement"),
             "empty safety observation must preserve cleanup non-claims"
         );
+    }
+
+    #[test]
+    fn cleanup_execution_safety_observation_rejects_wrong_artifact_parent_scope() {
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let restore_stage = format!(".restore-stage-{user_id}-2026-04-01.tar.gz");
+        let cases = [
+            (
+                CleanupArtifactClass::Backup,
+                PathBuf::from(format!("/storage/{user_id}")),
+                "2026-04-01.tar.gz".to_string(),
+                "backup cleanup safety evidence must come from a backups/<owner> directory",
+            ),
+            (
+                CleanupArtifactClass::Export,
+                PathBuf::from(format!("/storage/{user_id}")),
+                "2026-04-01.tar.gz".to_string(),
+                "export cleanup safety evidence must come from an exports/<owner> directory",
+            ),
+            (
+                CleanupArtifactClass::RestoreArtifact,
+                PathBuf::from("/storage/restores"),
+                restore_stage,
+                "restore cleanup safety evidence must come from an uploads directory",
+            ),
+            (
+                CleanupArtifactClass::UploadMediaGeneratedImage,
+                PathBuf::from(format!("/storage/generated/{user_id}")),
+                "00000001_generated_old.png".to_string(),
+                "generated-image cleanup safety evidence must come from an uploads/<owner> directory",
+            ),
+        ];
+
+        for (artifact_class, cleanup_dir, filename, failure_message) in cases {
+            let report = CleanupExecutionReport {
+                artifact_class,
+                directory: cleanup_dir.clone(),
+                owner_user_id: Some(user_id),
+                keep: 7,
+                retained_candidates: vec![],
+                removed_candidates: vec![CleanupCandidateFile {
+                    filename: filename.clone(),
+                    path: cleanup_dir.join(filename),
+                }],
+                skipped_candidates: vec![],
+                skipped_candidate_reasons: vec![],
+                ignored_non_archive_count: 0,
+            };
+
+            let observation = cleanup_execution_safety_observation(&report);
+
+            assert!(!observation.owner_scope_enforced, "{failure_message}");
+            assert!(!observation.filesystem_side_safety_ready);
+            assert!(
+                observation.stop_line.contains("cleanup handoff")
+                    && observation.stop_line.contains("Python retirement"),
+                "artifact parent scope safety observation must preserve cleanup non-claims"
+            );
+        }
     }
 
     #[test]
