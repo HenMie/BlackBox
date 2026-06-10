@@ -1023,6 +1023,8 @@ pub fn cleanup_execution_safety_observation(
     }
     .to_string();
     let no_duplicate_deletion_observed = removed_candidate_paths_unique;
+    let cleanup_candidate_evidence_observed =
+        !report.removed_candidates.is_empty() || !report.skipped_candidates.is_empty();
     CleanupExecutionSafetyObservation {
         duplicate_deletion_observed: !no_duplicate_deletion_observed,
         no_duplicate_deletion_observed,
@@ -1031,7 +1033,8 @@ pub fn cleanup_execution_safety_observation(
         removed_candidates_confined_to_scope,
         owner_scope_enforced,
         outside_scope_skip_count,
-        filesystem_side_safety_ready: removed_candidate_paths_unique
+        filesystem_side_safety_ready: cleanup_candidate_evidence_observed
+            && removed_candidate_paths_unique
             && removed_candidates_confined_to_scope
             && owner_scope_enforced,
         orphan_metadata_check_status,
@@ -3158,6 +3161,38 @@ mod tests {
                 && observation.stop_line.contains("broad /api cutover")
                 && observation.stop_line.contains("Python retirement"),
             "safety observation must preserve cleanup non-claims"
+        );
+    }
+
+    #[test]
+    fn cleanup_execution_safety_observation_requires_candidate_evidence() {
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let cleanup_dir = PathBuf::from(format!("/storage/backups/{user_id}"));
+        let report = CleanupExecutionReport {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: cleanup_dir,
+            owner_user_id: Some(user_id),
+            keep: 7,
+            retained_candidates: vec![],
+            removed_candidates: vec![],
+            skipped_candidates: vec![],
+            skipped_candidate_reasons: vec![],
+            ignored_non_archive_count: 0,
+        };
+
+        let observation = cleanup_execution_safety_observation(&report);
+
+        assert!(observation.removed_candidate_paths_unique);
+        assert!(observation.removed_candidates_confined_to_scope);
+        assert!(observation.owner_scope_enforced);
+        assert!(
+            !observation.filesystem_side_safety_ready,
+            "empty cleanup execution reports must not count as filesystem-side safety evidence"
+        );
+        assert!(
+            observation.stop_line.contains("cleanup handoff")
+                && observation.stop_line.contains("Python retirement"),
+            "empty safety observation must preserve cleanup non-claims"
         );
     }
 
