@@ -6,6 +6,7 @@ use std::{
 use blackbox_api_shell::{
     BackupListLookupRequest, build_backup_list_lookup_service, write_storage_archive,
 };
+use chrono::NaiveDate;
 use serde_json::json;
 use tokio::runtime::Runtime;
 use uuid::Uuid;
@@ -60,10 +61,35 @@ fn create_archive(archive_path: &Path, label: &str) -> Result<(), DynError> {
     Ok(())
 }
 
+fn is_canonical_backup_archive_filename(filename: &str) -> bool {
+    let Some(date) = filename.strip_suffix(".tar.gz") else {
+        return false;
+    };
+    !filename.contains('/')
+        && !filename.contains('\\')
+        && date.len() == "YYYY-MM-DD".len()
+        && date
+            .chars()
+            .enumerate()
+            .all(|(index, character)| match index {
+                4 | 7 => character == '-',
+                _ => character.is_ascii_digit(),
+            })
+        && NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+}
+
+fn validate_backup_archive_filename(filename: &str) -> Result<(), DynError> {
+    if is_canonical_backup_archive_filename(filename) {
+        return Ok(());
+    }
+    Err("backup filename must be a canonical YYYY-MM-DD.tar.gz basename".into())
+}
+
 fn write_compatible_artifacts(args: &[String]) -> Result<(), DynError> {
     let storage_root = PathBuf::from(required_flag(args, "--storage-root")?);
     let user_id = Uuid::parse_str(&required_flag(args, "--user-id")?)?;
     let backup_filename = required_flag(args, "--backup-filename")?;
+    validate_backup_archive_filename(&backup_filename)?;
     let export_job_id = Uuid::parse_str(&required_flag(args, "--export-job-id")?)?;
     let label = required_flag(args, "--label")?;
 
@@ -93,6 +119,7 @@ fn write_backup_archive(args: &[String]) -> Result<(), DynError> {
     let storage_root = PathBuf::from(required_flag(args, "--storage-root")?);
     let user_id = Uuid::parse_str(&required_flag(args, "--user-id")?)?;
     let backup_filename = required_flag(args, "--backup-filename")?;
+    validate_backup_archive_filename(&backup_filename)?;
     let label = required_flag(args, "--label")?;
 
     let backup_path = storage_root
@@ -191,6 +218,7 @@ mod tests {
 
     use super::{
         build_backup_list_lookup_service, create_archive, export_archive_exists_no_follow,
+        is_canonical_backup_archive_filename, write_backup_archive, write_compatible_artifacts,
     };
 
     #[tokio::test]
@@ -246,6 +274,71 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[test]
+    fn backup_archive_filename_gate_accepts_only_canonical_dated_basename() {
+        assert!(is_canonical_backup_archive_filename("2026-04-20.tar.gz"));
+        assert!(!is_canonical_backup_archive_filename("manual-copy.tar.gz"));
+        assert!(!is_canonical_backup_archive_filename("20260420.tar.gz"));
+        assert!(!is_canonical_backup_archive_filename("2026-02-30.tar.gz"));
+        assert!(!is_canonical_backup_archive_filename(
+            "../2026-04-20.tar.gz"
+        ));
+        assert!(!is_canonical_backup_archive_filename(
+            "nested\\2026-04-20.tar.gz"
+        ));
+    }
+
+    #[test]
+    fn backup_archive_writers_reject_non_canonical_backup_filenames() {
+        let storage_root = env::temp_dir().join(format!(
+            "blackbox-storage-probe-backup-filename-gate-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::new_v4();
+        let export_job_id = Uuid::new_v4();
+        let storage_arg = storage_root.to_string_lossy().to_string();
+        let user_arg = user_id.to_string();
+        let export_job_arg = export_job_id.to_string();
+
+        let backup_err = write_backup_archive(&[
+            "--storage-root".to_string(),
+            storage_arg.clone(),
+            "--user-id".to_string(),
+            user_arg.clone(),
+            "--backup-filename".to_string(),
+            "manual-copy.tar.gz".to_string(),
+            "--label".to_string(),
+            "backup".to_string(),
+        ])
+        .expect_err("backup writer should reject non-canonical filenames");
+        assert_eq!(
+            backup_err.to_string(),
+            "backup filename must be a canonical YYYY-MM-DD.tar.gz basename"
+        );
+
+        let combined_err = write_compatible_artifacts(&[
+            "--storage-root".to_string(),
+            storage_arg.clone(),
+            "--user-id".to_string(),
+            user_arg,
+            "--backup-filename".to_string(),
+            "20260420.tar.gz".to_string(),
+            "--export-job-id".to_string(),
+            export_job_arg,
+            "--label".to_string(),
+            "combined".to_string(),
+        ])
+        .expect_err("combined writer should reject non-canonical filenames");
+        assert_eq!(
+            combined_err.to_string(),
+            "backup filename must be a canonical YYYY-MM-DD.tar.gz basename"
+        );
+        assert!(
+            !storage_root.exists(),
+            "rejected backup filenames must not create probe artifacts"
+        );
     }
 
     #[test]
