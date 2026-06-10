@@ -289,7 +289,7 @@ pub fn build_scheduler_no_dual_observation(
 }
 
 fn has_evidence(value: &str) -> bool {
-    !value.trim().is_empty()
+    !value.trim().is_empty() && has_identity_material(value)
 }
 
 fn has_identity_material(value: &str) -> bool {
@@ -1013,6 +1013,65 @@ mod tests {
                 .owner_flip_decision
                 .missing_evidence
                 .contains(&"no-dual-scheduler evidence is missing")
+        );
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_blocks_separator_only_proof_refs() {
+        let mut input = ready_input("backup_cron");
+        let separator_only_ref = " -- :: // __ ";
+        input.job_semantics_approval_evidence = separator_only_ref.to_string();
+        input.rust_scheduler_runtime_evidence = separator_only_ref.to_string();
+        input.owner_checked_release_evidence = separator_only_ref.to_string();
+        input.python_old_emitter_shutdown_evidence = separator_only_ref.to_string();
+        input.rollback_behavior_evidence = separator_only_ref.to_string();
+        input.in_flight_duplicate_policy_evidence = separator_only_ref.to_string();
+        input.rollback_target_evidence = separator_only_ref.to_string();
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"job semantics ADR approval is missing")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"Rust scheduler runtime readiness is not proven")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"live scheduler uniqueness proof is missing")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"Python old-emitter shutdown proof is missing")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"scheduler rollback behavior is not recorded")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"in-flight duplicate rollback policy is not recorded")
+        );
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"Python rollback target verification is missing")
         );
     }
 

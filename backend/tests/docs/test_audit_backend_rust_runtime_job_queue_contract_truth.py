@@ -555,6 +555,27 @@ def test_scheduler_handoff_source_missing_owner_checked_release_guard_fails_audi
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_scheduler_handoff_source_requires_identity_material_refs():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_handoff_evidence_rs=source.replace(
+            "!value.trim().is_empty() && has_identity_material(value)",
+            "!value.trim().is_empty()",
+            1,
+        ),
+    )
+
+    assert summary["details"]["scheduler_handoff_evidence"][
+        "scheduler_handoff_evidence_maps_to_owner_flip_guard_inputs"
+    ] is False
+    assert summary["stop_line"]["scheduler_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_table_fill_handoff_source_missing_queue_partition_fails_audit():
     module = _load_module()
     source = (

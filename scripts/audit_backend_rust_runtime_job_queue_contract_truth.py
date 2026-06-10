@@ -977,6 +977,8 @@ def audit_scheduler_handoff_evidence_source(source: str) -> dict[str, bool]:
         ),
         "scheduler_handoff_evidence_maps_to_owner_flip_guard_inputs": _has_all(
             normalized,
+            "fn has_identity_material(value: &str) -> bool",
+            "!value.trim().is_empty() && has_identity_material(value)",
             "job_semantics_adr_approved: has_evidence(&input.job_semantics_approval_evidence)",
             "rust_scheduler_runtime_ready: has_evidence(&input.rust_scheduler_runtime_evidence)",
             "live_scheduler_uniqueness_proven: scheduler_uniqueness_observed_for_domain(",
@@ -989,6 +991,7 @@ def audit_scheduler_handoff_evidence_source(source: str) -> dict[str, bool]:
             "rollback_behavior_recorded: has_evidence(&input.rollback_behavior_evidence)",
             "in_flight_duplicate_policy_recorded: has_evidence(",
             "rollback_target_verified: has_evidence(&input.rollback_target_evidence)",
+            "scheduler_handoff_evidence_blocks_separator_only_proof_refs",
         ),
         "scheduler_handoff_evidence_stop_line_keeps_nonclaims_explicit": _has_all(
             normalized,
