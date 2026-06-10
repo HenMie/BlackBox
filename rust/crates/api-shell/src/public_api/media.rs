@@ -22,8 +22,8 @@ use crate::media_asset::{
     validate_media_asset_list_request, validate_media_asset_lookup_request,
 };
 use crate::media_storage_path::{
-    MediaFileError, MediaFileVisibilityRequest, probe_media_file_visibility,
-    resolve_existing_media_storage_path,
+    MediaFileError, MediaFileVisibilityRequest, MediaFileVisibilityResponseContract,
+    probe_media_file_visibility, resolve_existing_media_storage_path,
 };
 use crate::media_upload::{
     MediaUploadCreateResponseContract, MediaUploadDeleteRequest, MediaUploadError,
@@ -60,6 +60,7 @@ struct MediaFileRow {
     storage_path: String,
     mime_type: String,
     filename: String,
+    file_size: i64,
 }
 
 struct MediaDeleteRow {
@@ -84,7 +85,7 @@ fn lookup_media_asset_query() -> &'static str {
 }
 
 fn serve_media_file_query() -> &'static str {
-    "SELECT storage_path, mime_type, filename FROM media_assets WHERE id = $1"
+    "SELECT storage_path, mime_type, filename, file_size FROM media_assets WHERE id = $1"
 }
 
 fn delete_media_asset_query() -> &'static str {
@@ -109,6 +110,7 @@ fn file_row_from_pg(row: sqlx::postgres::PgRow) -> MediaFileRow {
         storage_path: row.get("storage_path"),
         mime_type: row.get("mime_type"),
         filename: row.get("filename"),
+        file_size: row.get("file_size"),
     }
 }
 
@@ -201,6 +203,20 @@ fn content_disposition_header(filename: &str) -> HeaderValue {
     .unwrap_or_else(|_| HeaderValue::from_static("attachment"))
 }
 
+fn media_file_visibility_matches_asset_row(
+    asset: &MediaFileRow,
+    visibility: &MediaFileVisibilityResponseContract,
+) -> bool {
+    let Ok(expected_size) = u64::try_from(asset.file_size) else {
+        return false;
+    };
+
+    visibility.storage_path == asset.storage_path
+        && visibility.exists
+        && visibility.is_file
+        && visibility.byte_size == Some(expected_size)
+}
+
 pub async fn list_media_assets(
     State(state): State<AppState>,
     user: AuthUser,
@@ -267,7 +283,7 @@ pub async fn serve_media_file(
     )
     .map_err(map_media_file_visibility_error)?;
 
-    if !visibility.exists || !visibility.is_file {
+    if !media_file_visibility_matches_asset_row(&asset, &visibility) {
         return Err(ApiError::not_found("File not found on disk"));
     }
 
@@ -486,14 +502,15 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        MediaAssetRow, content_disposition_header, delete_media, delete_media_asset_query,
-        list_media_assets, list_media_assets_query, lookup_media_asset, lookup_media_asset_query,
-        map_media_upload_error, multipart_body_limit_bytes, parse_public_upload_multipart,
-        read_public_upload_file, response_from_row, response_from_upload_contract,
-        serve_media_file, serve_media_file_query, upload_file,
+        MediaAssetRow, MediaFileRow, content_disposition_header, delete_media,
+        delete_media_asset_query, list_media_assets, list_media_assets_query, lookup_media_asset,
+        lookup_media_asset_query, map_media_upload_error, media_file_visibility_matches_asset_row,
+        multipart_body_limit_bytes, parse_public_upload_multipart, read_public_upload_file,
+        response_from_row, response_from_upload_contract, serve_media_file, serve_media_file_query,
+        upload_file,
     };
     use crate::media_asset::{MediaAssetCreateResponseContract, MediaAssetError};
-    use crate::media_storage_path::MediaFileError;
+    use crate::media_storage_path::{MediaFileError, MediaFileVisibilityResponseContract};
     use crate::media_upload::{MediaUploadCreateResponseContract, MediaUploadError};
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -620,14 +637,87 @@ mod tests {
 
         assert_eq!(
             query,
-            "SELECT storage_path, mime_type, filename FROM media_assets WHERE id = $1"
+            "SELECT storage_path, mime_type, filename, file_size FROM media_assets WHERE id = $1"
         );
         assert!(query.contains("storage_path"));
         assert!(query.contains("filename"));
+        assert!(query.contains("file_size"));
         assert!(!query.contains("user_id"));
         assert!(!query.contains("INSERT"));
         assert!(!query.contains("UPDATE"));
         assert!(!query.contains("DELETE"));
+    }
+
+    fn media_file_row(file_size: i64) -> MediaFileRow {
+        MediaFileRow {
+            storage_path: "uploads/user/photo.png".to_string(),
+            mime_type: "image/png".to_string(),
+            filename: "photo.png".to_string(),
+            file_size,
+        }
+    }
+
+    fn media_file_visibility(
+        storage_path: &str,
+        exists: bool,
+        is_file: bool,
+        byte_size: Option<u64>,
+    ) -> MediaFileVisibilityResponseContract {
+        MediaFileVisibilityResponseContract {
+            storage_path: storage_path.to_string(),
+            exists,
+            is_file,
+            byte_size,
+        }
+    }
+
+    #[test]
+    fn media_file_serving_visibility_requires_db_file_size_match() {
+        let asset = media_file_row(33);
+        let visibility = media_file_visibility("uploads/user/photo.png", true, true, Some(33));
+
+        assert!(media_file_visibility_matches_asset_row(&asset, &visibility));
+
+        let mismatched_size = media_file_visibility("uploads/user/photo.png", true, true, Some(34));
+        assert!(!media_file_visibility_matches_asset_row(
+            &asset,
+            &mismatched_size
+        ));
+
+        let missing_size = media_file_visibility("uploads/user/photo.png", true, true, None);
+        assert!(!media_file_visibility_matches_asset_row(
+            &asset,
+            &missing_size
+        ));
+    }
+
+    #[test]
+    fn media_file_serving_visibility_rejects_missing_non_file_and_negative_asset_size() {
+        let asset = media_file_row(33);
+
+        let missing = media_file_visibility("uploads/user/photo.png", false, false, None);
+        assert!(!media_file_visibility_matches_asset_row(&asset, &missing));
+
+        let directory = media_file_visibility("uploads/user/photo.png", true, false, None);
+        assert!(!media_file_visibility_matches_asset_row(&asset, &directory));
+
+        let negative_size_asset = media_file_row(-1);
+        let visible_file = media_file_visibility("uploads/user/photo.png", true, true, Some(0));
+        assert!(!media_file_visibility_matches_asset_row(
+            &negative_size_asset,
+            &visible_file
+        ));
+    }
+
+    #[test]
+    fn media_file_serving_visibility_requires_same_storage_path() {
+        let asset = media_file_row(33);
+        let visibility = media_file_visibility("uploads/user/other.png", true, true, Some(33));
+
+        assert!(!media_file_visibility_matches_asset_row(
+            &asset,
+            &visibility
+        ));
     }
 
     #[test]
