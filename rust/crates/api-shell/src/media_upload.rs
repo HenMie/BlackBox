@@ -186,6 +186,13 @@ pub struct UploadMediaGeneratedImageCleanupEvidenceRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UploadMediaGeneratedImageCleanupEvidenceContract {
     pub partial_observation: CleanupPartialArtifactWriteObservationContract,
+    pub media_upload_storage_path: String,
+    pub media_upload_visible_byte_size: u64,
+    pub generated_image_storage_path: String,
+    pub generated_image_media_asset_id: Uuid,
+    pub generated_image_message_media_id: Uuid,
+    pub generated_image_message_id: Uuid,
+    pub generated_image_visible_byte_size: u64,
     pub media_upload_write_ready: bool,
     pub media_upload_discover_or_serve_ready: bool,
     pub generated_image_write_ready: bool,
@@ -1297,6 +1304,13 @@ pub fn materialize_upload_media_generated_image_cleanup_evidence(
 
     Ok(UploadMediaGeneratedImageCleanupEvidenceContract {
         partial_observation,
+        media_upload_storage_path: request.media_upload_evidence.storage_path.clone(),
+        media_upload_visible_byte_size: request.media_upload_evidence.visible_byte_size,
+        generated_image_storage_path: request.generated_image_evidence.storage_path.clone(),
+        generated_image_media_asset_id: request.generated_image_evidence.media_asset_id,
+        generated_image_message_media_id: request.generated_image_evidence.message_media_id,
+        generated_image_message_id: request.generated_image_evidence.message_id,
+        generated_image_visible_byte_size: request.generated_image_evidence.visible_byte_size,
         media_upload_write_ready: true,
         media_upload_discover_or_serve_ready: true,
         generated_image_write_ready: true,

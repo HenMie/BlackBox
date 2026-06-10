@@ -291,11 +291,18 @@ fn cleanup_binds_media_generated_image_evidence(
         return false;
     };
 
-    cleanup
-        .partial_observation
-        .observation
-        .rust_write_evidence_ref
-        .contains(&media.storage_path)
+    cleanup.media_upload_storage_path == media.storage_path
+        && cleanup.media_upload_visible_byte_size == media.visible_byte_size
+        && cleanup.generated_image_storage_path == generated.storage_path
+        && cleanup.generated_image_media_asset_id == generated.media_asset_id
+        && cleanup.generated_image_message_media_id == generated.message_media_id
+        && cleanup.generated_image_message_id == generated.message_id
+        && cleanup.generated_image_visible_byte_size == generated.visible_byte_size
+        && cleanup
+            .partial_observation
+            .observation
+            .rust_write_evidence_ref
+            .contains(&media.storage_path)
         && cleanup
             .partial_observation
             .observation
@@ -800,6 +807,29 @@ mod tests {
         let summary = materialize_media_generated_image_storage_readiness_summary(request);
 
         assert!(!summary.checks.generated_image_evidence_ready);
+        assert!(!summary.stop_line.media_generated_image_storage_packet_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_cleanup_evidence_that_targets_different_media_or_generated_artifact() {
+        let mut request = current_request();
+        let cleanup = request
+            .cleanup_evidence
+            .as_mut()
+            .expect("cleanup evidence should be present");
+        cleanup.media_upload_storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/other-media.png".to_string();
+        cleanup.generated_image_media_asset_id =
+            uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000999")
+                .expect("uuid should parse");
+
+        let summary = materialize_media_generated_image_storage_readiness_summary(request);
+
+        assert!(!summary.checks.cleanup_evidence_ready);
+        assert!(summary.checks.media_upload_evidence_ready);
+        assert!(summary.checks.generated_image_evidence_ready);
         assert!(!summary.stop_line.media_generated_image_storage_packet_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);

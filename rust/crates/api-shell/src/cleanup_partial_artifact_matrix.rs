@@ -270,6 +270,20 @@ mod tests {
     fn upload_media_generated_image_evidence() -> UploadMediaGeneratedImageCleanupEvidenceContract {
         UploadMediaGeneratedImageCleanupEvidenceContract {
             partial_observation: partial("upload_media_generated_image"),
+            media_upload_storage_path:
+                "uploads/00000000-0000-0000-0000-000000000123/2026/04/media.png".to_string(),
+            media_upload_visible_byte_size: 33,
+            generated_image_storage_path:
+                "uploads/00000000-0000-0000-0000-000000000123/2026/04/generated.png".to_string(),
+            generated_image_media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000777")
+                .expect("uuid should parse"),
+            generated_image_message_media_id: Uuid::parse_str(
+                "00000000-0000-0000-0000-000000000888",
+            )
+            .expect("uuid should parse"),
+            generated_image_message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000789")
+                .expect("uuid should parse"),
+            generated_image_visible_byte_size: 33,
             media_upload_write_ready: true,
             media_upload_discover_or_serve_ready: true,
             generated_image_write_ready: true,
