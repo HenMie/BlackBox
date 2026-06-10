@@ -66,8 +66,10 @@ def _no_dual_summary(*, non_claims: list[str] | None = None, **stop_overrides):
         "non_claims": non_claims
         or [
             "It does not prove rollback after Rust restore effects.",
+            "It does not prove restore executor live handoff.",
             "It does not prove restore runtime handoff.",
             "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
             "It does not prove Python retirement.",
         ],
     }
@@ -130,7 +132,9 @@ def test_current_summary_binds_partial_policy_without_after_effects_overclaim():
         "restore_rollback_policy_nonclaims_preserved": True,
     }
     assert summary["stop_line"]["restore_rollback_policy_current_ready"] is False
+    assert "It does not prove restore/import status closeout handoff." in summary["non_claims"]
     assert "It does not prove restore runtime handoff." in summary["non_claims"]
+    assert "It does not prove broad public /api cutover." in summary["non_claims"]
     assert "It does not prove Python retirement." in summary["non_claims"]
 
 

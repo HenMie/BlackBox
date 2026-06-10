@@ -351,8 +351,10 @@ def restore_rollback_policy_current_summary_gates(
 
     non_claims = " ".join(restore_rollback_policy_summary.get("non_claims", []))
     nonclaims_preserved = (
-        "It does not prove restore runtime handoff." in non_claims
+        "It does not prove restore/import status closeout handoff." in non_claims
+        and "It does not prove restore runtime handoff." in non_claims
         and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove broad public /api cutover." in non_claims
         and "It does not prove Python retirement." in non_claims
     )
     current_ready = (

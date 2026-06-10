@@ -21,8 +21,10 @@ DEFAULT_OUTPUT = (
 
 REQUIRED_INPUT_NONCLAIMS = [
     "It does not prove rollback after Rust restore effects.",
+    "It does not prove restore executor live handoff.",
     "It does not prove restore runtime handoff.",
     "It does not prove storage/artifact ownership handoff.",
+    "It does not prove broad public /api cutover.",
     "It does not prove Python retirement.",
 ]
 
@@ -31,7 +33,7 @@ CURRENT_NONCLAIMS = [
     "It does not prove restore/import status closeout handoff.",
     "It does not prove restore runtime handoff.",
     "It does not prove storage/artifact ownership handoff.",
-    "It does not prove broad /api cutover.",
+    "It does not prove broad public /api cutover.",
     "It does not prove Python retirement.",
 ]
 
@@ -157,8 +159,10 @@ def build_current_summary(
         and no_dual_ready
     )
     nonclaims_preserved = all(claim in " ".join(CURRENT_NONCLAIMS) for claim in [
+        "It does not prove restore/import status closeout handoff.",
         "It does not prove restore runtime handoff.",
         "It does not prove storage/artifact ownership handoff.",
+        "It does not prove broad public /api cutover.",
         "It does not prove Python retirement.",
     ])
     current_ready = (

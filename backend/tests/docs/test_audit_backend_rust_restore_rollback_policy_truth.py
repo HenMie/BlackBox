@@ -129,8 +129,10 @@ def _restore_rollback_policy_summary(
         },
         "non_claims": non_claims
         or [
+            "It does not prove restore/import status closeout handoff.",
             "It does not prove restore runtime handoff.",
             "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
             "It does not prove Python retirement.",
         ],
     }
@@ -265,6 +267,29 @@ def test_restore_rollback_policy_summary_rejects_downstream_overclaim():
         module,
         restore_rollback_policy_summary=_restore_rollback_policy_summary(
             non_claims=["Python retirement is complete."],
+        ),
+    )
+
+    assert summary["restore_rollback_policy_current"][
+        "restore_rollback_policy_nonclaims_preserved"
+    ] is False
+    assert summary["restore_rollback_policy_current"][
+        "restore_rollback_policy_current_ready"
+    ] is False
+
+
+def test_restore_rollback_policy_summary_rejects_weak_broad_api_nonclaim():
+    module = _load_module()
+    summary = _summary(
+        module,
+        restore_rollback_policy_summary=_restore_rollback_policy_summary(
+            non_claims=[
+                "It does not prove restore/import status closeout handoff.",
+                "It does not prove restore runtime handoff.",
+                "It does not prove storage/artifact ownership handoff.",
+                "It does not prove broad /api cutover.",
+                "It does not prove Python retirement.",
+            ],
         ),
     )
 
