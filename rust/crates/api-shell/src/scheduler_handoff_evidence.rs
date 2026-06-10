@@ -74,6 +74,14 @@ pub enum SchedulerDuplicatePolicyStrategy {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SchedulerRollbackBehaviorStrategy {
+    RollbackToPython,
+    DisableRust,
+    SuppressDuplicate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchedulerHandoffEvidenceInput {
     pub domain: String,
     pub job_semantics_approval_evidence: String,
@@ -171,7 +179,8 @@ pub fn evaluate_scheduler_handoff_evidence(
             &input.live_scheduler_uniqueness_observation,
             &input.no_dual_scheduler_observation,
         ),
-        rollback_behavior_recorded: has_evidence(&input.rollback_behavior_evidence),
+        rollback_behavior_recorded: has_evidence(&input.rollback_behavior_evidence)
+            && scheduler_rollback_behavior_strategy(&input.rollback_behavior_evidence).is_some(),
         in_flight_duplicate_policy_recorded: has_evidence(
             &input.in_flight_duplicate_policy_evidence,
         ) && scheduler_duplicate_policy_strategy(
@@ -309,20 +318,33 @@ fn has_identity_material(value: &str) -> bool {
         .any(|character| character.is_ascii_alphanumeric())
 }
 
-pub fn scheduler_duplicate_policy_strategy(
-    value: &str,
-) -> Option<SchedulerDuplicatePolicyStrategy> {
-    let policy = value
+fn leading_policy_token(value: &str) -> String {
+    value
         .trim()
         .split(|character: char| character == ':' || character.is_whitespace())
         .next()
         .unwrap_or_default()
-        .to_ascii_lowercase();
+        .to_ascii_lowercase()
+}
 
-    match policy.as_str() {
+pub fn scheduler_duplicate_policy_strategy(
+    value: &str,
+) -> Option<SchedulerDuplicatePolicyStrategy> {
+    match leading_policy_token(value).as_str() {
         "suppress" => Some(SchedulerDuplicatePolicyStrategy::Suppress),
         "drain" => Some(SchedulerDuplicatePolicyStrategy::Drain),
         "fail" => Some(SchedulerDuplicatePolicyStrategy::Fail),
+        _ => None,
+    }
+}
+
+pub fn scheduler_rollback_behavior_strategy(
+    value: &str,
+) -> Option<SchedulerRollbackBehaviorStrategy> {
+    match leading_policy_token(value).as_str() {
+        "rollback_to_python" => Some(SchedulerRollbackBehaviorStrategy::RollbackToPython),
+        "disable_rust" => Some(SchedulerRollbackBehaviorStrategy::DisableRust),
+        "suppress_duplicate" => Some(SchedulerRollbackBehaviorStrategy::SuppressDuplicate),
         _ => None,
     }
 }
@@ -379,11 +401,12 @@ mod tests {
     use super::{
         SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE, SchedulerDuplicatePolicyStrategy,
         SchedulerHandoffEvidenceBuildError, SchedulerHandoffEvidenceInput,
-        SchedulerNoDualObservationBuildError, SchedulerUniquenessObservation,
-        SchedulerUniquenessObservationBuildError,
+        SchedulerNoDualObservationBuildError, SchedulerRollbackBehaviorStrategy,
+        SchedulerUniquenessObservation, SchedulerUniquenessObservationBuildError,
         build_scheduler_handoff_evidence_from_lease_observations,
         build_scheduler_no_dual_observation, build_scheduler_uniqueness_observation,
         evaluate_scheduler_handoff_evidence, scheduler_duplicate_policy_strategy,
+        scheduler_rollback_behavior_strategy,
     };
     use crate::{
         BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN,
@@ -430,7 +453,8 @@ mod tests {
                 "Python cron emitter disabled and container restarted".to_string(),
             no_dual_scheduler_observation,
             rollback_behavior_evidence:
-                "rollback reenables Python scheduler and removes Rust cron lane".to_string(),
+                "rollback_to_python: reenable Python scheduler and remove Rust cron lane"
+                    .to_string(),
             in_flight_duplicate_policy_evidence:
                 "suppress duplicate in-flight schedule_key before rollback".to_string(),
             rollback_target_evidence: "Python scheduler rollback target verified".to_string(),
@@ -486,7 +510,7 @@ mod tests {
             "rust scheduler role started with cron domain enabled",
             "Redis release script GET owner matches before DEL artifact",
             "Python cron emitter disabled and container restarted",
-            "rollback reenables Python scheduler and removes Rust cron lane",
+            "rollback_to_python: reenable Python scheduler and remove Rust cron lane",
             "suppress duplicate in-flight schedule_key before rollback",
             "Python scheduler rollback target verified",
         )
@@ -584,7 +608,7 @@ mod tests {
             "rust scheduler role started with cron domain enabled",
             "Redis release script GET owner matches before DEL artifact",
             "Python cron emitter disabled and container restarted",
-            "rollback reenables Python scheduler and removes Rust cron lane",
+            "rollback_to_python: reenable Python scheduler and remove Rust cron lane",
             "suppress duplicate in-flight schedule_key before rollback",
             "Python scheduler rollback target verified",
         )
@@ -1095,6 +1119,48 @@ mod tests {
                 .owner_flip_decision
                 .missing_evidence
                 .contains(&"no-dual-scheduler evidence is missing")
+        );
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_requires_explicit_rollback_behavior_strategy() {
+        assert_eq!(
+            scheduler_rollback_behavior_strategy(
+                "rollback_to_python: reenable Python scheduler before rollback"
+            ),
+            Some(SchedulerRollbackBehaviorStrategy::RollbackToPython)
+        );
+        assert_eq!(
+            scheduler_rollback_behavior_strategy("disable_rust: stop Rust cron lane on rollback"),
+            Some(SchedulerRollbackBehaviorStrategy::DisableRust)
+        );
+        assert_eq!(
+            scheduler_rollback_behavior_strategy(
+                "suppress_duplicate: suppress duplicate schedule key during rollback"
+            ),
+            Some(SchedulerRollbackBehaviorStrategy::SuppressDuplicate)
+        );
+        assert_eq!(
+            scheduler_rollback_behavior_strategy("operator recorded rollback notes"),
+            None
+        );
+        assert_eq!(scheduler_rollback_behavior_strategy(""), None);
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_blocks_vague_rollback_behavior_text() {
+        let mut input = ready_input("backup_cron");
+        input.rollback_behavior_evidence =
+            "operator recorded rollback notes for active scheduler work".to_string();
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"scheduler rollback behavior is not recorded")
         );
     }
 
