@@ -968,11 +968,18 @@ fn cleanup_owner_scope_enforced(report: &CleanupExecutionReport) -> bool {
             .iter()
             .chain(&report.skipped_candidates)
             .all(|candidate| is_restore_stage_candidate(&candidate.filename, Some(owner_user_id))),
-        CleanupArtifactClass::UploadMediaGeneratedImage => report
-            .directory
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name == owner),
+        CleanupArtifactClass::UploadMediaGeneratedImage => {
+            report
+                .directory
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name == owner)
+                && report
+                    .removed_candidates
+                    .iter()
+                    .chain(&report.skipped_candidates)
+                    .all(|candidate| is_generated_image_candidate(&candidate.filename))
+        }
     }
 }
 
@@ -3257,6 +3264,39 @@ mod tests {
         assert!(
             !observation.removed_candidates_confined_to_scope,
             "parent-dir generated-image report paths must not count as scope-confined"
+        );
+        assert!(!observation.filesystem_side_safety_ready);
+        assert!(
+            observation.stop_line.contains("cleanup handoff")
+                && observation.stop_line.contains("Python retirement"),
+            "generated-image safety observation must preserve cleanup non-claims"
+        );
+    }
+
+    #[test]
+    fn cleanup_execution_safety_observation_rejects_invalid_generated_owner_names() {
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let cleanup_dir = PathBuf::from(format!("/storage/uploads/{user_id}"));
+        let report = CleanupExecutionReport {
+            artifact_class: CleanupArtifactClass::UploadMediaGeneratedImage,
+            directory: cleanup_dir.clone(),
+            owner_user_id: Some(user_id),
+            keep: 100,
+            retained_candidates: vec![],
+            removed_candidates: vec![CleanupCandidateFile {
+                filename: "00000001_generated_..\\old.png".to_string(),
+                path: cleanup_dir.join("2026/04/00000001_generated_..\\old.png"),
+            }],
+            skipped_candidates: vec![],
+            skipped_candidate_reasons: vec![],
+            ignored_non_archive_count: 0,
+        };
+
+        let observation = cleanup_execution_safety_observation(&report);
+
+        assert!(
+            !observation.owner_scope_enforced,
+            "invalid generated-image cleanup names must not count as owner-scoped"
         );
         assert!(!observation.filesystem_side_safety_ready);
         assert!(

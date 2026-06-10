@@ -12556,8 +12556,8 @@ mod tests {
         let user_id = Uuid::new_v4();
         let cleanup_dir = PathBuf::from(format!("/storage/uploads/{user_id}"));
         let removed = CleanupCandidateFile {
-            filename: "duplicate.tar.gz".to_string(),
-            path: cleanup_dir.join("nested/duplicate.tar.gz"),
+            filename: "00000001_generated_duplicate.png".to_string(),
+            path: cleanup_dir.join("nested/00000001_generated_duplicate.png"),
         };
         let report = CleanupExecutionReport {
             artifact_class: CleanupArtifactClass::UploadMediaGeneratedImage,
