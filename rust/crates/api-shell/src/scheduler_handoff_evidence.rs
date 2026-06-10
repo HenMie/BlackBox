@@ -263,7 +263,7 @@ pub fn build_scheduler_no_dual_observation(
         return Err(SchedulerNoDualObservationBuildError::RustSchedulerIdentityMismatch);
     }
     let evidence_ref = evidence_ref.into();
-    if evidence_ref.trim().is_empty() {
+    if evidence_ref.trim().is_empty() || !has_identity_material(&evidence_ref) {
         return Err(SchedulerNoDualObservationBuildError::MissingEvidenceRef);
     }
     if !python_emitter_stopped {
@@ -942,6 +942,27 @@ mod tests {
         assert_eq!(
             error,
             SchedulerNoDualObservationBuildError::MissingPythonSchedulerIdentity
+        );
+    }
+
+    #[test]
+    fn scheduler_no_dual_observation_builder_rejects_separator_only_evidence_ref() {
+        let uniqueness = ready_input("backup_cron").live_scheduler_uniqueness_observation;
+
+        let error = build_scheduler_no_dual_observation(
+            &uniqueness,
+            "blackbox-rust-scheduler-1",
+            "blackbox-taskiq-scheduler",
+            true,
+            true,
+            true,
+            " -- :: // __ ",
+        )
+        .expect_err("no-dual scheduler evidence ref must contain material proof text");
+
+        assert_eq!(
+            error,
+            SchedulerNoDualObservationBuildError::MissingEvidenceRef
         );
     }
 
