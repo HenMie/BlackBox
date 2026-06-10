@@ -1305,6 +1305,8 @@ fn is_generated_image_candidate(filename: &str) -> bool {
         || lower.ends_with(".jpeg")
         || lower.ends_with(".webp"))
         && lower.contains("_generated_")
+        && !lower.contains('/')
+        && !lower.contains('\\')
 }
 
 #[cfg(test)]
@@ -1993,8 +1995,11 @@ mod tests {
         std::fs::create_dir_all(&month_dir).expect("month dir should exist");
         let generated = month_dir.join("00000001_generated_old.png");
         let plain = month_dir.join("00000002_photo.png");
+        let path_shaped_generated = month_dir.join("00000003_generated_..\\old.png");
         std::fs::write(&generated, b"image").expect("generated image should exist");
         std::fs::write(&plain, b"plain").expect("plain image should exist");
+        std::fs::write(&path_shaped_generated, b"path-shaped image")
+            .expect("path-shaped generated image leaf should exist");
 
         let generated_report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
             artifact_class: CleanupArtifactClass::UploadMediaGeneratedImage,
@@ -2012,6 +2017,14 @@ mod tests {
                     filename: plain.file_name().unwrap().to_string_lossy().to_string(),
                     path: plain.clone(),
                 },
+                CleanupCandidateFile {
+                    filename: path_shaped_generated
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .to_string(),
+                    path: path_shaped_generated.clone(),
+                },
             ],
             ignored_non_archive_count: 0,
         })
@@ -2023,14 +2036,19 @@ mod tests {
         );
         assert_eq!(
             names(&generated_report.skipped_candidates),
-            vec!["00000002_photo.png"]
+            vec!["00000002_photo.png", "00000003_generated_..\\old.png"]
         );
         assert_eq!(
             generated_report.skipped_candidate_reasons[0].reason,
             CleanupSkipReason::InvalidArchiveName
         );
+        assert_eq!(
+            generated_report.skipped_candidate_reasons[1].reason,
+            CleanupSkipReason::InvalidArchiveName
+        );
         assert!(!generated.exists());
         assert!(plain.exists());
+        assert!(path_shaped_generated.exists());
 
         let _ = std::fs::remove_dir_all(&storage_root);
     }
