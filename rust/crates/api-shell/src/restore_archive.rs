@@ -216,6 +216,14 @@ fn push_unique_upload_file_entry(
 fn open_restore_archive(
     archive_path: &Path,
 ) -> Result<Archive<GzDecoder<File>>, RestoreArchiveInspectionError> {
+    if let Some(parent) = archive_path.parent()
+        && fs::symlink_metadata(parent).is_ok_and(|metadata| metadata.file_type().is_symlink())
+    {
+        return Err(RestoreArchiveInspectionError::Io(
+            "restore archive path parent must not be a symlink".to_string(),
+        ));
+    }
+
     match fs::symlink_metadata(archive_path) {
         Ok(metadata) if metadata.file_type().is_file() => {}
         Ok(_) => {
@@ -1012,6 +1020,45 @@ mod tests {
                 .file_type()
                 .is_symlink(),
             "restore archive inspection must not replace or follow symlinked archive leaves"
+        );
+        assert!(outside_archive.exists());
+
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(outside_dir);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn inspect_restore_archive_rejects_symlinked_archive_parent() {
+        let path = temp_archive_path("parent-symlink-archive.tar.gz");
+        let root = path.parent().expect("parent dir").to_path_buf();
+        let symlink_parent = root.join("backup-parent-symlink");
+        let outside_dir = std::env::temp_dir().join(format!(
+            "blackbox-restore-archive-parent-symlink-target-{}",
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(&outside_dir).expect("outside dir should exist");
+        let outside_archive = outside_dir.join("incoming.tar.gz");
+        write_archive(&outside_archive, &[("data.json", b"{}".to_vec())]);
+        std::os::unix::fs::symlink(&outside_dir, &symlink_parent)
+            .expect("archive parent symlink should be creatable");
+        let archive_path = symlink_parent.join("incoming.tar.gz");
+
+        let err = inspect_restore_archive(&archive_path)
+            .expect_err("symlinked archive parent should fail before reading archive");
+
+        assert_eq!(
+            err,
+            RestoreArchiveInspectionError::Io(
+                "restore archive path parent must not be a symlink".to_string()
+            )
+        );
+        assert!(
+            fs::symlink_metadata(&symlink_parent)
+                .expect("symlink parent metadata should remain")
+                .file_type()
+                .is_symlink(),
+            "restore archive inspection must not replace or follow symlinked archive parents"
         );
         assert!(outside_archive.exists());
 
