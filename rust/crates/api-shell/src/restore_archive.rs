@@ -243,6 +243,23 @@ pub(crate) fn restore_archive_filename_shape_ready(filename: &str) -> bool {
     is_archive_basename_tar_gz(filename)
 }
 
+pub(crate) fn restore_artifact_summary_ref_shape_ready(reference: &str) -> bool {
+    let Some(relative_ref) = reference.strip_prefix(".omx/artifacts/") else {
+        return false;
+    };
+    !relative_ref.is_empty()
+        && !reference.contains('\\')
+        && reference.ends_with("/summary.json")
+        && relative_ref.split('/').all(|segment| {
+            !segment.is_empty()
+                && segment != "."
+                && segment != ".."
+                && segment.chars().all(|character| {
+                    character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.')
+                })
+        })
+}
+
 fn open_restore_archive(
     archive_path: &Path,
 ) -> Result<Archive<GzDecoder<File>>, RestoreArchiveInspectionError> {

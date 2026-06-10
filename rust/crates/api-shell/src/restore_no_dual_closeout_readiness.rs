@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::restore_archive::restore_upload_effect_path_shape_ready;
+use crate::restore_archive::{
+    restore_artifact_summary_ref_shape_ready, restore_upload_effect_path_shape_ready,
+};
 
 pub const RESTORE_NO_DUAL_CLOSEOUT_READINESS_STOP_LINE: &str = "Restore no-dual / duplicate-closeout after rollback readiness is Rust materialized proof-shape evidence only: it can bind a typed observation showing queue drain/no-dual-consumer state, single Rust closeout writer, same-effects visibility reference, and exact rollback event identity, but it does not accept rollback-after-effects, transfer restore runtime ownership, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
@@ -169,7 +171,7 @@ fn observation_field_shape_ready(observation: Option<&RestoreNoDualCloseoutObser
         && observation.old_owner_domain_depth == 0
         && observation.rust_ready_queue_depth == 0
         && observation.rust_processing_queue_depth == 0
-        && has_material_evidence(&observation.same_effects_visibility_packet_ref)
+        && restore_artifact_summary_ref_shape_ready(&observation.same_effects_visibility_packet_ref)
         && !observation.python_visible_upload_paths.is_empty()
         && all_restore_upload_effect_paths_ready(&observation.python_visible_upload_paths)
         && observation.async_job_closeout_writer == "rust"
@@ -185,13 +187,13 @@ pub fn materialize_restore_no_dual_closeout_readiness_summary(
     let observation_present = request.observation.is_some();
     let observation_field_shape_ready = observation_field_shape_ready(request.observation.as_ref());
     let observation_nonclaims_preserved = nonclaims_preserved(&non_claims);
-    let queue_drain_no_dual_consumer_observation_ready =
-        has_material_evidence(&request.queue_drain_no_dual_consumer_observation_ref)
-            && observation_nonclaims_preserved;
+    let queue_drain_no_dual_consumer_observation_ready = restore_artifact_summary_ref_shape_ready(
+        &request.queue_drain_no_dual_consumer_observation_ref,
+    ) && observation_nonclaims_preserved;
     let restore_executor_live_handoff_ready = queue_drain_no_dual_consumer_observation_ready
-        && has_material_evidence(&request.restore_executor_live_handoff_ref);
+        && restore_artifact_summary_ref_shape_ready(&request.restore_executor_live_handoff_ref);
     let same_effects_python_rollback_visibility_ready = restore_executor_live_handoff_ready
-        && has_material_evidence(&request.same_effects_visibility_packet_ref);
+        && restore_artifact_summary_ref_shape_ready(&request.same_effects_visibility_packet_ref);
     let no_dual_consumer_or_duplicate_closeout_after_rollback_ready =
         same_effects_python_rollback_visibility_ready
             && observation_field_shape_ready
@@ -462,6 +464,49 @@ mod tests {
         )));
 
         assert!(!summary.observation_checks.observation_field_shape_ready);
+        assert!(
+            !summary
+                .stop_line
+                .no_dual_consumer_or_duplicate_closeout_after_rollback_ready
+        );
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_path_confused_summary_refs_without_no_dual_or_handoff_claims() {
+        let mut observation = sample_observation();
+        observation.same_effects_visibility_packet_ref =
+            ".omx/artifacts/restore-same-effects-python-rollback-visibility-current/../tampered/summary.json"
+                .to_string();
+        let summary = materialize_restore_no_dual_closeout_readiness_summary(
+            RestoreNoDualCloseoutReadinessMaterializeRequest {
+                observation: Some(observation),
+                queue_drain_no_dual_consumer_observation_ref:
+                    ".omx/artifacts/restore-handoff-runtime-probe-for-no-dual-current-fixed/../tampered/summary.json"
+                        .to_string(),
+                restore_executor_live_handoff_ref:
+                    ".omx/artifacts/restore-handoff-runtime-probe-for-no-dual-current-fixed\\summary.json"
+                        .to_string(),
+                same_effects_visibility_packet_ref:
+                    "restore-same-effects-python-rollback-visibility-current/summary.json"
+                        .to_string(),
+            },
+        );
+
+        assert!(!summary.observation_checks.observation_field_shape_ready);
+        assert!(
+            !summary
+                .stop_line
+                .queue_drain_no_dual_consumer_observation_ready
+        );
+        assert!(!summary.stop_line.restore_executor_live_handoff_ready);
+        assert!(
+            !summary
+                .stop_line
+                .same_effects_python_rollback_visibility_ready
+        );
         assert!(
             !summary
                 .stop_line
