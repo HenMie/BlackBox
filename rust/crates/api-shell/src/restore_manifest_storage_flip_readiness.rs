@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::restore_archive::restore_upload_effect_path_shape_ready;
+
 pub const RESTORE_MANIFEST_STORAGE_FLIP_READINESS_STOP_LINE: &str = "Restore route-owner manifest storage-flip readiness is Rust materialized proof-shape evidence only: it can bind current restore dependency rows, external sign-off references, rollback-after-effects references, and an optional accepted manifest flip packet, but it does not execute restore/import, transfer restore runtime ownership, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
 const REQUIRED_DEPENDENCY_ROWS: [&str; 4] = [
@@ -313,7 +315,7 @@ fn manifest_flip_packet_field_shape_ready(
         && packet
             .accepted_upload_effect_paths
             .iter()
-            .all(|path| has_material_evidence(path))
+            .all(|path| has_material_evidence(path) && restore_upload_effect_path_shape_ready(path))
         && !packet.fallback_reextraction_observed
         && !packet.orphan_upload_paths_observed
         && has_material_evidence(&packet.approval_ref)
@@ -748,6 +750,32 @@ mod tests {
             !summary
                 .dependency_checks
                 .manifest_flip_dependency_acceptance_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .route_owner_manifest_restore_storage_flip_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn manifest_flip_packet_rejects_traversing_upload_effect_path() {
+        let mut request = request_with_current_rows();
+        request.external_storage_signoff_for_restore_transfer_ref =
+            "external storage signoff approval packet".to_string();
+        request.rollback_after_rust_restore_effects_ref =
+            "rollback after Rust restore effects acceptance".to_string();
+        let mut packet = sample_packet();
+        packet.accepted_upload_effect_paths = vec!["uploads/../escape.txt".to_string()];
+        request.manifest_flip_packet = Some(packet);
+        let summary = materialize_restore_manifest_storage_flip_readiness_summary(request);
+
+        assert!(
+            !summary
+                .manifest_flip_packet_checks
+                .manifest_flip_field_shape_ready
         );
         assert!(
             !summary

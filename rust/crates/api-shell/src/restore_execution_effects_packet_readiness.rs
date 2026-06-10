@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::restore_archive::restore_upload_effect_path_shape_ready;
+
 pub const RESTORE_EXECUTION_EFFECTS_PACKET_READINESS_STOP_LINE: &str = "Restore execution-effects packet readiness is Rust materialized proof-shape evidence only: it can bind a typed live packet containing user/job/archive identity, staged upload effects, rebuild queue effects, warnings/error, and AsyncJob closeout echo data, but it does not execute restore/import, accept rollback-after-effects, transfer uploads extraction ownership, transfer restore runtime ownership, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
 const REQUIRED_PACKET_FIELDS: [&str; 11] = [
@@ -131,8 +133,10 @@ fn nonclaims_preserved(non_claims: &[String]) -> bool {
         .all(|required| non_claims.iter().any(|non_claim| non_claim == required))
 }
 
-fn all_material_evidence(values: &[String]) -> bool {
-    values.iter().all(|value| has_material_evidence(value))
+fn all_restore_upload_effect_paths_ready(values: &[String]) -> bool {
+    values
+        .iter()
+        .all(|value| has_material_evidence(value) && restore_upload_effect_path_shape_ready(value))
 }
 
 fn packet_field_shape_ready(packet: Option<&RestoreExecutionEffectsPacket>) -> bool {
@@ -145,11 +149,14 @@ fn packet_field_shape_ready(packet: Option<&RestoreExecutionEffectsPacket>) -> b
         && has_material_evidence(&packet.filename)
         && packet.status == "ok"
         && !packet.staged_upload_files.is_empty()
-        && all_material_evidence(&packet.staged_upload_files)
+        && all_restore_upload_effect_paths_ready(&packet.staged_upload_files)
         && packet.queued_rebuild_jobs.iter().all(|job| {
             has_material_evidence(&job.character_id) && has_material_evidence(&job.job_id)
         })
-        && all_material_evidence(&packet.warnings)
+        && packet
+            .warnings
+            .iter()
+            .all(|value| has_material_evidence(value))
         && packet
             .error
             .as_ref()
@@ -381,6 +388,29 @@ mod tests {
         assert!(!summary.stop_line.restore_runtime_handoff_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_packet_with_traversing_upload_effect_path() {
+        let mut packet = sample_packet();
+        packet.staged_upload_files = vec!["uploads/../escape.txt".to_string()];
+        packet.closeout_result.staged_upload_files = packet.staged_upload_files.clone();
+        let summary = materialize_restore_execution_effects_packet_readiness_summary(
+            RestoreExecutionEffectsPacketReadinessMaterializeRequest {
+                execution_effects_packet: Some(packet),
+                official_restore_worker_image_proof_ref: "official restore worker image proof"
+                    .to_string(),
+            },
+        );
+
+        assert!(!summary.packet_checks.live_packet_field_shape_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rust_restore_execution_effects_packet_ready
+        );
+        assert!(!summary.stop_line.uploads_extraction_owner_transfer_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
     }
 
     #[test]

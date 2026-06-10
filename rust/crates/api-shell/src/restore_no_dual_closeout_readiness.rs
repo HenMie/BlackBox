@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::restore_archive::restore_upload_effect_path_shape_ready;
+
 pub const RESTORE_NO_DUAL_CLOSEOUT_READINESS_STOP_LINE: &str = "Restore no-dual / duplicate-closeout after rollback readiness is Rust materialized proof-shape evidence only: it can bind a typed observation showing queue drain/no-dual-consumer state, single Rust closeout writer, same-effects visibility reference, and exact rollback event identity, but it does not accept rollback-after-effects, transfer restore runtime ownership, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
 const REQUIRED_OBSERVATION_FIELDS: [&str; 17] = [
@@ -131,8 +133,10 @@ fn has_material_evidence(value: &str) -> bool {
     has_evidence(value) && has_identity_material(value)
 }
 
-fn all_material_evidence(values: &[String]) -> bool {
-    values.iter().all(|value| has_material_evidence(value))
+fn all_restore_upload_effect_paths_ready(values: &[String]) -> bool {
+    values
+        .iter()
+        .all(|value| has_material_evidence(value) && restore_upload_effect_path_shape_ready(value))
 }
 
 fn nonclaims_preserved(non_claims: &[String]) -> bool {
@@ -167,7 +171,7 @@ fn observation_field_shape_ready(observation: Option<&RestoreNoDualCloseoutObser
         && observation.rust_processing_queue_depth == 0
         && has_material_evidence(&observation.same_effects_visibility_packet_ref)
         && !observation.python_visible_upload_paths.is_empty()
-        && all_material_evidence(&observation.python_visible_upload_paths)
+        && all_restore_upload_effect_paths_ready(&observation.python_visible_upload_paths)
         && observation.async_job_closeout_writer == "rust"
         && observation.async_job_closeout_count == 1
         && status_before_rollback_ready(&observation.pre_rollback_async_job_status)
@@ -466,6 +470,24 @@ mod tests {
         assert!(!summary.stop_line.restore_runtime_handoff_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_traversing_python_visible_upload_path() {
+        let mut observation = sample_observation();
+        observation.python_visible_upload_paths = vec!["uploads/../escape.txt".to_string()];
+        let summary = materialize_restore_no_dual_closeout_readiness_summary(proof_request(Some(
+            observation,
+        )));
+
+        assert!(!summary.observation_checks.observation_field_shape_ready);
+        assert!(
+            !summary
+                .stop_line
+                .no_dual_consumer_or_duplicate_closeout_after_rollback_ready
+        );
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
     }
 
     #[test]

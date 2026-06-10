@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::restore_archive::restore_upload_effect_path_shape_ready;
 use crate::restore_manifest_storage_flip_readiness::{
     RestoreManifestStorageFlipDependencyRow, current_restore_manifest_storage_flip_dependency_rows,
     restore_manifest_storage_flip_required_dependency_rows,
@@ -240,7 +241,7 @@ fn signoff_verdict_field_shape_ready(
         && verdict
             .accepted_upload_effect_paths
             .iter()
-            .all(|path| has_evidence(path) && has_material(path))
+            .all(|path| has_material_evidence(path) && restore_upload_effect_path_shape_ready(path))
         && has_evidence(&verdict.restore_execution_effects_packet_ref)
         && has_material_evidence(&verdict.restore_execution_effects_packet_ref)
         && has_evidence(&verdict.same_effects_visibility_packet_ref)
@@ -612,6 +613,28 @@ mod tests {
             !summary
                 .stop_line
                 .route_owner_manifest_restore_storage_flip_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+    }
+
+    #[test]
+    fn signoff_verdict_rejects_traversing_upload_effect_path() {
+        let mut verdict = sample_verdict();
+        verdict.accepted_upload_effect_paths = vec!["uploads/../escape.txt".to_string()];
+        let mut request = request_with_current_rows();
+        request.signoff_verdict = Some(verdict);
+        let summary = materialize_restore_external_storage_signoff_readiness_summary(request);
+
+        assert!(
+            !summary
+                .signoff_verdict_checks
+                .signoff_verdict_field_shape_ready
+        );
+        assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
+        assert!(
+            !summary
+                .stop_line
+                .external_storage_signoff_for_restore_transfer_ready
         );
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
     }

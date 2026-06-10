@@ -189,6 +189,7 @@ fn validate_upload_archive_path(path: &str) -> Result<(), RestoreArchiveInspecti
         .ok_or_else(|| RestoreArchiveInspectionError::UnsafeUploadPath(path.to_string()))?;
     if relative.is_empty()
         || relative.starts_with('/')
+        || path.contains('\\')
         || relative
             .split('/')
             .any(|segment| segment.is_empty() || segment == "." || segment == "..")
@@ -198,6 +199,10 @@ fn validate_upload_archive_path(path: &str) -> Result<(), RestoreArchiveInspecti
         ));
     }
     Ok(())
+}
+
+pub(crate) fn restore_upload_effect_path_shape_ready(path: &str) -> bool {
+    validate_upload_archive_path(path).is_ok()
 }
 
 fn push_unique_upload_file_entry(
