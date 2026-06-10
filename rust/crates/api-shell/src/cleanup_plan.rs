@@ -1294,6 +1294,8 @@ fn is_restore_stage_candidate(filename: &str, owner_user_id: Option<Uuid>) -> bo
     let backup_prefix = format!(".restore-backup-{owner_user_id}-");
     (filename.starts_with(&stage_prefix) || filename.starts_with(&backup_prefix))
         && filename.ends_with(".tar.gz")
+        && !filename.contains('/')
+        && !filename.contains('\\')
 }
 
 fn is_generated_image_candidate(filename: &str) -> bool {
@@ -1876,6 +1878,11 @@ mod tests {
             Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap()
         ));
         std::fs::create_dir_all(&other_user_restore).expect("other restore dir should exist");
+        let path_shaped_restore = restore_scope
+            .directory
+            .join(format!(".restore-stage-{user_id}-..\\2026-04-04.tar.gz"));
+        std::fs::create_dir_all(&path_shaped_restore)
+            .expect("path-shaped restore dir leaf should exist");
 
         let restore_report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
             artifact_class: CleanupArtifactClass::RestoreArtifact,
@@ -1909,6 +1916,14 @@ mod tests {
                         .to_string(),
                     path: other_user_restore.clone(),
                 },
+                CleanupCandidateFile {
+                    filename: path_shaped_restore
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .to_string(),
+                    path: path_shaped_restore.clone(),
+                },
             ],
             ignored_non_archive_count: 0,
         })
@@ -1924,32 +1939,49 @@ mod tests {
                     .to_string()
             ]
         );
-        assert_eq!(
-            names(&restore_report.skipped_candidates),
-            vec![
-                forged_restore_file
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .to_string(),
-                other_user_restore
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .to_string(),
-            ]
-        );
-        assert_eq!(
-            restore_report.skipped_candidate_reasons[0].reason,
-            CleanupSkipReason::NonRegularFile
-        );
-        assert_eq!(
-            restore_report.skipped_candidate_reasons[1].reason,
-            CleanupSkipReason::InvalidArchiveName
-        );
+        let forged_restore_filename = forged_restore_file
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        let other_user_restore_filename = other_user_restore
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        let path_shaped_restore_filename = path_shaped_restore
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        let skipped_names = names(&restore_report.skipped_candidates);
+        assert!(skipped_names.contains(&forged_restore_filename));
+        assert!(skipped_names.contains(&other_user_restore_filename));
+        assert!(skipped_names.contains(&path_shaped_restore_filename));
+        assert_eq!(skipped_names.len(), 3);
+        let mut skipped_name_reasons = restore_report
+            .skipped_candidate_reasons
+            .iter()
+            .map(|skipped| (skipped.candidate.filename.clone(), skipped.reason))
+            .collect::<Vec<_>>();
+        skipped_name_reasons.sort_by(|left, right| left.0.cmp(&right.0));
+        let mut expected_skipped_name_reasons = vec![
+            (forged_restore_filename, CleanupSkipReason::NonRegularFile),
+            (
+                other_user_restore_filename,
+                CleanupSkipReason::InvalidArchiveName,
+            ),
+            (
+                path_shaped_restore_filename,
+                CleanupSkipReason::InvalidArchiveName,
+            ),
+        ];
+        expected_skipped_name_reasons.sort_by(|left, right| left.0.cmp(&right.0));
+        assert_eq!(skipped_name_reasons, expected_skipped_name_reasons);
         assert!(!stale_restore.exists());
         assert!(forged_restore_file.exists());
         assert!(other_user_restore.exists());
+        assert!(path_shaped_restore.exists());
 
         let generated_scope = cleanup_artifact_scope(
             &storage_root,
