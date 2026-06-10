@@ -1938,6 +1938,11 @@ pub fn cleanup_quarantine_rollback_drill_response_from_reports(
     skipped_candidate_reasons.extend(restore_report.skipped_candidate_reasons.iter().cloned());
     let rollback_drill_ready = restore_report.rollback_drill_ready
         && !quarantine_report.quarantined_candidates.is_empty()
+        && cleanup_quarantine_restore_report_matches_quarantine_report(
+            &quarantine_report,
+            &restore_report,
+        )
+        && skipped_candidates.is_empty()
         && skipped_candidate_reasons.is_empty();
 
     CandidateCleanupQuarantineRollbackDrillResponse {
@@ -1972,6 +1977,22 @@ pub fn cleanup_quarantine_rollback_drill_response_from_reports(
             CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE
         ),
     }
+}
+
+fn cleanup_quarantine_restore_report_matches_quarantine_report(
+    quarantine_report: &CleanupQuarantineReport,
+    restore_report: &CleanupQuarantineRestoreReport,
+) -> bool {
+    let restored_originals = quarantine_report
+        .quarantined_candidates
+        .iter()
+        .map(|quarantined| quarantined.original.clone())
+        .collect::<Vec<_>>();
+    restore_report.artifact_class == quarantine_report.artifact_class
+        && restore_report.directory == quarantine_report.directory
+        && restore_report.owner_user_id == quarantine_report.owner_user_id
+        && restore_report.quarantine_directory == quarantine_report.quarantine_directory
+        && restore_report.restored_candidates == restored_originals
 }
 
 fn cleanup_summary_json(
@@ -12591,6 +12612,73 @@ mod tests {
                 .is_some(),
             "worker result cleanup JSON must carry safety observations"
         );
+    }
+
+    #[test]
+    fn cleanup_quarantine_rollback_response_rejects_mismatched_restore_report_identity() {
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let other_user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap();
+        let cleanup_dir = PathBuf::from(format!("/storage/backups/{user_id}"));
+        let quarantine_dir =
+            PathBuf::from(format!("/storage/.cleanup-quarantine/{user_id}/backup"));
+        let original = CleanupCandidateFile {
+            filename: "2026-04-01.tar.gz".to_string(),
+            path: cleanup_dir.join("2026-04-01.tar.gz"),
+        };
+        let quarantine_report = CleanupQuarantineReport {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: cleanup_dir.clone(),
+            owner_user_id: Some(user_id),
+            keep: 0,
+            quarantine_directory: quarantine_dir.clone(),
+            retained_candidates: vec![],
+            quarantined_candidates: vec![crate::cleanup_plan::CleanupQuarantinedCandidate {
+                original: original.clone(),
+                quarantined: CleanupCandidateFile {
+                    filename: original.filename.clone(),
+                    path: quarantine_dir.join(&original.filename),
+                },
+            }],
+            skipped_candidates: vec![],
+            skipped_candidate_reasons: vec![],
+            ignored_non_archive_count: 0,
+            stop_line: CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE.to_string(),
+        };
+        let other_cleanup_dir = PathBuf::from(format!("/storage/backups/{other_user_id}"));
+        let other_quarantine_dir = PathBuf::from(format!(
+            "/storage/.cleanup-quarantine/{other_user_id}/backup"
+        ));
+        let restore_report = CleanupQuarantineRestoreReport {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: other_cleanup_dir.clone(),
+            owner_user_id: Some(other_user_id),
+            quarantine_directory: other_quarantine_dir,
+            restored_candidates: vec![CleanupCandidateFile {
+                filename: "2026-04-01.tar.gz".to_string(),
+                path: other_cleanup_dir.join("2026-04-01.tar.gz"),
+            }],
+            skipped_candidates: vec![],
+            skipped_candidate_reasons: vec![],
+            rollback_drill_ready: true,
+            stop_line: CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE.to_string(),
+        };
+
+        let response = cleanup_quarantine_rollback_drill_response_from_reports(
+            quarantine_report,
+            restore_report,
+        );
+
+        assert!(
+            !response.rollback_drill_ready,
+            "candidate-write response must not mark rollback ready when restore evidence belongs to another report"
+        );
+        assert!(!response.cleanup_handoff);
+        assert!(!response.storage_artifact_handoff);
+        assert!(!response.broad_api_cutover);
+        assert!(!response.phase5_decommission);
+        assert!(!response.python_retirement);
+        assert!(response.stop_line.contains("cleanup handoff"));
+        assert!(response.stop_line.contains("Python retirement"));
     }
 
     #[derive(Clone)]
