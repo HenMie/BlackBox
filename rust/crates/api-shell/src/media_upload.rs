@@ -1248,6 +1248,11 @@ pub fn materialize_upload_media_generated_image_cleanup_evidence(
             "media upload cleanup evidence requires Rust write and discover evidence".to_string(),
         ));
     }
+    if request.media_upload_evidence.stop_line != MEDIA_UPLOAD_WRITE_VISIBILITY_EVIDENCE_STOP_LINE {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload cleanup evidence stop_line mismatch".to_string(),
+        ));
+    }
     if !request
         .generated_image_evidence
         .rust_generated_image_write_evidence_ready
@@ -1262,6 +1267,13 @@ pub fn materialize_upload_media_generated_image_cleanup_evidence(
         return Err(MediaUploadError::InvalidInput(
             "generated-image cleanup evidence requires Rust write, link, and discover evidence"
                 .to_string(),
+        ));
+    }
+    if request.generated_image_evidence.stop_line
+        != GENERATED_IMAGE_UPLOAD_LINK_VISIBILITY_EVIDENCE_STOP_LINE
+    {
+        return Err(MediaUploadError::InvalidInput(
+            "generated-image cleanup evidence stop_line mismatch".to_string(),
         ));
     }
 
@@ -2429,6 +2441,65 @@ mod tests {
                 .contains("storage/artifact handoff")
         );
         assert!(cleanup_evidence.stop_line.contains("Python retirement"));
+    }
+
+    #[test]
+    fn rejects_upload_media_generated_image_cleanup_evidence_with_stale_source_stop_lines() {
+        let media_request = valid_request();
+        let media_bytes_written = media_request.content_bytes.len();
+        let media_upload_evidence = materialize_media_upload_write_visibility_evidence(
+            &MediaUploadWriteVisibilityEvidenceRequest {
+                upload: media_request.clone(),
+                upload_response: valid_upload_response(&media_request, media_bytes_written),
+                visibility: valid_visibility_response(&media_request, media_bytes_written as u64),
+            },
+        )
+        .expect("media upload visibility evidence should materialize");
+
+        let generated_request = valid_generated_image_link_request();
+        let generated_bytes_written = generated_request.upload.content_bytes.len();
+        let generated_image_evidence = materialize_generated_image_upload_link_visibility_evidence(
+            &GeneratedImageUploadLinkVisibilityEvidenceRequest {
+                upload_link: generated_request.clone(),
+                upload_link_response: valid_generated_image_upload_link_response(
+                    &generated_request,
+                    generated_bytes_written,
+                ),
+                visibility: valid_visibility_response(
+                    &generated_request.upload,
+                    generated_bytes_written as u64,
+                ),
+            },
+        )
+        .expect("generated-image visibility evidence should materialize");
+
+        let mut stale_media_evidence = media_upload_evidence.clone();
+        stale_media_evidence.stop_line = "media upload handoff complete".to_string();
+        let stale_media_error = materialize_upload_media_generated_image_cleanup_evidence(
+            &UploadMediaGeneratedImageCleanupEvidenceRequest {
+                media_upload_evidence: stale_media_evidence,
+                generated_image_evidence: generated_image_evidence.clone(),
+            },
+        )
+        .expect_err("cleanup evidence must require the media upload non-handoff stop line");
+        assert_eq!(
+            stale_media_error.message(),
+            "media upload cleanup evidence stop_line mismatch"
+        );
+
+        let mut stale_generated_evidence = generated_image_evidence;
+        stale_generated_evidence.stop_line = "generated-image handoff complete".to_string();
+        let stale_generated_error = materialize_upload_media_generated_image_cleanup_evidence(
+            &UploadMediaGeneratedImageCleanupEvidenceRequest {
+                media_upload_evidence,
+                generated_image_evidence: stale_generated_evidence,
+            },
+        )
+        .expect_err("cleanup evidence must require the generated-image non-handoff stop line");
+        assert_eq!(
+            stale_generated_error.message(),
+            "generated-image cleanup evidence stop_line mismatch"
+        );
     }
 
     #[test]
