@@ -51,6 +51,14 @@ pub struct MemoryRebuildTableFillNoDualConsumerObservation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryRebuildTableFillRollbackPolicyStrategy {
+    Drain,
+    Fail,
+    Requeue,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryRebuildTableFillHandoffEvidenceInput {
     pub mode: String,
     pub rust_table_fill_runtime_evidence: String,
@@ -82,7 +90,11 @@ pub fn evaluate_memory_rebuild_table_fill_handoff_evidence(
         ),
         queue_partition_observed: queue_partition_observed(&input.queue_partition_observation),
         no_dual_consumer_observed: no_dual_consumer_observed(&input.no_dual_consumer_observation),
-        in_flight_rollback_policy_recorded: has_evidence(&input.in_flight_rollback_policy_evidence),
+        in_flight_rollback_policy_recorded: has_evidence(&input.in_flight_rollback_policy_evidence)
+            && memory_rebuild_table_fill_rollback_policy_strategy(
+                &input.in_flight_rollback_policy_evidence,
+            )
+            .is_some(),
         rollback_target_verified: has_evidence(&input.rollback_target_evidence),
     };
     let owner_flip_decision = evaluate_memory_rebuild_owner_flip_guard(guard_input);
@@ -298,6 +310,24 @@ fn has_identity_material(value: &str) -> bool {
         .any(|character| character.is_ascii_alphanumeric())
 }
 
+pub fn memory_rebuild_table_fill_rollback_policy_strategy(
+    value: &str,
+) -> Option<MemoryRebuildTableFillRollbackPolicyStrategy> {
+    let policy = value
+        .trim()
+        .split(|character: char| character == ':' || character.is_whitespace())
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+
+    match policy.as_str() {
+        "drain" => Some(MemoryRebuildTableFillRollbackPolicyStrategy::Drain),
+        "fail" => Some(MemoryRebuildTableFillRollbackPolicyStrategy::Fail),
+        "requeue" => Some(MemoryRebuildTableFillRollbackPolicyStrategy::Requeue),
+        _ => None,
+    }
+}
+
 fn table_fill_or_all(mode: &str) -> bool {
     mode == "table_fill" || mode == "all"
 }
@@ -339,8 +369,10 @@ mod tests {
         MemoryRebuildTableFillNoDualConsumerObservation,
         MemoryRebuildTableFillQueuePartitionObservation,
         MemoryRebuildTableFillQueuePartitionObservationBuildError,
+        MemoryRebuildTableFillRollbackPolicyStrategy,
         evaluate_memory_rebuild_table_fill_handoff_evidence,
         materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue,
+        memory_rebuild_table_fill_rollback_policy_strategy,
     };
     use crate::{
         RedisReliableQueueClaimCyclePlan, build_redis_reliable_queue_claim_cycle_plan,
@@ -827,6 +859,50 @@ mod tests {
                 .missing_evidence
                 .contains(&"Python rollback target verification is missing")
         );
+    }
+
+    #[test]
+    fn table_fill_handoff_evidence_blocks_vague_rollback_policy_text() {
+        let mut input = ready_input("table_fill");
+        input.in_flight_rollback_policy_evidence =
+            "operator recorded rollback notes for table-fill work".to_string();
+
+        let decision = evaluate_memory_rebuild_table_fill_handoff_evidence(input);
+
+        assert!(!decision.table_fill_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"in-flight rollback policy is not recorded")
+        );
+    }
+
+    #[test]
+    fn table_fill_handoff_evidence_accepts_only_explicit_rollback_policy_strategies() {
+        assert_eq!(
+            memory_rebuild_table_fill_rollback_policy_strategy(
+                "drain: active table_fill/all queue before rollback"
+            ),
+            Some(MemoryRebuildTableFillRollbackPolicyStrategy::Drain)
+        );
+        assert_eq!(
+            memory_rebuild_table_fill_rollback_policy_strategy(
+                "fail active candidate evidence packet before owner adoption"
+            ),
+            Some(MemoryRebuildTableFillRollbackPolicyStrategy::Fail)
+        );
+        assert_eq!(
+            memory_rebuild_table_fill_rollback_policy_strategy(
+                "requeue: active AsyncJob payloads to rollback target"
+            ),
+            Some(MemoryRebuildTableFillRollbackPolicyStrategy::Requeue)
+        );
+        assert_eq!(
+            memory_rebuild_table_fill_rollback_policy_strategy("operator rollback notes"),
+            None
+        );
+        assert_eq!(memory_rebuild_table_fill_rollback_policy_strategy(""), None);
     }
 
     #[test]

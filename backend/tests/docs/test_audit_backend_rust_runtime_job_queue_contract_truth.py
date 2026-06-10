@@ -698,6 +698,37 @@ def test_table_fill_handoff_source_requires_material_queue_partition_evidence_re
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_table_fill_handoff_source_missing_explicit_rollback_strategy_fails_audit():
+    module = _load_module()
+    source = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/memory_rebuild_table_fill_handoff_evidence.rs"
+    ).read_text()
+    needle = (
+        "memory_rebuild_table_fill_rollback_policy_strategy(\n"
+        "                &input.in_flight_rollback_policy_evidence,\n"
+        "            )\n"
+        "            .is_some()"
+    )
+    summary = _summary(
+        module,
+        memory_rebuild_table_fill_handoff_evidence_rs=source.replace(
+            needle,
+            "true",
+            1,
+        ),
+    )
+
+    assert summary["details"]["memory_rebuild_table_fill_handoff_evidence"][
+        "table_fill_handoff_evidence_maps_to_owner_flip_guard_inputs"
+    ] is False
+    assert (
+        summary["stop_line"]["memory_rebuild_table_fill_handoff_evidence_ready"]
+        is False
+    )
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_source_missing_dual_completion_field_fails_audit():
     module = _load_module()
     source = (

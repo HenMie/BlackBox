@@ -631,8 +631,10 @@ pub use memory_rebuild_table_fill_handoff_evidence::{
     MemoryRebuildTableFillNoDualConsumerObservation,
     MemoryRebuildTableFillQueuePartitionObservation,
     MemoryRebuildTableFillQueuePartitionObservationBuildError,
+    MemoryRebuildTableFillRollbackPolicyStrategy,
     evaluate_memory_rebuild_table_fill_handoff_evidence,
     materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue,
+    memory_rebuild_table_fill_rollback_policy_strategy,
 };
 pub use memory_route_family_contracts::{
     MemoryRouteFamilyContracts, MemoryRouteFamilySurfaceContract, memory_route_family_contracts,
