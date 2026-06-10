@@ -207,6 +207,16 @@ fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+}
+
+fn has_material_evidence(value: &str) -> bool {
+    has_evidence(value) && has_identity_material(value)
+}
+
 fn proof_row<'a>(
     rows: &'a [RestoreAfterEffectsAcceptanceProofRow],
     id: &str,
@@ -219,8 +229,8 @@ fn proof_row_ready(rows: &[RestoreAfterEffectsAcceptanceProofRow], id: &str) -> 
         row.ready
             && row.status == "ready"
             && expected_ready_key(id).is_some_and(|expected| row.ready_key == expected)
-            && has_evidence(&row.evidence_ref)
-            && has_evidence(&row.evidence_scope)
+            && has_material_evidence(&row.evidence_ref)
+            && has_material_evidence(&row.evidence_scope)
     })
 }
 
@@ -424,6 +434,55 @@ mod tests {
         assert!(!summary.stop_line.broad_public_api_cutover_ready);
         assert!(!summary.stop_line.python_retirement_ready);
         assert!(summary.conclusion.contains("proof-row readiness only"));
+    }
+
+    #[test]
+    fn ready_rows_reject_separator_only_refs_without_acceptance_or_handoff_claims() {
+        let mut request = request_with_current_rows();
+        for row in &mut request.proof_rows {
+            row.status = "ready".to_string();
+            row.ready = true;
+            row.evidence_ref = " -- :: // __ ".to_string();
+            row.evidence_scope = " -- :: // __ ".to_string();
+        }
+
+        let summary = materialize_restore_after_effects_acceptance_readiness_summary(request);
+
+        assert!(summary.proof_checks.required_proof_rows_present);
+        assert!(!summary.proof_checks.current_prerequisite_rows_ready);
+        assert!(!summary.proof_checks.required_acceptance_rows_ready);
+        assert!(!summary.stop_line.official_restore_worker_image_proof_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rust_restore_execution_effects_packet_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .same_effects_python_rollback_visibility_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .no_dual_consumer_or_duplicate_closeout_after_rollback_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .external_storage_signoff_for_restore_transfer_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .route_owner_manifest_restore_storage_flip_ready
+        );
+        assert!(!summary.stop_line.rollback_after_rust_restore_effects_ready);
+        assert!(!summary.stop_line.uploads_extraction_owner_transfer_ready);
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.broad_public_api_cutover_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
     }
 
     #[test]

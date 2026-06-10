@@ -325,6 +325,37 @@ def test_restore_after_effects_acceptance_readiness_rejects_handoff_overclaim():
     )
 
 
+def test_restore_after_effects_readiness_source_must_require_material_proof_refs():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/restore_after_effects_acceptance_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_after_effects_acceptance_readiness_rs=readiness.replace(
+            "has_material_evidence(&row.evidence_ref)",
+            "has_evidence(&row.evidence_ref)",
+            1,
+        ),
+    )
+
+    readiness_summary = summary["restore_after_effects_acceptance_readiness"]
+    assert readiness_summary["required_rows_ready"] is False
+    assert (
+        readiness_summary["restore_after_effects_acceptance_readiness_ready"]
+        is False
+    )
+    assert (
+        summary["stop_line"]["restore_after_effects_acceptance_readiness_ready"]
+        is False
+    )
+    assert (
+        summary["stop_line"]["restore_after_effects_rollback_acceptance_shape_ready"]
+        is False
+    )
+
+
 def test_restore_after_effects_acceptance_readiness_rejects_missing_probe_gate():
     module = _load_module()
     probe = (

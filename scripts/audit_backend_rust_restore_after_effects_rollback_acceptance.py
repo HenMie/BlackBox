@@ -661,6 +661,9 @@ def restore_after_effects_acceptance_readiness_gates(
         "route_owner_manifest_restore_storage_flip",
         "current_prerequisite_rows_ready",
         "required_acceptance_rows_ready",
+        "has_material_evidence(&row.evidence_ref)",
+        "has_material_evidence(&row.evidence_scope)",
+        "ready_rows_reject_separator_only_refs_without_acceptance_or_handoff_claims",
     )
     false_handoff_gates_preserved = _has_all(
         readiness_source,
