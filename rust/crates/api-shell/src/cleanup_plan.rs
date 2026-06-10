@@ -523,6 +523,47 @@ fn validate_cleanup_candidate_scope(
     Ok(None)
 }
 
+fn validate_cleanup_restore_target_scope(
+    directory: &Path,
+    artifact_class: CleanupArtifactClass,
+    owner_user_id: Option<Uuid>,
+    candidate: &CleanupCandidateFile,
+) -> io::Result<Option<CleanupSkipReason>> {
+    if let Some(owner_user_id) = owner_user_id {
+        if !cleanup_report_directory_shape_matches_artifact_class(
+            artifact_class,
+            directory,
+            owner_user_id,
+        ) {
+            return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
+        }
+    }
+    if !cleanup_candidate_name_allowed(artifact_class, owner_user_id, &candidate.filename) {
+        return Ok(Some(CleanupSkipReason::InvalidArchiveName));
+    }
+    if candidate.path.file_name().and_then(|name| name.to_str())
+        != Some(candidate.filename.as_str())
+    {
+        return Ok(Some(CleanupSkipReason::CandidatePathMismatch));
+    }
+    if !cleanup_artifact_directory_exists_no_follow(directory, artifact_class)? {
+        return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
+    }
+    let Some(parent) = candidate.path.parent() else {
+        return Ok(Some(CleanupSkipReason::MissingParent));
+    };
+    let target_parent_allowed = match artifact_class {
+        CleanupArtifactClass::UploadMediaGeneratedImage => {
+            cleanup_path_descends_without_parent_components(directory, parent)
+        }
+        _ => parent == directory,
+    };
+    if !target_parent_allowed {
+        return Ok(Some(CleanupSkipReason::OutsideDirectory));
+    }
+    Ok(None)
+}
+
 fn remove_cleanup_candidate_file_from_directory(
     directory: &Path,
     artifact_class: CleanupArtifactClass,
@@ -843,7 +884,7 @@ pub fn restore_quarantined_cleanup_candidates(
     let mut skipped_candidate_reasons = vec![];
 
     for quarantined in &report.quarantined_candidates {
-        if let Some(reason) = validate_cleanup_candidate_scope(
+        if let Some(reason) = validate_cleanup_restore_target_scope(
             &report.directory,
             report.artifact_class,
             report.owner_user_id,
@@ -3084,6 +3125,61 @@ mod tests {
         assert!(
             report.quarantined_candidates[0].quarantined.path.exists(),
             "conflicted restore must leave quarantine copy intact"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn restore_quarantined_cleanup_candidates_recreates_missing_generated_image_parent() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-restore-missing-parent-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::UploadMediaGeneratedImage,
+            user_id,
+        )
+        .expect("generated-image scope should be valid");
+        let year_dir = scope.directory.join("2026");
+        let month_dir = year_dir.join("04");
+        std::fs::create_dir_all(&month_dir).expect("month dir should exist");
+        let generated = month_dir.join("00000001_generated_old.png");
+        std::fs::write(&generated, b"generated").expect("generated image should be written");
+
+        let plan = plan_cleanup_candidates_for_scope(&scope, 0).expect("plan should succeed");
+        let report = quarantine_cleanup_candidate_plan(plan).expect("quarantine should succeed");
+        assert_eq!(report.quarantined_candidates.len(), 1);
+        assert!(!generated.exists());
+
+        std::fs::remove_dir(&month_dir).expect("empty original month dir should be removable");
+        std::fs::remove_dir(&year_dir).expect("empty original year dir should be removable");
+
+        let restore_report =
+            restore_quarantined_cleanup_candidates(&report).expect("restore should succeed");
+
+        assert!(
+            restore_report.rollback_drill_ready,
+            "rollback restore should recreate missing generated-image parents safely"
+        );
+        assert_eq!(
+            names(&restore_report.restored_candidates),
+            vec!["00000001_generated_old.png"]
+        );
+        assert!(restore_report.skipped_candidates.is_empty());
+        assert_eq!(
+            std::fs::read(&generated).expect("generated image should be restored"),
+            b"generated"
+        );
+        assert!(
+            !report.quarantined_candidates[0].quarantined.path.exists(),
+            "successful restore should move the quarantine copy back to original path"
+        );
+        assert_eq!(
+            restore_report.stop_line,
+            CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE
         );
 
         let _ = std::fs::remove_dir_all(&storage_root);
