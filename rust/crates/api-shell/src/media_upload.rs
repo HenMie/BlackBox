@@ -1170,6 +1170,18 @@ pub fn materialize_generated_image_upload_link_visibility_evidence(
     request: &GeneratedImageUploadLinkVisibilityEvidenceRequest,
 ) -> Result<GeneratedImageUploadLinkVisibilityEvidenceContract, MediaUploadError> {
     validate_generated_image_upload_message_media_link_request(&request.upload_link)?;
+    if !request.upload_link_response.rollback_on_link_failure {
+        return Err(MediaUploadError::InvalidInput(
+            "generated-image link visibility evidence requires rollback_on_link_failure"
+                .to_string(),
+        ));
+    }
+    if request.upload_link_response.stop_line != GENERATED_IMAGE_UPLOAD_MESSAGE_MEDIA_LINK_STOP_LINE
+    {
+        return Err(MediaUploadError::InvalidInput(
+            "generated-image link visibility evidence stop_line mismatch".to_string(),
+        ));
+    }
 
     let upload_visibility = materialize_media_upload_write_visibility_evidence(
         &MediaUploadWriteVisibilityEvidenceRequest {
@@ -2487,6 +2499,45 @@ mod tests {
         assert_eq!(
             error.message(),
             "generated-image link visibility evidence must target the just-created upload asset"
+        );
+    }
+
+    #[test]
+    fn rejects_generated_image_upload_link_visibility_evidence_without_rollback_stop_line() {
+        let request = valid_generated_image_link_request();
+        let bytes_written = request.upload.content_bytes.len();
+        let mut missing_rollback_response =
+            valid_generated_image_upload_link_response(&request, bytes_written);
+        missing_rollback_response.rollback_on_link_failure = false;
+
+        let missing_rollback_error = materialize_generated_image_upload_link_visibility_evidence(
+            &GeneratedImageUploadLinkVisibilityEvidenceRequest {
+                upload_link: request.clone(),
+                upload_link_response: missing_rollback_response,
+                visibility: valid_visibility_response(&request.upload, bytes_written as u64),
+            },
+        )
+        .expect_err("generated-image evidence must require rollback-on-link-failure proof");
+        assert_eq!(
+            missing_rollback_error.message(),
+            "generated-image link visibility evidence requires rollback_on_link_failure"
+        );
+
+        let mut stale_stop_line_response =
+            valid_generated_image_upload_link_response(&request, bytes_written);
+        stale_stop_line_response.stop_line = "generated-image handoff complete".to_string();
+
+        let stale_stop_line_error = materialize_generated_image_upload_link_visibility_evidence(
+            &GeneratedImageUploadLinkVisibilityEvidenceRequest {
+                upload_link: request.clone(),
+                upload_link_response: stale_stop_line_response,
+                visibility: valid_visibility_response(&request.upload, bytes_written as u64),
+            },
+        )
+        .expect_err("generated-image evidence must require the non-handoff response stop line");
+        assert_eq!(
+            stale_stop_line_error.message(),
+            "generated-image link visibility evidence stop_line mismatch"
         );
     }
 
