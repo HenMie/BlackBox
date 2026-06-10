@@ -767,13 +767,19 @@ def cleanup_partial_artifact_matrix_readiness_gates(
 
     required_artifact_classes_complete = _has_all(
         readiness_source,
+        "BTreeSet",
+        "fn values_match_exactly",
+        "value_set.len() == required.len()",
+        "fn artifact_classes_match_exactly",
         "REQUIRED_ARTIFACT_CLASSES",
         "backup_artifact",
         "export_artifact",
         "restore_artifact",
         "upload_media_generated_image",
+        "artifact_classes_match_exactly",
         "required_artifact_classes_complete",
         "current_cleanup_partial_artifact_evidence_matrix",
+        "rejects_forged_extra_required_class_entries",
     )
     all_artifact_classes_write_discover_ready = _has_all(
         readiness_source,
@@ -788,6 +794,8 @@ def cleanup_partial_artifact_matrix_readiness_gates(
     )
     required_missing_primitives_preserved = _has_all(
         readiness_source,
+        "fn missing_primitives_match_exactly",
+        "missing_primitives_match_exactly",
         "REQUIRED_MISSING_PRIMITIVES",
         "new_owner_writes_every_artifact_class",
         "old_owner_stops_creating_new_artifacts",
@@ -795,6 +803,7 @@ def cleanup_partial_artifact_matrix_readiness_gates(
         "rollback_discoverability_after_real_handoff",
         "external_storage_signoff_verdict",
         "required_missing_primitives_preserved",
+        "rejects_forged_extra_missing_primitives",
     )
     packet_ready = _has_all(
         readiness_source,

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::async_job_export_history::ExportArtifactCleanupEvidenceContract;
@@ -158,6 +160,40 @@ fn nonclaims_preserved(non_claims: &[String]) -> bool {
         .all(|required| non_claims.iter().any(|non_claim| non_claim == required))
 }
 
+fn values_match_exactly<I, S>(values: I, required: &[&str]) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let values = values.into_iter().collect::<Vec<_>>();
+    let value_set = values
+        .iter()
+        .map(|value| value.as_ref().to_string())
+        .collect::<BTreeSet<_>>();
+
+    values.len() == required.len()
+        && value_set.len() == required.len()
+        && required
+            .iter()
+            .all(|required_value| value_set.contains(*required_value))
+}
+
+fn artifact_classes_match_exactly<I, S>(classes: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    values_match_exactly(classes, &REQUIRED_ARTIFACT_CLASSES)
+}
+
+fn missing_primitives_match_exactly<I, S>(primitives: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    values_match_exactly(primitives, &REQUIRED_MISSING_PRIMITIVES)
+}
+
 fn required_artifact_classes_complete(
     matrix: Option<&CleanupPartialArtifactWriteMatrixContract>,
 ) -> bool {
@@ -166,8 +202,21 @@ fn required_artifact_classes_complete(
     };
 
     matrix.missing_artifact_classes.is_empty()
-        && matrix.partial_observations.len() == REQUIRED_ARTIFACT_CLASSES.len()
-        && matrix.artifact_class_evidence.len() == REQUIRED_ARTIFACT_CLASSES.len()
+        && artifact_classes_match_exactly(
+            matrix.required_artifact_classes.iter().map(String::as_str),
+        )
+        && artifact_classes_match_exactly(
+            matrix
+                .partial_observations
+                .iter()
+                .map(|observation| observation.observation.artifact_class.as_str()),
+        )
+        && artifact_classes_match_exactly(
+            matrix
+                .artifact_class_evidence
+                .iter()
+                .map(|status| status.artifact_class.as_str()),
+        )
         && REQUIRED_ARTIFACT_CLASSES.iter().all(|artifact_class| {
             matrix
                 .required_artifact_classes
@@ -217,12 +266,7 @@ fn required_missing_primitives_preserved(
         return false;
     };
 
-    REQUIRED_MISSING_PRIMITIVES.iter().all(|primitive| {
-        matrix
-            .missing_cleanup_primitives
-            .iter()
-            .any(|candidate| candidate == primitive)
-    })
+    missing_primitives_match_exactly(matrix.missing_cleanup_primitives.iter().map(String::as_str))
 }
 
 fn old_owner_stop_writing_still_open(
@@ -594,6 +638,56 @@ mod tests {
                 .stop_line
                 .cleanup_partial_artifact_matrix_packet_ready
         );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_forged_extra_required_class_entries() {
+        let mut request = current_request();
+        let matrix = request
+            .partial_matrix
+            .as_mut()
+            .expect("matrix should be present");
+        matrix
+            .required_artifact_classes
+            .push("legacy_python_artifact".to_string());
+
+        let summary = materialize_cleanup_partial_artifact_matrix_readiness_summary(request);
+
+        assert!(!summary.checks.required_artifact_classes_complete);
+        assert!(summary.checks.all_artifact_classes_write_discover_ready);
+        assert!(
+            !summary
+                .stop_line
+                .cleanup_partial_artifact_matrix_packet_ready
+        );
+        assert!(!summary.stop_line.cleanup_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_forged_extra_missing_primitives() {
+        let mut request = current_request();
+        let matrix = request
+            .partial_matrix
+            .as_mut()
+            .expect("matrix should be present");
+        matrix
+            .missing_cleanup_primitives
+            .push("cleanup_handoff_completed".to_string());
+
+        let summary = materialize_cleanup_partial_artifact_matrix_readiness_summary(request);
+
+        assert!(!summary.checks.required_missing_primitives_preserved);
+        assert!(summary.checks.required_artifact_classes_complete);
+        assert!(
+            !summary
+                .stop_line
+                .cleanup_partial_artifact_matrix_packet_ready
+        );
+        assert!(!summary.stop_line.cleanup_handoff_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }

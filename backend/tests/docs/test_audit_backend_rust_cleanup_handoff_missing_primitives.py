@@ -497,6 +497,68 @@ def test_cleanup_partial_artifact_matrix_readiness_rejects_missing_probe_gate():
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 
+def test_cleanup_partial_artifact_matrix_readiness_requires_exact_class_set_guard():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/cleanup_partial_artifact_matrix_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_partial_artifact_matrix_readiness_rs=readiness.replace(
+            "value_set.len() == required.len()",
+            "values.len() >= required.len()",
+            1,
+        ),
+    )
+
+    matrix_readiness = summary["cleanup_partial_artifact_matrix_readiness"]
+    assert matrix_readiness["required_artifact_classes_complete"] is False
+    assert (
+        matrix_readiness["cleanup_partial_artifact_matrix_readiness_ready"]
+        is False
+    )
+    assert matrix_readiness["cleanup_handoff_ready"] is False
+    assert matrix_readiness["storage_artifact_handoff_ready"] is False
+    assert matrix_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["cleanup_partial_artifact_matrix_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_cleanup_partial_artifact_matrix_readiness_requires_extra_primitive_regression():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/cleanup_partial_artifact_matrix_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_partial_artifact_matrix_readiness_rs=readiness.replace(
+            "rejects_forged_extra_missing_primitives",
+            "accepts_forged_extra_missing_primitives",
+            1,
+        ),
+    )
+
+    matrix_readiness = summary["cleanup_partial_artifact_matrix_readiness"]
+    assert matrix_readiness["required_missing_primitives_preserved"] is False
+    assert (
+        matrix_readiness["cleanup_partial_artifact_matrix_readiness_ready"]
+        is False
+    )
+    assert matrix_readiness["cleanup_handoff_ready"] is False
+    assert matrix_readiness["storage_artifact_handoff_ready"] is False
+    assert matrix_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["cleanup_partial_artifact_matrix_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
 def test_cleanup_missing_primitives_readiness_probe_rejects_missing_bind_refs_parser():
     module = _load_module()
     probe = (
