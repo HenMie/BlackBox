@@ -1437,35 +1437,53 @@ fn rollback_media_upload_file_after_visibility_failure(
     storage_path: &str,
     visibility_error: MediaUploadError,
 ) -> MediaUploadError {
-    match delete_media_file(
+    match rollback_media_upload_file_or_error(storage_root, storage_path) {
+        Ok(()) => visibility_error,
+        Err(rollback) => MediaUploadError::FileVisibilityWithRollbackFailure {
+            visibility: Box::new(visibility_error),
+            rollback,
+        },
+    }
+}
+
+fn rollback_media_upload_file_or_error(
+    storage_root: &Path,
+    storage_path: &str,
+) -> Result<(), MediaFileError> {
+    let response = delete_media_file(
         storage_root,
         &MediaFileDeleteRequest {
             storage_path: storage_path.to_string(),
         },
-    ) {
-        Ok(response) if response.deleted => visibility_error,
-        Ok(_) => {
-            match probe_media_file_visibility(
-                storage_root,
-                &MediaFileVisibilityRequest {
-                    storage_path: storage_path.to_string(),
-                },
-            ) {
-                Ok(visibility) if !visibility.exists => visibility_error,
-                Ok(_) => MediaUploadError::FileVisibilityWithRollbackFailure {
-                    visibility: Box::new(visibility_error),
-                    rollback: MediaFileError::Io(std::io::Error::other(
-                        "media file still exists after rollback",
-                    )),
-                },
-                Err(rollback) => MediaUploadError::FileVisibilityWithRollbackFailure {
-                    visibility: Box::new(visibility_error),
-                    rollback,
-                },
-            }
-        }
-        Err(rollback) => MediaUploadError::FileVisibilityWithRollbackFailure {
-            visibility: Box::new(visibility_error),
+    )?;
+    if response.deleted {
+        return Ok(());
+    }
+
+    let visibility = probe_media_file_visibility(
+        storage_root,
+        &MediaFileVisibilityRequest {
+            storage_path: storage_path.to_string(),
+        },
+    )?;
+    if !visibility.exists {
+        return Ok(());
+    }
+
+    Err(MediaFileError::Io(std::io::Error::other(
+        "media file still exists after rollback",
+    )))
+}
+
+fn rollback_media_upload_file_after_asset_failure(
+    storage_root: &Path,
+    storage_path: &str,
+    asset_error: MediaAssetError,
+) -> MediaUploadError {
+    match rollback_media_upload_file_or_error(storage_root, storage_path) {
+        Ok(()) => MediaUploadError::Asset(asset_error),
+        Err(rollback) => MediaUploadError::AssetWithRollbackFailure {
+            asset: asset_error,
             rollback,
         },
     }
@@ -1515,21 +1533,11 @@ pub async fn create_media_upload(
             bytes_written: file_response.bytes_written,
             rollback_on_db_failure: true,
         }),
-        Err(asset_error) => {
-            let rollback_result = delete_media_file(
-                storage_root,
-                &MediaFileDeleteRequest {
-                    storage_path: request.storage_path.clone(),
-                },
-            );
-            match rollback_result {
-                Ok(_) => Err(MediaUploadError::Asset(asset_error)),
-                Err(rollback_error) => Err(MediaUploadError::AssetWithRollbackFailure {
-                    asset: asset_error,
-                    rollback: rollback_error,
-                }),
-            }
-        }
+        Err(asset_error) => Err(rollback_media_upload_file_after_asset_failure(
+            storage_root,
+            &request.storage_path,
+            asset_error,
+        )),
     }
 }
 
@@ -1653,13 +1661,16 @@ mod tests {
         materialize_media_upload_write_visibility_evidence,
         materialize_upload_media_generated_image_cleanup_evidence,
         resolve_media_upload_public_route_mime_type,
+        rollback_media_upload_file_after_asset_failure,
         validate_generated_image_upload_message_media_link_request,
         validate_media_upload_create_request,
         validate_media_upload_delete_file_visibility_preflight,
         validate_media_upload_delete_request, validate_media_upload_public_route_candidate,
         verify_media_upload_write_visibility_or_rollback,
     };
-    use crate::media_asset::{MediaAssetCreateResponseContract, MediaAssetDeleteResponseContract};
+    use crate::media_asset::{
+        MediaAssetCreateResponseContract, MediaAssetDeleteResponseContract, MediaAssetError,
+    };
     use crate::media_storage_path::{
         MediaFileVisibilityResponseContract, MediaFileWriteRequest, write_media_file,
     };
@@ -2046,6 +2057,39 @@ mod tests {
         assert!(
             !full_path.exists(),
             "a failed MediaAsset insert must roll back the verified Rust media file"
+        );
+        remove_temp_storage_root(&storage_root);
+    }
+
+    #[test]
+    fn reports_incomplete_asset_failure_rollback_when_target_remains_visible() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-upload-asset-rollback-incomplete-{}",
+            Uuid::new_v4()
+        ));
+        let request = valid_request();
+        let full_path = storage_path_under(&storage_root, &request.storage_path);
+        fs::create_dir_all(&full_path).expect("directory at media path should be created");
+
+        let error = rollback_media_upload_file_after_asset_failure(
+            &storage_root,
+            &request.storage_path,
+            MediaAssetError::Database(sqlx::Error::PoolClosed),
+        );
+
+        assert!(
+            error
+                .message()
+                .contains("rollback failed after media file write")
+        );
+        assert!(
+            error
+                .message()
+                .contains("media file still exists after rollback")
+        );
+        assert!(
+            full_path.is_dir(),
+            "incomplete asset-insert rollback must leave the visible non-file target for explicit cleanup instead of treating rollback as success"
         );
         remove_temp_storage_root(&storage_root);
     }
