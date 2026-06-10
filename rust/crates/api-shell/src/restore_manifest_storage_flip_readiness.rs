@@ -247,10 +247,8 @@ fn dependency_row_is_ready(rows: &[RestoreManifestStorageFlipDependencyRow], id:
     dependency_row(rows, id).is_some_and(|row| {
         row.ready
             && required_row_ready_key(id).is_some_and(|ready_key| row.ready_key == ready_key)
-            && has_evidence(&row.evidence_ref)
-            && has_material(&row.evidence_ref)
-            && has_evidence(&row.evidence_scope)
-            && has_material(&row.evidence_scope)
+            && has_material_evidence(&row.evidence_ref)
+            && has_material_evidence(&row.evidence_scope)
     })
 }
 
@@ -301,32 +299,24 @@ fn manifest_flip_packet_field_shape_ready(
     };
 
     packet.route_family.to_lowercase().contains("restore")
-        && has_evidence(&packet.traffic_owner)
-        && has_material(&packet.traffic_owner)
-        && has_evidence(&packet.db_write_owner)
-        && has_material(&packet.db_write_owner)
-        && has_evidence(&packet.job_emitter_owner)
-        && has_material(&packet.job_emitter_owner)
-        && has_evidence(&packet.scheduler_owner)
-        && has_material(&packet.scheduler_owner)
+        && has_material_evidence(&packet.traffic_owner)
+        && has_material_evidence(&packet.db_write_owner)
+        && has_material_evidence(&packet.job_emitter_owner)
+        && has_material_evidence(&packet.scheduler_owner)
         && packet.storage_artifact_owner == "Rust"
         && packet.rollback_target == "Python"
         && accepted_evidence_refs_contain_required_terms(&packet.accepted_evidence_refs)
-        && has_evidence(&packet.restore_execution_effects_packet_ref)
-        && has_material(&packet.restore_execution_effects_packet_ref)
-        && has_evidence(&packet.same_effects_visibility_packet_ref)
-        && has_material(&packet.same_effects_visibility_packet_ref)
-        && has_evidence(&packet.no_dual_closeout_observation_ref)
-        && has_material(&packet.no_dual_closeout_observation_ref)
+        && has_material_evidence(&packet.restore_execution_effects_packet_ref)
+        && has_material_evidence(&packet.same_effects_visibility_packet_ref)
+        && has_material_evidence(&packet.no_dual_closeout_observation_ref)
         && !packet.accepted_upload_effect_paths.is_empty()
         && packet
             .accepted_upload_effect_paths
             .iter()
-            .all(|path| has_evidence(path) && has_material(path))
+            .all(|path| has_material_evidence(path))
         && !packet.fallback_reextraction_observed
         && !packet.orphan_upload_paths_observed
-        && has_evidence(&packet.approval_ref)
-        && has_material(&packet.approval_ref)
+        && has_material_evidence(&packet.approval_ref)
         && packet
             .audit_command
             .contains("audit_backend_rust_restore_manifest_storage_flip_truth.py")
@@ -343,11 +333,9 @@ pub fn materialize_restore_manifest_storage_flip_readiness_summary(
     let required_dependency_rows_present = missing_dependency_rows.is_empty();
     let dependency_rows_ready = dependency_rows_ready(&request.dependency_rows);
     let external_storage_signoff_for_restore_transfer_ready =
-        has_evidence(&request.external_storage_signoff_for_restore_transfer_ref)
-            && has_material(&request.external_storage_signoff_for_restore_transfer_ref);
+        has_material_evidence(&request.external_storage_signoff_for_restore_transfer_ref);
     let rollback_after_rust_restore_effects_ready =
-        has_evidence(&request.rollback_after_rust_restore_effects_ref)
-            && has_material(&request.rollback_after_rust_restore_effects_ref);
+        has_material_evidence(&request.rollback_after_rust_restore_effects_ref);
     let manifest_flip_dependency_acceptance_ready = dependency_rows_ready
         && external_storage_signoff_for_restore_transfer_ready
         && rollback_after_rust_restore_effects_ready;
@@ -556,6 +544,56 @@ mod tests {
                 .route_owner_manifest_restore_storage_flip_ready
         );
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn dependency_rows_reject_separator_only_refs_without_manifest_or_handoff_claims() {
+        let mut request = request_with_current_rows();
+        for row in &mut request.dependency_rows {
+            row.ready = true;
+            row.evidence_ref = " -- :: // __ ".to_string();
+            row.evidence_scope = " -- :: // __ ".to_string();
+        }
+        request.external_storage_signoff_for_restore_transfer_ref =
+            "external storage signoff approval packet".to_string();
+        request.rollback_after_rust_restore_effects_ref =
+            "rollback after Rust restore effects acceptance".to_string();
+        request.manifest_flip_packet = Some(sample_packet());
+
+        let summary = materialize_restore_manifest_storage_flip_readiness_summary(request);
+
+        assert!(summary.dependency_checks.required_dependency_rows_present);
+        assert!(!summary.dependency_checks.dependency_rows_ready);
+        assert!(
+            !summary
+                .dependency_checks
+                .manifest_flip_dependency_acceptance_ready
+        );
+        assert!(!summary.stop_line.official_restore_worker_image_proof_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rust_restore_execution_effects_packet_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .same_effects_python_rollback_visibility_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .no_dual_consumer_or_duplicate_closeout_after_rollback_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .route_owner_manifest_restore_storage_flip_ready
+        );
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.broad_public_api_cutover_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }
 

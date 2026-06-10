@@ -90,6 +90,12 @@ def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
 
 
+def _has_material_evidence(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and any(
+        character.isascii() and character.isalnum() for character in value
+    )
+
+
 def _section(markdown: str, heading: str) -> str:
     lines = markdown.splitlines()
     try:
@@ -294,8 +300,14 @@ def required_manifest_flip_fields() -> list[str]:
 
 def _evidence_refs_contain_required_terms(refs: Any) -> bool:
     if isinstance(refs, dict):
+        if not refs or not all(
+            _has_material_evidence(value) for value in refs.values()
+        ):
+            return False
         haystack = " ".join(str(item) for pair in refs.items() for item in pair)
     elif isinstance(refs, list):
+        if not refs or not all(_has_material_evidence(item) for item in refs):
+            return False
         haystack = " ".join(str(item) for item in refs)
     else:
         return False
@@ -427,29 +439,25 @@ def _manifest_flip_field_shape_ready(packet: dict[str, Any]) -> bool:
         all(field in packet for field in required_manifest_flip_fields())
         and isinstance(packet.get("route_family"), str)
         and "restore" in packet.get("route_family", "").lower()
-        and isinstance(packet.get("traffic_owner"), str)
-        and bool(packet.get("traffic_owner"))
-        and isinstance(packet.get("db_write_owner"), str)
-        and bool(packet.get("db_write_owner"))
-        and isinstance(packet.get("job_emitter_owner"), str)
-        and bool(packet.get("job_emitter_owner"))
-        and isinstance(packet.get("scheduler_owner"), str)
-        and bool(packet.get("scheduler_owner"))
+        and _has_material_evidence(packet.get("traffic_owner"))
+        and _has_material_evidence(packet.get("db_write_owner"))
+        and _has_material_evidence(packet.get("job_emitter_owner"))
+        and _has_material_evidence(packet.get("scheduler_owner"))
         and packet.get("storage_artifact_owner") == "Rust"
         and packet.get("rollback_target") == "Python"
         and _evidence_refs_contain_required_terms(packet.get("accepted_evidence_refs"))
-        and isinstance(packet.get("restore_execution_effects_packet_ref"), str)
-        and bool(packet.get("restore_execution_effects_packet_ref"))
-        and isinstance(packet.get("same_effects_visibility_packet_ref"), str)
-        and bool(packet.get("same_effects_visibility_packet_ref"))
-        and isinstance(packet.get("no_dual_closeout_observation_ref"), str)
-        and bool(packet.get("no_dual_closeout_observation_ref"))
+        and _has_material_evidence(packet.get("restore_execution_effects_packet_ref"))
+        and _has_material_evidence(packet.get("same_effects_visibility_packet_ref"))
+        and _has_material_evidence(packet.get("no_dual_closeout_observation_ref"))
         and isinstance(packet.get("accepted_upload_effect_paths"), list)
         and len(packet.get("accepted_upload_effect_paths", [])) > 0
+        and all(
+            _has_material_evidence(path)
+            for path in packet.get("accepted_upload_effect_paths", [])
+        )
         and packet.get("fallback_reextraction_observed") is False
         and packet.get("orphan_upload_paths_observed") is False
-        and isinstance(packet.get("approval_ref"), str)
-        and bool(packet.get("approval_ref"))
+        and _has_material_evidence(packet.get("approval_ref"))
         and isinstance(packet.get("audit_command"), str)
         and "audit_backend_rust_restore_manifest_storage_flip_truth.py"
         in packet.get("audit_command", "")
@@ -573,20 +581,26 @@ def restore_manifest_storage_flip_readiness_gates(
         ".route_family",
         ".to_lowercase()",
         '.contains("restore")',
-        "has_evidence(&packet.traffic_owner)",
-        "has_evidence(&packet.db_write_owner)",
-        "has_evidence(&packet.job_emitter_owner)",
-        "has_evidence(&packet.scheduler_owner)",
+        "has_material_evidence(&row.evidence_ref)",
+        "has_material_evidence(&row.evidence_scope)",
+        "has_material_evidence(&packet.traffic_owner)",
+        "has_material_evidence(&packet.db_write_owner)",
+        "has_material_evidence(&packet.job_emitter_owner)",
+        "has_material_evidence(&packet.scheduler_owner)",
         'packet.storage_artifact_owner == "Rust"',
         'packet.rollback_target == "Python"',
         "accepted_evidence_refs_contain_required_terms",
-        "has_evidence(&packet.restore_execution_effects_packet_ref)",
-        "has_evidence(&packet.same_effects_visibility_packet_ref)",
-        "has_evidence(&packet.no_dual_closeout_observation_ref)",
+        "has_material_evidence(&packet.restore_execution_effects_packet_ref)",
+        "has_material_evidence(&packet.same_effects_visibility_packet_ref)",
+        "has_material_evidence(&packet.no_dual_closeout_observation_ref)",
         "!packet.accepted_upload_effect_paths.is_empty()",
+        "has_material_evidence(path)",
         "!packet.fallback_reextraction_observed",
         "!packet.orphan_upload_paths_observed",
-        "has_evidence(&packet.approval_ref)",
+        "has_material_evidence(&packet.approval_ref)",
+        "has_material_evidence(&request.external_storage_signoff_for_restore_transfer_ref)",
+        "has_material_evidence(&request.rollback_after_rust_restore_effects_ref)",
+        "dependency_rows_reject_separator_only_refs_without_manifest_or_handoff_claims",
         'contains("audit_backend_rust_restore_manifest_storage_flip_truth.py")',
         "route_owner_manifest_restore_storage_flip_ready",
     )

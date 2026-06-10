@@ -397,6 +397,47 @@ def test_manifest_flip_packet_must_flip_storage_owner_to_rust():
     ] is False
 
 
+def test_manifest_flip_packet_rejects_separator_only_identity_material():
+    module = _load_module()
+    packet = _manifest_flip_summary()["manifest_flip_packet"]
+    packet["traffic_owner"] = ":::"
+    packet["db_write_owner"] = "---"
+    packet["job_emitter_owner"] = "///"
+    packet["scheduler_owner"] = "..."
+    packet["accepted_evidence_refs"] = {
+        "rust_restore_execution_effects_packet": "::",
+        "same_effects_python_rollback_visibility": "--",
+        "no_dual_consumer_or_duplicate_closeout_after_rollback": "//",
+        "external_storage_signoff_for_restore_transfer": "__",
+    }
+    packet["restore_execution_effects_packet_ref"] = "::"
+    packet["same_effects_visibility_packet_ref"] = "--"
+    packet["no_dual_closeout_observation_ref"] = "//"
+    packet["accepted_upload_effect_paths"] = ["..."]
+    packet["approval_ref"] = "__"
+
+    summary = _summary(
+        module,
+        restore_manifest_storage_flip_summary=_manifest_flip_summary(packet=packet),
+    )
+
+    assert summary["checks"]["manifest_flip_evidence"][
+        "manifest_flip_field_shape_ready"
+    ] is False
+    assert summary["checks"]["manifest_flip_evidence"][
+        "route_owner_manifest_restore_storage_flip_ready"
+    ] is False
+    assert summary["restore_manifest_storage_flip_gates"][
+        "route_owner_manifest_restore_storage_flip_ready"
+    ] is False
+    assert summary["restore_manifest_storage_flip_gates"][
+        "storage_artifact_handoff_ready"
+    ] is False
+    assert summary["restore_manifest_storage_flip_gates"][
+        "python_retirement_ready"
+    ] is False
+
+
 def test_manifest_restore_trigger_storage_owner_flip_fails_current_truth_gate():
     module = _load_module()
     manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
@@ -534,6 +575,33 @@ def test_readiness_source_must_keep_false_handoff_gates():
 
     assert summary["checks"]["restore_manifest_storage_flip_readiness"][
         "false_handoff_gates_preserved"
+    ] is False
+    assert summary["restore_manifest_storage_flip_readiness"][
+        "restore_manifest_storage_flip_readiness_ready"
+    ] is False
+    assert summary["stop_line"][
+        "restore_manifest_storage_flip_readiness_ready"
+    ] is False
+    assert summary["stop_line"]["restore_manifest_storage_flip_truth_ready"] is False
+
+
+def test_readiness_source_must_require_material_manifest_evidence():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/restore_manifest_storage_flip_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_manifest_storage_flip_readiness_rs=readiness.replace(
+            "has_material_evidence(&row.evidence_ref)",
+            "has_evidence(&row.evidence_ref)",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["restore_manifest_storage_flip_readiness"][
+        "packet_validation_ready"
     ] is False
     assert summary["restore_manifest_storage_flip_readiness"][
         "restore_manifest_storage_flip_readiness_ready"
