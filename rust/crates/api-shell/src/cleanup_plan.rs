@@ -1,6 +1,10 @@
 use std::collections::HashSet;
+#[cfg(unix)]
+use std::ffi::CString;
 use std::fs;
 use std::io;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
@@ -740,6 +744,123 @@ fn path_leaf_exists_no_follow(path: &Path) -> io::Result<bool> {
     }
 }
 
+fn rename_cleanup_path_no_replace(source: &Path, target: &Path) -> io::Result<()> {
+    rename_cleanup_path_no_replace_platform(source, target)
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn rename_cleanup_path_no_replace_platform(source: &Path, target: &Path) -> io::Result<()> {
+    const RENAME_EXCL: std::os::raw::c_uint = 0x00000004;
+
+    unsafe extern "C" {
+        fn renamex_np(
+            old: *const std::os::raw::c_char,
+            new: *const std::os::raw::c_char,
+            flags: std::os::raw::c_uint,
+        ) -> std::os::raw::c_int;
+    }
+
+    let source = cleanup_path_to_cstring(source)?;
+    let target = cleanup_path_to_cstring(target)?;
+    // SAFETY: The C strings are NUL-terminated and live for this call. RENAME_EXCL
+    // asks the platform rename primitive to fail instead of replacing an existing
+    // destination leaf, closing the preflight-exists/rename race.
+    let result = unsafe { renamex_np(source.as_ptr(), target.as_ptr(), RENAME_EXCL) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn rename_cleanup_path_no_replace_platform(source: &Path, target: &Path) -> io::Result<()> {
+    rename_cleanup_path_no_replace_linux(source, target, 316)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+fn rename_cleanup_path_no_replace_platform(source: &Path, target: &Path) -> io::Result<()> {
+    rename_cleanup_path_no_replace_linux(source, target, 276)
+}
+
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "x86_64", target_arch = "aarch64"))
+))]
+fn rename_cleanup_path_no_replace_platform(source: &Path, target: &Path) -> io::Result<()> {
+    rename_cleanup_path_no_replace_prechecked_fallback(source, target)
+}
+
+#[cfg(target_os = "linux")]
+fn rename_cleanup_path_no_replace_linux(
+    source: &Path,
+    target: &Path,
+    syscall_number: std::os::raw::c_long,
+) -> io::Result<()> {
+    const AT_FDCWD: std::os::raw::c_int = -100;
+    const RENAME_NOREPLACE: std::os::raw::c_uint = 1;
+
+    unsafe extern "C" {
+        fn syscall(num: std::os::raw::c_long, ...) -> std::os::raw::c_long;
+    }
+
+    let source = cleanup_path_to_cstring(source)?;
+    let target = cleanup_path_to_cstring(target)?;
+    // SAFETY: The C strings are NUL-terminated and live for this syscall. The
+    // renameat2 RENAME_NOREPLACE flag fails with EEXIST instead of replacing an
+    // existing destination leaf.
+    let result = unsafe {
+        syscall(
+            syscall_number,
+            AT_FDCWD,
+            source.as_ptr(),
+            AT_FDCWD,
+            target.as_ptr(),
+            RENAME_NOREPLACE,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(unix)]
+fn cleanup_path_to_cstring(path: &Path) -> io::Result<CString> {
+    CString::new(path.as_os_str().as_bytes()).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "cleanup path contains an interior NUL byte",
+        )
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+fn rename_cleanup_path_no_replace_platform(source: &Path, target: &Path) -> io::Result<()> {
+    rename_cleanup_path_no_replace_prechecked_fallback(source, target)
+}
+
+#[cfg(any(
+    not(any(target_os = "macos", target_os = "ios", target_os = "linux")),
+    all(
+        target_os = "linux",
+        not(any(target_arch = "x86_64", target_arch = "aarch64"))
+    )
+))]
+fn rename_cleanup_path_no_replace_prechecked_fallback(
+    source: &Path,
+    target: &Path,
+) -> io::Result<()> {
+    if path_leaf_exists_no_follow(target)? {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "cleanup move target already exists",
+        ));
+    }
+    fs::rename(source, target)
+}
+
 fn ensure_directory_segment_no_follow(path: &Path) -> io::Result<Option<CleanupSkipReason>> {
     match fs::symlink_metadata(path) {
         Ok(metadata) => {
@@ -848,7 +969,13 @@ fn quarantine_cleanup_candidate_from_directory(
     if path_leaf_exists_no_follow(&quarantined_path)? {
         return Ok(Err(CleanupSkipReason::QuarantineTargetExists));
     }
-    fs::rename(&candidate.path, &quarantined_path)?;
+    match rename_cleanup_path_no_replace(&candidate.path, &quarantined_path) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+            return Ok(Err(CleanupSkipReason::QuarantineTargetExists));
+        }
+        Err(err) => return Err(err),
+    }
 
     Ok(Ok(CleanupQuarantinedCandidate {
         original: candidate.clone(),
@@ -974,7 +1101,21 @@ pub fn restore_quarantined_cleanup_candidates(
             skipped_candidates.push(quarantined.original.clone());
             continue;
         }
-        fs::rename(&quarantined.quarantined.path, &quarantined.original.path)?;
+        match rename_cleanup_path_no_replace(
+            &quarantined.quarantined.path,
+            &quarantined.original.path,
+        ) {
+            Ok(()) => {}
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+                skipped_candidate_reasons.push(CleanupSkippedCandidate {
+                    candidate: quarantined.original.clone(),
+                    reason: CleanupSkipReason::RestoreTargetExists,
+                });
+                skipped_candidates.push(quarantined.original.clone());
+                continue;
+            }
+            Err(err) => return Err(err),
+        }
         restored_candidates.push(quarantined.original.clone());
     }
 
@@ -1570,6 +1711,62 @@ mod tests {
             .collect::<Vec<_>>();
         names.sort();
         names
+    }
+
+    #[test]
+    fn cleanup_no_replace_move_refuses_existing_file_target() {
+        let root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-no-replace-file-{}",
+            Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).expect("temp root should exist");
+        let source = root.join("source.txt");
+        let target = root.join("target.txt");
+        std::fs::write(&source, b"source").expect("source file should exist");
+        std::fs::write(&target, b"target").expect("target file should exist");
+
+        let error = rename_cleanup_path_no_replace(&source, &target)
+            .expect_err("no-replace move should reject existing file target");
+
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            std::fs::read(&source).expect("source should remain after refused move"),
+            b"source"
+        );
+        assert_eq!(
+            std::fs::read(&target).expect("target should remain after refused move"),
+            b"target"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cleanup_no_replace_move_refuses_existing_directory_target() {
+        let root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-no-replace-directory-{}",
+            Uuid::new_v4()
+        ));
+        let source = root.join("source-dir");
+        let target = root.join("target-dir");
+        std::fs::create_dir_all(&source).expect("source dir should exist");
+        std::fs::create_dir_all(&target).expect("target dir should exist");
+        std::fs::write(source.join("source.txt"), b"source").expect("source content should exist");
+
+        let error = rename_cleanup_path_no_replace(&source, &target)
+            .expect_err("no-replace move should reject existing directory target");
+
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert!(
+            source.join("source.txt").exists(),
+            "source directory must remain after refused move"
+        );
+        assert!(
+            !target.join("source.txt").exists(),
+            "existing target directory must not be replaced by source contents"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -3030,6 +3227,65 @@ mod tests {
     }
 
     #[test]
+    fn quarantine_cleanup_candidate_plan_skips_existing_directory_quarantine_target() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-directory-target-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::RestoreArtifact,
+            user_id,
+        )
+        .expect("restore scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("uploads root should exist");
+        let stage_name = format!(".restore-stage-{user_id}-2026-04-01.tar.gz");
+        let stale_stage = scope.directory.join(&stage_name);
+        std::fs::create_dir_all(&stale_stage).expect("restore stage should exist");
+        std::fs::write(stale_stage.join("image.png"), b"source-stage")
+            .expect("restore stage content should exist");
+        let quarantine_dir = storage_root
+            .join(".cleanup-quarantine")
+            .join(user_id.to_string())
+            .join("restore_artifact");
+        let quarantine_target = quarantine_dir.join(&stage_name);
+        std::fs::create_dir_all(&quarantine_target)
+            .expect("pre-existing quarantine directory target should exist");
+
+        let report = quarantine_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::RestoreArtifact,
+            directory: scope.directory.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![CleanupCandidateFile {
+                filename: stage_name,
+                path: stale_stage.clone(),
+            }],
+            ignored_non_archive_count: 0,
+        })
+        .expect("quarantine should report skip");
+
+        assert!(report.quarantined_candidates.is_empty());
+        assert_eq!(
+            report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::QuarantineTargetExists
+        );
+        assert!(
+            stale_stage.join("image.png").exists(),
+            "source restore stage must remain after quarantine target conflict"
+        );
+        assert!(
+            !quarantine_target.join("image.png").exists(),
+            "existing empty quarantine directory must not be replaced by source stage"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
     #[cfg(unix)]
     fn quarantine_cleanup_candidate_plan_skips_broken_symlink_quarantine_target() {
         let storage_root = std::env::temp_dir().join(format!(
@@ -3205,6 +3461,56 @@ mod tests {
         assert!(
             forged_target.exists(),
             "quarantine execution must re-check candidate confinement before move"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn restore_quarantined_cleanup_candidates_skips_existing_directory_restore_target() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-restore-directory-conflict-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::RestoreArtifact,
+            user_id,
+        )
+        .expect("restore scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("uploads root should exist");
+        let stage_name = format!(".restore-stage-{user_id}-2026-04-01.tar.gz");
+        let stage = scope.directory.join(&stage_name);
+        std::fs::create_dir_all(&stage).expect("restore stage should exist");
+        std::fs::write(stage.join("image.png"), b"quarantine-copy")
+            .expect("restore stage content should exist");
+        let plan = plan_cleanup_candidates_for_scope(&scope, 0).expect("plan should succeed");
+        let report = quarantine_cleanup_candidate_plan(plan).expect("quarantine should succeed");
+        assert_eq!(report.quarantined_candidates.len(), 1);
+        assert!(!stage.exists());
+        std::fs::create_dir_all(&stage).expect("conflicting restore target dir should exist");
+
+        let restore_report =
+            restore_quarantined_cleanup_candidates(&report).expect("restore should report skip");
+
+        assert!(!restore_report.rollback_drill_ready);
+        assert!(restore_report.restored_candidates.is_empty());
+        assert_eq!(
+            restore_report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::RestoreTargetExists
+        );
+        assert!(
+            report.quarantined_candidates[0]
+                .quarantined
+                .path
+                .join("image.png")
+                .exists(),
+            "conflicted restore must leave quarantine directory copy intact"
+        );
+        assert!(
+            !stage.join("image.png").exists(),
+            "existing empty restore directory must not be replaced by quarantine copy"
         );
 
         let _ = std::fs::remove_dir_all(&storage_root);
