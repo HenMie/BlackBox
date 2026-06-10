@@ -241,7 +241,7 @@ mod tests {
         options.external_storage_signoff_verdict_ref =
             "approved external storage signoff verdict".to_string();
         options.route_owner_manifest_storage_flip_ref =
-            "route-owner manifest storage flip approval".to_string();
+            ".omx/artifacts/restore-manifest-storage-flip-current/summary.json".to_string();
         options.storage_migration_adr_approval_ref = "storage migration ADR approval".to_string();
 
         let summary = materialize_probe_summary(&options).expect("summary should materialize");

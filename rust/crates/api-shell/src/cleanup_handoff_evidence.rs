@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::restore_archive::restore_artifact_summary_ref_shape_ready;
+
 pub const CLEANUP_HANDOFF_EVIDENCE_STOP_LINE: &str = "Cleanup handoff evidence is Phase 3 decision evidence only: it evaluates Rust write/discover proof for every storage artifact class, old Python owner stop-writing proof, old-cleaner disablement proof, rollback discoverability after a real handoff, and external storage sign-off before any cleanup authority transfer; it does not delete files, disable Python cleanup, flip route-owner manifest storage fields, complete storage/artifact handoff, broaden /api, or retire Python.";
 
 pub const CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE: &str = "Cleanup partial artifact write observation is Rust evidence-matrix prep only: it records one artifact class with Rust write and Rust discover/serve evidence refs while intentionally leaving old-owner stop-writing, old-cleaner disablement, rollback discoverability, external sign-off, cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven.";
@@ -701,7 +703,10 @@ pub fn materialize_cleanup_handoff_current_summary(
     let external_storage_signoff_verdict_ready =
         has_evidence(&request.external_storage_signoff_verdict_ref);
     let route_owner_manifest_storage_flip_ready =
-        has_evidence(&request.route_owner_manifest_storage_flip_ref);
+        has_evidence(&request.route_owner_manifest_storage_flip_ref)
+            && restore_artifact_summary_ref_shape_ready(
+                &request.route_owner_manifest_storage_flip_ref,
+            );
     let storage_migration_adr_approval_ready =
         has_evidence(&request.storage_migration_adr_approval_ref);
     let all_artifact_classes_cleanup_handoff_ready = request
@@ -2932,8 +2937,8 @@ mod tests {
                     "post-handoff rollback discoverability packet".to_string(),
                 external_storage_signoff_verdict_ref: "approved external storage signoff verdict"
                     .to_string(),
-                route_owner_manifest_storage_flip_ref: "route-owner manifest storage flip approval"
-                    .to_string(),
+                route_owner_manifest_storage_flip_ref:
+                    ".omx/artifacts/restore-manifest-storage-flip-current/summary.json".to_string(),
                 storage_migration_adr_approval_ref: "storage migration ADR approval".to_string(),
             },
         )
@@ -2952,6 +2957,30 @@ mod tests {
     }
 
     #[test]
+    fn current_summary_rejects_docs_path_route_owner_manifest_ref() {
+        let summary = materialize_cleanup_handoff_current_summary(
+            CleanupHandoffCurrentSummaryMaterializeRequest {
+                prerequisite_matrix: prerequisite_matrix(),
+                rollback_discoverability_after_real_handoff_ref:
+                    "post-handoff rollback discoverability packet".to_string(),
+                external_storage_signoff_verdict_ref: "approved external storage signoff verdict"
+                    .to_string(),
+                route_owner_manifest_storage_flip_ref:
+                    "docs/backend-rust/route-owner-manifest-v0.md".to_string(),
+                storage_migration_adr_approval_ref: "storage migration ADR approval".to_string(),
+            },
+        )
+        .expect("blocked evidence summary should materialize");
+
+        assert!(!summary.stop_line.route_owner_manifest_storage_flip_ready);
+        assert!(!summary.stop_line.cleanup_handoff_evidence_ready);
+        assert!(!summary.stop_line.live_cleanup_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.broad_api_cutover_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
     fn rejects_current_summary_with_tampered_prerequisite_matrix() {
         let mut matrix = prerequisite_matrix();
         matrix.external_storage_signoff_ready = true;
@@ -2963,8 +2992,8 @@ mod tests {
                     "post-handoff rollback discoverability packet".to_string(),
                 external_storage_signoff_verdict_ref: "approved external storage signoff verdict"
                     .to_string(),
-                route_owner_manifest_storage_flip_ref: "route-owner manifest storage flip approval"
-                    .to_string(),
+                route_owner_manifest_storage_flip_ref:
+                    ".omx/artifacts/restore-manifest-storage-flip-current/summary.json".to_string(),
                 storage_migration_adr_approval_ref: "storage migration ADR approval".to_string(),
             },
         )

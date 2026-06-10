@@ -110,6 +110,28 @@ def now_utc_compact() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
+def _artifact_summary_ref_ready(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    if (
+        "\\" in value
+        or not value.startswith(".omx/artifacts/")
+        or not value.endswith("/summary.json")
+    ):
+        return False
+    relative_ref = value.removeprefix(".omx/artifacts/")
+    if not relative_ref:
+        return False
+    for segment in relative_ref.split("/"):
+        if not segment or segment in {".", ".."}:
+            return False
+        if not all(
+            ch.isascii() and (ch.isalnum() or ch in "-_.") for ch in segment
+        ):
+            return False
+    return True
+
+
 def ensure_artifact_dir(path: Path | None) -> Path:
     if path is not None:
         artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
@@ -1469,6 +1491,9 @@ def cleanup_handoff_summary_gates(
     manifest_ready = (
         isinstance(cleanup_handoff_summary.get("route_owner_manifest_storage_flip_ref"), str)
         and bool(cleanup_handoff_summary.get("route_owner_manifest_storage_flip_ref"))
+        and _artifact_summary_ref_ready(
+            cleanup_handoff_summary.get("route_owner_manifest_storage_flip_ref")
+        )
         and stop_line.get("route_owner_manifest_storage_flip_ready") is True
     )
     adr_ready = (

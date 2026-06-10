@@ -112,7 +112,7 @@ def _cleanup_handoff_summary(
         ),
         "external_storage_signoff_verdict_ref": "cleanup-handoff/signoff.json",
         "route_owner_manifest_storage_flip_ref": (
-            "docs/backend-rust/route-owner-manifest-v0.md"
+            ".omx/artifacts/restore-manifest-storage-flip-current/summary.json"
         ),
         "storage_migration_adr_approval_ref": (
             "docs/backend-rust/storage-migration-adr-template.md"
@@ -398,6 +398,26 @@ def test_cleanup_handoff_current_summary_rejects_missing_downstream_evidence():
             "cleanup_handoff_current_evidence_ready"
         ] is False
         assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is True
+
+
+def test_cleanup_handoff_current_summary_rejects_docs_path_manifest_ref():
+    module = _load_module()
+    cleanup_handoff_summary = _cleanup_handoff_summary()
+    cleanup_handoff_summary["route_owner_manifest_storage_flip_ref"] = (
+        "docs/backend-rust/route-owner-manifest-v0.md"
+    )
+
+    summary = _summary(
+        module,
+        cleanup_handoff_summary=cleanup_handoff_summary,
+    )
+
+    assert summary["cleanup_handoff_current"][
+        "route_owner_manifest_storage_flip_ready"
+    ] is False
+    assert summary["cleanup_handoff_current"][
+        "cleanup_handoff_current_evidence_ready"
+    ] is False
 
 
 def test_cleanup_handoff_current_summary_rejects_incomplete_old_cleaner_observations():
