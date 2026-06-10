@@ -118,11 +118,21 @@ pub fn materialize_backup_list_response(
     }
 }
 
+fn is_backup_archive_basename_tar_gz(filename: &str) -> bool {
+    filename.ends_with(".tar.gz")
+        && !filename.contains('/')
+        && !filename.contains('\\')
+        && filename != ".tar.gz"
+}
+
 pub fn materialize_backup_artifact_cleanup_evidence(
     request: &BackupArtifactCleanupEvidenceRequest,
 ) -> Result<BackupArtifactCleanupEvidenceContract, &'static str> {
     if !request.backup.filename.ends_with(".tar.gz") {
         return Err("backup artifact filename must end with .tar.gz");
+    }
+    if !is_backup_archive_basename_tar_gz(&request.backup.filename) {
+        return Err("backup artifact filename must be a basename .tar.gz");
     }
     if request.backup.size_bytes <= 0 {
         return Err("backup artifact size_bytes must be positive");
@@ -263,6 +273,19 @@ mod tests {
         assert_eq!(
             wrong_extension,
             "backup artifact filename must end with .tar.gz"
+        );
+
+        let nested_path =
+            materialize_backup_artifact_cleanup_evidence(&BackupArtifactCleanupEvidenceRequest {
+                backup: BackupListFileContract {
+                    filename: "../2026-02-09.tar.gz".to_string(),
+                    size_bytes: 2_097_152,
+                },
+            })
+            .expect_err("path-shaped backup artifact filename should fail");
+        assert_eq!(
+            nested_path,
+            "backup artifact filename must be a basename .tar.gz"
         );
 
         let empty_file =
