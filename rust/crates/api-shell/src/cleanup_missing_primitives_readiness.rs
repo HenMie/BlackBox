@@ -136,7 +136,13 @@ pub fn cleanup_missing_primitives_non_claims() -> Vec<String> {
 }
 
 fn has_evidence(value: &str) -> bool {
-    !value.trim().is_empty()
+    !value.trim().is_empty() && has_identity_material(value)
+}
+
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
 }
 
 fn audit_packet_field_shape_ready(packet: &CleanupMissingPrimitivesAuditPacket) -> bool {
@@ -499,6 +505,42 @@ mod tests {
             !summary
                 .stop_line
                 .rollback_discoverability_after_real_handoff_ready
+        );
+        assert!(!summary.stop_line.cleanup_authority_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn separator_only_refs_and_truth_rows_do_not_bind_missing_primitives_packet() {
+        let mut request = current_request();
+        request.cleanup_handoff_missing_primitives_audit_ref = "---///".to_string();
+        request.cleanup_handoff_current_summary_ref = ":::".to_string();
+        request.storage_artifact_blocker_audit_ref = "///".to_string();
+        request.cleanup_quarantine_rollback_drill_evidence_ref = "---".to_string();
+        request.missing_primitives[0].required_by = "///".to_string();
+        request.missing_primitives[1].current_repo_truth = "---".to_string();
+
+        let summary = materialize_cleanup_missing_primitives_readiness_summary(request);
+
+        assert!(!summary.checks.required_missing_primitives_marked_missing);
+        assert!(!summary.checks.missing_primitives_truth_bound);
+        assert!(!summary.checks.audit_refs_bound);
+        assert!(
+            !summary
+                .checks
+                .cleanup_quarantine_rollback_drill_evidence_bound
+        );
+        assert!(
+            !summary
+                .stop_line
+                .cleanup_handoff_missing_primitives_packet_ready
+        );
+        assert!(!summary.stop_line.missing_primitives_current_ready);
+        assert!(
+            !summary
+                .stop_line
+                .cleanup_quarantine_rollback_drill_evidence_ready
         );
         assert!(!summary.stop_line.cleanup_authority_handoff_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
