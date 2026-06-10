@@ -2073,6 +2073,28 @@ def test_error_log_cleanup_handoff_evidence_requires_material_python_filter_refs
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+
+def test_error_log_cleanup_handoff_evidence_missing_explicit_rollback_target_strategy_fails_audit():
+    module = _load_module()
+    evidence = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/error_log_cleanup_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        error_log_cleanup_handoff_evidence_rs=evidence.replace(
+            "worker_rollback_target_strategy(&input.domain, &input.rollback_target_evidence)\n                .is_some()",
+            "true",
+            1,
+        ),
+    )
+
+    assert summary["details"]["error_log_cleanup_handoff_evidence"][
+        "error_log_cleanup_handoff_requires_explicit_domain_rollback_target_strategy"
+    ] is False
+    assert summary["stop_line"]["error_log_cleanup_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
 def test_error_log_cleanup_handoff_evidence_missing_same_envelope_check_fails_audit():
     module = _load_module()
     evidence = (

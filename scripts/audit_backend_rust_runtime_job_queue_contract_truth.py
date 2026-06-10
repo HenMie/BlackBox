@@ -1335,7 +1335,16 @@ def audit_error_log_cleanup_handoff_evidence_source(source: str) -> dict[str, bo
             "status_closeout_parity_proven: has_evidence(&input.status_closeout_parity_evidence)",
             "in_flight_rollback_policy_recorded: has_evidence(",
             "rollback_target_verified: has_evidence(&input.rollback_target_evidence)",
+            "worker_rollback_target_strategy(&input.domain, &input.rollback_target_evidence)",
             "error_log_cleanup_handoff_blocks_separator_only_proof_refs",
+        ),
+
+        "error_log_cleanup_handoff_requires_explicit_domain_rollback_target_strategy": _has_all(
+            normalized,
+            "worker_rollback_target_strategy(&input.domain, &input.rollback_target_evidence)",
+            "python_error_log_cleanup_task: Python admin cleanup route",
+            "error_log_cleanup_handoff_blocks_vague_rollback_target_text",
+            "error_log_cleanup_handoff_blocks_wrong_domain_rollback_target_text",
         ),
         "error_log_cleanup_handoff_stop_line_keeps_nonclaims_explicit": _has_all(
             normalized,

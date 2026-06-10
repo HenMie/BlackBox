@@ -4,7 +4,7 @@ use crate::{
     ERROR_LOG_CLEANUP_RUNTIME_DOMAIN, WorkerOwnerFlipGuardDecision, WorkerOwnerFlipGuardInput,
     evaluate_worker_owner_flip_guard,
     reliable_queue_redis::{RedisReliableQueueClaimCyclePlan, RedisReliableQueueDepths},
-    worker_rollback_policy_strategy,
+    worker_rollback_policy_strategy, worker_rollback_target_strategy,
 };
 
 pub const ERROR_LOG_CLEANUP_HANDOFF_EVIDENCE_STOP_LINE: &str = "Error-log cleanup handoff evidence is Phase 2 decision evidence only: it records Rust admin trigger evidence, Rust maintenance worker runtime evidence, visibility-timeout or queue-lease evidence, retry/dead-letter evidence, Python admin old-emitter shutdown evidence, Python TaskIQ old-consumer shutdown evidence, queue-drain observation with processing-deadline depth plus expired-processing requeue / claim-cycle evidence, no-dual-consumer observation, deleted-count/status closeout parity, in-flight rollback policy, and Python rollback-target evidence before any maintenance_error_log_cleanup owner transfer; it does not disable Python gates, stop Python workers, drain queues by itself, switch broad admin ownership, wire reliable queues to production workers, execute cleanup, transfer scheduler ownership, broaden /api, or retire Python.";
@@ -108,7 +108,9 @@ pub fn evaluate_error_log_cleanup_handoff_evidence(
         status_closeout_parity_proven: has_evidence(&input.status_closeout_parity_evidence),
         in_flight_rollback_policy_recorded: has_evidence(&input.in_flight_rollback_policy_evidence)
             && worker_rollback_policy_strategy(&input.in_flight_rollback_policy_evidence).is_some(),
-        rollback_target_verified: has_evidence(&input.rollback_target_evidence),
+        rollback_target_verified: has_evidence(&input.rollback_target_evidence)
+            && worker_rollback_target_strategy(&input.domain, &input.rollback_target_evidence)
+                .is_some(),
     };
     let owner_flip_decision = evaluate_worker_owner_flip_guard(guard_input);
     let error_log_cleanup_handoff_evidence_ready =
@@ -423,8 +425,9 @@ mod tests {
             in_flight_rollback_policy_evidence:
                 "drain active Rust cleanup envelopes before Python rollback handles new requests"
                     .to_string(),
-            rollback_target_evidence: "Python admin cleanup route and TaskIQ worker verified"
-                .to_string(),
+            rollback_target_evidence:
+                "python_error_log_cleanup_task: Python admin cleanup route and TaskIQ worker verified"
+                    .to_string(),
         }
     }
 
@@ -868,6 +871,42 @@ mod tests {
                 .owner_flip_decision
                 .missing_evidence
                 .contains(&"in-flight rollback policy is not recorded")
+        );
+    }
+
+    #[test]
+    fn error_log_cleanup_handoff_blocks_vague_rollback_target_text() {
+        let mut input = ready_input();
+        input.rollback_target_evidence =
+            "operator recorded rollback target notes for cleanup".to_string();
+
+        let decision = evaluate_error_log_cleanup_handoff_evidence(input);
+
+        assert!(!decision.error_log_cleanup_handoff_evidence_ready);
+        assert!(decision.missing_evidence.is_empty());
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"Python rollback target verification is missing")
+        );
+    }
+
+    #[test]
+    fn error_log_cleanup_handoff_blocks_wrong_domain_rollback_target_text() {
+        let mut input = ready_input();
+        input.rollback_target_evidence =
+            "python_restore_user_task: Python restore rollback target verified".to_string();
+
+        let decision = evaluate_error_log_cleanup_handoff_evidence(input);
+
+        assert!(!decision.error_log_cleanup_handoff_evidence_ready);
+        assert!(decision.missing_evidence.is_empty());
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"Python rollback target verification is missing")
         );
     }
 
