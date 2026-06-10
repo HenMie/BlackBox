@@ -486,6 +486,15 @@ fn validate_cleanup_candidate_scope(
     owner_user_id: Option<Uuid>,
     candidate: &CleanupCandidateFile,
 ) -> io::Result<Option<CleanupSkipReason>> {
+    if let Some(owner_user_id) = owner_user_id {
+        if !cleanup_report_directory_shape_matches_artifact_class(
+            artifact_class,
+            directory,
+            owner_user_id,
+        ) {
+            return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
+        }
+    }
     if !cleanup_candidate_name_allowed(artifact_class, owner_user_id, &candidate.filename) {
         return Ok(Some(CleanupSkipReason::InvalidArchiveName));
     }
@@ -3523,6 +3532,51 @@ mod tests {
         assert!(
             forged_target.exists(),
             "cleanup execution must re-check candidate confinement before deletion"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn execute_cleanup_candidate_plan_rejects_wrong_artifact_parent_before_delete() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-wrong-artifact-parent-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let cleanup_dir = storage_root.join(user_id.to_string());
+        std::fs::create_dir_all(&cleanup_dir).expect("wrong artifact parent dir should exist");
+        let archive = cleanup_dir.join("2026-04-01.tar.gz");
+        std::fs::write(&archive, b"must-survive").expect("wrong-parent archive should be written");
+
+        let report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: cleanup_dir.clone(),
+            directory_exists: true,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![CleanupCandidateFile {
+                filename: "2026-04-01.tar.gz".to_string(),
+                path: archive.clone(),
+            }],
+            ignored_non_archive_count: 0,
+        })
+        .expect("wrong-parent candidate should be skipped instead of deleted");
+
+        assert!(report.removed_candidates.is_empty());
+        assert_eq!(names(&report.skipped_candidates), vec!["2026-04-01.tar.gz"]);
+        assert_eq!(
+            report
+                .skipped_candidate_reasons
+                .iter()
+                .map(|skipped| skipped.reason)
+                .collect::<Vec<_>>(),
+            vec![CleanupSkipReason::DirectoryUnavailable]
+        );
+        assert!(
+            archive.exists(),
+            "cleanup execution must not delete from a non-backups artifact parent"
         );
 
         let _ = std::fs::remove_dir_all(&storage_root);
