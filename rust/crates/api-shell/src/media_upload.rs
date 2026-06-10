@@ -1633,6 +1633,14 @@ fn materialize_media_upload_delete_after_asset_response(
     request: &MediaUploadDeleteRequest,
     asset_response: MediaAssetDeleteResponseContract,
 ) -> Result<MediaUploadDeleteResponseContract, MediaUploadError> {
+    if asset_response.asset_id != request.asset_id
+        || asset_response.storage_path != request.storage_path
+    {
+        return Err(MediaUploadError::InvalidInput(
+            "media asset delete response must match media upload delete request".to_string(),
+        ));
+    }
+
     if !asset_response.asset_deleted {
         return Ok(MediaUploadDeleteResponseContract {
             asset: asset_response,
@@ -4088,6 +4096,41 @@ mod tests {
         assert!(
             full_path.exists(),
             "a DB delete miss must not remove a same-user storage_path that may belong to another visible asset"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[test]
+    fn delete_media_upload_rejects_mismatched_asset_delete_response_before_file_delete() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-upload-delete-response-mismatch-{}",
+            Uuid::new_v4()
+        ));
+        let request = valid_delete_request();
+        let full_path = storage_path_under(&storage_root, &request.storage_path);
+        fs::create_dir_all(full_path.parent().expect("parent should exist"))
+            .expect("storage parent should be created");
+        fs::write(&full_path, b"must-survive-mismatched-response")
+            .expect("existing media file should be created");
+
+        let error = materialize_media_upload_delete_after_asset_response(
+            &storage_root,
+            &request,
+            MediaAssetDeleteResponseContract {
+                asset_id: Uuid::new_v4(),
+                storage_path: request.storage_path.clone(),
+                asset_deleted: true,
+            },
+        )
+        .expect_err("mismatched asset delete response must fail before file deletion");
+
+        assert_eq!(
+            error.message(),
+            "media asset delete response must match media upload delete request"
+        );
+        assert!(
+            full_path.exists(),
+            "a mismatched asset-delete response must not authorize deleting the requested storage file"
         );
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }
