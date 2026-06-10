@@ -1513,12 +1513,31 @@ pub async fn create_media_upload(
     }
 }
 
+fn validate_media_upload_delete_file_visibility_preflight(
+    storage_root: &Path,
+    request: &MediaUploadDeleteRequest,
+) -> Result<(), MediaUploadError> {
+    let visibility = probe_media_file_visibility(
+        storage_root,
+        &MediaFileVisibilityRequest {
+            storage_path: request.storage_path.clone(),
+        },
+    )?;
+    if visibility.exists && !visibility.is_file {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload delete target must be missing or a regular file".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 pub async fn delete_media_upload(
     pool: &PgPool,
     storage_root: &Path,
     request: &MediaUploadDeleteRequest,
 ) -> Result<MediaUploadDeleteResponseContract, MediaUploadError> {
     let asset_request = validate_media_upload_delete_request(request)?;
+    validate_media_upload_delete_file_visibility_preflight(storage_root, request)?;
     let asset_response = delete_media_asset(pool, &asset_request).await?;
     materialize_media_upload_delete_after_asset_response(storage_root, request, asset_response)
 }
@@ -1615,8 +1634,9 @@ mod tests {
         materialize_upload_media_generated_image_cleanup_evidence,
         resolve_media_upload_public_route_mime_type,
         validate_generated_image_upload_message_media_link_request,
-        validate_media_upload_create_request, validate_media_upload_delete_request,
-        validate_media_upload_public_route_candidate,
+        validate_media_upload_create_request,
+        validate_media_upload_delete_file_visibility_preflight,
+        validate_media_upload_delete_request, validate_media_upload_public_route_candidate,
         verify_media_upload_write_visibility_or_rollback,
     };
     use crate::media_asset::{MediaAssetCreateResponseContract, MediaAssetDeleteResponseContract};
@@ -3786,6 +3806,58 @@ mod tests {
             error.message(),
             "storage_path filename does not match filename"
         );
+    }
+
+    #[test]
+    fn validates_media_upload_delete_file_visibility_preflight_for_missing_file() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-upload-delete-missing-preflight-{}",
+            Uuid::new_v4()
+        ));
+        let request = valid_delete_request();
+
+        validate_media_upload_delete_file_visibility_preflight(&storage_root, &request)
+            .expect("missing file should remain eligible for DB metadata cleanup");
+        remove_temp_storage_root(&storage_root);
+    }
+
+    #[tokio::test]
+    async fn delete_media_upload_rejects_symlink_leaf_before_asset_delete() {
+        use std::os::unix::fs::symlink;
+
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-upload-delete-symlink-preflight-{}",
+            Uuid::new_v4()
+        ));
+        let request = valid_delete_request();
+        let full_path = storage_path_under(&storage_root, &request.storage_path);
+        fs::create_dir_all(full_path.parent().expect("parent should exist"))
+            .expect("storage parent should be created");
+        let target = storage_root.join("same-root-target.txt");
+        fs::write(&target, b"must-not-be-followed").expect("target should be created");
+        symlink(&target, &full_path).expect("same-root final symlink should be created");
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(100))
+            .connect_lazy("postgresql://blackbox:blackbox@127.0.0.1:1/blackbox")
+            .expect("lazy postgres pool should be constructible");
+
+        let error = delete_media_upload(&pool, &storage_root, &request)
+            .await
+            .expect_err("symlinked file leaf should fail before asset delete touches DB");
+
+        assert_eq!(error.message(), "Invalid storage path");
+        assert!(
+            fs::symlink_metadata(&full_path)
+                .expect("symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "delete preflight must not remove or follow the symlink"
+        );
+        assert!(
+            target.exists(),
+            "delete preflight must not touch the symlink target"
+        );
+        remove_temp_storage_root(&storage_root);
     }
 
     #[test]
