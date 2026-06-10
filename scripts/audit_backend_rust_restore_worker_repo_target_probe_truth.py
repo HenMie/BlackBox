@@ -268,6 +268,7 @@ def restore_worker_repo_target_readiness_gates(
     required_packet_fields_bound = _has_all(
         readiness_source,
         "REQUIRED_REPO_TARGET_PACKET_FIELDS",
+        "fn has_material_evidence(value: &str) -> bool",
         "image_tag",
         "compose_project",
         "rust_builder_image",
@@ -279,6 +280,13 @@ def restore_worker_repo_target_readiness_gates(
         "repo_target_live_probe_ready",
         "official_restore_worker_image_proof_ready",
         "repo_target_probe_packet_field_shape_ready",
+        "has_material_evidence(&packet.image_tag)",
+        "has_material_evidence(&packet.compose_project)",
+        "has_material_evidence(&packet.rust_builder_image)",
+        "has_material_evidence(&request.repo_target_runtime_shape_ref)",
+        "has_material_evidence(&request.repo_target_build_probe_record_ref)",
+        "separator_only_runtime_and_build_refs_do_not_ready_image_proof",
+        "separator_only_packet_identity_does_not_ready_image_proof",
     )
     false_handoff_gates_preserved = _has_all(
         readiness_source,

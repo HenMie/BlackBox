@@ -106,6 +106,16 @@ fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
 
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+}
+
+fn has_material_evidence(value: &str) -> bool {
+    has_evidence(value) && has_identity_material(value)
+}
+
 fn nonclaims_preserved(non_claims: &[String]) -> bool {
     RESTORE_WORKER_REPO_TARGET_NON_CLAIMS
         .iter()
@@ -119,10 +129,10 @@ fn repo_target_probe_packet_field_shape_ready(
         return false;
     };
 
-    has_evidence(&packet.image_tag)
+    has_material_evidence(&packet.image_tag)
         && packet.image_tag.contains("blackbox-rust-restore-worker")
-        && has_evidence(&packet.compose_project)
-        && has_evidence(&packet.rust_builder_image)
+        && has_material_evidence(&packet.compose_project)
+        && has_material_evidence(&packet.rust_builder_image)
         && packet.restore_worker_repo_target_runner_ready
         && packet.rust_builder_registry_metadata_ready
         && packet.repo_target_build_ready
@@ -140,10 +150,11 @@ pub fn materialize_restore_worker_repo_target_readiness_summary(
     let repo_target_probe_packet_field_shape_ready =
         repo_target_probe_packet_field_shape_ready(request.repo_target_probe_packet.as_ref());
     let repo_target_probe_packet_nonclaims_preserved = nonclaims_preserved(&non_claims);
-    let repo_target_runtime_shape_ready = has_evidence(&request.repo_target_runtime_shape_ref)
-        && repo_target_probe_packet_nonclaims_preserved;
+    let repo_target_runtime_shape_ready =
+        has_material_evidence(&request.repo_target_runtime_shape_ref)
+            && repo_target_probe_packet_nonclaims_preserved;
     let repo_target_build_probe_recorded =
-        has_evidence(&request.repo_target_build_probe_record_ref)
+        has_material_evidence(&request.repo_target_build_probe_record_ref)
             && repo_target_probe_packet_nonclaims_preserved;
     let packet = request.repo_target_probe_packet.as_ref();
     let rust_builder_registry_metadata_ready = packet.is_some_and(|packet| {
@@ -297,6 +308,51 @@ mod tests {
         assert!(!summary.packet_checks.repo_target_build_probe_recorded);
         assert!(!summary.stop_line.official_restore_worker_image_proof_ready);
         assert!(!summary.stop_line.restore_runtime_handoff_ready);
+    }
+
+    #[test]
+    fn separator_only_runtime_and_build_refs_do_not_ready_image_proof() {
+        let summary = materialize_restore_worker_repo_target_readiness_summary(
+            RestoreWorkerRepoTargetReadinessMaterializeRequest {
+                repo_target_probe_packet: Some(sample_packet()),
+                repo_target_runtime_shape_ref: " -- :: // __ ".to_string(),
+                repo_target_build_probe_record_ref: " -- :: // __ ".to_string(),
+            },
+        );
+
+        assert!(
+            summary
+                .packet_checks
+                .repo_target_probe_packet_field_shape_ready
+        );
+        assert!(!summary.packet_checks.repo_target_runtime_shape_ready);
+        assert!(!summary.packet_checks.repo_target_build_probe_recorded);
+        assert!(!summary.stop_line.official_restore_worker_image_proof_ready);
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.broad_public_api_cutover_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn separator_only_packet_identity_does_not_ready_image_proof() {
+        let mut packet = sample_packet();
+        packet.compose_project = "::".to_string();
+        packet.rust_builder_image = "--".to_string();
+        let summary =
+            materialize_restore_worker_repo_target_readiness_summary(proof_request(Some(packet)));
+
+        assert!(
+            !summary
+                .packet_checks
+                .repo_target_probe_packet_field_shape_ready
+        );
+        assert!(summary.packet_checks.repo_target_runtime_shape_ready);
+        assert!(summary.packet_checks.repo_target_build_probe_recorded);
+        assert!(!summary.stop_line.official_restore_worker_image_proof_ready);
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
     }
 
     #[test]

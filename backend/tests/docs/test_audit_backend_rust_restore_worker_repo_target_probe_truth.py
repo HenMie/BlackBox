@@ -247,6 +247,31 @@ def test_restore_worker_repo_target_readiness_rejects_false_handoff_gate_overcla
     assert summary["stop_line"]["restore_worker_repo_target_probe_truth_ready"] is False
 
 
+def test_restore_worker_repo_target_readiness_requires_material_refs():
+    module = _load_module()
+    readiness_source = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/restore_worker_repo_target_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_worker_repo_target_readiness_rs=readiness_source.replace(
+            "has_material_evidence(&request.repo_target_runtime_shape_ref)",
+            "has_evidence(&request.repo_target_runtime_shape_ref)",
+            1,
+        ),
+    )
+
+    readiness = summary["checks"]["restore_worker_repo_target_readiness"]
+    assert readiness["required_packet_fields_bound"] is False
+    assert readiness["restore_worker_repo_target_readiness_ready"] is False
+    assert readiness["restore_runtime_handoff_ready"] is False
+    assert readiness["storage_artifact_handoff_ready"] is False
+    assert readiness["python_retirement_ready"] is False
+    assert summary["stop_line"]["restore_worker_repo_target_readiness_ready"] is False
+    assert summary["stop_line"]["restore_worker_repo_target_probe_truth_ready"] is False
+
+
 def test_docs_missing_repo_target_blocker_fails_truth():
     module = _load_module()
     verification = (
