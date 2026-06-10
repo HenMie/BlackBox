@@ -374,6 +374,9 @@ def storage_compatibility_readiness_gates(
         "has_evidence(&request.storage_compatibility_audit_ref)",
         "has_evidence(&request.storage_migration_adr_ref)",
         "has_evidence(&request.route_owner_approval_packet_ref)",
+        "has_identity_material",
+        "is_ascii_alphanumeric",
+        "rejects_separator_only_refs_without_owner_transfer_claims",
     )
     python_boundary_ready = _has_all(
         readiness_source,
@@ -462,11 +465,17 @@ def storage_compatibility_readiness_gates(
 def _evidence_ref_ready(status: Any) -> bool:
     if not isinstance(status, dict):
         return False
+    evidence_ref = status.get("evidence_ref")
     return (
         status.get("ready") is True
-        and isinstance(status.get("evidence_ref"), str)
-        and bool(status.get("evidence_ref"))
+        and isinstance(evidence_ref, str)
+        and bool(evidence_ref)
+        and _has_identity_material(evidence_ref)
     )
+
+
+def _has_identity_material(value: str) -> bool:
+    return any(character.isascii() and character.isalnum() for character in value)
 
 
 def storage_compatibility_current_summary_gates(

@@ -117,7 +117,13 @@ pub fn storage_compatibility_non_claims() -> Vec<String> {
 }
 
 fn has_evidence(value: &str) -> bool {
-    !value.trim().is_empty()
+    !value.trim().is_empty() && has_identity_material(value)
+}
+
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
 }
 
 fn ready_ref(ready: bool, evidence_ref: String) -> StorageCompatibilityReadyRef {
@@ -327,6 +333,40 @@ mod tests {
         assert_eq!(summary.mixed_artifact_drill.evidence_ref, "");
         assert_eq!(summary.python_cleanup_boundary.cleanup_owner, "");
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_separator_only_refs_without_owner_transfer_claims() {
+        let separator_only_ref = " -- :: // __ ";
+        let summary = materialize_storage_compatibility_readiness_summary(
+            StorageCompatibilityReadinessMaterializeRequest {
+                truth_stop_line: current_storage_compatibility_truth_stop_line(),
+                mixed_artifact_drill_ref: separator_only_ref.to_string(),
+                python_rollback_visibility_ref: separator_only_ref.to_string(),
+                python_cleanup_boundary_ref: separator_only_ref.to_string(),
+                storage_compatibility_audit_ref: separator_only_ref.to_string(),
+                storage_migration_adr_ref: separator_only_ref.to_string(),
+                route_owner_approval_packet_ref: separator_only_ref.to_string(),
+            },
+        );
+
+        assert!(summary.checks.truth_stop_line_field_shape_ready);
+        assert!(!summary.checks.mixed_artifact_drill_bound);
+        assert!(!summary.checks.python_rollback_visibility_bound);
+        assert!(!summary.checks.python_cleanup_boundary_bound);
+        assert!(!summary.checks.storage_compatibility_dependency_chain_bound);
+        assert!(!summary.stop_line.storage_compatibility_current_ready);
+        assert_eq!(summary.mixed_artifact_drill.evidence_ref, "");
+        assert_eq!(summary.python_rollback_visibility.evidence_ref, "");
+        assert_eq!(summary.python_cleanup_boundary.evidence_ref, "");
+        assert_eq!(summary.python_cleanup_boundary.cleanup_owner, "");
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.cleanup_handoff_ready);
+        assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
+        assert!(!summary.stop_line.route_owner_manifest_storage_flip_ready);
+        assert!(!summary.stop_line.broad_public_api_cutover_ready);
+        assert!(!summary.stop_line.phase5_decommission_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }
 

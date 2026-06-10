@@ -204,6 +204,43 @@ def test_storage_compatibility_summary_rejects_missing_rollback_visibility():
     assert summary["stop_line"]["storage_compatibility_truth_ready"] is True
 
 
+def test_storage_compatibility_summary_rejects_separator_only_refs():
+    module = _load_module()
+    separator_only_ref = " -- :: // __ "
+    summary = _summary(
+        module,
+        storage_compatibility_summary=_storage_compatibility_summary(
+            mixed_artifact_drill={
+                "ready": True,
+                "evidence_ref": separator_only_ref,
+            },
+            python_rollback_visibility={
+                "ready": True,
+                "evidence_ref": separator_only_ref,
+            },
+            python_cleanup_boundary={
+                "ready": True,
+                "cleanup_owner": "Python",
+                "evidence_ref": separator_only_ref,
+            },
+        ),
+    )
+
+    assert summary["storage_compatibility_current"][
+        "mixed_artifact_drill_current_ready"
+    ] is False
+    assert summary["storage_compatibility_current"][
+        "python_rollback_visibility_current_ready"
+    ] is False
+    assert summary["storage_compatibility_current"][
+        "python_cleanup_boundary_current_ready"
+    ] is False
+    assert summary["storage_compatibility_current"][
+        "storage_compatibility_current_ready"
+    ] is False
+    assert summary["stop_line"]["storage_compatibility_truth_ready"] is True
+
+
 def test_storage_compatibility_summary_rejects_non_python_cleanup_owner():
     module = _load_module()
     summary = _summary(
