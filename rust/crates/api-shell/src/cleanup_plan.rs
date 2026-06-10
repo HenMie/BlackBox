@@ -609,19 +609,23 @@ fn cleanup_storage_root_for_directory(
     }
 }
 
-fn cleanup_quarantine_storage_root(plan: &CleanupCandidatePlan) -> Option<PathBuf> {
-    cleanup_storage_root_for_directory(&plan.directory, plan.artifact_class)
-}
-
-pub fn cleanup_quarantine_directory(plan: &CleanupCandidatePlan) -> Option<PathBuf> {
-    let owner_user_id = plan.owner_user_id?;
-    let storage_root = cleanup_quarantine_storage_root(plan)?;
+fn cleanup_expected_quarantine_directory(
+    directory: &Path,
+    artifact_class: CleanupArtifactClass,
+    owner_user_id: Uuid,
+) -> Option<PathBuf> {
+    let storage_root = cleanup_storage_root_for_directory(directory, artifact_class)?;
     Some(
         storage_root
             .join(".cleanup-quarantine")
             .join(owner_user_id.to_string())
-            .join(cleanup_artifact_class_slug(plan.artifact_class)),
+            .join(cleanup_artifact_class_slug(artifact_class)),
     )
+}
+
+pub fn cleanup_quarantine_directory(plan: &CleanupCandidatePlan) -> Option<PathBuf> {
+    let owner_user_id = plan.owner_user_id?;
+    cleanup_expected_quarantine_directory(&plan.directory, plan.artifact_class, owner_user_id)
 }
 
 fn quarantine_target_for_candidate(
@@ -904,6 +908,22 @@ fn validate_quarantined_cleanup_candidate_scope(
             != Some(quarantined.original.filename.as_str())
     {
         return Ok(Some(CleanupSkipReason::CandidatePathMismatch));
+    }
+
+    let Some(owner_user_id) = report.owner_user_id else {
+        return Ok(Some(CleanupSkipReason::MissingOwnerScope));
+    };
+    let Some(expected_quarantine_directory) = cleanup_expected_quarantine_directory(
+        &report.directory,
+        report.artifact_class,
+        owner_user_id,
+    ) else {
+        return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
+    };
+    if !cleanup_path_has_no_parent_components(&report.quarantine_directory)
+        || report.quarantine_directory != expected_quarantine_directory
+    {
+        return Ok(Some(CleanupSkipReason::OutsideDirectory));
     }
 
     let Ok(metadata) = fs::symlink_metadata(&quarantined.quarantined.path) else {
@@ -3138,6 +3158,77 @@ mod tests {
         assert!(
             !restore_target.exists(),
             "restore must not materialize original path from an outside quarantine source"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn restore_quarantined_cleanup_candidates_rejects_wrong_quarantine_owner_root() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-wrong-owner-root-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let other_user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("backup scope should exist");
+
+        let wrong_quarantine_dir = storage_root
+            .join(".cleanup-quarantine")
+            .join(other_user_id.to_string())
+            .join("backup");
+        std::fs::create_dir_all(&wrong_quarantine_dir)
+            .expect("wrong-owner quarantine dir should exist");
+        let wrong_quarantine_copy = wrong_quarantine_dir.join("2026-04-01.tar.gz");
+        std::fs::write(&wrong_quarantine_copy, b"must-not-restore")
+            .expect("wrong-owner quarantine copy should exist");
+        let restore_target = scope.directory.join("2026-04-01.tar.gz");
+
+        let report = CleanupQuarantineReport {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: scope.directory.clone(),
+            owner_user_id: Some(user_id),
+            keep: 0,
+            quarantine_directory: wrong_quarantine_dir,
+            retained_candidates: vec![],
+            quarantined_candidates: vec![CleanupQuarantinedCandidate {
+                original: CleanupCandidateFile {
+                    filename: "2026-04-01.tar.gz".to_string(),
+                    path: restore_target.clone(),
+                },
+                quarantined: CleanupCandidateFile {
+                    filename: "2026-04-01.tar.gz".to_string(),
+                    path: wrong_quarantine_copy.clone(),
+                },
+            }],
+            skipped_candidates: vec![],
+            skipped_candidate_reasons: vec![],
+            ignored_non_archive_count: 0,
+            stop_line: CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE.to_string(),
+        };
+
+        let restore_report =
+            restore_quarantined_cleanup_candidates(&report).expect("restore should report skip");
+
+        assert!(!restore_report.rollback_drill_ready);
+        assert!(restore_report.restored_candidates.is_empty());
+        assert_eq!(
+            names(&restore_report.skipped_candidates),
+            vec!["2026-04-01.tar.gz"]
+        );
+        assert_eq!(
+            restore_report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::OutsideDirectory
+        );
+        assert!(
+            wrong_quarantine_copy.exists(),
+            "wrong-owner quarantine source must stay in place"
+        );
+        assert!(
+            !restore_target.exists(),
+            "restore must not materialize original path from a wrong-owner quarantine root"
         );
 
         let _ = std::fs::remove_dir_all(&storage_root);
