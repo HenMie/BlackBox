@@ -17,6 +17,7 @@ REQUIRED_NONCLAIMS = [
     "It does not prove uploads extraction owner transfer.",
     "It does not prove restore runtime handoff.",
     "It does not prove storage/artifact ownership handoff.",
+    "It does not prove broad public /api cutover.",
     "It does not prove Python retirement.",
 ]
 

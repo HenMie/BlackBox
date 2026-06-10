@@ -132,6 +132,8 @@ def test_build_packet_sets_no_dual_closeout_ready_for_matching_sources():
     assert packet["observation"]["async_job_closeout_writer"] == "rust"
     assert packet["observation"]["async_job_closeout_count"] == 1
     assert packet["observation"]["python_consumer_stopped"] is True
+    assert "It does not prove restore executor live handoff." in packet["non_claims"]
+    assert "It does not prove broad public /api cutover." in packet["non_claims"]
     assert "It does not prove Python retirement." in packet["non_claims"]
 
 

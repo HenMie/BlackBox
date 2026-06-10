@@ -74,6 +74,7 @@ def test_visibility_packet_materializes_same_effects_gate(tmp_path):
         "orphan_upload_paths_observed": False,
     }
     assert "It does not prove restore runtime handoff." in packet["non_claims"]
+    assert "It does not prove broad public /api cutover." in packet["non_claims"]
 
 
 def test_visibility_packet_rejects_missing_staged_file(tmp_path):

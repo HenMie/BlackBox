@@ -80,6 +80,7 @@ def test_live_packet_materializes_execution_effects_only_gate():
         "closeout_error_message": None,
     }
     assert "It does not prove restore runtime handoff." in packet["non_claims"]
+    assert "It does not prove broad public /api cutover." in packet["non_claims"]
     assert "It does not prove public restore trigger enqueue routing." in packet["non_claims"]
     assert packet["queue_injection_method"] == "manual_restore_execute_envelope"
 
@@ -142,3 +143,4 @@ def test_live_packet_keeps_public_restore_trigger_boundary_visible():
     )
 
     assert "public restore trigger enqueue" in " ".join(packet["non_claims"])
+    assert "broad public /api cutover" in " ".join(packet["non_claims"])
