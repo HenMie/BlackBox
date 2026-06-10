@@ -18112,7 +18112,7 @@ mod tests {
                 "same_schedule_key_checked": true,
                 "evidence_ref": "compose/ps plus schedule_key emission log comparison"
             },
-            "rollback_behavior_evidence": "rollback reenables Python scheduler and removes Rust cron lane",
+            "rollback_behavior_evidence": "rollback_to_python: reenable Python scheduler and remove Rust cron lane",
             "in_flight_duplicate_policy_evidence": "suppress duplicate in-flight schedule_key before rollback",
             "rollback_target_evidence": "Python scheduler rollback target verified"
         });
