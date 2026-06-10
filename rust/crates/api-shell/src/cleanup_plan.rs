@@ -549,6 +549,14 @@ pub fn execute_cleanup_candidate_plan(
     let mut skipped_candidates = vec![];
     let mut skipped_candidate_reasons = vec![];
     for candidate in plan.removal_candidates {
+        if !plan.directory_exists {
+            skipped_candidate_reasons.push(CleanupSkippedCandidate {
+                candidate: candidate.clone(),
+                reason: CleanupSkipReason::DirectoryUnavailable,
+            });
+            skipped_candidates.push(candidate);
+            continue;
+        }
         if plan.owner_user_id.is_none() {
             skipped_candidate_reasons.push(CleanupSkippedCandidate {
                 candidate: candidate.clone(),
@@ -777,6 +785,14 @@ pub fn quarantine_cleanup_candidate_plan(
     let mut skipped_candidate_reasons = vec![];
 
     for candidate in plan.removal_candidates {
+        if !plan.directory_exists {
+            skipped_candidate_reasons.push(CleanupSkippedCandidate {
+                candidate: candidate.clone(),
+                reason: CleanupSkipReason::DirectoryUnavailable,
+            });
+            skipped_candidates.push(candidate);
+            continue;
+        }
         if plan.owner_user_id.is_none() {
             skipped_candidate_reasons.push(CleanupSkippedCandidate {
                 candidate: candidate.clone(),
@@ -2607,6 +2623,100 @@ mod tests {
         assert!(!observation.filesystem_side_safety_ready);
 
         let _ = std::fs::remove_dir_all(&cleanup_dir);
+    }
+
+    #[test]
+    fn execute_cleanup_candidate_plan_rejects_stale_missing_directory_plan_before_delete() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-stale-missing-directory-execute-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("backup dir should exist");
+        let stale = scope.directory.join("2026-04-01.tar.gz");
+        std::fs::write(&stale, b"must-survive")
+            .expect("stale archive should be present despite stale plan flag");
+
+        let report = execute_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: scope.directory.clone(),
+            directory_exists: false,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![CleanupCandidateFile {
+                filename: "2026-04-01.tar.gz".to_string(),
+                path: stale.clone(),
+            }],
+            ignored_non_archive_count: 0,
+        })
+        .expect("stale missing-directory plan should report skip instead of deleting");
+
+        assert!(report.removed_candidates.is_empty());
+        assert_eq!(names(&report.skipped_candidates), vec!["2026-04-01.tar.gz"]);
+        assert_eq!(
+            report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::DirectoryUnavailable
+        );
+        assert!(
+            stale.exists(),
+            "cleanup execution must not delete files from a plan that recorded directory_exists=false"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn quarantine_cleanup_candidate_plan_rejects_stale_missing_directory_plan_before_move() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-stale-missing-directory-quarantine-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("backup dir should exist");
+        let stale = scope.directory.join("2026-04-01.tar.gz");
+        std::fs::write(&stale, b"must-survive")
+            .expect("stale archive should be present despite stale plan flag");
+        let quarantine_dir = storage_root
+            .join(".cleanup-quarantine")
+            .join(user_id.to_string())
+            .join("backup");
+
+        let report = quarantine_cleanup_candidate_plan(CleanupCandidatePlan {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: scope.directory.clone(),
+            directory_exists: false,
+            owner_user_id: Some(user_id),
+            keep: 0,
+            retained_candidates: vec![],
+            removal_candidates: vec![CleanupCandidateFile {
+                filename: "2026-04-01.tar.gz".to_string(),
+                path: stale.clone(),
+            }],
+            ignored_non_archive_count: 0,
+        })
+        .expect("stale missing-directory plan should report skip instead of moving");
+
+        assert!(report.quarantined_candidates.is_empty());
+        assert_eq!(names(&report.skipped_candidates), vec!["2026-04-01.tar.gz"]);
+        assert_eq!(
+            report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::DirectoryUnavailable
+        );
+        assert!(
+            stale.exists(),
+            "cleanup quarantine must not move files from a plan that recorded directory_exists=false"
+        );
+        assert!(
+            !quarantine_dir.join("2026-04-01.tar.gz").exists(),
+            "cleanup quarantine must not materialize a stale-plan quarantine target"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
     }
 
     #[test]
