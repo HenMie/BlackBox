@@ -22,6 +22,7 @@ use crate::{
     materialize_generated_image_upload_link_visibility_evidence,
     materialize_media_upload_write_visibility_evidence,
     materialize_upload_media_generated_image_cleanup_evidence,
+    validate_media_upload_delete_request,
 };
 
 pub const MEDIA_GENERATED_IMAGE_STORAGE_READINESS_STOP_LINE: &str = "Media/generated-image storage readiness is Rust materialized candidate-write evidence only: it binds media upload write/discover visibility, generated-image upload plus MessageMedia link visibility, upload_media_generated_image cleanup-matrix evidence, rollback delete-shape prep, and current storage blocker refs, but it does not transfer generated-image runtime ownership, transfer public media route ownership, prove old Python stop-writing, prove old cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, flip route-owner manifest storage ownership, approve external storage sign-off, prove rollback discoverability after real handoff, broaden /api, complete Phase 5, or retire Python.";
@@ -255,6 +256,7 @@ fn rollback_prepare_ready(
         && rollback.link_preflight_valid
         && rollback.rollback_targets_just_created_asset
         && rollback.rollback_visibility_candidate_ready
+        && validate_media_upload_delete_request(&rollback.rollback_delete_request).is_ok()
         && !rollback.rollback_delete_request.asset_id.is_nil()
         && has_material_evidence(&rollback.rollback_delete_request.storage_path)
         && rollback.stop_line == GENERATED_IMAGE_ROLLBACK_VISIBILITY_PREPARE_STOP_LINE
@@ -849,6 +851,25 @@ mod tests {
         let summary = materialize_media_generated_image_storage_readiness_summary(request);
 
         assert!(!summary.checks.rollback_targets_generated_image_artifact);
+        assert!(!summary.checks.rollback_prepare_ready);
+        assert!(!summary.stop_line.media_generated_image_storage_packet_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_rollback_prepare_with_tampered_delete_identity() {
+        let mut request = current_request();
+        request
+            .rollback_prepare
+            .as_mut()
+            .expect("rollback prep should be present")
+            .rollback_delete_request
+            .user_id = uuid::Uuid::nil();
+
+        let summary = materialize_media_generated_image_storage_readiness_summary(request);
+
+        assert!(summary.checks.rollback_targets_generated_image_artifact);
         assert!(!summary.checks.rollback_prepare_ready);
         assert!(!summary.stop_line.media_generated_image_storage_packet_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
