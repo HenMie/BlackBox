@@ -576,6 +576,27 @@ def test_scheduler_handoff_source_requires_identity_material_refs():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_scheduler_handoff_source_requires_material_uniqueness_evidence_ref():
+    module = _load_module()
+    source = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_handoff_evidence_rs=source.replace(
+            "|| !has_identity_material(&evidence_ref)",
+            "|| false",
+            1,
+        ),
+    )
+
+    assert summary["details"]["scheduler_handoff_evidence"][
+        "scheduler_handoff_evidence_requires_live_uniqueness_observation"
+    ] is False
+    assert summary["stop_line"]["scheduler_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_table_fill_handoff_source_missing_queue_partition_fails_audit():
     module = _load_module()
     source = (

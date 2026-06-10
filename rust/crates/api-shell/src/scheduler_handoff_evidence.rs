@@ -186,7 +186,7 @@ pub fn build_scheduler_uniqueness_observation(
     evidence_ref: impl Into<String>,
 ) -> Result<SchedulerUniquenessObservation, SchedulerUniquenessObservationBuildError> {
     let evidence_ref = evidence_ref.into();
-    if evidence_ref.trim().is_empty() {
+    if evidence_ref.trim().is_empty() || !has_identity_material(&evidence_ref) {
         return Err(SchedulerUniquenessObservationBuildError::MissingEvidenceRef);
     }
     if observed_at_epoch_ms < 0 {
@@ -761,6 +761,37 @@ mod tests {
         assert_eq!(
             error,
             SchedulerUniquenessObservationBuildError::NonPositiveRemainingTtl
+        );
+    }
+
+    #[test]
+    fn scheduler_uniqueness_observation_builder_rejects_separator_only_evidence_ref() {
+        let request = build_scheduler_lease_request(
+            BACKUP_CRON_SCHEDULER_DOMAIN,
+            "daily:2026-05-22",
+            "blackbox-rust-scheduler-1",
+            1_779_382_583,
+            30_000,
+        )
+        .expect("scheduler lease request should build");
+        let acquired = decide_scheduler_lease(request, None, 1_779_382_600);
+        let duplicate_probe = SchedulerLeaseDecision::DuplicateSuppressed {
+            lock_key: "rust:scheduler-lock:backup_cron:daily-2026-05-22:1779382583".to_string(),
+            current_owner_id: "blackbox-rust-scheduler-1".to_string(),
+            expires_at_epoch_ms: 1_779_412_600,
+        };
+
+        let error = build_scheduler_uniqueness_observation(
+            &acquired,
+            &duplicate_probe,
+            1_779_382_601,
+            " -- :: // __ ",
+        )
+        .expect_err("scheduler uniqueness evidence ref must contain material proof text");
+
+        assert_eq!(
+            error,
+            SchedulerUniquenessObservationBuildError::MissingEvidenceRef
         );
     }
 

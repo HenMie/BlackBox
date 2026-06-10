@@ -924,8 +924,10 @@ def audit_scheduler_handoff_evidence_source(source: str) -> dict[str, bool]:
             "duplicate_probe_remaining_ttl_ms: i64",
             "observed_single_owner: bool",
             "evidence_ref: String",
+            "!has_identity_material(&evidence_ref)",
             "owner_checked_release_evidence: String",
             "has_evidence(&observation.domain)",
+            "has_evidence(&observation.evidence_ref)",
             "observation.redis_set_px_nx_acquired",
             "observation.duplicate_suppressed",
             "observation.duplicate_probe_current_owner_id == observation.rust_scheduler_owner_id",
@@ -933,6 +935,7 @@ def audit_scheduler_handoff_evidence_source(source: str) -> dict[str, bool]:
             "observation.observed_single_owner",
             "fn scheduler_uniqueness_observed_for_domain(",
             "observation.domain == domain",
+            "scheduler_uniqueness_observation_builder_rejects_separator_only_evidence_ref",
         ),
         "scheduler_handoff_evidence_builder_binds_acquisition_to_duplicate_probe": _has_all(
             normalized,
