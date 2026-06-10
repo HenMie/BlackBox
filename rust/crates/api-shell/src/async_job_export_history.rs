@@ -230,6 +230,9 @@ pub fn materialize_export_artifact_cleanup_evidence(
     if !is_export_archive_basename_tar_gz(&filename) {
         return Err("export artifact filename must be a basename .tar.gz");
     }
+    if filename != format!("{}.tar.gz", request.export.job_id) {
+        return Err("export artifact filename must match job_id archive");
+    }
     let size_bytes = public_record
         .size_bytes
         .ok_or("export artifact size_bytes is required")?;
@@ -514,6 +517,19 @@ mod tests {
         assert_eq!(
             nested_path_error,
             "export artifact filename must be a basename .tar.gz"
+        );
+
+        let mut wrong_job_archive = base_export.clone();
+        wrong_job_archive.filename =
+            Some("00000000-0000-0000-0000-000000000999.tar.gz".to_string());
+        let wrong_job_archive_error =
+            materialize_export_artifact_cleanup_evidence(&ExportArtifactCleanupEvidenceRequest {
+                export: wrong_job_archive,
+            })
+            .expect_err("export cleanup evidence should bind filename to job_id");
+        assert_eq!(
+            wrong_job_archive_error,
+            "export artifact filename must match job_id archive"
         );
 
         let mut empty_file = base_export;
