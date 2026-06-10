@@ -258,7 +258,9 @@ fn read_restore_data_json(archive_path: &Path) -> Result<Value, RestoreArchiveIn
             .path()
             .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?
             .into_owned();
-        if normalize_archive_path(&entry_path) != "data.json" {
+        if normalize_archive_path(&entry_path) != "data.json"
+            || !entry.header().entry_type().is_file()
+        {
             continue;
         }
         let mut contents = String::new();
@@ -407,14 +409,16 @@ pub fn inspect_restore_archive(
         let normalized_path = normalize_archive_path(&entry_path);
 
         if normalized_path == "data.json" {
-            let mut body = String::new();
-            entry
-                .read_to_string(&mut body)
-                .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
-            data_json = Some(
-                serde_json::from_str(&body)
-                    .map_err(|err| RestoreArchiveInspectionError::Json(err.to_string()))?,
-            );
+            if entry.header().entry_type().is_file() {
+                let mut body = String::new();
+                entry
+                    .read_to_string(&mut body)
+                    .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+                data_json = Some(
+                    serde_json::from_str(&body)
+                        .map_err(|err| RestoreArchiveInspectionError::Json(err.to_string()))?,
+                );
+            }
             continue;
         }
 
@@ -459,14 +463,16 @@ pub fn read_restore_archive_payload(
         let normalized_path = normalize_archive_path(&entry_path);
 
         if normalized_path == "data.json" {
-            let mut body = String::new();
-            entry
-                .read_to_string(&mut body)
-                .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
-            data_json = Some(
-                serde_json::from_str(&body)
-                    .map_err(|err| RestoreArchiveInspectionError::Json(err.to_string()))?,
-            );
+            if entry.header().entry_type().is_file() {
+                let mut body = String::new();
+                entry
+                    .read_to_string(&mut body)
+                    .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+                data_json = Some(
+                    serde_json::from_str(&body)
+                        .map_err(|err| RestoreArchiveInspectionError::Json(err.to_string()))?,
+                );
+            }
             continue;
         }
 
@@ -900,7 +906,7 @@ mod tests {
 
     use flate2::{Compression, write::GzEncoder};
     use serde_json::json;
-    use tar::{Builder, Header};
+    use tar::{Builder, EntryType, Header};
     use uuid::Uuid;
 
     use super::{
@@ -936,6 +942,33 @@ mod tests {
         let encoder = GzEncoder::new(file, Compression::default());
         let mut builder = Builder::new(encoder);
         for (entry_path, bytes) in entries {
+            append_bytes(&mut builder, entry_path, bytes);
+        }
+        builder.finish().expect("tar should finish");
+        builder
+            .into_inner()
+            .expect("encoder should finish")
+            .finish()
+            .expect("gzip should finish");
+    }
+
+    fn write_archive_with_symlink(
+        path: &std::path::Path,
+        symlink_path: &str,
+        symlink_target: &str,
+        regular_entries: &[(&str, Vec<u8>)],
+    ) {
+        let file = File::create(path).expect("archive should create");
+        let encoder = GzEncoder::new(file, Compression::default());
+        let mut builder = Builder::new(encoder);
+        let mut header = Header::new_gnu();
+        header.set_entry_type(EntryType::Symlink);
+        header.set_size(0);
+        header.set_cksum();
+        builder
+            .append_link(&mut header, symlink_path, symlink_target)
+            .expect("symlink entry should append");
+        for (entry_path, bytes) in regular_entries {
             append_bytes(&mut builder, entry_path, bytes);
         }
         builder.finish().expect("tar should finish");
@@ -1074,6 +1107,29 @@ mod tests {
         let err = inspect_restore_archive(&path).expect_err("missing data.json should fail");
 
         assert_eq!(err, RestoreArchiveInspectionError::MissingDataJson);
+        let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
+    fn restore_archive_readers_reject_non_file_data_json_entry() {
+        let path = temp_archive_path("symlink-data-json.tar.gz");
+        write_archive_with_symlink(
+            &path,
+            "data.json",
+            "uploads/user/image.png",
+            &[("uploads/user/image.png", b"png".to_vec())],
+        );
+
+        let inspect_err = inspect_restore_archive(&path)
+            .expect_err("symlinked data.json entry should not satisfy inspection metadata");
+        let payload_err = read_restore_archive_payload(&path)
+            .expect_err("symlinked data.json entry should not satisfy payload metadata");
+        let import_err = plan_restore_import_from_archive(&path)
+            .expect_err("symlinked data.json entry should not satisfy import metadata");
+
+        assert_eq!(inspect_err, RestoreArchiveInspectionError::MissingDataJson);
+        assert_eq!(payload_err, RestoreArchiveInspectionError::MissingDataJson);
+        assert_eq!(import_err, RestoreArchiveInspectionError::MissingDataJson);
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
     }
 
