@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::media_asset::MediaAssetCreateResponseContract;
+use crate::restore_archive::restore_artifact_summary_ref_shape_ready;
 use crate::{
     GENERATED_IMAGE_ROLLBACK_VISIBILITY_PREPARE_STOP_LINE,
     GENERATED_IMAGE_UPLOAD_LINK_VISIBILITY_EVIDENCE_STOP_LINE,
@@ -550,9 +551,11 @@ pub fn materialize_media_generated_image_storage_readiness_summary(
         && has_material_evidence(&request.public_media_route_ref)
         && nonclaims_preserved;
     let cleanup_and_storage_blocker_refs_bound =
-        has_material_evidence(&request.cleanup_handoff_current_ref)
-            && has_material_evidence(&request.storage_artifact_handoff_current_ref)
-            && has_material_evidence(&request.storage_artifact_blocker_ref)
+        restore_artifact_summary_ref_shape_ready(&request.cleanup_handoff_current_ref)
+            && restore_artifact_summary_ref_shape_ready(
+                &request.storage_artifact_handoff_current_ref,
+            )
+            && restore_artifact_summary_ref_shape_ready(&request.storage_artifact_blocker_ref)
             && nonclaims_preserved;
     let old_owner_stop_writing_still_open =
         old_owner_stop_writing_still_open(cleanup) && nonclaims_preserved;
@@ -925,6 +928,34 @@ mod tests {
         assert!(!summary.checks.media_generated_image_refs_bound);
         assert!(!summary.checks.cleanup_and_storage_blocker_refs_bound);
         assert!(!summary.stop_line.media_generated_image_storage_packet_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_docs_path_cleanup_storage_blocker_refs_as_media_evidence() {
+        let mut request = current_request();
+        request.cleanup_handoff_current_ref =
+            "docs/backend-rust/cleanup-handoff-current.md".to_string();
+        request.storage_artifact_handoff_current_ref =
+            "docs/backend-rust/storage-artifact-handoff-current.md".to_string();
+        request.storage_artifact_blocker_ref =
+            "docs/backend-rust/storage-artifact-blocker.md".to_string();
+
+        let summary = materialize_media_generated_image_storage_readiness_summary(request);
+
+        assert!(summary.checks.media_upload_evidence_ready);
+        assert!(summary.checks.generated_image_evidence_ready);
+        assert!(summary.checks.cleanup_evidence_ready);
+        assert!(summary.checks.rollback_prepare_ready);
+        assert!(summary.checks.media_generated_image_refs_bound);
+        assert!(!summary.checks.cleanup_and_storage_blocker_refs_bound);
+        assert!(summary.checks.old_owner_stop_writing_still_open);
+        assert!(summary.checks.cleanup_handoff_still_blocked);
+        assert!(!summary.checks.storage_artifact_handoff_still_blocked);
+        assert!(!summary.stop_line.media_generated_image_storage_packet_ready);
+        assert!(!summary.stop_line.generated_image_runtime_owner_ready);
+        assert!(!summary.stop_line.public_media_route_owner_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }
