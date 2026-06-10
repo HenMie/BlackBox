@@ -623,6 +623,31 @@ def test_table_fill_handoff_source_requires_identity_material_refs():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_table_fill_handoff_source_requires_material_queue_partition_evidence_ref():
+    module = _load_module()
+    source = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/memory_rebuild_table_fill_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        memory_rebuild_table_fill_handoff_evidence_rs=source.replace(
+            "|| !has_identity_material(&evidence_ref)",
+            "|| false",
+            1,
+        ),
+    )
+
+    assert summary["details"]["memory_rebuild_table_fill_handoff_evidence"][
+        "table_fill_handoff_evidence_requires_queue_partition_observation"
+    ] is False
+    assert (
+        summary["stop_line"]["memory_rebuild_table_fill_handoff_evidence_ready"]
+        is False
+    )
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_source_missing_dual_completion_field_fails_audit():
     module = _load_module()
     source = (

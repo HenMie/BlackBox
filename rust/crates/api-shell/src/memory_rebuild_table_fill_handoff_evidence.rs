@@ -179,7 +179,7 @@ pub fn materialize_memory_rebuild_table_fill_queue_partition_observation_from_re
         );
     }
     let evidence_ref = evidence_ref.into();
-    if evidence_ref.trim().is_empty() {
+    if evidence_ref.trim().is_empty() || !has_identity_material(&evidence_ref) {
         return Err(MemoryRebuildTableFillQueuePartitionObservationBuildError::MissingEvidenceRef);
     }
     if !queue_lanes_are_partitioned(depths, &old_owner_queue_name) {
@@ -650,6 +650,31 @@ mod tests {
         assert_eq!(
             error,
             MemoryRebuildTableFillQueuePartitionObservationBuildError::MissingOldOwnerQueueName
+        );
+    }
+
+    #[test]
+    fn table_fill_typed_queue_partition_rejects_separator_only_evidence_ref() {
+        let names = default_redis_reliable_queue_names("memory_rebuild_table_fill");
+        let depths = build_redis_reliable_queue_depths(&names, 0, 0, 0, 0, 120_000)
+            .expect("depth snapshot should build");
+        let claim_cycle = claim_cycle_for_table_fill("table_fill", 120_000);
+
+        let error =
+            materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue(
+                "table_fill",
+                &depths,
+                &claim_cycle,
+                "taskiq",
+                0,
+                true,
+                " -- :: // __ ",
+            )
+            .unwrap_err();
+
+        assert_eq!(
+            error,
+            MemoryRebuildTableFillQueuePartitionObservationBuildError::MissingEvidenceRef
         );
     }
 
