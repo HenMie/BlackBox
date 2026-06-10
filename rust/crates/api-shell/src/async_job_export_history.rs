@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::async_job_backup_job_status::EXPORT_FAILURE_MESSAGE;
 use crate::cleanup_handoff_evidence::{
@@ -213,6 +214,10 @@ fn is_export_archive_basename_tar_gz(filename: &str) -> bool {
         && filename != ".tar.gz"
 }
 
+fn is_canonical_export_job_id(job_id: &str) -> bool {
+    Uuid::parse_str(job_id).is_ok_and(|parsed| parsed.to_string() == job_id)
+}
+
 pub fn materialize_export_artifact_cleanup_evidence(
     request: &ExportArtifactCleanupEvidenceRequest,
 ) -> Result<ExportArtifactCleanupEvidenceContract, &'static str> {
@@ -229,6 +234,9 @@ pub fn materialize_export_artifact_cleanup_evidence(
     }
     if !is_export_archive_basename_tar_gz(&filename) {
         return Err("export artifact filename must be a basename .tar.gz");
+    }
+    if !is_canonical_export_job_id(&request.export.job_id) {
+        return Err("export artifact job_id must be a canonical UUID");
     }
     if filename != format!("{}.tar.gz", request.export.job_id) {
         return Err("export artifact filename must match job_id archive");
@@ -517,6 +525,19 @@ mod tests {
         assert_eq!(
             nested_path_error,
             "export artifact filename must be a basename .tar.gz"
+        );
+
+        let mut invalid_job_id = base_export.clone();
+        invalid_job_id.job_id = "export-job".to_string();
+        invalid_job_id.filename = Some("export-job.tar.gz".to_string());
+        let invalid_job_id_error =
+            materialize_export_artifact_cleanup_evidence(&ExportArtifactCleanupEvidenceRequest {
+                export: invalid_job_id,
+            })
+            .expect_err("export cleanup evidence should require canonical job id");
+        assert_eq!(
+            invalid_job_id_error,
+            "export artifact job_id must be a canonical UUID"
         );
 
         let mut wrong_job_archive = base_export.clone();

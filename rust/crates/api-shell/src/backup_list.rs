@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 use crate::cleanup_handoff_evidence::{
@@ -125,6 +126,22 @@ fn is_backup_archive_basename_tar_gz(filename: &str) -> bool {
         && filename != ".tar.gz"
 }
 
+fn is_backup_archive_cleanup_evidence_filename(filename: &str) -> bool {
+    let Some(date) = filename.strip_suffix(".tar.gz") else {
+        return false;
+    };
+    is_backup_archive_basename_tar_gz(filename)
+        && date.len() == "YYYY-MM-DD".len()
+        && date
+            .chars()
+            .enumerate()
+            .all(|(index, character)| match index {
+                4 | 7 => character == '-',
+                _ => character.is_ascii_digit(),
+            })
+        && NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+}
+
 pub fn materialize_backup_artifact_cleanup_evidence(
     request: &BackupArtifactCleanupEvidenceRequest,
 ) -> Result<BackupArtifactCleanupEvidenceContract, &'static str> {
@@ -133,6 +150,9 @@ pub fn materialize_backup_artifact_cleanup_evidence(
     }
     if !is_backup_archive_basename_tar_gz(&request.backup.filename) {
         return Err("backup artifact filename must be a basename .tar.gz");
+    }
+    if !is_backup_archive_cleanup_evidence_filename(&request.backup.filename) {
+        return Err("backup artifact filename must be a YYYY-MM-DD .tar.gz archive");
     }
     if request.backup.size_bytes <= 0 {
         return Err("backup artifact size_bytes must be positive");
@@ -286,6 +306,32 @@ mod tests {
         assert_eq!(
             nested_path,
             "backup artifact filename must be a basename .tar.gz"
+        );
+
+        let manual_archive =
+            materialize_backup_artifact_cleanup_evidence(&BackupArtifactCleanupEvidenceRequest {
+                backup: BackupListFileContract {
+                    filename: "manual-copy.tar.gz".to_string(),
+                    size_bytes: 2_097_152,
+                },
+            })
+            .expect_err("manual backup tarball should not count as backup artifact evidence");
+        assert_eq!(
+            manual_archive,
+            "backup artifact filename must be a YYYY-MM-DD .tar.gz archive"
+        );
+
+        let invalid_date =
+            materialize_backup_artifact_cleanup_evidence(&BackupArtifactCleanupEvidenceRequest {
+                backup: BackupListFileContract {
+                    filename: "2026-02-30.tar.gz".to_string(),
+                    size_bytes: 2_097_152,
+                },
+            })
+            .expect_err("invalid dated backup should not count as backup artifact evidence");
+        assert_eq!(
+            invalid_date,
+            "backup artifact filename must be a YYYY-MM-DD .tar.gz archive"
         );
 
         let empty_file =
