@@ -59,6 +59,19 @@ pub enum WorkerRollbackPolicyStrategy {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerRollbackTargetStrategy {
+    PythonMemoryWritebackTask,
+    PythonMemoryRebuildTask,
+    PythonExportUserTask,
+    PythonBackupUserTask,
+    PythonRestoreUserTask,
+    PythonErrorLogCleanupTask,
+    PythonMomentsTask,
+    PythonDiaryGenerationTask,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkerHandoffEvidenceInput {
     pub domain: String,
     pub rust_worker_runtime_evidence: String,
@@ -98,7 +111,9 @@ pub fn evaluate_worker_handoff_evidence(
         status_closeout_parity_proven: has_evidence(&input.status_closeout_parity_evidence),
         in_flight_rollback_policy_recorded: has_evidence(&input.in_flight_rollback_policy_evidence)
             && worker_rollback_policy_strategy(&input.in_flight_rollback_policy_evidence).is_some(),
-        rollback_target_verified: has_evidence(&input.rollback_target_evidence),
+        rollback_target_verified: has_evidence(&input.rollback_target_evidence)
+            && worker_rollback_target_strategy(&input.domain, &input.rollback_target_evidence)
+                .is_some(),
     };
     let owner_flip_decision = evaluate_worker_owner_flip_guard(guard_input);
     WorkerHandoffEvidenceDecision {
@@ -248,19 +263,78 @@ fn has_identity_material(value: &str) -> bool {
 }
 
 pub fn worker_rollback_policy_strategy(value: &str) -> Option<WorkerRollbackPolicyStrategy> {
-    let policy = value
-        .trim()
-        .split(|character: char| character == ':' || character.is_whitespace())
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-
-    match policy.as_str() {
+    match leading_policy_token(value).as_str() {
         "drain" => Some(WorkerRollbackPolicyStrategy::Drain),
         "fail" => Some(WorkerRollbackPolicyStrategy::Fail),
         "requeue" => Some(WorkerRollbackPolicyStrategy::Requeue),
         _ => None,
     }
+}
+
+pub fn worker_rollback_target_strategy(
+    domain: &str,
+    value: &str,
+) -> Option<WorkerRollbackTargetStrategy> {
+    let strategy = match leading_policy_token(value).as_str() {
+        "python_memory_writeback_task" => WorkerRollbackTargetStrategy::PythonMemoryWritebackTask,
+        "python_memory_rebuild_task" => WorkerRollbackTargetStrategy::PythonMemoryRebuildTask,
+        "python_export_user_task" => WorkerRollbackTargetStrategy::PythonExportUserTask,
+        "python_backup_user_task" => WorkerRollbackTargetStrategy::PythonBackupUserTask,
+        "python_restore_user_task" => WorkerRollbackTargetStrategy::PythonRestoreUserTask,
+        "python_error_log_cleanup_task" => WorkerRollbackTargetStrategy::PythonErrorLogCleanupTask,
+        "python_moments_task" => WorkerRollbackTargetStrategy::PythonMomentsTask,
+        "python_diary_generation_task" => WorkerRollbackTargetStrategy::PythonDiaryGenerationTask,
+        _ => return None,
+    };
+
+    if worker_rollback_target_matches_domain(domain, &strategy) {
+        Some(strategy)
+    } else {
+        None
+    }
+}
+
+fn leading_policy_token(value: &str) -> String {
+    value
+        .trim()
+        .split(|character: char| character == ':' || character.is_whitespace())
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+fn worker_rollback_target_matches_domain(
+    domain: &str,
+    strategy: &WorkerRollbackTargetStrategy,
+) -> bool {
+    matches!(
+        (domain, strategy),
+        (
+            "memory_writeback_finalize",
+            WorkerRollbackTargetStrategy::PythonMemoryWritebackTask
+        ) | (
+            "memory_rebuild_table_fill_all",
+            WorkerRollbackTargetStrategy::PythonMemoryRebuildTask
+        ) | (
+            "export_artifact_execute",
+            WorkerRollbackTargetStrategy::PythonExportUserTask
+        ) | (
+            "backup_artifact_execute",
+            WorkerRollbackTargetStrategy::PythonBackupUserTask
+        ) | (
+            "restore_executor",
+            WorkerRollbackTargetStrategy::PythonRestoreUserTask
+        ) | (
+            "maintenance_error_log_cleanup",
+            WorkerRollbackTargetStrategy::PythonErrorLogCleanupTask
+        ) | (
+            "moments_publish_ai_reply",
+            WorkerRollbackTargetStrategy::PythonMomentsTask
+        ) | (
+            "diary_generation",
+            WorkerRollbackTargetStrategy::PythonDiaryGenerationTask
+        )
+    )
 }
 
 fn queue_drain_observed(observation: &WorkerQueueDrainObservation) -> bool {
@@ -314,9 +388,9 @@ mod tests {
         WORKER_HANDOFF_EVIDENCE_STOP_LINE, WorkerHandoffEvidenceInput,
         WorkerNoDualConsumerObservation, WorkerQueueDrainObservation,
         WorkerQueueDrainObservationBuildError, WorkerRollbackPolicyStrategy,
-        evaluate_worker_handoff_evidence,
+        WorkerRollbackTargetStrategy, evaluate_worker_handoff_evidence,
         materialize_worker_queue_drain_observation_from_reliable_queue,
-        worker_rollback_policy_strategy,
+        worker_rollback_policy_strategy, worker_rollback_target_strategy,
     };
     use crate::{
         build_reliable_queue_message,
@@ -366,7 +440,37 @@ mod tests {
                 .to_string(),
             in_flight_rollback_policy_evidence: "drain: active Rust queue then rollback"
                 .to_string(),
-            rollback_target_evidence: "Python rollback target verified".to_string(),
+            rollback_target_evidence: rollback_target_evidence_for_domain(domain).to_string(),
+        }
+    }
+
+    fn rollback_target_evidence_for_domain(domain: &str) -> &'static str {
+        match domain {
+            "memory_writeback_finalize" => {
+                "python_memory_writeback_task: Python memory writeback rollback target verified"
+            }
+            "memory_rebuild_table_fill_all" => {
+                "python_memory_rebuild_task: Python memory rebuild rollback target verified"
+            }
+            "export_artifact_execute" => {
+                "python_export_user_task: Python export rollback target verified"
+            }
+            "backup_artifact_execute" => {
+                "python_backup_user_task: Python backup rollback target verified"
+            }
+            "restore_executor" => {
+                "python_restore_user_task: Python restore rollback target verified"
+            }
+            "maintenance_error_log_cleanup" => {
+                "python_error_log_cleanup_task: Python error-log cleanup rollback target verified"
+            }
+            "moments_publish_ai_reply" => {
+                "python_moments_task: Python moments rollback target verified"
+            }
+            "diary_generation" => {
+                "python_diary_generation_task: Python diary rollback target verified"
+            }
+            _ => "python_unknown_task: Python rollback target verified",
         }
     }
 
@@ -834,6 +938,76 @@ mod tests {
             None
         );
         assert_eq!(worker_rollback_policy_strategy(""), None);
+    }
+
+    #[test]
+    fn worker_handoff_evidence_accepts_only_explicit_domain_rollback_target_strategies() {
+        assert_eq!(
+            worker_rollback_target_strategy(
+                "backup_artifact_execute",
+                "python_backup_user_task: Python backup rollback target verified"
+            ),
+            Some(WorkerRollbackTargetStrategy::PythonBackupUserTask)
+        );
+        assert_eq!(
+            worker_rollback_target_strategy(
+                "restore_executor",
+                "python_restore_user_task: Python restore rollback target verified"
+            ),
+            Some(WorkerRollbackTargetStrategy::PythonRestoreUserTask)
+        );
+        assert_eq!(
+            worker_rollback_target_strategy(
+                "backup_artifact_execute",
+                "python_restore_user_task: wrong domain target"
+            ),
+            None
+        );
+        assert_eq!(
+            worker_rollback_target_strategy(
+                "backup_artifact_execute",
+                "operator recorded rollback target notes"
+            ),
+            None
+        );
+        assert_eq!(
+            worker_rollback_target_strategy("backup_artifact_execute", ""),
+            None
+        );
+    }
+
+    #[test]
+    fn worker_handoff_evidence_blocks_vague_rollback_target_text() {
+        let mut input = ready_input("backup_artifact_execute");
+        input.rollback_target_evidence =
+            "operator recorded rollback target notes for active work".to_string();
+
+        let decision = evaluate_worker_handoff_evidence(input);
+
+        assert!(!decision.worker_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"Python rollback target verification is missing")
+        );
+    }
+
+    #[test]
+    fn worker_handoff_evidence_blocks_wrong_domain_rollback_target_text() {
+        let mut input = ready_input("backup_artifact_execute");
+        input.rollback_target_evidence =
+            "python_restore_user_task: Python restore rollback target verified".to_string();
+
+        let decision = evaluate_worker_handoff_evidence(input);
+
+        assert!(!decision.worker_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"Python rollback target verification is missing")
+        );
     }
 
     #[test]

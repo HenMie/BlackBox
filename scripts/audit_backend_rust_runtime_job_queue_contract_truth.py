@@ -773,6 +773,7 @@ def audit_worker_handoff_evidence_source(source: str) -> dict[str, bool]:
             "in_flight_rollback_policy_recorded: has_evidence(",
             "worker_rollback_policy_strategy(&input.in_flight_rollback_policy_evidence).is_some()",
             "rollback_target_verified: has_evidence(&input.rollback_target_evidence)",
+            "worker_rollback_target_strategy(&input.domain, &input.rollback_target_evidence)",
             "worker_handoff_evidence_blocks_separator_only_proof_refs",
         ),
         "worker_handoff_evidence_requires_explicit_rollback_strategy": _has_all(
@@ -786,6 +787,19 @@ def audit_worker_handoff_evidence_source(source: str) -> dict[str, bool]:
             '"fail" => Some(WorkerRollbackPolicyStrategy::Fail)',
             '"requeue" => Some(WorkerRollbackPolicyStrategy::Requeue)',
             "worker_handoff_evidence_blocks_vague_rollback_policy_text",
+        ),
+        "worker_handoff_evidence_requires_explicit_domain_rollback_target_strategy": _has_all(
+            normalized,
+            "pub enum WorkerRollbackTargetStrategy",
+            "PythonBackupUserTask",
+            "PythonRestoreUserTask",
+            "pub fn worker_rollback_target_strategy(",
+            "fn worker_rollback_target_matches_domain(",
+            '"python_backup_user_task" => WorkerRollbackTargetStrategy::PythonBackupUserTask',
+            '"python_restore_user_task" => WorkerRollbackTargetStrategy::PythonRestoreUserTask',
+            "worker_handoff_evidence_accepts_only_explicit_domain_rollback_target_strategies",
+            "worker_handoff_evidence_blocks_vague_rollback_target_text",
+            "worker_handoff_evidence_blocks_wrong_domain_rollback_target_text",
         ),
         "worker_handoff_evidence_stop_line_keeps_nonclaims_explicit": _has_all(
             normalized,

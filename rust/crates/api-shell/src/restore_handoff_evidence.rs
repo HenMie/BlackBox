@@ -212,7 +212,8 @@ mod tests {
             status_closeout_parity_evidence: "AsyncJob restore closeout parity".to_string(),
             in_flight_rollback_policy_evidence: "drain active Rust restore queue before rollback"
                 .to_string(),
-            rollback_target_evidence: "Python restore rollback target verified".to_string(),
+            rollback_target_evidence:
+                "python_restore_user_task: Python restore rollback target verified".to_string(),
         }
     }
 
@@ -310,7 +311,7 @@ mod tests {
                 ready_no_dual_observation(),
                 "AsyncJob restore closeout parity",
                 "drain: active Rust restore queue before rollback",
-                "Python restore rollback target verified",
+                "python_restore_user_task: Python restore rollback target verified",
             )
             .expect("typed restore worker handoff evidence should materialize");
 
@@ -359,7 +360,7 @@ mod tests {
             ready_no_dual_observation(),
             "AsyncJob restore closeout parity",
             "drain: active Rust restore queue before rollback",
-            "Python restore rollback target verified",
+            "python_restore_user_task: Python restore rollback target verified",
         )
         .unwrap_err();
 
@@ -407,7 +408,7 @@ mod tests {
             ready_no_dual_observation(),
             "AsyncJob restore closeout parity",
             "drain: active Rust restore queue before rollback",
-            "Python restore rollback target verified",
+            "python_restore_user_task: Python restore rollback target verified",
         )
         .unwrap_err();
 
@@ -437,7 +438,7 @@ mod tests {
                 ready_no_dual_observation(),
                 "AsyncJob restore closeout parity",
                 "drain: active Rust restore queue before rollback",
-                "Python restore rollback target verified",
+                "python_restore_user_task: Python restore rollback target verified",
             )
             .expect("typed restore worker handoff evidence should materialize");
         let mut restore_specific_evidence = ready_restore_evidence();
