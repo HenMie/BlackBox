@@ -936,9 +936,20 @@ fn cleanup_removed_candidate_confined_to_scope(
         return false;
     };
     match report.artifact_class {
-        CleanupArtifactClass::UploadMediaGeneratedImage => parent.starts_with(&report.directory),
+        CleanupArtifactClass::UploadMediaGeneratedImage => {
+            cleanup_path_descends_without_parent_components(&report.directory, parent)
+        }
         _ => parent == report.directory,
     }
+}
+
+fn cleanup_path_descends_without_parent_components(directory: &Path, path: &Path) -> bool {
+    let Ok(relative_path) = path.strip_prefix(directory) else {
+        return false;
+    };
+    relative_path
+        .components()
+        .all(|component| matches!(component, Component::CurDir | Component::Normal(_)))
 }
 
 fn cleanup_owner_scope_enforced(report: &CleanupExecutionReport) -> bool {
@@ -3216,6 +3227,42 @@ mod tests {
             observation
                 .stop_line
                 .contains("does not prove DB metadata orphan absence")
+        );
+    }
+
+    #[test]
+    fn cleanup_execution_safety_observation_rejects_generated_parent_dir_paths() {
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let cleanup_dir = PathBuf::from(format!("/storage/uploads/{user_id}"));
+        let report = CleanupExecutionReport {
+            artifact_class: CleanupArtifactClass::UploadMediaGeneratedImage,
+            directory: cleanup_dir.clone(),
+            owner_user_id: Some(user_id),
+            keep: 100,
+            retained_candidates: vec![],
+            removed_candidates: vec![CleanupCandidateFile {
+                filename: "00000001_generated_old.png".to_string(),
+                path: cleanup_dir
+                    .join("..")
+                    .join(user_id.to_string())
+                    .join("2026/04/00000001_generated_old.png"),
+            }],
+            skipped_candidates: vec![],
+            skipped_candidate_reasons: vec![],
+            ignored_non_archive_count: 0,
+        };
+
+        let observation = cleanup_execution_safety_observation(&report);
+
+        assert!(
+            !observation.removed_candidates_confined_to_scope,
+            "parent-dir generated-image report paths must not count as scope-confined"
+        );
+        assert!(!observation.filesystem_side_safety_ready);
+        assert!(
+            observation.stop_line.contains("cleanup handoff")
+                && observation.stop_line.contains("Python retirement"),
+            "generated-image safety observation must preserve cleanup non-claims"
         );
     }
 
