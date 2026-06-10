@@ -15201,16 +15201,29 @@ mod tests {
         std::fs::create_dir_all(&exports_dir).expect("exports dir should exist");
         std::fs::create_dir_all(&other_exports_dir).expect("other exports dir should exist");
 
-        for idx in 0..12 {
-            let file = exports_dir.join(format!("{idx:02}.tar.gz"));
-            std::fs::write(&file, format!("archive-{idx}"))
+        let export_job_ids = (1..=12)
+            .map(|idx| format!("00000000-0000-0000-0000-{idx:012}"))
+            .collect::<Vec<_>>();
+        for job_id in &export_job_ids {
+            let file = exports_dir.join(format!("{job_id}.tar.gz"));
+            std::fs::write(&file, format!("archive-{job_id}"))
                 .expect("archive file should be written");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        std::fs::write(other_exports_dir.join("00.tar.gz"), b"other export")
-            .expect("other user's export file should be written");
+        std::fs::write(
+            other_exports_dir.join("00000000-0000-0000-0000-000000000001.tar.gz"),
+            b"other export",
+        )
+        .expect("other user's export file should be written");
         std::fs::write(exports_dir.join("ignore.txt"), b"ignore").expect("ignored file");
         std::fs::write(exports_dir.join("partial-export.gz"), b"ignore").expect("non tar.gz file");
+        std::fs::write(exports_dir.join("00.tar.gz"), b"legacy numeric export")
+            .expect("legacy numeric export should write");
+        std::fs::write(
+            exports_dir.join("2026-04-01.tar.gz"),
+            b"legacy dated export",
+        )
+        .expect("legacy dated export should write");
 
         let cleanup = repo
             .cleanup_old_exports_for_user(&storage_root, user_id)
@@ -15232,19 +15245,28 @@ mod tests {
             .collect::<Vec<_>>();
         remaining.sort();
 
-        assert!(!remaining.iter().any(|name| name == "00.tar.gz"));
-        assert!(!remaining.iter().any(|name| name == "01.tar.gz"));
-        for idx in 2..12 {
+        for job_id in export_job_ids.iter().take(2) {
+            assert!(
+                !remaining
+                    .iter()
+                    .any(|name| name == &format!("{job_id}.tar.gz"))
+            );
+        }
+        for job_id in export_job_ids.iter().skip(2) {
             assert!(
                 remaining
                     .iter()
-                    .any(|name| name == &format!("{idx:02}.tar.gz"))
+                    .any(|name| name == &format!("{job_id}.tar.gz"))
             );
         }
         assert!(remaining.iter().any(|name| name == "ignore.txt"));
         assert!(remaining.iter().any(|name| name == "partial-export.gz"));
+        assert!(remaining.iter().any(|name| name == "00.tar.gz"));
+        assert!(remaining.iter().any(|name| name == "2026-04-01.tar.gz"));
         assert!(
-            other_exports_dir.join("00.tar.gz").exists(),
+            other_exports_dir
+                .join("00000000-0000-0000-0000-000000000001.tar.gz")
+                .exists(),
             "same-root cleanup must not delete another user's exports"
         );
 

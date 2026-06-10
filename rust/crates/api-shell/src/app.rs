@@ -12073,23 +12073,35 @@ mod tests {
         fs::create_dir_all(&exports_dir).expect("export dir should exist");
         fs::create_dir_all(&other_exports_dir).expect("other export dir should exist");
 
-        for day in 1..=3 {
+        let export_job_ids = (1..=3)
+            .map(|idx| format!("00000000-0000-0000-0000-{idx:012}"))
+            .collect::<Vec<_>>();
+        for job_id in &export_job_ids {
             fs::write(
-                exports_dir.join(format!("2026-04-{day:02}.tar.gz")),
-                format!("export-{day}"),
+                exports_dir.join(format!("{job_id}.tar.gz")),
+                format!("export-{job_id}"),
             )
             .expect("export archive should write");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         fs::write(exports_dir.join("ignore.txt"), b"ignore").expect("ignored file should write");
-        fs::write(other_exports_dir.join("2026-04-01.tar.gz"), b"other")
-            .expect("other export should write");
+        fs::write(
+            exports_dir.join("2026-04-01.tar.gz"),
+            b"legacy dated export",
+        )
+        .expect("legacy dated export should write");
+        fs::write(
+            other_exports_dir.join("00000000-0000-0000-0000-000000000001.tar.gz"),
+            b"other",
+        )
+        .expect("other export should write");
 
+        let quarantined_filename = format!("{}.tar.gz", export_job_ids[0]);
         let quarantine_target = storage_root
             .join(".cleanup-quarantine")
             .join(user_id.to_string())
             .join("export")
-            .join("2026-04-01.tar.gz");
+            .join(&quarantined_filename);
         let app = build_router({
             let mut state = state_with_storage_path(storage_root.to_str().expect("utf8 path"));
             state.ownership_mode = RuntimeMode::CandidateWrite;
@@ -12127,7 +12139,7 @@ mod tests {
         assert_eq!(json["restored_count"], 1);
         assert_eq!(json["skipped_count"], 0);
         assert_eq!(json["retained_count"], 2);
-        assert_eq!(json["ignored_non_archive_count"], 1);
+        assert_eq!(json["ignored_non_archive_count"], 2);
         assert_eq!(json["executed"], true);
         assert_eq!(json["old_python_cleaner_disabled"], false);
         assert_eq!(json["cleanup_handoff"], false);
@@ -12154,25 +12166,38 @@ mod tests {
         }
         assert_eq!(
             json["quarantined_candidates"][0]["original"]["filename"],
-            "2026-04-01.tar.gz"
+            quarantined_filename
         );
         assert_eq!(
             json["restored_candidates"][0]["filename"],
-            "2026-04-01.tar.gz"
+            quarantined_filename
         );
 
         assert!(
-            exports_dir.join("2026-04-01.tar.gz").exists(),
+            exports_dir.join(&quarantined_filename).exists(),
             "rollback drill should restore the stale export candidate"
         );
-        assert!(exports_dir.join("2026-04-02.tar.gz").exists());
-        assert!(exports_dir.join("2026-04-03.tar.gz").exists());
+        assert!(
+            exports_dir
+                .join(format!("{}.tar.gz", export_job_ids[1]))
+                .exists()
+        );
+        assert!(
+            exports_dir
+                .join(format!("{}.tar.gz", export_job_ids[2]))
+                .exists()
+        );
         assert!(exports_dir.join("ignore.txt").exists());
+        assert!(exports_dir.join("2026-04-01.tar.gz").exists());
         assert!(
             !quarantine_target.exists(),
             "quarantine copy should be restored"
         );
-        assert!(other_exports_dir.join("2026-04-01.tar.gz").exists());
+        assert!(
+            other_exports_dir
+                .join("00000000-0000-0000-0000-000000000001.tar.gz")
+                .exists()
+        );
 
         let _ = fs::remove_dir_all(storage_root);
     }
