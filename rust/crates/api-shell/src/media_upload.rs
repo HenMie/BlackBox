@@ -1283,6 +1283,12 @@ pub fn materialize_upload_media_generated_image_cleanup_evidence(
             "generated-image cleanup evidence stop_line mismatch".to_string(),
         ));
     }
+    if request.media_upload_evidence.storage_path == request.generated_image_evidence.storage_path {
+        return Err(MediaUploadError::InvalidInput(
+            "upload/media/generated-image cleanup evidence requires distinct media upload and generated-image storage paths"
+                .to_string(),
+        ));
+    }
 
     let partial_observation = materialize_cleanup_partial_artifact_write_observation(
         CleanupPartialArtifactWriteObservationRequest {
@@ -2509,6 +2515,52 @@ mod tests {
         assert_eq!(
             stale_generated_error.message(),
             "generated-image cleanup evidence stop_line mismatch"
+        );
+    }
+
+    #[test]
+    fn rejects_upload_media_generated_image_cleanup_evidence_that_reuses_one_storage_artifact() {
+        let media_request = valid_request();
+        let media_bytes_written = media_request.content_bytes.len();
+        let media_upload_evidence = materialize_media_upload_write_visibility_evidence(
+            &MediaUploadWriteVisibilityEvidenceRequest {
+                upload: media_request.clone(),
+                upload_response: valid_upload_response(&media_request, media_bytes_written),
+                visibility: valid_visibility_response(&media_request, media_bytes_written as u64),
+            },
+        )
+        .expect("media upload visibility evidence should materialize");
+
+        let generated_request = valid_generated_image_link_request();
+        let generated_bytes_written = generated_request.upload.content_bytes.len();
+        let mut generated_image_evidence =
+            materialize_generated_image_upload_link_visibility_evidence(
+                &GeneratedImageUploadLinkVisibilityEvidenceRequest {
+                    upload_link: generated_request.clone(),
+                    upload_link_response: valid_generated_image_upload_link_response(
+                        &generated_request,
+                        generated_bytes_written,
+                    ),
+                    visibility: valid_visibility_response(
+                        &generated_request.upload,
+                        generated_bytes_written as u64,
+                    ),
+                },
+            )
+            .expect("generated-image visibility evidence should materialize");
+        generated_image_evidence.storage_path = media_upload_evidence.storage_path.clone();
+
+        let error = materialize_upload_media_generated_image_cleanup_evidence(
+            &UploadMediaGeneratedImageCleanupEvidenceRequest {
+                media_upload_evidence,
+                generated_image_evidence,
+            },
+        )
+        .expect_err("one storage artifact must not count as both media and generated-image proof");
+
+        assert_eq!(
+            error.message(),
+            "upload/media/generated-image cleanup evidence requires distinct media upload and generated-image storage paths"
         );
     }
 
