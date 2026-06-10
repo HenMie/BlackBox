@@ -529,16 +529,17 @@ fn validate_cleanup_restore_target_scope(
     owner_user_id: Option<Uuid>,
     candidate: &CleanupCandidateFile,
 ) -> io::Result<Option<CleanupSkipReason>> {
-    if let Some(owner_user_id) = owner_user_id {
-        if !cleanup_report_directory_shape_matches_artifact_class(
-            artifact_class,
-            directory,
-            owner_user_id,
-        ) {
-            return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
-        }
+    let Some(owner_user_id) = owner_user_id else {
+        return Ok(Some(CleanupSkipReason::MissingOwnerScope));
+    };
+    if !cleanup_report_directory_shape_matches_artifact_class(
+        artifact_class,
+        directory,
+        owner_user_id,
+    ) {
+        return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
     }
-    if !cleanup_candidate_name_allowed(artifact_class, owner_user_id, &candidate.filename) {
+    if !cleanup_candidate_name_allowed(artifact_class, Some(owner_user_id), &candidate.filename) {
         return Ok(Some(CleanupSkipReason::InvalidArchiveName));
     }
     if candidate.path.file_name().and_then(|name| name.to_str())
@@ -3125,6 +3126,73 @@ mod tests {
         assert!(
             report.quarantined_candidates[0].quarantined.path.exists(),
             "conflicted restore must leave quarantine copy intact"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn restore_quarantined_cleanup_candidates_rejects_missing_owner_before_target_conflict() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-restore-missing-owner-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("backup scope should exist");
+        let restore_target = scope.directory.join("2026-04-01.tar.gz");
+        std::fs::write(&restore_target, b"existing-target")
+            .expect("existing restore target should be present");
+        let quarantine_dir = storage_root.join(".cleanup-quarantine-missing-owner");
+        std::fs::create_dir_all(&quarantine_dir).expect("quarantine dir should exist");
+        let quarantine_copy = quarantine_dir.join("2026-04-01.tar.gz");
+        std::fs::write(&quarantine_copy, b"quarantine-copy").expect("quarantine copy should exist");
+
+        let report = CleanupQuarantineReport {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: scope.directory.clone(),
+            owner_user_id: None,
+            keep: 0,
+            quarantine_directory: quarantine_dir,
+            retained_candidates: vec![],
+            quarantined_candidates: vec![CleanupQuarantinedCandidate {
+                original: CleanupCandidateFile {
+                    filename: "2026-04-01.tar.gz".to_string(),
+                    path: restore_target.clone(),
+                },
+                quarantined: CleanupCandidateFile {
+                    filename: "2026-04-01.tar.gz".to_string(),
+                    path: quarantine_copy.clone(),
+                },
+            }],
+            skipped_candidates: vec![],
+            skipped_candidate_reasons: vec![],
+            ignored_non_archive_count: 0,
+            stop_line: CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE.to_string(),
+        };
+
+        let restore_report =
+            restore_quarantined_cleanup_candidates(&report).expect("restore should report skip");
+
+        assert!(!restore_report.rollback_drill_ready);
+        assert!(restore_report.restored_candidates.is_empty());
+        assert_eq!(
+            names(&restore_report.skipped_candidates),
+            vec!["2026-04-01.tar.gz"]
+        );
+        assert_eq!(
+            restore_report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::MissingOwnerScope,
+            "rollback restore must reject missing owner identity before target-path conflicts"
+        );
+        assert_eq!(
+            std::fs::read(&restore_target).expect("existing restore target should remain"),
+            b"existing-target"
+        );
+        assert!(
+            quarantine_copy.exists(),
+            "missing-owner rollback report must leave quarantine copy intact"
         );
 
         let _ = std::fs::remove_dir_all(&storage_root);
