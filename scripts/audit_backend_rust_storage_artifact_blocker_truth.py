@@ -575,10 +575,12 @@ def backup_export_archive_storage_readiness_gates(
         "has_material_evidence(&request.export_start_ref)",
         "has_material_evidence(&request.export_history_ref)",
         "has_material_evidence(&request.export_download_ref)",
-        "has_material_evidence(&request.cleanup_handoff_current_ref)",
-        "has_material_evidence(&request.storage_artifact_handoff_current_ref)",
-        "has_material_evidence(&request.storage_artifact_blocker_ref)",
+        "restore_artifact_summary_ref_shape_ready(&request.cleanup_handoff_current_ref)",
+        "restore_artifact_summary_ref_shape_ready(",
+        "&request.storage_artifact_handoff_current_ref",
+        "restore_artifact_summary_ref_shape_ready(&request.storage_artifact_blocker_ref)",
         "rejects_separator_only_archive_refs_as_hollow_evidence",
+        "rejects_docs_path_cleanup_storage_blocker_refs_as_archive_evidence",
     )
     false_handoff_gates_preserved = _has_all(
         readiness_source,

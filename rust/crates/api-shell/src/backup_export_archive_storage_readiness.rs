@@ -6,6 +6,7 @@ use crate::{
     EXPORT_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, ExportArtifactCleanupEvidenceContract,
     ExportArtifactCleanupEvidenceRequest, ExportHistoryJobContract,
     materialize_backup_artifact_cleanup_evidence, materialize_export_artifact_cleanup_evidence,
+    restore_archive::restore_artifact_summary_ref_shape_ready,
 };
 
 pub const BACKUP_EXPORT_ARCHIVE_STORAGE_READINESS_STOP_LINE: &str = "Backup/export archive storage readiness is Rust materialized archive evidence only: it binds current backup_artifact and export_artifact write/discover cleanup-evidence contracts plus route/catalog/download/cleanup refs, but it does not prove old Python stop-writing, old cleaner disablement, cleanup handoff, storage/artifact handoff, route-owner manifest storage flip, external storage sign-off, rollback discoverability after real handoff, broad /api cutover, Phase 5 decommission, or Python retirement.";
@@ -259,9 +260,11 @@ pub fn materialize_backup_export_archive_storage_readiness_summary(
         && has_material_evidence(&request.export_download_ref)
         && nonclaims_preserved;
     let cleanup_and_storage_blocker_refs_bound =
-        has_material_evidence(&request.cleanup_handoff_current_ref)
-            && has_material_evidence(&request.storage_artifact_handoff_current_ref)
-            && has_material_evidence(&request.storage_artifact_blocker_ref)
+        restore_artifact_summary_ref_shape_ready(&request.cleanup_handoff_current_ref)
+            && restore_artifact_summary_ref_shape_ready(
+                &request.storage_artifact_handoff_current_ref,
+            )
+            && restore_artifact_summary_ref_shape_ready(&request.storage_artifact_blocker_ref)
             && nonclaims_preserved;
     let old_owner_stop_writing_still_open =
         old_owner_stop_writing_still_open(backup, export) && nonclaims_preserved;
@@ -514,6 +517,31 @@ mod tests {
         assert!(!summary.checks.archive_route_catalog_refs_bound);
         assert!(!summary.checks.cleanup_and_storage_blocker_refs_bound);
         assert!(!summary.stop_line.backup_export_archive_storage_packet_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_docs_path_cleanup_storage_blocker_refs_as_archive_evidence() {
+        let mut request = current_request();
+        request.cleanup_handoff_current_ref =
+            "docs/backend-rust/cleanup-handoff-current.md".to_string();
+        request.storage_artifact_handoff_current_ref =
+            "docs/backend-rust/storage-artifact-handoff-current.md".to_string();
+        request.storage_artifact_blocker_ref =
+            "docs/backend-rust/storage-artifact-blocker.md".to_string();
+
+        let summary = materialize_backup_export_archive_storage_readiness_summary(request);
+
+        assert!(summary.checks.backup_artifact_evidence_ready);
+        assert!(summary.checks.export_artifact_evidence_ready);
+        assert!(summary.checks.archive_route_catalog_refs_bound);
+        assert!(!summary.checks.cleanup_and_storage_blocker_refs_bound);
+        assert!(summary.checks.old_owner_stop_writing_still_open);
+        assert!(summary.checks.cleanup_handoff_still_blocked);
+        assert!(!summary.checks.storage_artifact_handoff_still_blocked);
+        assert!(!summary.stop_line.backup_export_archive_storage_packet_ready);
+        assert!(!summary.stop_line.cleanup_handoff_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }
