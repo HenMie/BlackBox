@@ -133,6 +133,24 @@ pub struct RestoreUploadRollbackDiscoverabilityPlan {
     pub stop_line: String,
 }
 
+pub const RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE: &str = concat!(
+    "Rust restore upload post-stage visibility planning is a local stage-result consistency proof only: ",
+    "it compares staged upload entries with currently visible uploads-root files after staging, ",
+    "and does not prove restore/import execution owner transfer, restore runtime handoff, ",
+    "storage/artifact handoff, broad /api cutover, or Python retirement.",
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreUploadPostStageVisibilityPlan {
+    pub staged_upload_file_entries: Vec<String>,
+    pub visible_upload_file_entries: Vec<String>,
+    pub missing_visible_staged_upload_entries: Vec<String>,
+    pub unexpected_visible_upload_entries: Vec<String>,
+    pub stage_result_visibility_ready: bool,
+    pub replaced_existing_uploads: bool,
+    pub stop_line: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoreArtifactCleanupEvidenceRequest {
     pub archive_filename: String,
@@ -704,6 +722,49 @@ fn validate_restore_artifact_upload_entries(
     Ok(())
 }
 
+fn validated_upload_entry_set(
+    upload_entries: &[String],
+) -> Result<BTreeSet<String>, RestoreArchiveInspectionError> {
+    let mut entries = BTreeSet::new();
+    for entry in upload_entries {
+        validate_upload_archive_path(entry)?;
+        if !entries.insert(entry.clone()) {
+            return Err(RestoreArchiveInspectionError::DuplicateUploadPath(
+                entry.clone(),
+            ));
+        }
+    }
+    Ok(entries)
+}
+
+pub fn plan_restore_upload_post_stage_visibility(
+    stage_result: &RestoreUploadStageResult,
+    uploads_dir: impl AsRef<Path>,
+) -> Result<RestoreUploadPostStageVisibilityPlan, RestoreArchiveInspectionError> {
+    let staged_upload_entries = validated_upload_entry_set(&stage_result.staged_files)?;
+    let visible_upload_file_entries = collect_existing_upload_file_entries(uploads_dir.as_ref())?;
+    let visible_upload_entries = validated_upload_entry_set(&visible_upload_file_entries)?;
+    let missing_visible_staged_upload_entries = staged_upload_entries
+        .difference(&visible_upload_entries)
+        .cloned()
+        .collect::<Vec<_>>();
+    let unexpected_visible_upload_entries = visible_upload_entries
+        .difference(&staged_upload_entries)
+        .cloned()
+        .collect::<Vec<_>>();
+
+    Ok(RestoreUploadPostStageVisibilityPlan {
+        staged_upload_file_entries: staged_upload_entries.into_iter().collect(),
+        visible_upload_file_entries,
+        stage_result_visibility_ready: missing_visible_staged_upload_entries.is_empty()
+            && unexpected_visible_upload_entries.is_empty(),
+        missing_visible_staged_upload_entries,
+        unexpected_visible_upload_entries,
+        replaced_existing_uploads: stage_result.replaced_existing_uploads,
+        stop_line: RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE.to_string(),
+    })
+}
+
 pub fn materialize_restore_artifact_cleanup_evidence(
     request: &RestoreArtifactCleanupEvidenceRequest,
 ) -> Result<RestoreArtifactCleanupEvidenceContract, &'static str> {
@@ -1126,14 +1187,15 @@ mod tests {
 
     use super::{
         RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, RESTORE_IMPORT_TABLES,
-        RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,
+        RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE, RestoreArchiveInspection,
+        RestoreArchiveInspectionError, RestoreArchivePreflight,
         RestoreArtifactCleanupEvidenceRequest, RestoreImportNormalizationPlan, RestoreImportPlan,
         RestoreImportTableRows, RestoreStickerTagMigrationPlan,
         RestoreUploadRollbackDiscoverabilityPlan, RestoreUploadStageResult,
         inspect_restore_archive, materialize_restore_artifact_cleanup_evidence,
         plan_restore_archive_preflight, plan_restore_import_from_archive,
-        plan_restore_upload_rollback_discoverability, read_restore_archive_payload,
-        rename_restore_path_no_replace, stage_restore_upload_files,
+        plan_restore_upload_post_stage_visibility, plan_restore_upload_rollback_discoverability,
+        read_restore_archive_payload, rename_restore_path_no_replace, stage_restore_upload_files,
     };
 
     fn temp_archive_path(name: &str) -> std::path::PathBuf {
@@ -2229,6 +2291,133 @@ mod tests {
         assert!(!uploads_dir.join("old.txt").exists());
         assert!(!stage_dir.exists());
         assert!(!backup_dir.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_post_stage_visibility_matches_visible_staged_uploads() {
+        let archive_path = temp_archive_path("stage-visibility-ok.tar.gz");
+        write_archive(
+            &archive_path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads/user/image.png", b"new-image".to_vec()),
+                ("uploads/user/nested/file.txt", b"nested".to_vec()),
+            ],
+        );
+        let root = archive_path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+        let stage_dir = root.join(".restore-stage-test");
+        let backup_dir = root.join(".restore-backup-test");
+        let stage_result =
+            stage_restore_upload_files(&archive_path, &uploads_dir, &stage_dir, &backup_dir)
+                .expect("uploads should stage");
+
+        let visibility = plan_restore_upload_post_stage_visibility(&stage_result, &uploads_dir)
+            .expect("post-stage visibility should plan");
+
+        assert_eq!(
+            visibility.staged_upload_file_entries,
+            vec![
+                "uploads/user/image.png".to_string(),
+                "uploads/user/nested/file.txt".to_string(),
+            ]
+        );
+        assert_eq!(
+            visibility.visible_upload_file_entries,
+            visibility.staged_upload_file_entries
+        );
+        assert!(visibility.stage_result_visibility_ready);
+        assert!(visibility.missing_visible_staged_upload_entries.is_empty());
+        assert!(visibility.unexpected_visible_upload_entries.is_empty());
+        assert!(visibility.replaced_existing_uploads);
+        assert_eq!(
+            visibility.stop_line,
+            RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE
+        );
+        assert!(
+            visibility
+                .stop_line
+                .contains("local stage-result consistency proof only")
+        );
+        assert!(
+            visibility
+                .stop_line
+                .contains("does not prove restore/import execution")
+        );
+        assert!(visibility.stop_line.contains("storage/artifact handoff"));
+        assert!(visibility.stop_line.contains("broad /api cutover"));
+        assert!(visibility.stop_line.contains("Python retirement"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_post_stage_visibility_reports_drift_without_claiming_ready() {
+        let archive_path = temp_archive_path("stage-visibility-drift.tar.gz");
+        write_archive(
+            &archive_path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads/user/image.png", b"new-image".to_vec()),
+                ("uploads/user/nested/file.txt", b"nested".to_vec()),
+            ],
+        );
+        let root = archive_path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        let stage_result = RestoreUploadStageResult {
+            staged_files: vec![
+                "uploads/user/image.png".to_string(),
+                "uploads/user/nested/file.txt".to_string(),
+            ],
+            replaced_existing_uploads: false,
+        };
+        fs::create_dir_all(uploads_dir.join("user")).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("user/image.png"), b"new-image")
+            .expect("visible staged upload should write");
+        fs::write(uploads_dir.join("unexpected.txt"), b"old")
+            .expect("unexpected upload should write");
+
+        let visibility = plan_restore_upload_post_stage_visibility(&stage_result, &uploads_dir)
+            .expect("drift should still be reportable");
+
+        assert!(!visibility.stage_result_visibility_ready);
+        assert_eq!(
+            visibility.missing_visible_staged_upload_entries,
+            vec!["uploads/user/nested/file.txt".to_string()]
+        );
+        assert_eq!(
+            visibility.unexpected_visible_upload_entries,
+            vec!["uploads/unexpected.txt".to_string()]
+        );
+        assert!(!visibility.replaced_existing_uploads);
+        assert_eq!(
+            visibility.stop_line,
+            RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_post_stage_visibility_rejects_unsafe_stage_result_entries() {
+        let archive_path = temp_archive_path("stage-visibility-unsafe.tar.gz");
+        let root = archive_path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        let stage_result = RestoreUploadStageResult {
+            staged_files: vec!["uploads/user/../escape.png".to_string()],
+            replaced_existing_uploads: false,
+        };
+
+        let err = plan_restore_upload_post_stage_visibility(&stage_result, &uploads_dir)
+            .expect_err("unsafe stage result should fail closed");
+
+        assert_eq!(
+            err,
+            RestoreArchiveInspectionError::UnsafeUploadPath(
+                "uploads/user/../escape.png".to_string()
+            )
+        );
         let _ = fs::remove_dir_all(root);
     }
 
