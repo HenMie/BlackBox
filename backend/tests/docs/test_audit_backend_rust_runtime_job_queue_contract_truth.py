@@ -1882,6 +1882,28 @@ def test_error_log_cleanup_handoff_evidence_missing_expired_requeue_fails_audit(
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_error_log_cleanup_handoff_evidence_requires_material_python_filter_refs():
+    module = _load_module()
+    evidence = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/error_log_cleanup_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        error_log_cleanup_handoff_evidence_rs=evidence.replace(
+            "|| !has_identity_material(&python_cleanup_task_filter_evidence)",
+            "|| false",
+            1,
+        ),
+    )
+
+    assert summary["details"]["error_log_cleanup_handoff_evidence"][
+        "error_log_cleanup_handoff_requires_queue_drain_and_no_dual_consumer"
+    ] is False
+    assert summary["stop_line"]["error_log_cleanup_handoff_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_error_log_cleanup_handoff_evidence_missing_same_envelope_check_fails_audit():
     module = _load_module()
     evidence = (
