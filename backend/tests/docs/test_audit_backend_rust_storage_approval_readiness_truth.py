@@ -139,7 +139,7 @@ def _storage_approval_summary(
         ],
         "cleanup_handoff_summary_ref": "cleanup-handoff/summary.json",
         "route_owner_manifest_storage_flip_ref": (
-            "docs/backend-rust/route-owner-manifest-v0.md"
+            ".omx/artifacts/restore-manifest-storage-flip-current/summary.json"
         ),
         "storage_migration_adr_approval_ref": (
             "docs/backend-rust/storage-migration-adr-template.md"
@@ -252,6 +252,25 @@ def test_storage_approval_current_verdict_requires_nonclaims():
 
     assert summary["storage_approval_current_verdict"][
         "storage_approval_verdict_nonclaims_preserved"
+    ] is False
+    assert summary["storage_approval_current_verdict"][
+        "storage_approval_verdict_ready"
+    ] is False
+
+
+def test_storage_approval_current_verdict_rejects_docs_path_route_owner_manifest_ref():
+    module = _load_module()
+    verdict = _storage_approval_summary()["storage_approval_verdict"]
+    verdict["route_owner_manifest_storage_flip_ref"] = (
+        "docs/backend-rust/route-owner-manifest-v0.md"
+    )
+    summary = _summary(
+        module,
+        storage_approval_summary=_storage_approval_summary(verdict=verdict),
+    )
+
+    assert summary["storage_approval_current_verdict"][
+        "storage_approval_verdict_field_shape_ready"
     ] is False
     assert summary["storage_approval_current_verdict"][
         "storage_approval_verdict_ready"

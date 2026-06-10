@@ -48,8 +48,8 @@ fn sample_storage_approval_verdict() -> StorageApprovalVerdict {
             "upload_media_generated_image".to_string(),
         ],
         cleanup_handoff_summary_ref: "cleanup-handoff/summary.json".to_string(),
-        route_owner_manifest_storage_flip_ref: "docs/backend-rust/route-owner-manifest-v0.md"
-            .to_string(),
+        route_owner_manifest_storage_flip_ref:
+            ".omx/artifacts/restore-manifest-storage-flip-current/summary.json".to_string(),
         storage_migration_adr_approval_ref: "docs/backend-rust/storage-migration-adr-template.md"
             .to_string(),
         remaining_preconditions: vec![],

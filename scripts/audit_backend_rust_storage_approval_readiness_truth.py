@@ -6,6 +6,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+import re
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 STORAGE_MIGRATION_ADR = (
@@ -38,6 +39,12 @@ STORAGE_APPROVAL_READINESS_RS = (
 STORAGE_APPROVAL_READINESS_PROBE_RS = (
     REPO_ROOT / "rust/crates/api-shell/src/bin/storage_approval_readiness_probe.rs"
 )
+
+
+def _summary_ref_ready(value: Any) -> bool:
+    return isinstance(value, str) and bool(
+        re.fullmatch(r"\.omx/artifacts/[A-Za-z0-9._-]+/summary\.json", value)
+    )
 
 
 def now_utc_compact() -> str:
@@ -461,6 +468,7 @@ def storage_approval_verdict_gates(
         and any(ch.isalnum() for ch in verdict.get("cleanup_handoff_summary_ref"))
         and isinstance(verdict.get("route_owner_manifest_storage_flip_ref"), str)
         and any(ch.isalnum() for ch in verdict.get("route_owner_manifest_storage_flip_ref"))
+        and _summary_ref_ready(verdict.get("route_owner_manifest_storage_flip_ref"))
         and isinstance(verdict.get("storage_migration_adr_approval_ref"), str)
         and any(ch.isalnum() for ch in verdict.get("storage_migration_adr_approval_ref"))
         and verdict.get("remaining_preconditions") == []
@@ -538,6 +546,7 @@ def storage_approval_readiness_gates(
         "has_material_evidence(&verdict.verdict_date)",
         "has_material_evidence(&verdict.cleanup_handoff_summary_ref)",
         "has_material_evidence(&verdict.route_owner_manifest_storage_flip_ref)",
+        "restore_artifact_summary_ref_shape_ready(",
         "has_material_evidence(&verdict.storage_migration_adr_approval_ref)",
         "storage_approval_verdict_rejects_separator_only_material_refs",
         "verdict.remaining_preconditions.is_empty()",

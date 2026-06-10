@@ -442,6 +442,9 @@ def current_signoff_dependency_rows(
 
 
 def _signoff_field_shape_ready(verdict: dict[str, Any]) -> bool:
+    route_owner_manifest_restore_storage_flip_ref = verdict.get(
+        "route_owner_manifest_restore_storage_flip_ref"
+    )
     return (
         all(field in verdict for field in required_signoff_fields())
         and _has_material_value(verdict.get("external_storage_approver_identity"))
@@ -463,8 +466,12 @@ def _signoff_field_shape_ready(verdict: dict[str, Any]) -> bool:
         and verdict.get("fallback_reextraction_observed") is False
         and verdict.get("orphan_upload_paths_observed") is False
         and verdict.get("remaining_preconditions") == []
-        and _has_material_value(
-            verdict.get("route_owner_manifest_restore_storage_flip_ref")
+        and isinstance(route_owner_manifest_restore_storage_flip_ref, str)
+        and _has_material_value(route_owner_manifest_restore_storage_flip_ref)
+        and _has_all(
+            route_owner_manifest_restore_storage_flip_ref,
+            ".omx/artifacts/",
+            "/summary.json",
         )
     )
 
@@ -569,6 +576,7 @@ def restore_external_storage_signoff_readiness_gates(
         "!verdict.orphan_upload_paths_observed",
         "verdict.remaining_preconditions.is_empty()",
         "has_evidence(&verdict.route_owner_manifest_restore_storage_flip_ref)",
+        "restore_artifact_summary_ref_shape_ready(",
     )
     dependency_rows_ready = _has_all(
         readiness_source,

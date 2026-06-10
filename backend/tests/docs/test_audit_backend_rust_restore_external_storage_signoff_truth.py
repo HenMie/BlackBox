@@ -279,7 +279,7 @@ def _signoff_summary(*, non_claims: list[str] | None = None, verdict: dict | Non
         "fallback_reextraction_observed": False,
         "orphan_upload_paths_observed": False,
         "remaining_preconditions": [],
-        "route_owner_manifest_restore_storage_flip_ref": "docs/backend-rust/route-owner-manifest-v0.md",
+        "route_owner_manifest_restore_storage_flip_ref": ".omx/artifacts/restore-manifest-storage-flip-current/summary.json",
     }
     return {
         "stop_line": {
@@ -386,6 +386,25 @@ def test_external_signoff_without_nonclaims_does_not_satisfy_gate():
 
     assert summary["checks"]["signoff_verdict"][
         "signoff_verdict_nonclaims_preserved"
+    ] is False
+    assert summary["restore_external_storage_signoff_gates"][
+        "external_storage_signoff_verdict_ready"
+    ] is False
+
+
+def test_external_signoff_docs_path_route_owner_manifest_ref_fails_gate():
+    module = _load_module()
+    verdict = _signoff_summary()["signoff_verdict"]
+    verdict["route_owner_manifest_restore_storage_flip_ref"] = (
+        "docs/backend-rust/route-owner-manifest-v0.md"
+    )
+    summary = _summary(
+        module,
+        external_storage_signoff_summary=_signoff_summary(verdict=verdict),
+    )
+
+    assert summary["checks"]["signoff_verdict"][
+        "signoff_verdict_field_shape_ready"
     ] is False
     assert summary["restore_external_storage_signoff_gates"][
         "external_storage_signoff_verdict_ready"

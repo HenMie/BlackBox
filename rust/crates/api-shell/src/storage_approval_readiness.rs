@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::restore_archive::restore_artifact_summary_ref_shape_ready;
+
 pub const STORAGE_APPROVAL_READINESS_STOP_LINE: &str = "Storage approval readiness is approval-chain evidence only: it can bind an external storage approval verdict to cleanup handoff summary, route-owner manifest storage flip, and storage migration ADR references, but it does not transfer storage/artifact ownership, prove live cleanup handoff, broaden /api, complete Phase E, or retire Python.";
 
 const REQUIRED_APPROVED_ARTIFACT_CLASSES: [&str; 4] = [
@@ -132,6 +134,7 @@ fn storage_approval_verdict_field_shape_ready(
         && missing_classes.is_empty()
         && has_material_evidence(&verdict.cleanup_handoff_summary_ref)
         && has_material_evidence(&verdict.route_owner_manifest_storage_flip_ref)
+        && restore_artifact_summary_ref_shape_ready(&verdict.route_owner_manifest_storage_flip_ref)
         && has_material_evidence(&verdict.storage_migration_adr_approval_ref)
         && verdict.remaining_preconditions.is_empty()
         && !verdict.owner_handoff_claimed
@@ -201,8 +204,8 @@ mod tests {
                 "upload_media_generated_image".to_string(),
             ],
             cleanup_handoff_summary_ref: "cleanup-handoff/summary.json".to_string(),
-            route_owner_manifest_storage_flip_ref: "docs/backend-rust/route-owner-manifest-v0.md"
-                .to_string(),
+            route_owner_manifest_storage_flip_ref:
+                ".omx/artifacts/restore-manifest-storage-flip-current/summary.json".to_string(),
             storage_migration_adr_approval_ref:
                 "docs/backend-rust/storage-migration-adr-template.md".to_string(),
             remaining_preconditions: vec![],
@@ -342,6 +345,34 @@ mod tests {
         );
         assert!(!summary.stop_line.storage_approval_verdict_ready);
         assert!(!summary.stop_line.cleanup_handoff_evidence_summary_ready);
+        assert!(!summary.stop_line.route_owner_manifest_storage_flip_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn storage_approval_verdict_rejects_docs_path_route_owner_manifest_ref() {
+        let mut verdict = complete_verdict();
+        verdict.route_owner_manifest_storage_flip_ref =
+            "docs/backend-rust/route-owner-manifest-v0.md".to_string();
+
+        let summary = materialize_storage_approval_readiness_summary(
+            StorageApprovalReadinessMaterializeRequest {
+                storage_approval_verdict: Some(verdict),
+            },
+        );
+
+        assert!(
+            !summary
+                .storage_approval_current_verdict
+                .storage_approval_verdict_field_shape_ready
+        );
+        assert!(
+            !summary
+                .storage_approval_current_verdict
+                .storage_approval_verdict_ready
+        );
+        assert!(!summary.stop_line.storage_approval_verdict_ready);
         assert!(!summary.stop_line.route_owner_manifest_storage_flip_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);

@@ -59,7 +59,7 @@ fn sample_restore_external_storage_signoff_verdict() -> RestoreExternalStorageSi
         orphan_upload_paths_observed: false,
         remaining_preconditions: vec![],
         route_owner_manifest_restore_storage_flip_ref:
-            "docs/backend-rust/route-owner-manifest-v0.md restore storage flip packet".to_string(),
+            ".omx/artifacts/restore-manifest-storage-flip-current/summary.json".to_string(),
     }
 }
 

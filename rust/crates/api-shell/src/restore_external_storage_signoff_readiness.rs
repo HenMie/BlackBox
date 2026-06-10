@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::restore_archive::restore_upload_effect_path_shape_ready;
+use crate::restore_archive::{
+    restore_artifact_summary_ref_shape_ready, restore_upload_effect_path_shape_ready,
+};
 use crate::restore_manifest_storage_flip_readiness::{
     RestoreManifestStorageFlipDependencyRow, current_restore_manifest_storage_flip_dependency_rows,
     restore_manifest_storage_flip_required_dependency_rows,
@@ -253,6 +255,9 @@ fn signoff_verdict_field_shape_ready(
         && verdict.remaining_preconditions.is_empty()
         && has_evidence(&verdict.route_owner_manifest_restore_storage_flip_ref)
         && has_material_evidence(&verdict.route_owner_manifest_restore_storage_flip_ref)
+        && restore_artifact_summary_ref_shape_ready(
+            &verdict.route_owner_manifest_restore_storage_flip_ref,
+        )
 }
 
 pub fn materialize_restore_external_storage_signoff_readiness_summary(
@@ -368,8 +373,7 @@ mod tests {
             orphan_upload_paths_observed: false,
             remaining_preconditions: vec![],
             route_owner_manifest_restore_storage_flip_ref:
-                "docs/backend-rust/route-owner-manifest-v0.md restore storage flip packet"
-                    .to_string(),
+                ".omx/artifacts/restore-manifest-storage-flip-current/summary.json".to_string(),
         }
     }
 
@@ -637,5 +641,27 @@ mod tests {
                 .external_storage_signoff_for_restore_transfer_ready
         );
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
+    }
+
+    #[test]
+    fn signoff_verdict_rejects_docs_path_route_owner_manifest_ref() {
+        let mut verdict = sample_verdict();
+        verdict.route_owner_manifest_restore_storage_flip_ref =
+            "docs/backend-rust/route-owner-manifest-v0.md".to_string();
+        let mut request = request_with_current_rows();
+        request.signoff_verdict = Some(verdict);
+        let summary = materialize_restore_external_storage_signoff_readiness_summary(request);
+
+        assert!(
+            !summary
+                .signoff_verdict_checks
+                .signoff_verdict_field_shape_ready
+        );
+        assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
+        assert!(
+            !summary
+                .stop_line
+                .external_storage_signoff_for_restore_transfer_ready
+        );
     }
 }
