@@ -480,6 +480,44 @@ fn validate_cleanup_parent_segments_no_follow(
     Ok(None)
 }
 
+fn validate_cleanup_existing_parent_segments_no_follow(
+    directory: &Path,
+    parent: &Path,
+) -> io::Result<Option<CleanupSkipReason>> {
+    if !cleanup_directory_exists_no_follow(directory)? {
+        return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
+    }
+    let Ok(relative_parent) = parent.strip_prefix(directory) else {
+        return Ok(Some(CleanupSkipReason::OutsideDirectory));
+    };
+    let mut current = directory.to_path_buf();
+    for component in relative_parent.components() {
+        match component {
+            Component::CurDir => {}
+            Component::Normal(part) => {
+                current.push(part);
+                match fs::symlink_metadata(&current) {
+                    Ok(metadata) => {
+                        let file_type = metadata.file_type();
+                        if file_type.is_symlink() {
+                            return Ok(Some(CleanupSkipReason::OutsideDirectory));
+                        }
+                        if !file_type.is_dir() {
+                            return Ok(Some(CleanupSkipReason::DirectoryUnavailable));
+                        }
+                    }
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+                    Err(err) => return Err(err),
+                }
+            }
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Ok(Some(CleanupSkipReason::OutsideDirectory));
+            }
+        }
+    }
+    Ok(None)
+}
+
 fn validate_cleanup_candidate_scope(
     directory: &Path,
     artifact_class: CleanupArtifactClass,
@@ -561,6 +599,9 @@ fn validate_cleanup_restore_target_scope(
     };
     if !target_parent_allowed {
         return Ok(Some(CleanupSkipReason::OutsideDirectory));
+    }
+    if let Some(reason) = validate_cleanup_existing_parent_segments_no_follow(directory, parent)? {
+        return Ok(Some(reason));
     }
     Ok(None)
 }
@@ -3368,6 +3409,73 @@ mod tests {
         assert!(
             !redirect_dir.join("00000001_generated_old.png").exists(),
             "restore must not write through the symlinked parent"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn restore_quarantined_cleanup_candidates_rejects_symlinked_restore_parent_before_target_conflict()
+     {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-restore-parent-symlink-conflict-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::UploadMediaGeneratedImage,
+            user_id,
+        )
+        .expect("generated-image scope should be valid");
+        let month_dir = scope.directory.join("2026").join("04");
+        std::fs::create_dir_all(&month_dir).expect("month dir should exist");
+        let generated = month_dir.join("00000001_generated_old.png");
+        std::fs::write(&generated, b"generated").expect("generated image should be written");
+
+        let plan = plan_cleanup_candidates_for_scope(&scope, 0).expect("plan should succeed");
+        let report = quarantine_cleanup_candidate_plan(plan).expect("quarantine should succeed");
+        assert_eq!(report.quarantined_candidates.len(), 1);
+        assert!(!generated.exists());
+
+        std::fs::remove_dir(&month_dir).expect("empty original month dir should be removable");
+        let redirect_dir = scope.directory.join("redirect-with-conflict");
+        std::fs::create_dir_all(&redirect_dir).expect("redirect dir should exist");
+        std::fs::write(redirect_dir.join("00000001_generated_old.png"), b"conflict")
+            .expect("redirected conflict should exist");
+        std::os::unix::fs::symlink(&redirect_dir, &month_dir)
+            .expect("restore parent symlink should be created");
+
+        let restore_report =
+            restore_quarantined_cleanup_candidates(&report).expect("restore should report skip");
+
+        assert!(!restore_report.rollback_drill_ready);
+        assert!(restore_report.restored_candidates.is_empty());
+        assert_eq!(
+            names(&restore_report.skipped_candidates),
+            vec!["00000001_generated_old.png"]
+        );
+        assert_eq!(
+            restore_report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::OutsideDirectory,
+            "rollback restore must reject a symlinked original parent before target-path conflicts"
+        );
+        assert!(
+            std::fs::symlink_metadata(&month_dir)
+                .expect("restore parent symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "restore must not replace or follow a symlinked original parent"
+        );
+        assert!(
+            report.quarantined_candidates[0].quarantined.path.exists(),
+            "skipped restore must leave quarantine copy intact"
+        );
+        assert_eq!(
+            std::fs::read(redirect_dir.join("00000001_generated_old.png"))
+                .expect("redirected conflict should remain"),
+            b"conflict"
         );
 
         let _ = std::fs::remove_dir_all(&storage_root);
