@@ -925,6 +925,16 @@ fn validate_quarantined_cleanup_candidate_scope(
     {
         return Ok(Some(CleanupSkipReason::OutsideDirectory));
     }
+    let expected_quarantined_path = quarantine_target_for_candidate(
+        &report.directory,
+        &report.quarantine_directory,
+        &quarantined.original,
+    );
+    if quarantined.quarantined.path != expected_quarantined_path
+        || !cleanup_path_has_no_parent_components(&quarantined.quarantined.path)
+    {
+        return Ok(Some(CleanupSkipReason::OutsideDirectory));
+    }
 
     let Ok(metadata) = fs::symlink_metadata(&quarantined.quarantined.path) else {
         return Ok(Some(CleanupSkipReason::Missing));
@@ -3229,6 +3239,87 @@ mod tests {
         assert!(
             !restore_target.exists(),
             "restore must not materialize original path from a wrong-owner quarantine root"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn restore_quarantined_cleanup_candidates_rejects_wrong_generated_quarantine_relative_path() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-wrong-generated-relative-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let scope = cleanup_artifact_scope(
+            &storage_root,
+            CleanupArtifactClass::UploadMediaGeneratedImage,
+            user_id,
+        )
+        .expect("generated-image scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("generated-image scope should exist");
+
+        let quarantine_dir = storage_root
+            .join(".cleanup-quarantine")
+            .join(user_id.to_string())
+            .join("upload_media_generated_image");
+        let wrong_relative_dir = quarantine_dir.join("wrong").join("04");
+        std::fs::create_dir_all(&wrong_relative_dir)
+            .expect("wrong relative quarantine dir should exist");
+        let wrong_quarantine_copy = wrong_relative_dir.join("00000001_generated_old.png");
+        std::fs::write(&wrong_quarantine_copy, b"must-not-restore")
+            .expect("wrong relative quarantine copy should exist");
+        let restore_target = scope
+            .directory
+            .join("2026")
+            .join("04")
+            .join("00000001_generated_old.png");
+        std::fs::create_dir_all(restore_target.parent().expect("restore target parent"))
+            .expect("restore target parent should exist");
+
+        let report = CleanupQuarantineReport {
+            artifact_class: CleanupArtifactClass::UploadMediaGeneratedImage,
+            directory: scope.directory.clone(),
+            owner_user_id: Some(user_id),
+            keep: 0,
+            quarantine_directory: quarantine_dir,
+            retained_candidates: vec![],
+            quarantined_candidates: vec![CleanupQuarantinedCandidate {
+                original: CleanupCandidateFile {
+                    filename: "00000001_generated_old.png".to_string(),
+                    path: restore_target.clone(),
+                },
+                quarantined: CleanupCandidateFile {
+                    filename: "00000001_generated_old.png".to_string(),
+                    path: wrong_quarantine_copy.clone(),
+                },
+            }],
+            skipped_candidates: vec![],
+            skipped_candidate_reasons: vec![],
+            ignored_non_archive_count: 0,
+            stop_line: CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE.to_string(),
+        };
+
+        let restore_report =
+            restore_quarantined_cleanup_candidates(&report).expect("restore should report skip");
+
+        assert!(!restore_report.rollback_drill_ready);
+        assert!(restore_report.restored_candidates.is_empty());
+        assert_eq!(
+            names(&restore_report.skipped_candidates),
+            vec!["00000001_generated_old.png"]
+        );
+        assert_eq!(
+            restore_report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::OutsideDirectory
+        );
+        assert!(
+            wrong_quarantine_copy.exists(),
+            "wrong relative quarantine source must stay in place"
+        );
+        assert!(
+            !restore_target.exists(),
+            "restore must not materialize original path from a wrong generated-image quarantine path"
         );
 
         let _ = std::fs::remove_dir_all(&storage_root);
