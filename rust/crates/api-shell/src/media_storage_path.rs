@@ -387,6 +387,53 @@ fn resolve_existing_media_parent_no_follow(
     Ok(Some(current))
 }
 
+fn create_temp_media_file_for_commit(parent: &Path) -> Result<(PathBuf, fs::File), MediaFileError> {
+    for _ in 0..16 {
+        let temp_path = parent.join(format!(
+            ".blackbox-media-write-{}.tmp",
+            Uuid::new_v4().simple()
+        ));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)
+        {
+            Ok(file) => return Ok((temp_path, file)),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(MediaFileError::Io(err)),
+        }
+    }
+
+    Err(MediaFileError::Io(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "could not create unique media temp file",
+    )))
+}
+
+fn remove_temp_media_file_best_effort(temp_path: &Path) {
+    let _ = fs::remove_file(temp_path);
+}
+
+fn commit_temp_media_file_no_replace(
+    temp_path: &Path,
+    full_path: &Path,
+) -> Result<(), MediaFileError> {
+    match fs::hard_link(temp_path, full_path) {
+        Ok(()) => {
+            remove_temp_media_file_best_effort(temp_path);
+            Ok(())
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            remove_temp_media_file_best_effort(temp_path);
+            Err(MediaFileError::RefusingToOverwriteExistingFile)
+        }
+        Err(err) => {
+            remove_temp_media_file_best_effort(temp_path);
+            Err(MediaFileError::Io(err))
+        }
+    }
+}
+
 pub fn resolve_media_storage_path_for_write(
     storage_root: &Path,
     relative_path: &str,
@@ -435,18 +482,20 @@ pub fn write_media_file(
     request: &MediaFileWriteRequest,
 ) -> Result<MediaFileWriteResponseContract, MediaFileError> {
     let full_path = resolve_new_media_storage_path_for_write(storage_root, &request.storage_path)?;
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(full_path)
-        .map_err(|err| {
-            if err.kind() == std::io::ErrorKind::AlreadyExists {
-                MediaFileError::RefusingToOverwriteExistingFile
-            } else {
-                MediaFileError::Io(err)
-            }
-        })?;
-    file.write_all(&request.content_bytes)?;
+    let parent = full_path
+        .parent()
+        .ok_or(MediaFileError::InvalidStoragePath)?;
+    let (temp_path, mut file) = create_temp_media_file_for_commit(parent)?;
+    if let Err(err) = file.write_all(&request.content_bytes) {
+        remove_temp_media_file_best_effort(&temp_path);
+        return Err(MediaFileError::Io(err));
+    }
+    if let Err(err) = file.sync_all() {
+        remove_temp_media_file_best_effort(&temp_path);
+        return Err(MediaFileError::Io(err));
+    }
+    drop(file);
+    commit_temp_media_file_no_replace(&temp_path, &full_path)?;
     Ok(MediaFileWriteResponseContract {
         storage_path: request.storage_path.clone(),
         bytes_written: request.content_bytes.len(),
@@ -575,12 +624,14 @@ pub fn probe_media_file_visibility(
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::io::Write;
 
     use uuid::Uuid;
 
     use super::{
         MediaFileDeleteRequest, MediaFileVisibilityRequest, MediaFileWriteRequest,
-        MediaStoragePathMaterializeRequest, MediaStoragePathValidationError, delete_media_file,
+        MediaStoragePathMaterializeRequest, MediaStoragePathValidationError,
+        commit_temp_media_file_no_replace, create_temp_media_file_for_commit, delete_media_file,
         materialize_media_storage_path, materialize_media_storage_path_with_parts,
         media_file_visibility_metadata_no_follow, probe_media_file_visibility,
         resolve_media_storage_path_for_write, sanitize_media_filename,
@@ -756,6 +807,77 @@ mod tests {
         assert_eq!(
             fs::read(&existing_path).expect("existing file should remain"),
             b"old"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[test]
+    fn write_media_file_commits_from_hidden_temp_without_leftover_temp_artifact() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-write-temp-{}", Uuid::new_v4()));
+        let request = MediaFileWriteRequest {
+            storage_path: "uploads/user/photo.txt".to_string(),
+            content_bytes: b"hello".to_vec(),
+        };
+
+        let response = write_media_file(&storage_root, &request).expect("write should succeed");
+
+        assert_eq!(response.bytes_written, 5);
+        let final_path = storage_root.join(&request.storage_path);
+        assert_eq!(
+            fs::read(&final_path).expect("final file should exist"),
+            b"hello"
+        );
+        let temp_artifacts: Vec<_> =
+            fs::read_dir(final_path.parent().expect("parent should exist"))
+                .expect("parent should be readable")
+                .filter_map(Result::ok)
+                .filter(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".blackbox-media-write-")
+                })
+                .collect();
+        assert!(
+            temp_artifacts.is_empty(),
+            "successful writes must not leave hidden temp artifacts beside the final media file"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[test]
+    fn temp_media_file_commit_refuses_raced_final_path_without_overwrite() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-write-race-{}", Uuid::new_v4()));
+        let parent = storage_root.join("uploads/user");
+        fs::create_dir_all(&parent).expect("storage parent should be created");
+        let final_path = parent.join("photo.txt");
+        fs::write(&final_path, b"old").expect("existing final file should be written");
+        let (temp_path, mut temp_file) =
+            create_temp_media_file_for_commit(&parent).expect("temp media file should be created");
+        temp_file
+            .write_all(b"new")
+            .expect("temp media content should be written");
+        temp_file
+            .sync_all()
+            .expect("temp media content should be synced");
+        drop(temp_file);
+
+        let error = commit_temp_media_file_no_replace(&temp_path, &final_path)
+            .expect_err("commit must not overwrite a raced final file");
+
+        assert_eq!(
+            error.to_string(),
+            "Refusing to overwrite existing media file"
+        );
+        assert_eq!(
+            fs::read(&final_path).expect("existing final file should survive"),
+            b"old"
+        );
+        assert!(
+            !temp_path.exists(),
+            "failed no-replace commit must remove the hidden temp artifact"
         );
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
     }
