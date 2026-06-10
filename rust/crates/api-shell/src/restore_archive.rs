@@ -689,6 +689,21 @@ pub fn plan_restore_upload_rollback_discoverability(
     })
 }
 
+fn validate_restore_artifact_upload_entries(
+    upload_entries: &[String],
+    unsafe_message: &'static str,
+    duplicate_message: &'static str,
+) -> Result<(), &'static str> {
+    let mut seen_entries = BTreeSet::new();
+    for entry in upload_entries {
+        validate_upload_archive_path(entry).map_err(|_| unsafe_message)?;
+        if !seen_entries.insert(entry.as_str()) {
+            return Err(duplicate_message);
+        }
+    }
+    Ok(())
+}
+
 pub fn materialize_restore_artifact_cleanup_evidence(
     request: &RestoreArtifactCleanupEvidenceRequest,
 ) -> Result<RestoreArtifactCleanupEvidenceContract, &'static str> {
@@ -709,6 +724,23 @@ pub fn materialize_restore_artifact_cleanup_evidence(
     if request.rollback_discoverability.stop_line != RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE {
         return Err("restore artifact rollback discoverability stop_line mismatch");
     }
+    validate_restore_artifact_upload_entries(
+        &request.preflight.upload_file_entries,
+        "restore artifact preflight upload_file_entries must be safe uploads paths",
+        "restore artifact preflight upload_file_entries must not contain duplicates",
+    )?;
+    validate_restore_artifact_upload_entries(
+        &request.rollback_discoverability.archive_upload_file_entries,
+        "restore artifact rollback archive_upload_file_entries must be safe uploads paths",
+        "restore artifact rollback archive_upload_file_entries must not contain duplicates",
+    )?;
+    validate_restore_artifact_upload_entries(
+        &request
+            .rollback_discoverability
+            .existing_upload_file_entries,
+        "restore artifact rollback existing_upload_file_entries must be safe uploads paths",
+        "restore artifact rollback existing_upload_file_entries must not contain duplicates",
+    )?;
     if request.rollback_discoverability.archive_upload_file_entries
         != request.preflight.upload_file_entries
     {
@@ -1992,6 +2024,67 @@ mod tests {
         assert_eq!(
             stop_line_error,
             "restore artifact rollback discoverability stop_line mismatch"
+        );
+
+        let mut unsafe_preflight_upload = base_request.clone();
+        unsafe_preflight_upload.preflight.upload_file_entries =
+            vec!["uploads/user/../escape.png".to_string()];
+        unsafe_preflight_upload
+            .rollback_discoverability
+            .archive_upload_file_entries = unsafe_preflight_upload
+            .preflight
+            .upload_file_entries
+            .clone();
+        let unsafe_preflight_upload_error =
+            materialize_restore_artifact_cleanup_evidence(&unsafe_preflight_upload)
+                .expect_err("unsafe preflight upload path should fail");
+        assert_eq!(
+            unsafe_preflight_upload_error,
+            "restore artifact preflight upload_file_entries must be safe uploads paths"
+        );
+
+        let mut duplicate_preflight_upload = base_request.clone();
+        duplicate_preflight_upload
+            .preflight
+            .upload_file_entries
+            .push("uploads/user/new-image.png".to_string());
+        duplicate_preflight_upload
+            .rollback_discoverability
+            .archive_upload_file_entries = duplicate_preflight_upload
+            .preflight
+            .upload_file_entries
+            .clone();
+        let duplicate_preflight_upload_error =
+            materialize_restore_artifact_cleanup_evidence(&duplicate_preflight_upload)
+                .expect_err("duplicate preflight upload path should fail");
+        assert_eq!(
+            duplicate_preflight_upload_error,
+            "restore artifact preflight upload_file_entries must not contain duplicates"
+        );
+
+        let mut unsafe_existing_upload = base_request.clone();
+        unsafe_existing_upload
+            .rollback_discoverability
+            .existing_upload_file_entries = vec!["uploads/../outside.txt".to_string()];
+        let unsafe_existing_upload_error =
+            materialize_restore_artifact_cleanup_evidence(&unsafe_existing_upload)
+                .expect_err("unsafe existing rollback upload path should fail");
+        assert_eq!(
+            unsafe_existing_upload_error,
+            "restore artifact rollback existing_upload_file_entries must be safe uploads paths"
+        );
+
+        let mut duplicate_existing_upload = base_request.clone();
+        duplicate_existing_upload
+            .rollback_discoverability
+            .existing_upload_file_entries
+            .push("uploads/old.txt".to_string());
+        let duplicate_existing_upload_error =
+            materialize_restore_artifact_cleanup_evidence(&duplicate_existing_upload)
+                .expect_err("duplicate existing rollback upload path should fail");
+        assert_eq!(
+            duplicate_existing_upload_error,
+            "restore artifact rollback existing_upload_file_entries must not contain duplicates"
         );
 
         let mut upload_mismatch = base_request;
