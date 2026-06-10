@@ -147,7 +147,13 @@ pub fn build_restore_executor_worker_handoff_evidence_from_reliable_queue(
 }
 
 fn has_evidence(value: &str) -> bool {
-    !value.trim().is_empty()
+    !value.trim().is_empty() && has_identity_material(value)
+}
+
+fn has_identity_material(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
 }
 
 #[cfg(test)]
@@ -495,6 +501,55 @@ mod tests {
                 .owner_flip_decision
                 .missing_evidence
                 .contains(&"Python old-consumer shutdown proof is missing")
+        );
+    }
+
+    #[test]
+    fn restore_handoff_evidence_rejects_separator_only_restore_specific_refs() {
+        let mut input = ready_input();
+        let separator_only_ref = " -- :: // __ ";
+        input.restore_specific_evidence = RestoreSpecificHandoffEvidence {
+            stage_and_swap_parity_evidence: separator_only_ref.to_string(),
+            import_restore_closeout_handoff_evidence: separator_only_ref.to_string(),
+            uploads_extraction_owner_transfer_evidence: separator_only_ref.to_string(),
+            rollback_after_rust_restore_effects_evidence: separator_only_ref.to_string(),
+            external_storage_signoff_evidence: separator_only_ref.to_string(),
+            route_owner_manifest_storage_flip_evidence: separator_only_ref.to_string(),
+        };
+
+        let decision = evaluate_restore_handoff_evidence(input);
+
+        assert!(!decision.restore_handoff_evidence_ready);
+        assert!(decision.worker_handoff_evidence_ready);
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"stage-and-swap parity evidence is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"import/restore closeout handoff evidence is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"uploads extraction owner transfer evidence is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"rollback after Rust restore effects evidence is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"external storage sign-off verdict is missing")
+        );
+        assert!(
+            decision
+                .missing_evidence
+                .contains(&"route-owner manifest storage flip evidence is missing")
         );
     }
 

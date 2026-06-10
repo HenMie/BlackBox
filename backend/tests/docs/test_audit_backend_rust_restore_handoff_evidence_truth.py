@@ -344,6 +344,27 @@ def test_restore_specific_evaluator_missing_route_gate_fails():
     assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is False
 
 
+def test_restore_specific_evaluator_requires_identity_material_refs():
+    module = _load_module()
+    restore_handoff = (
+        REPO_ROOT / "rust/crates/api-shell/src/restore_handoff_evidence.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_handoff_evidence_rs=restore_handoff.replace(
+            "!value.trim().is_empty() && has_identity_material(value)",
+            "!value.trim().is_empty()",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["restore_specific_handoff_evaluator"][
+        "restore_specific_evaluator_combines_worker_and_restore_gates"
+    ] is False
+    assert summary["stop_line"]["restore_specific_handoff_evaluator_ready"] is False
+    assert summary["stop_line"]["restore_handoff_evidence_truth_ready"] is False
+
+
 def test_restore_runtime_unit_missing_compose_service_fails():
     module = _load_module()
     compose = (REPO_ROOT / "docker-compose.yml").read_text()

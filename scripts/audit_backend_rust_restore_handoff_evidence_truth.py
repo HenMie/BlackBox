@@ -251,6 +251,8 @@ def audit_restore_specific_evaluator_source(
             "RestoreHandoffEvidenceDecision",
             "worker_handoff_evidence",
             "evaluate_worker_handoff_evidence",
+            "fn has_identity_material(value: &str) -> bool",
+            "!value.trim().is_empty() && has_identity_material(value)",
             "restore_handoff_evidence_ready",
             "worker_handoff_evidence_ready",
             "stage_and_swap_parity_evidence",
@@ -268,6 +270,7 @@ def audit_restore_specific_evaluator_source(
             "rollback after Rust restore effects evidence is missing",
             "external storage sign-off verdict is missing",
             "route-owner manifest storage flip evidence is missing",
+            "restore_handoff_evidence_rejects_separator_only_restore_specific_refs",
         ),
         "restore_specific_evaluator_stop_line_keeps_nonclaims": _has_all(
             restore_handoff_evidence_rs,
