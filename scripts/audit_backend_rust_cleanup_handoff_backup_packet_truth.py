@@ -424,20 +424,23 @@ def build_cleanup_handoff_evidence_input(
     }
 
 
-def build_expected_artifact_class_evidence() -> list[dict[str, Any]]:
+def build_expected_artifact_class_evidence(
+    *, export_cleanup_path_ready: bool = False
+) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for artifact_class in REQUIRED_ARTIFACT_CLASSES:
         backup_ready = artifact_class == "backup_artifact"
-        export_partial_ready = artifact_class == "export_artifact"
+        export_write_ready = artifact_class == "export_artifact"
+        export_ready = export_write_ready and export_cleanup_path_ready
         rows.append(
             {
                 "artifact_class": artifact_class,
-                "rust_write_ready": backup_ready or export_partial_ready,
-                "rust_discover_or_serve_ready": backup_ready or export_partial_ready,
-                "old_owner_stop_writing_ready": backup_ready or export_partial_ready,
-                "old_cleanup_path_disabled_ready": backup_ready,
-                "no_duplicate_deletion_or_orphan_ready": backup_ready,
-                "artifact_class_cleanup_handoff_ready": backup_ready,
+                "rust_write_ready": backup_ready or export_write_ready,
+                "rust_discover_or_serve_ready": backup_ready or export_write_ready,
+                "old_owner_stop_writing_ready": backup_ready or export_write_ready,
+                "old_cleanup_path_disabled_ready": backup_ready or export_ready,
+                "no_duplicate_deletion_or_orphan_ready": backup_ready or export_ready,
+                "artifact_class_cleanup_handoff_ready": backup_ready or export_ready,
             }
         )
     return rows
@@ -524,15 +527,36 @@ def backup_export_packet_current_summary_gates(
     }
 
 
+def _summary_artifact_matches_export_scope(
+    *,
+    evidence_boundary: dict[str, Any],
+    export_stop_writing_summary: dict[str, Any],
+) -> bool:
+    accepted_scope = _accepted_export_scope(export_stop_writing_summary)
+    return (
+        accepted_scope.get("artifact_class") == "exports"
+        and evidence_boundary.get("published_acceptance_ready") is True
+        and evidence_boundary.get("published_accepted_job_id") == accepted_scope.get("job_id")
+        and evidence_boundary.get("published_accepted_filename")
+        == accepted_scope.get("filename")
+        and evidence_boundary.get("published_accepted_size_bytes")
+        == accepted_scope.get("size_bytes")
+    )
+
+
 def export_cleanup_disabled_window_current_summary_gates(
     export_cleanup_disabled_window_summary: dict[str, Any] | None,
+    *,
+    export_stop_writing_summary: dict[str, Any],
 ) -> dict[str, bool]:
     if not export_cleanup_disabled_window_summary:
         return {
             "export_cleanup_disabled_window_current_summary_ready": False,
             "fresh_candidate_ready": False,
             "published_vs_fresh_boundary_ready": False,
+            "same_published_artifact_ready": False,
             "packet_boundary_preserved": False,
+            "export_cleanup_path_packet_ready": False,
         }
 
     stop_line = export_cleanup_disabled_window_summary.get("stop_line", {})
@@ -542,50 +566,91 @@ def export_cleanup_disabled_window_current_summary_gates(
     )
     non_claims = " ".join(export_cleanup_disabled_window_summary.get("non_claims", []))
 
-    fresh_candidate_ready = (
+    evidence_checks_ready = (
         isinstance(stop_line, dict)
-        and stop_line.get("fresh_local_export_cleanup_disabled_window_candidate_ready")
-        is True
         and isinstance(checks, dict)
         and bool(checks)
         and all(checks.values())
     )
+    published_scope_matches = isinstance(
+        evidence_boundary, dict
+    ) and _summary_artifact_matches_export_scope(
+        evidence_boundary=evidence_boundary,
+        export_stop_writing_summary=export_stop_writing_summary,
+    )
+    fresh_candidate_ready = (
+        evidence_checks_ready
+        and stop_line.get("fresh_local_export_cleanup_disabled_window_candidate_ready")
+        is True
+    )
     published_vs_fresh_boundary_ready = (
         isinstance(evidence_boundary, dict)
-        and evidence_boundary.get("published_acceptance_ready") is True
+        and published_scope_matches
         and evidence_boundary.get("fresh_candidate_matches_published_acceptance")
         is False
         and evidence_boundary.get("fresh_candidate_is_distinct_from_published_acceptance")
         is True
         and isinstance(evidence_boundary.get("fresh_candidate_job_id"), str)
-        and isinstance(evidence_boundary.get("published_accepted_job_id"), str)
         and evidence_boundary.get("fresh_candidate_job_id")
         != evidence_boundary.get("published_accepted_job_id")
         and "cannot populate the published accepted export artifact cleanup-path row"
         in str(evidence_boundary.get("packet_boundary", ""))
     )
-    packet_boundary_preserved = (
+    same_published_artifact_ready = (
+        evidence_checks_ready
+        and published_scope_matches
+        and stop_line.get("published_export_stop_writing_acceptance_ready") is True
+        and stop_line.get("same_accepted_export_cleanup_disabled_window_ready") is True
+        and stop_line.get("export_artifact_cleanup_path_packet_ready") is True
+        and evidence_boundary.get("fresh_candidate_matches_published_acceptance") is True
+        and evidence_boundary.get("fresh_candidate_is_distinct_from_published_acceptance")
+        is False
+        and evidence_boundary.get("fresh_candidate_job_id")
+        == evidence_boundary.get("published_accepted_job_id")
+        and evidence_boundary.get("fresh_candidate_filename")
+        == evidence_boundary.get("published_accepted_filename")
+        and evidence_boundary.get("fresh_candidate_size_bytes")
+        == evidence_boundary.get("published_accepted_size_bytes")
+        and "same published accepted export artifact cleanup-disabled-window proof"
+        in str(evidence_boundary.get("packet_boundary", ""))
+    )
+    nonclaim_boundary_preserved = (
         isinstance(stop_line, dict)
-        and stop_line.get("published_export_stop_writing_acceptance_ready") is False
-        and stop_line.get("same_accepted_export_cleanup_disabled_window_ready") is False
-        and stop_line.get("export_artifact_cleanup_path_packet_ready") is False
         and stop_line.get("cleanup_handoff_evaluator_packet_ready") is False
         and stop_line.get("phase_e_complete") is False
         and stop_line.get("python_retirement") is False
+        and "not global cleanup-handoff readiness" in non_claims
+        and "not storage/artifact ownership handoff" in non_claims
+        and "not Python retirement" in non_claims
+    )
+    fresh_distinct_stop_line = (
+        stop_line.get("published_export_stop_writing_acceptance_ready") is False
+        and stop_line.get("same_accepted_export_cleanup_disabled_window_ready") is False
+        and stop_line.get("export_artifact_cleanup_path_packet_ready") is False
         and "not the published accepted export artifact cleanup-disabled-window proof"
         in non_claims
-        and "not global cleanup-handoff readiness" in non_claims
     )
+    same_published_stop_line = (
+        stop_line.get("published_export_stop_writing_acceptance_ready") is True
+        and stop_line.get("same_accepted_export_cleanup_disabled_window_ready") is True
+        and stop_line.get("export_artifact_cleanup_path_packet_ready") is True
+    )
+    packet_boundary_preserved = nonclaim_boundary_preserved and (
+        fresh_distinct_stop_line or (same_published_stop_line and same_published_artifact_ready)
+    )
+    export_cleanup_path_packet_ready = same_published_artifact_ready and packet_boundary_preserved
     current_ready = (
         fresh_candidate_ready
-        and published_vs_fresh_boundary_ready
+        and (published_vs_fresh_boundary_ready or same_published_artifact_ready)
         and packet_boundary_preserved
     )
     return {
         "export_cleanup_disabled_window_current_summary_ready": current_ready,
         "fresh_candidate_ready": fresh_candidate_ready,
         "published_vs_fresh_boundary_ready": published_vs_fresh_boundary_ready,
+        "same_published_artifact_ready": same_published_artifact_ready,
         "packet_boundary_preserved": packet_boundary_preserved,
+        "export_cleanup_path_packet_ready": export_cleanup_path_packet_ready,
     }
 
 
@@ -660,14 +725,20 @@ def build_summary(
         backup_stop_writing_summary=backup_stop_writing_summary,
         export_stop_writing_summary=export_stop_writing_summary,
     )
-    expected_matrix = build_expected_artifact_class_evidence()
     backup_export_packet_current = backup_export_packet_current_summary_gates(
         backup_export_packet_summary
     )
     export_cleanup_disabled_window_current = (
         export_cleanup_disabled_window_current_summary_gates(
-            export_cleanup_disabled_window_current_summary
+            export_cleanup_disabled_window_current_summary,
+            export_stop_writing_summary=export_stop_writing_summary,
         )
+    )
+    export_cleanup_path_packet_ready = export_cleanup_disabled_window_current[
+        "export_cleanup_path_packet_ready"
+    ]
+    expected_matrix = build_expected_artifact_class_evidence(
+        export_cleanup_path_ready=export_cleanup_path_packet_ready
     )
     stop_line = {
         "backup_evidence_alignment_ready": all(evidence_alignment.values()),
@@ -681,7 +752,7 @@ def build_summary(
         "docs_index_ready": all(docs_index.values()),
         "backup_artifact_packet_ready": True,
         "export_artifact_write_rollback_packet_ready": True,
-        "export_artifact_cleanup_path_packet_ready": False,
+        "export_artifact_cleanup_path_packet_ready": export_cleanup_path_packet_ready,
         "cleanup_handoff_evaluator_packet_ready": False,
         "phase_e_complete": False,
         "python_retirement": False,
@@ -694,7 +765,6 @@ def build_summary(
         and stop_line["docs_index_ready"]
         and stop_line["backup_artifact_packet_ready"]
         and stop_line["export_artifact_write_rollback_packet_ready"]
-        and not stop_line["export_artifact_cleanup_path_packet_ready"]
         and not stop_line["cleanup_handoff_evaluator_packet_ready"]
         and not stop_line["phase_e_complete"]
         and not stop_line["python_retirement"]

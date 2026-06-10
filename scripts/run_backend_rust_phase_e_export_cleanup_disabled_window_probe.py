@@ -477,6 +477,46 @@ def find_export_item(exports_response: dict[str, Any], *, job_id: str) -> dict[s
     return {}
 
 
+def export_cleanup_disabled_window_non_claims(*, same_published_artifact: bool) -> list[str]:
+    non_claims = [
+        "not global cleanup-handoff readiness",
+        "not storage/artifact ownership handoff",
+        "not external storage sign-off",
+        "not route-owner manifest storage flip",
+        "not Phase E completion",
+        "not Python retirement",
+    ]
+    if same_published_artifact:
+        non_claims.insert(0, "not cleanup-handoff evaluator packet readiness")
+    else:
+        non_claims[:0] = [
+            "not published export stop-writing acceptance",
+            "not the published accepted export artifact cleanup-disabled-window proof",
+            "not Python old-owner stop-writing proof",
+        ]
+    return non_claims
+
+
+def export_cleanup_disabled_window_conclusion(*, same_published_artifact: bool) -> str:
+    if same_published_artifact:
+        return (
+            "The published accepted Rust export artifact survived a same-artifact Python "
+            "cleanup wrapper probe with process-level RUST_STORAGE_CLEANUP_OWNER_ENABLED=true "
+            "and keep=0, and remained listable/downloadable after the cleanup window. This "
+            "can populate the export_artifact cleanup-path row only; it still does not mark "
+            "global cleanup handoff, storage/artifact ownership handoff, external sign-off, "
+            "Phase E completion, or Python retirement ready."
+        )
+    return (
+        "The fresh local Rust export artifact survived a same-artifact Python cleanup "
+        "wrapper probe with process-level RUST_STORAGE_CLEANUP_OWNER_ENABLED=true and "
+        "keep=0, and remained listable/downloadable after the cleanup window. This is "
+        "candidate evidence for the export cleanup-disabled path only. It is not the "
+        "published export stop-writing acceptance artifact and therefore must not mark "
+        "`export_artifact` cleanup-path readiness or global cleanup handoff ready."
+    )
+
+
 def build_summary(
     *,
     fresh_smoke_summary: dict[str, Any],
@@ -529,15 +569,7 @@ def build_summary(
         == 200
         and export_download_after.get("body_bytes") == expected_size,
     }
-    stop_line = {
-        "fresh_local_export_cleanup_disabled_window_candidate_ready": all(checks.values()),
-        "published_export_stop_writing_acceptance_ready": False,
-        "same_accepted_export_cleanup_disabled_window_ready": False,
-        "export_artifact_cleanup_path_packet_ready": False,
-        "cleanup_handoff_evaluator_packet_ready": False,
-        "phase_e_complete": False,
-        "python_retirement": False,
-    }
+    fresh_candidate_ready = all(checks.values())
     published_scope = (
         published_export_stop_writing_summary.get("accepted_scope", {})
         if isinstance(published_export_stop_writing_summary, dict)
@@ -571,6 +603,21 @@ def build_summary(
         and published_filename == expected_filename
         and published_size_bytes == expected_size
     )
+    same_accepted_export_cleanup_disabled_window_ready = (
+        fresh_candidate_ready and fresh_candidate_matches_published_acceptance
+    )
+    packet_boundary = (
+        "This probe is the same published accepted export artifact cleanup-disabled-window proof; "
+        "it can populate the export_artifact cleanup-path row, but it still does not prove "
+        "global cleanup handoff, storage/artifact ownership handoff, external storage sign-off, "
+        "Phase E completion, or Python retirement."
+        if same_accepted_export_cleanup_disabled_window_ready
+        else (
+            "A fresh candidate can prove only the fresh cleanup-disabled path. It "
+            "cannot populate the published accepted export artifact cleanup-path row "
+            "unless it matches the published accepted job, filename, and size."
+        )
+    )
     evidence_boundary = {
         "fresh_candidate_role": "fresh_local_export_cleanup_disabled_window_candidate",
         "fresh_candidate_job_id": job_id,
@@ -597,11 +644,22 @@ def build_summary(
             and isinstance(published_job_id, str)
             and job_id != published_job_id
         ),
-        "packet_boundary": (
-            "A fresh candidate can prove only the fresh cleanup-disabled path. It "
-            "cannot populate the published accepted export artifact cleanup-path row "
-            "unless it matches the published accepted job, filename, and size."
+        "packet_boundary": packet_boundary,
+    }
+    stop_line = {
+        "fresh_local_export_cleanup_disabled_window_candidate_ready": fresh_candidate_ready,
+        "published_export_stop_writing_acceptance_ready": (
+            same_accepted_export_cleanup_disabled_window_ready
         ),
+        "same_accepted_export_cleanup_disabled_window_ready": (
+            same_accepted_export_cleanup_disabled_window_ready
+        ),
+        "export_artifact_cleanup_path_packet_ready": (
+            same_accepted_export_cleanup_disabled_window_ready
+        ),
+        "cleanup_handoff_evaluator_packet_ready": False,
+        "phase_e_complete": False,
+        "python_retirement": False,
     }
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -634,24 +692,11 @@ def build_summary(
         "checks": checks,
         "evidence_boundary": evidence_boundary,
         "stop_line": stop_line,
-        "non_claims": [
-            "not published export stop-writing acceptance",
-            "not the published accepted export artifact cleanup-disabled-window proof",
-            "not Python old-owner stop-writing proof",
-            "not global cleanup-handoff readiness",
-            "not storage/artifact ownership handoff",
-            "not external storage sign-off",
-            "not route-owner manifest storage flip",
-            "not Phase E completion",
-            "not Python retirement",
-        ],
-        "conclusion": (
-            "The fresh local Rust export artifact survived a same-artifact Python cleanup "
-            "wrapper probe with process-level RUST_STORAGE_CLEANUP_OWNER_ENABLED=true and "
-            "keep=0, and remained listable/downloadable after the cleanup window. This is "
-            "candidate evidence for the export cleanup-disabled path only. It is not the "
-            "published export stop-writing acceptance artifact and therefore must not mark "
-            "`export_artifact` cleanup-path readiness or global cleanup handoff ready."
+        "non_claims": export_cleanup_disabled_window_non_claims(
+            same_published_artifact=same_accepted_export_cleanup_disabled_window_ready
+        ),
+        "conclusion": export_cleanup_disabled_window_conclusion(
+            same_published_artifact=same_accepted_export_cleanup_disabled_window_ready
         ),
     }
 

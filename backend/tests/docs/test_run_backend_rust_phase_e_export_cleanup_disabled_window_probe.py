@@ -234,7 +234,7 @@ def test_build_summary_refuses_to_promote_candidate_when_download_disappears(tmp
     assert summary["stop_line"]["export_artifact_cleanup_path_packet_ready"] is False
 
 
-def test_build_summary_records_matching_published_boundary_without_promoting(tmp_path):
+def test_build_summary_promotes_matching_published_cleanup_path_only(tmp_path):
     module = _load_module()
 
     summary = module.build_summary(
@@ -307,5 +307,18 @@ def test_build_summary_records_matching_published_boundary_without_promoting(tmp
     assert summary["evidence_boundary"][
         "fresh_candidate_is_distinct_from_published_acceptance"
     ] is False
-    assert summary["stop_line"]["same_accepted_export_cleanup_disabled_window_ready"] is False
-    assert summary["stop_line"]["export_artifact_cleanup_path_packet_ready"] is False
+    assert summary["stop_line"] == {
+        "fresh_local_export_cleanup_disabled_window_candidate_ready": True,
+        "published_export_stop_writing_acceptance_ready": True,
+        "same_accepted_export_cleanup_disabled_window_ready": True,
+        "export_artifact_cleanup_path_packet_ready": True,
+        "cleanup_handoff_evaluator_packet_ready": False,
+        "phase_e_complete": False,
+        "python_retirement": False,
+    }
+    assert "not cleanup-handoff evaluator packet readiness" in summary["non_claims"]
+    assert "not global cleanup-handoff readiness" in summary["non_claims"]
+    assert "not Python retirement" in summary["non_claims"]
+    assert "same published accepted export artifact cleanup-disabled-window proof" in summary[
+        "evidence_boundary"
+    ]["packet_boundary"]

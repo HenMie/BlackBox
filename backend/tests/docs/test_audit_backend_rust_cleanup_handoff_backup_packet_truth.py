@@ -246,7 +246,9 @@ def test_repo_cleanup_handoff_backup_packet_truth_is_ready():
         "export_cleanup_disabled_window_current_summary_ready": False,
         "fresh_candidate_ready": False,
         "published_vs_fresh_boundary_ready": False,
+        "same_published_artifact_ready": False,
         "packet_boundary_preserved": False,
+        "export_cleanup_path_packet_ready": False,
     }
 
 
@@ -411,32 +413,69 @@ def test_export_cleanup_disabled_current_boundary_is_evidence_only():
         "export_cleanup_disabled_window_current_summary_ready": True,
         "fresh_candidate_ready": True,
         "published_vs_fresh_boundary_ready": True,
+        "same_published_artifact_ready": False,
         "packet_boundary_preserved": True,
+        "export_cleanup_path_packet_ready": False,
     }
     assert summary["stop_line"]["export_artifact_cleanup_path_packet_ready"] is False
     assert summary["stop_line"]["cleanup_handoff_backup_export_packet_truth_ready"] is True
 
 
-def test_export_cleanup_disabled_current_boundary_rejects_matching_published_claim():
+def test_export_cleanup_disabled_current_boundary_accepts_same_published_artifact_only():
     module = _load_module()
     summary = _summary(
         module,
         export_cleanup_disabled_window_current_summary=(
             _export_cleanup_disabled_window_current_summary(
+                stop_line_overrides={
+                    "published_export_stop_writing_acceptance_ready": True,
+                    "same_accepted_export_cleanup_disabled_window_ready": True,
+                    "export_artifact_cleanup_path_packet_ready": True,
+                },
                 evidence_boundary_overrides={
+                    "fresh_candidate_job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+                    "fresh_candidate_filename": "dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz",
+                    "fresh_candidate_size_bytes": 747,
                     "fresh_candidate_matches_published_acceptance": True,
                     "fresh_candidate_is_distinct_from_published_acceptance": False,
-                }
+                    "packet_boundary": (
+                        "This is the same published accepted export artifact cleanup-disabled-window proof; "
+                        "it can populate the export_artifact cleanup-path row but remains below global handoff."
+                    ),
+                },
+                non_claims=[
+                    "not global cleanup-handoff readiness",
+                    "not storage/artifact ownership handoff",
+                    "not external storage sign-off",
+                    "not route-owner manifest storage flip",
+                    "not Phase E completion",
+                    "not Python retirement",
+                ],
             )
         ),
     )
 
-    assert summary["export_cleanup_disabled_window_current"][
-        "published_vs_fresh_boundary_ready"
-    ] is False
-    assert summary["export_cleanup_disabled_window_current"][
-        "export_cleanup_disabled_window_current_summary_ready"
-    ] is False
+    assert summary["export_cleanup_disabled_window_current"] == {
+        "export_cleanup_disabled_window_current_summary_ready": True,
+        "fresh_candidate_ready": True,
+        "published_vs_fresh_boundary_ready": False,
+        "same_published_artifact_ready": True,
+        "packet_boundary_preserved": True,
+        "export_cleanup_path_packet_ready": True,
+    }
+    assert summary["stop_line"]["export_artifact_cleanup_path_packet_ready"] is True
+    assert summary["stop_line"]["cleanup_handoff_evaluator_packet_ready"] is False
+    export_row = summary["expected_artifact_class_evidence"][1]
+    assert export_row == {
+        "artifact_class": "export_artifact",
+        "rust_write_ready": True,
+        "rust_discover_or_serve_ready": True,
+        "old_owner_stop_writing_ready": True,
+        "old_cleanup_path_disabled_ready": True,
+        "no_duplicate_deletion_or_orphan_ready": True,
+        "artifact_class_cleanup_handoff_ready": True,
+    }
+    assert "not global cleanup-handoff readiness" in summary["non_claims"]
 
 
 def test_export_cleanup_disabled_current_boundary_rejects_packet_overclaim():
