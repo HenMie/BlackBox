@@ -4,6 +4,8 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
 };
+#[cfg(unix)]
+use std::{ffi::CString, os::unix::ffi::OsStrExt};
 
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
@@ -724,10 +726,130 @@ fn restore_uploads_from_backup(
     uploads_dir: &Path,
 ) -> Result<(), RestoreArchiveInspectionError> {
     if backup_dir.exists() && !uploads_dir.exists() {
-        fs::rename(backup_dir, uploads_dir)
+        rename_restore_path_no_replace(backup_dir, uploads_dir)
             .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
     }
     Ok(())
+}
+
+fn rename_restore_path_no_replace(source: &Path, target: &Path) -> std::io::Result<()> {
+    rename_restore_path_no_replace_platform(source, target)
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn rename_restore_path_no_replace_platform(source: &Path, target: &Path) -> std::io::Result<()> {
+    const RENAME_EXCL: std::os::raw::c_uint = 0x00000004;
+
+    unsafe extern "C" {
+        fn renamex_np(
+            old: *const std::os::raw::c_char,
+            new: *const std::os::raw::c_char,
+            flags: std::os::raw::c_uint,
+        ) -> std::os::raw::c_int;
+    }
+
+    let source = restore_path_to_cstring(source)?;
+    let target = restore_path_to_cstring(target)?;
+    // SAFETY: The C strings are NUL-terminated and live for this call. RENAME_EXCL
+    // makes the platform rename fail instead of replacing a destination that
+    // appears after restore staging preflight.
+    let result = unsafe { renamex_np(source.as_ptr(), target.as_ptr(), RENAME_EXCL) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn rename_restore_path_no_replace_platform(source: &Path, target: &Path) -> std::io::Result<()> {
+    rename_restore_path_no_replace_linux(source, target, 316)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+fn rename_restore_path_no_replace_platform(source: &Path, target: &Path) -> std::io::Result<()> {
+    rename_restore_path_no_replace_linux(source, target, 276)
+}
+
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "x86_64", target_arch = "aarch64"))
+))]
+fn rename_restore_path_no_replace_platform(source: &Path, target: &Path) -> std::io::Result<()> {
+    rename_restore_path_no_replace_prechecked_fallback(source, target)
+}
+
+#[cfg(target_os = "linux")]
+fn rename_restore_path_no_replace_linux(
+    source: &Path,
+    target: &Path,
+    syscall_number: std::os::raw::c_long,
+) -> std::io::Result<()> {
+    const AT_FDCWD: std::os::raw::c_int = -100;
+    const RENAME_NOREPLACE: std::os::raw::c_uint = 1;
+
+    unsafe extern "C" {
+        fn syscall(num: std::os::raw::c_long, ...) -> std::os::raw::c_long;
+    }
+
+    let source = restore_path_to_cstring(source)?;
+    let target = restore_path_to_cstring(target)?;
+    // SAFETY: The C strings are NUL-terminated and live for this syscall. The
+    // renameat2 RENAME_NOREPLACE flag preserves an existing destination leaf.
+    let result = unsafe {
+        syscall(
+            syscall_number,
+            AT_FDCWD,
+            source.as_ptr(),
+            AT_FDCWD,
+            target.as_ptr(),
+            RENAME_NOREPLACE,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(unix)]
+fn restore_path_to_cstring(path: &Path) -> std::io::Result<CString> {
+    CString::new(path.as_os_str().as_bytes()).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "restore path contains an interior NUL byte",
+        )
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux")))]
+fn rename_restore_path_no_replace_platform(source: &Path, target: &Path) -> std::io::Result<()> {
+    rename_restore_path_no_replace_prechecked_fallback(source, target)
+}
+
+#[cfg(any(
+    not(any(target_os = "macos", target_os = "ios", target_os = "linux")),
+    all(
+        target_os = "linux",
+        not(any(target_arch = "x86_64", target_arch = "aarch64"))
+    )
+))]
+fn rename_restore_path_no_replace_prechecked_fallback(
+    source: &Path,
+    target: &Path,
+) -> std::io::Result<()> {
+    match fs::symlink_metadata(target) {
+        Ok(_) => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                "restore move target already exists",
+            ));
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
+    fs::rename(source, target)
 }
 
 fn paths_are_equal(left: &Path, right: &Path) -> bool {
@@ -894,10 +1016,10 @@ pub fn stage_restore_upload_files(
     staged_files.sort();
     let replaced_existing_uploads = uploads_dir.exists();
     if replaced_existing_uploads {
-        fs::rename(uploads_dir, backup_dir)
+        rename_restore_path_no_replace(uploads_dir, backup_dir)
             .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
     }
-    if let Err(err) = fs::rename(stage_dir, uploads_dir) {
+    if let Err(err) = rename_restore_path_no_replace(stage_dir, uploads_dir) {
         let _ = restore_uploads_from_backup(backup_dir, uploads_dir);
         return Err(RestoreArchiveInspectionError::Io(err.to_string()));
     }
@@ -935,7 +1057,7 @@ mod tests {
         inspect_restore_archive, materialize_restore_artifact_cleanup_evidence,
         plan_restore_archive_preflight, plan_restore_import_from_archive,
         plan_restore_upload_rollback_discoverability, read_restore_archive_payload,
-        stage_restore_upload_files,
+        rename_restore_path_no_replace, stage_restore_upload_files,
     };
 
     fn temp_archive_path(name: &str) -> std::path::PathBuf {
@@ -1361,6 +1483,62 @@ mod tests {
             !RESTORE_IMPORT_TABLES.contains(&"memory_audit_logs"),
             "restore import table list should not include stale memory audit table name"
         );
+    }
+
+    #[test]
+    fn restore_no_replace_move_refuses_existing_file_target() {
+        let root = std::env::temp_dir().join(format!(
+            "blackbox-restore-no-replace-file-{}",
+            Uuid::new_v4()
+        ));
+        fs::create_dir_all(&root).expect("temp root should exist");
+        let source = root.join("source.txt");
+        let target = root.join("target.txt");
+        fs::write(&source, b"source").expect("source file should exist");
+        fs::write(&target, b"target").expect("target file should exist");
+
+        let error = rename_restore_path_no_replace(&source, &target)
+            .expect_err("no-replace restore move should reject existing file target");
+
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            fs::read(&source).expect("source should remain after refused move"),
+            b"source"
+        );
+        assert_eq!(
+            fs::read(&target).expect("target should remain after refused move"),
+            b"target"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn restore_no_replace_move_refuses_existing_directory_target() {
+        let root = std::env::temp_dir().join(format!(
+            "blackbox-restore-no-replace-directory-{}",
+            Uuid::new_v4()
+        ));
+        let source = root.join("source-dir");
+        let target = root.join("target-dir");
+        fs::create_dir_all(&source).expect("source dir should exist");
+        fs::create_dir_all(&target).expect("target dir should exist");
+        fs::write(source.join("source.txt"), b"source").expect("source content should exist");
+
+        let error = rename_restore_path_no_replace(&source, &target)
+            .expect_err("no-replace restore move should reject existing directory target");
+
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert!(
+            source.join("source.txt").exists(),
+            "source directory must remain after refused restore move"
+        );
+        assert!(
+            !target.join("source.txt").exists(),
+            "existing target directory must not be replaced by source contents"
+        );
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
