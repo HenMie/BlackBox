@@ -898,18 +898,18 @@ pub fn restore_quarantined_cleanup_candidates(
             skipped_candidates.push(quarantined.original.clone());
             continue;
         }
-        if path_leaf_exists_no_follow(&quarantined.original.path)? {
-            skipped_candidate_reasons.push(CleanupSkippedCandidate {
-                candidate: quarantined.original.clone(),
-                reason: CleanupSkipReason::RestoreTargetExists,
-            });
-            skipped_candidates.push(quarantined.original.clone());
-            continue;
-        }
         if let Some(reason) = validate_quarantined_cleanup_candidate_scope(report, quarantined)? {
             skipped_candidate_reasons.push(CleanupSkippedCandidate {
                 candidate: quarantined.original.clone(),
                 reason,
+            });
+            skipped_candidates.push(quarantined.original.clone());
+            continue;
+        }
+        if path_leaf_exists_no_follow(&quarantined.original.path)? {
+            skipped_candidate_reasons.push(CleanupSkippedCandidate {
+                candidate: quarantined.original.clone(),
+                reason: CleanupSkipReason::RestoreTargetExists,
             });
             skipped_candidates.push(quarantined.original.clone());
             continue;
@@ -3513,6 +3513,80 @@ mod tests {
         assert!(
             !restore_target.exists(),
             "restore must not materialize original path from a wrong-owner quarantine root"
+        );
+
+        let _ = std::fs::remove_dir_all(&storage_root);
+    }
+
+    #[test]
+    fn restore_quarantined_cleanup_candidates_rejects_wrong_source_before_target_conflict() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-cleanup-quarantine-wrong-source-conflict-{}",
+            Uuid::new_v4()
+        ));
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let other_user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap();
+        let scope = cleanup_artifact_scope(&storage_root, CleanupArtifactClass::Backup, user_id)
+            .expect("scope should be valid");
+        std::fs::create_dir_all(&scope.directory).expect("backup scope should exist");
+        let restore_target = scope.directory.join("2026-04-01.tar.gz");
+        std::fs::write(&restore_target, b"existing-target")
+            .expect("existing restore target should be present");
+
+        let wrong_quarantine_dir = storage_root
+            .join(".cleanup-quarantine")
+            .join(other_user_id.to_string())
+            .join("backup");
+        std::fs::create_dir_all(&wrong_quarantine_dir)
+            .expect("wrong-owner quarantine dir should exist");
+        let wrong_quarantine_copy = wrong_quarantine_dir.join("2026-04-01.tar.gz");
+        std::fs::write(&wrong_quarantine_copy, b"must-not-restore")
+            .expect("wrong-owner quarantine copy should exist");
+
+        let report = CleanupQuarantineReport {
+            artifact_class: CleanupArtifactClass::Backup,
+            directory: scope.directory.clone(),
+            owner_user_id: Some(user_id),
+            keep: 0,
+            quarantine_directory: wrong_quarantine_dir,
+            retained_candidates: vec![],
+            quarantined_candidates: vec![CleanupQuarantinedCandidate {
+                original: CleanupCandidateFile {
+                    filename: "2026-04-01.tar.gz".to_string(),
+                    path: restore_target.clone(),
+                },
+                quarantined: CleanupCandidateFile {
+                    filename: "2026-04-01.tar.gz".to_string(),
+                    path: wrong_quarantine_copy.clone(),
+                },
+            }],
+            skipped_candidates: vec![],
+            skipped_candidate_reasons: vec![],
+            ignored_non_archive_count: 0,
+            stop_line: CLEANUP_QUARANTINE_ROLLBACK_DRILL_STOP_LINE.to_string(),
+        };
+
+        let restore_report =
+            restore_quarantined_cleanup_candidates(&report).expect("restore should report skip");
+
+        assert!(!restore_report.rollback_drill_ready);
+        assert!(restore_report.restored_candidates.is_empty());
+        assert_eq!(
+            names(&restore_report.skipped_candidates),
+            vec!["2026-04-01.tar.gz"]
+        );
+        assert_eq!(
+            restore_report.skipped_candidate_reasons[0].reason,
+            CleanupSkipReason::OutsideDirectory,
+            "rollback restore must reject the wrong quarantine source before target-path conflicts"
+        );
+        assert_eq!(
+            std::fs::read(&restore_target).expect("existing restore target should remain"),
+            b"existing-target"
+        );
+        assert!(
+            wrong_quarantine_copy.exists(),
+            "wrong-owner quarantine source must stay in place"
         );
 
         let _ = std::fs::remove_dir_all(&storage_root);
