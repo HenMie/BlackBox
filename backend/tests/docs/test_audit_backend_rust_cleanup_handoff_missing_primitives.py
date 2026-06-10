@@ -466,6 +466,36 @@ def test_cleanup_partial_artifact_matrix_readiness_rejects_handoff_overclaim():
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 
+def test_cleanup_partial_artifact_matrix_readiness_requires_summary_ref_shape_guard():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/cleanup_partial_artifact_matrix_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_partial_artifact_matrix_readiness_rs=readiness.replace(
+            "restore_artifact_summary_ref_shape_ready(",
+            "has_material_evidence(",
+        ),
+    )
+
+    matrix_readiness = summary["cleanup_partial_artifact_matrix_readiness"]
+    assert matrix_readiness["material_matrix_refs_guard_ready"] is False
+    assert (
+        matrix_readiness["cleanup_partial_artifact_matrix_readiness_ready"]
+        is False
+    )
+    assert matrix_readiness["cleanup_handoff_ready"] is False
+    assert matrix_readiness["storage_artifact_handoff_ready"] is False
+    assert matrix_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["cleanup_partial_artifact_matrix_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
 def test_cleanup_partial_artifact_matrix_readiness_rejects_missing_probe_gate():
     module = _load_module()
     probe = (

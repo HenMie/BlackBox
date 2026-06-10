@@ -21,6 +21,7 @@ use crate::restore_archive::{
     RestoreArtifactCleanupEvidenceContract, RestoreArtifactCleanupEvidenceRequest,
     RestoreImportNormalizationPlan, RestoreImportTableRows,
     RestoreUploadRollbackDiscoverabilityPlan, materialize_restore_artifact_cleanup_evidence,
+    restore_artifact_summary_ref_shape_ready,
 };
 
 pub const CLEANUP_PARTIAL_ARTIFACT_MATRIX_READINESS_STOP_LINE: &str = "Cleanup partial artifact matrix readiness is Rust materialized all-class write/discover evidence only: it binds current backup_artifact, export_artifact, restore_artifact, and upload_media_generated_image cleanup evidence plus current blocker refs, but it does not prove old-owner stop-writing, prove old-cleaner disablement, prove rollback discoverability after real handoff, approve external storage sign-off, complete cleanup handoff, transfer storage/artifact ownership, flip route-owner manifest storage ownership, broaden /api, complete Phase 5, or retire Python.";
@@ -403,14 +404,18 @@ pub fn materialize_cleanup_partial_artifact_matrix_readiness_summary(
         cleanup_handoff_still_blocked(matrix) && nonclaims_preserved;
     let storage_artifact_handoff_still_blocked =
         storage_artifact_handoff_still_blocked(matrix) && nonclaims_preserved;
-    let readiness_refs_bound = has_material_evidence(&request.backup_export_archive_readiness_ref)
-        && has_material_evidence(&request.restore_artifact_readiness_ref)
-        && has_material_evidence(&request.media_generated_image_storage_readiness_ref)
-        && nonclaims_preserved;
-    let blocker_refs_bound = has_material_evidence(&request.cleanup_missing_primitives_ref)
-        && has_material_evidence(&request.cleanup_handoff_current_ref)
-        && has_material_evidence(&request.storage_artifact_blocker_ref)
-        && nonclaims_preserved;
+    let readiness_refs_bound =
+        restore_artifact_summary_ref_shape_ready(&request.backup_export_archive_readiness_ref)
+            && restore_artifact_summary_ref_shape_ready(&request.restore_artifact_readiness_ref)
+            && restore_artifact_summary_ref_shape_ready(
+                &request.media_generated_image_storage_readiness_ref,
+            )
+            && nonclaims_preserved;
+    let blocker_refs_bound =
+        restore_artifact_summary_ref_shape_ready(&request.cleanup_missing_primitives_ref)
+            && restore_artifact_summary_ref_shape_ready(&request.cleanup_handoff_current_ref)
+            && restore_artifact_summary_ref_shape_ready(&request.storage_artifact_blocker_ref)
+            && nonclaims_preserved;
     let cleanup_partial_artifact_matrix_packet_ready = partial_matrix_present
         && required_artifact_classes_complete
         && all_artifact_classes_write_discover_ready
@@ -717,6 +722,43 @@ mod tests {
         assert!(!summary.checks.all_artifact_classes_write_discover_ready);
         assert!(!summary.checks.readiness_refs_bound);
         assert!(!summary.checks.blocker_refs_bound);
+        assert!(
+            !summary
+                .stop_line
+                .cleanup_partial_artifact_matrix_packet_ready
+        );
+        assert!(!summary.stop_line.cleanup_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_docs_path_readiness_and_blocker_refs_as_matrix_evidence() {
+        let mut request = current_request();
+        request.backup_export_archive_readiness_ref =
+            "docs/backend-rust/backup-export-archive-readiness.md".to_string();
+        request.restore_artifact_readiness_ref =
+            "docs/backend-rust/restore-artifact-readiness.md".to_string();
+        request.media_generated_image_storage_readiness_ref =
+            "docs/backend-rust/media-generated-image-storage-readiness.md".to_string();
+        request.cleanup_missing_primitives_ref =
+            "docs/backend-rust/cleanup-missing-primitives.md".to_string();
+        request.cleanup_handoff_current_ref =
+            "docs/backend-rust/cleanup-handoff-current.md".to_string();
+        request.storage_artifact_blocker_ref =
+            "docs/backend-rust/storage-artifact-blocker.md".to_string();
+
+        let summary = materialize_cleanup_partial_artifact_matrix_readiness_summary(request);
+
+        assert!(summary.checks.partial_matrix_present);
+        assert!(summary.checks.required_artifact_classes_complete);
+        assert!(summary.checks.all_artifact_classes_write_discover_ready);
+        assert!(summary.checks.required_missing_primitives_preserved);
+        assert!(!summary.checks.readiness_refs_bound);
+        assert!(!summary.checks.blocker_refs_bound);
+        assert!(summary.checks.old_owner_stop_writing_still_open);
+        assert!(summary.checks.cleanup_handoff_still_blocked);
+        assert!(summary.checks.storage_artifact_handoff_still_blocked);
         assert!(
             !summary
                 .stop_line
