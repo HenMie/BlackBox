@@ -66,6 +66,14 @@ pub struct SchedulerNoDualObservation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SchedulerDuplicatePolicyStrategy {
+    Suppress,
+    Drain,
+    Fail,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SchedulerHandoffEvidenceInput {
     pub domain: String,
     pub job_semantics_approval_evidence: String,
@@ -166,7 +174,10 @@ pub fn evaluate_scheduler_handoff_evidence(
         rollback_behavior_recorded: has_evidence(&input.rollback_behavior_evidence),
         in_flight_duplicate_policy_recorded: has_evidence(
             &input.in_flight_duplicate_policy_evidence,
-        ),
+        ) && scheduler_duplicate_policy_strategy(
+            &input.in_flight_duplicate_policy_evidence,
+        )
+        .is_some(),
         rollback_target_verified: has_evidence(&input.rollback_target_evidence),
     };
     let owner_flip_decision = evaluate_scheduler_owner_flip_guard(guard_input);
@@ -298,6 +309,24 @@ fn has_identity_material(value: &str) -> bool {
         .any(|character| character.is_ascii_alphanumeric())
 }
 
+pub fn scheduler_duplicate_policy_strategy(
+    value: &str,
+) -> Option<SchedulerDuplicatePolicyStrategy> {
+    let policy = value
+        .trim()
+        .split(|character: char| character == ':' || character.is_whitespace())
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+
+    match policy.as_str() {
+        "suppress" => Some(SchedulerDuplicatePolicyStrategy::Suppress),
+        "drain" => Some(SchedulerDuplicatePolicyStrategy::Drain),
+        "fail" => Some(SchedulerDuplicatePolicyStrategy::Fail),
+        _ => None,
+    }
+}
+
 fn scheduler_uniqueness_observed(observation: &SchedulerUniquenessObservation) -> bool {
     has_evidence(&observation.lock_key)
         && has_evidence(&observation.domain)
@@ -348,12 +377,13 @@ fn no_dual_scheduler_observed(
 #[cfg(test)]
 mod tests {
     use super::{
-        SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE, SchedulerHandoffEvidenceBuildError,
-        SchedulerHandoffEvidenceInput, SchedulerNoDualObservationBuildError,
-        SchedulerUniquenessObservation, SchedulerUniquenessObservationBuildError,
+        SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE, SchedulerDuplicatePolicyStrategy,
+        SchedulerHandoffEvidenceBuildError, SchedulerHandoffEvidenceInput,
+        SchedulerNoDualObservationBuildError, SchedulerUniquenessObservation,
+        SchedulerUniquenessObservationBuildError,
         build_scheduler_handoff_evidence_from_lease_observations,
         build_scheduler_no_dual_observation, build_scheduler_uniqueness_observation,
-        evaluate_scheduler_handoff_evidence,
+        evaluate_scheduler_handoff_evidence, scheduler_duplicate_policy_strategy,
     };
     use crate::{
         BACKUP_CRON_SCHEDULER_DOMAIN, DIARY_CRON_SCHEDULER_DOMAIN,
@@ -1065,6 +1095,46 @@ mod tests {
                 .owner_flip_decision
                 .missing_evidence
                 .contains(&"no-dual-scheduler evidence is missing")
+        );
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_requires_explicit_duplicate_policy_strategy() {
+        assert_eq!(
+            scheduler_duplicate_policy_strategy(
+                "suppress duplicate in-flight schedule_key before rollback"
+            ),
+            Some(SchedulerDuplicatePolicyStrategy::Suppress)
+        );
+        assert_eq!(
+            scheduler_duplicate_policy_strategy("drain: active schedule key before rollback"),
+            Some(SchedulerDuplicatePolicyStrategy::Drain)
+        );
+        assert_eq!(
+            scheduler_duplicate_policy_strategy("fail duplicate schedule key during rollback"),
+            Some(SchedulerDuplicatePolicyStrategy::Fail)
+        );
+        assert_eq!(
+            scheduler_duplicate_policy_strategy("operator recorded duplicate rollback notes"),
+            None
+        );
+        assert_eq!(scheduler_duplicate_policy_strategy(""), None);
+    }
+
+    #[test]
+    fn scheduler_handoff_evidence_blocks_vague_duplicate_policy_text() {
+        let mut input = ready_input("backup_cron");
+        input.in_flight_duplicate_policy_evidence =
+            "operator recorded duplicate rollback notes for active scheduler work".to_string();
+
+        let decision = evaluate_scheduler_handoff_evidence(input);
+
+        assert!(!decision.scheduler_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"in-flight duplicate rollback policy is not recorded")
         );
     }
 

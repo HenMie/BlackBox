@@ -969,12 +969,14 @@ pub use scheduler_domains::{
     SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS,
 };
 pub use scheduler_handoff_evidence::{
-    SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE, SchedulerHandoffEvidenceBuildError,
-    SchedulerHandoffEvidenceDecision, SchedulerHandoffEvidenceInput, SchedulerNoDualObservation,
+    SCHEDULER_HANDOFF_EVIDENCE_STOP_LINE, SchedulerDuplicatePolicyStrategy,
+    SchedulerHandoffEvidenceBuildError, SchedulerHandoffEvidenceDecision,
+    SchedulerHandoffEvidenceInput, SchedulerNoDualObservation,
     SchedulerNoDualObservationBuildError, SchedulerUniquenessObservation,
     SchedulerUniquenessObservationBuildError,
     build_scheduler_handoff_evidence_from_lease_observations, build_scheduler_no_dual_observation,
     build_scheduler_uniqueness_observation, evaluate_scheduler_handoff_evidence,
+    scheduler_duplicate_policy_strategy,
 };
 pub use scheduler_lock::{
     SchedulerLease, SchedulerLeaseBuildError, SchedulerLeaseDecision, SchedulerLeaseObservation,
