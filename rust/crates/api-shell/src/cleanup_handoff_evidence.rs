@@ -20,6 +20,20 @@ pub const CLEANUP_ARTIFACT_CLASS_PREREQUISITE_MATRIX_STOP_LINE: &str = "Cleanup 
 
 pub const CLEANUP_HANDOFF_CURRENT_SUMMARY_STOP_LINE: &str = "Cleanup handoff current summary is Rust materialized blocker/evidence shape only: it can bind all-class cleanup prerequisite evidence to external sign-off, route-owner manifest storage flip, and storage migration ADR references, but it does not execute cleanup, disable Python cleanup, transfer live cleanup authority, complete storage/artifact handoff, broaden /api, or retire Python.";
 
+const CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_OWNER_BOUNDARY: &str =
+    "Rust artifact write/discover evidence below Python cleanup authority";
+const CLEANUP_ARTIFACT_WRITE_STOP_WRITING_OBSERVATION_OWNER_BOUNDARY: &str = "Class-scoped Rust artifact write and old-owner stop-writing evidence below cleanup handoff authority";
+const CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_OWNER_BOUNDARY: &str =
+    "Python rollback discoverability evidence below cleanup handoff authority";
+const CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_OWNER_BOUNDARY: &str =
+    "Class-scoped old-cleaner disablement evidence below cleanup handoff authority";
+const CLEANUP_ARTIFACT_CLASS_PREREQUISITE_PACKET_OWNER_BOUNDARY: &str =
+    "Same-class cleanup prerequisite evidence below global cleanup handoff authority";
+const CLEANUP_ARTIFACT_CLASS_PREREQUISITE_MATRIX_OWNER_BOUNDARY: &str =
+    "All-class cleanup prerequisites below external sign-off and storage owner transfer";
+const CLEANUP_HANDOFF_CURRENT_SUMMARY_OWNER_BOUNDARY: &str =
+    "Cleanup current summary evidence below live cleanup/storage handoff authority";
+
 const REQUIRED_ARTIFACT_CLASSES: [&str; 4] = [
     "backup_artifact",
     "export_artifact",
@@ -430,8 +444,7 @@ pub fn materialize_cleanup_partial_artifact_write_observation(
         rust_discover_or_serve_ready: true,
         old_owner_stop_writing_ready: false,
         cleanup_handoff_ready: false,
-        owner_boundary: "Rust artifact write/discover evidence below Python cleanup authority"
-            .to_string(),
+        owner_boundary: CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_OWNER_BOUNDARY.to_string(),
         stop_line: CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE.to_string(),
     })
 }
@@ -464,9 +477,7 @@ pub fn materialize_cleanup_artifact_write_stop_writing_observation(
         old_owner_stop_writing_ready: true,
         cleanup_handoff_ready: false,
         storage_artifact_handoff_ready: false,
-        owner_boundary:
-            "Class-scoped Rust artifact write and old-owner stop-writing evidence below cleanup handoff authority"
-                .to_string(),
+        owner_boundary: CLEANUP_ARTIFACT_WRITE_STOP_WRITING_OBSERVATION_OWNER_BOUNDARY.to_string(),
         stop_line: CLEANUP_ARTIFACT_WRITE_STOP_WRITING_OBSERVATION_STOP_LINE.to_string(),
     })
 }
@@ -504,7 +515,7 @@ pub fn materialize_cleanup_rollback_artifact_discoverability_observation(
         rollback_discoverability_after_real_handoff_ready: true,
         cleanup_handoff_ready: false,
         storage_artifact_handoff_ready: false,
-        owner_boundary: "Python rollback discoverability evidence below cleanup handoff authority"
+        owner_boundary: CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_OWNER_BOUNDARY
             .to_string(),
         stop_line: CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE.to_string(),
     })
@@ -534,9 +545,7 @@ pub fn materialize_cleanup_old_cleanup_disablement_observation(
         no_duplicate_deletion_or_orphan_ready: true,
         cleanup_handoff_ready: false,
         storage_artifact_handoff_ready: false,
-        owner_boundary:
-            "Class-scoped old-cleaner disablement evidence below cleanup handoff authority"
-                .to_string(),
+        owner_boundary: CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_OWNER_BOUNDARY.to_string(),
         stop_line: CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE.to_string(),
     })
 }
@@ -573,9 +582,7 @@ pub fn materialize_cleanup_artifact_class_prerequisite_packet(
         artifact_class_cleanup_prerequisites_ready: true,
         cleanup_handoff_ready: false,
         storage_artifact_handoff_ready: false,
-        owner_boundary:
-            "Same-class cleanup prerequisite evidence below global cleanup handoff authority"
-                .to_string(),
+        owner_boundary: CLEANUP_ARTIFACT_CLASS_PREREQUISITE_PACKET_OWNER_BOUNDARY.to_string(),
         stop_line: CLEANUP_ARTIFACT_CLASS_PREREQUISITE_PACKET_STOP_LINE.to_string(),
     })
 }
@@ -663,9 +670,7 @@ pub fn materialize_cleanup_artifact_class_prerequisite_matrix(
         .into_iter()
         .map(str::to_string)
         .collect(),
-        owner_boundary:
-            "All-class cleanup prerequisites below external sign-off and storage owner transfer"
-                .to_string(),
+        owner_boundary: CLEANUP_ARTIFACT_CLASS_PREREQUISITE_MATRIX_OWNER_BOUNDARY.to_string(),
         stop_line: CLEANUP_ARTIFACT_CLASS_PREREQUISITE_MATRIX_STOP_LINE.to_string(),
     })
 }
@@ -769,9 +774,7 @@ pub fn materialize_cleanup_handoff_current_summary(
             broad_api_cutover_ready: false,
             python_retirement_ready: false,
         },
-        owner_boundary:
-            "Cleanup current summary evidence below live cleanup/storage handoff authority"
-                .to_string(),
+        owner_boundary: CLEANUP_HANDOFF_CURRENT_SUMMARY_OWNER_BOUNDARY.to_string(),
         materializer_stop_line: CLEANUP_HANDOFF_CURRENT_SUMMARY_STOP_LINE.to_string(),
     })
 }
@@ -893,6 +896,13 @@ fn validate_cleanup_partial_artifact_write_contract(
     if partial_observation.cleanup_handoff_ready {
         return Err("partial observation must not claim cleanup handoff readiness");
     }
+    if partial_observation.owner_boundary
+        != CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_OWNER_BOUNDARY
+    {
+        return Err(
+            "partial observation owner_boundary must match cleanup partial observation boundary",
+        );
+    }
     if partial_observation.stop_line != CLEANUP_PARTIAL_ARTIFACT_WRITE_OBSERVATION_STOP_LINE {
         return Err(
             "partial observation stop_line must match cleanup partial observation stop line",
@@ -925,6 +935,9 @@ fn validate_cleanup_artifact_write_stop_writing_contract(
     if contract.cleanup_handoff_ready || contract.storage_artifact_handoff_ready {
         return Err("write-stop observation must not claim cleanup or storage handoff readiness");
     }
+    if contract.owner_boundary != CLEANUP_ARTIFACT_WRITE_STOP_WRITING_OBSERVATION_OWNER_BOUNDARY {
+        return Err("write-stop observation owner_boundary must match cleanup write-stop boundary");
+    }
     if contract.stop_line != CLEANUP_ARTIFACT_WRITE_STOP_WRITING_OBSERVATION_STOP_LINE {
         return Err("write-stop observation stop_line must match cleanup write-stop stop line");
     }
@@ -954,6 +967,11 @@ fn validate_cleanup_old_cleanup_disablement_contract(
             "old-cleaner disablement observation must not claim cleanup or storage handoff readiness",
         );
     }
+    if contract.owner_boundary != CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_OWNER_BOUNDARY {
+        return Err(
+            "old-cleaner disablement observation owner_boundary must match cleanup disablement boundary",
+        );
+    }
     if contract.stop_line != CLEANUP_OLD_CLEANUP_DISABLEMENT_OBSERVATION_STOP_LINE {
         return Err(
             "old-cleaner disablement observation stop_line must match cleanup disablement stop line",
@@ -978,6 +996,13 @@ fn validate_cleanup_rollback_discoverability_contract(
     if contract.cleanup_handoff_ready || contract.storage_artifact_handoff_ready {
         return Err(
             "rollback discoverability observation must not claim cleanup or storage handoff readiness",
+        );
+    }
+    if contract.owner_boundary
+        != CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_OWNER_BOUNDARY
+    {
+        return Err(
+            "rollback discoverability observation owner_boundary must match cleanup rollback boundary",
         );
     }
     if contract.stop_line != CLEANUP_ROLLBACK_ARTIFACT_DISCOVERABILITY_OBSERVATION_STOP_LINE {
@@ -1049,6 +1074,11 @@ fn validate_cleanup_artifact_class_prerequisite_packet(
     if packet.cleanup_handoff_ready || packet.storage_artifact_handoff_ready {
         return Err(
             "cleanup prerequisite packet must not claim cleanup or storage handoff readiness",
+        );
+    }
+    if packet.owner_boundary != CLEANUP_ARTIFACT_CLASS_PREREQUISITE_PACKET_OWNER_BOUNDARY {
+        return Err(
+            "cleanup prerequisite packet owner_boundary must match prerequisite packet boundary",
         );
     }
     if packet.stop_line != CLEANUP_ARTIFACT_CLASS_PREREQUISITE_PACKET_STOP_LINE {
@@ -2538,6 +2568,22 @@ mod tests {
             "write-stop observation stop_line must match cleanup write-stop stop line"
         );
 
+        let mut overclaiming_write_stop_boundary = write_stop_contract("backup_artifact");
+        overclaiming_write_stop_boundary.owner_boundary =
+            "Rust owns live cleanup authority for backup artifacts".to_string();
+        let error = materialize_cleanup_artifact_class_prerequisite_packet(
+            CleanupArtifactClassPrerequisitePacketRequest {
+                artifact_write_stop_writing: overclaiming_write_stop_boundary,
+                old_cleanup_disablement: old_cleanup_disablement_contract("backup_artifact"),
+                rollback_discoverability: rollback_discoverability_contract("backup_artifact"),
+            },
+        )
+        .expect_err("write-stop owner-boundary overclaim should fail");
+        assert_eq!(
+            error,
+            "write-stop observation owner_boundary must match cleanup write-stop boundary"
+        );
+
         let mut missing_disablement = old_cleanup_disablement_contract("backup_artifact");
         missing_disablement.old_cleanup_path_disabled_ready = false;
         let error = materialize_cleanup_artifact_class_prerequisite_packet(
@@ -2563,6 +2609,23 @@ mod tests {
         assert_eq!(
             error,
             "old-cleaner disablement observation stop_line must match cleanup disablement stop line"
+        );
+
+        let mut overclaiming_old_cleanup_boundary =
+            old_cleanup_disablement_contract("backup_artifact");
+        overclaiming_old_cleanup_boundary.owner_boundary =
+            "Rust cleanup authority disabled Python cleanup globally".to_string();
+        let error = materialize_cleanup_artifact_class_prerequisite_packet(
+            CleanupArtifactClassPrerequisitePacketRequest {
+                artifact_write_stop_writing: write_stop_contract("backup_artifact"),
+                old_cleanup_disablement: overclaiming_old_cleanup_boundary,
+                rollback_discoverability: rollback_discoverability_contract("backup_artifact"),
+            },
+        )
+        .expect_err("old-cleaner owner-boundary overclaim should fail");
+        assert_eq!(
+            error,
+            "old-cleaner disablement observation owner_boundary must match cleanup disablement boundary"
         );
 
         let mut missing_rollback = rollback_discoverability_contract("backup_artifact");
@@ -2593,6 +2656,23 @@ mod tests {
         assert_eq!(
             error,
             "rollback discoverability observation stop_line must match cleanup rollback stop line"
+        );
+
+        let mut overclaiming_rollback_boundary =
+            rollback_discoverability_contract("backup_artifact");
+        overclaiming_rollback_boundary.owner_boundary =
+            "Rollback proof transfers storage/artifact handoff".to_string();
+        let error = materialize_cleanup_artifact_class_prerequisite_packet(
+            CleanupArtifactClassPrerequisitePacketRequest {
+                artifact_write_stop_writing: write_stop_contract("backup_artifact"),
+                old_cleanup_disablement: old_cleanup_disablement_contract("backup_artifact"),
+                rollback_discoverability: overclaiming_rollback_boundary,
+            },
+        )
+        .expect_err("rollback owner-boundary overclaim should fail");
+        assert_eq!(
+            error,
+            "rollback discoverability observation owner_boundary must match cleanup rollback boundary"
         );
     }
 
@@ -3006,6 +3086,25 @@ mod tests {
             error,
             "cleanup prerequisite packet stop_line must match prerequisite packet stop line"
         );
+
+        let mut overclaiming_owner_boundary = prerequisite_packet("backup_artifact");
+        overclaiming_owner_boundary.owner_boundary =
+            "Prerequisites transfer global cleanup authority".to_string();
+        let error = materialize_cleanup_artifact_class_prerequisite_matrix(
+            CleanupArtifactClassPrerequisiteMatrixRequest {
+                prerequisite_packets: vec![
+                    overclaiming_owner_boundary,
+                    prerequisite_packet("export_artifact"),
+                    prerequisite_packet("restore_artifact"),
+                    prerequisite_packet("upload_media_generated_image"),
+                ],
+            },
+        )
+        .expect_err("packet owner-boundary overclaim should fail");
+        assert_eq!(
+            error,
+            "cleanup prerequisite packet owner_boundary must match prerequisite packet boundary"
+        );
     }
 
     #[test]
@@ -3262,6 +3361,22 @@ mod tests {
         assert_eq!(
             error,
             "partial observation must not claim cleanup handoff readiness"
+        );
+
+        let mut overclaiming_owner_boundary =
+            materialize_cleanup_partial_artifact_write_observation(partial_observation_request(
+                "backup_artifact",
+            ))
+            .expect("partial cleanup observation should materialize");
+        overclaiming_owner_boundary.owner_boundary =
+            "Rust owns cleanup handoff for backup artifacts".to_string();
+        let error = materialize_cleanup_partial_artifact_write_matrix_from_observations(vec![
+            overclaiming_owner_boundary,
+        ])
+        .expect_err("partial owner-boundary overclaim should not enter the matrix");
+        assert_eq!(
+            error,
+            "partial observation owner_boundary must match cleanup partial observation boundary"
         );
 
         let mut stale_stop_line = materialize_cleanup_partial_artifact_write_observation(
