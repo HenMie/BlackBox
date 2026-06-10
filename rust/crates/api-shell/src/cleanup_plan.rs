@@ -956,13 +956,7 @@ fn cleanup_owner_scope_enforced(report: &CleanupExecutionReport) -> bool {
             .removed_candidates
             .iter()
             .chain(&report.skipped_candidates)
-            .all(|candidate| {
-                let stage_prefix = format!(".restore-stage-{owner}-");
-                let backup_prefix = format!(".restore-backup-{owner}-");
-                (candidate.filename.starts_with(&stage_prefix)
-                    || candidate.filename.starts_with(&backup_prefix))
-                    && candidate.filename.ends_with(".tar.gz")
-            }),
+            .all(|candidate| is_restore_stage_candidate(&candidate.filename, Some(owner_user_id))),
         CleanupArtifactClass::UploadMediaGeneratedImage => report
             .directory
             .file_name()
@@ -3139,6 +3133,49 @@ mod tests {
                 && observation.stop_line.contains("broad /api cutover")
                 && observation.stop_line.contains("Python retirement"),
             "safety observation must preserve cleanup non-claims"
+        );
+    }
+
+    #[test]
+    fn cleanup_execution_safety_observation_rejects_path_shaped_restore_owner_names() {
+        let user_id = Uuid::parse_str("00000000-0000-0000-0000-000000000123").unwrap();
+        let cleanup_dir = PathBuf::from("/storage/uploads");
+        let report = CleanupExecutionReport {
+            artifact_class: CleanupArtifactClass::RestoreArtifact,
+            directory: cleanup_dir.clone(),
+            owner_user_id: Some(user_id),
+            keep: 7,
+            retained_candidates: vec![],
+            removed_candidates: vec![CleanupCandidateFile {
+                filename: format!(".restore-stage-{user_id}-2026-04-01.tar.gz"),
+                path: cleanup_dir.join(format!(".restore-stage-{user_id}-2026-04-01.tar.gz")),
+            }],
+            skipped_candidates: vec![CleanupCandidateFile {
+                filename: format!(".restore-stage-{user_id}-..\\2026-04-02.tar.gz"),
+                path: cleanup_dir.join(format!(".restore-stage-{user_id}-..\\2026-04-02.tar.gz")),
+            }],
+            skipped_candidate_reasons: vec![CleanupSkippedCandidate {
+                candidate: CleanupCandidateFile {
+                    filename: format!(".restore-stage-{user_id}-..\\2026-04-02.tar.gz"),
+                    path: cleanup_dir
+                        .join(format!(".restore-stage-{user_id}-..\\2026-04-02.tar.gz")),
+                },
+                reason: CleanupSkipReason::InvalidArchiveName,
+            }],
+            ignored_non_archive_count: 0,
+        };
+
+        let observation = cleanup_execution_safety_observation(&report);
+
+        assert!(
+            !observation.owner_scope_enforced,
+            "separator-bearing restore cleanup candidates must not count as owner-scoped"
+        );
+        assert!(!observation.filesystem_side_safety_ready);
+        assert!(
+            observation.stop_line.contains("cleanup handoff")
+                && observation.stop_line.contains("Python retirement"),
+            "restore safety observation must preserve cleanup non-claims"
         );
     }
 
