@@ -191,8 +191,8 @@ fn dependency_row_ready(rows: &[RestoreManifestStorageFlipDependencyRow], id: &s
     dependency_row(rows, id).is_some_and(|row| {
         row.ready
             && expected_ready_key(id).is_some_and(|expected| row.ready_key == expected)
-            && has_evidence(&row.evidence_ref)
-            && has_evidence(&row.evidence_scope)
+            && has_material_evidence(&row.evidence_ref)
+            && has_material_evidence(&row.evidence_scope)
     })
 }
 
@@ -528,6 +528,61 @@ mod tests {
                 .route_owner_manifest_restore_storage_flip_ready
         );
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
+    }
+
+    #[test]
+    fn dependency_rows_reject_separator_only_refs_without_signoff_or_handoff_claims() {
+        let mut rows = current_restore_external_storage_signoff_dependency_rows();
+        for row in &mut rows {
+            row.evidence_ref = " -- :: // __ ".to_string();
+            row.evidence_scope = " -- :: // __ ".to_string();
+        }
+        let summary = materialize_restore_external_storage_signoff_readiness_summary(
+            RestoreExternalStorageSignoffReadinessMaterializeRequest {
+                dependency_rows: rows,
+                signoff_verdict: None,
+            },
+        );
+
+        assert!(summary.dependency_checks.required_dependency_rows_present);
+        assert!(!summary.dependency_checks.dependency_rows_ready);
+        assert!(
+            !summary
+                .dependency_checks
+                .partial_restore_signoff_dependency_rows_ready
+        );
+        assert!(!summary.stop_line.official_restore_worker_image_proof_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rust_restore_execution_effects_packet_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .same_effects_python_rollback_visibility_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .no_dual_consumer_or_duplicate_closeout_after_rollback_ready
+        );
+        assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
+        assert!(
+            !summary
+                .stop_line
+                .external_storage_signoff_for_restore_transfer_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .route_owner_manifest_restore_storage_flip_ready
+        );
+        assert!(!summary.stop_line.rollback_after_rust_restore_effects_ready);
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.broad_public_api_cutover_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
     }
 
     #[test]

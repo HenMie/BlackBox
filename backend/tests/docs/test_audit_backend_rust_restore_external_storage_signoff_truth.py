@@ -342,6 +342,39 @@ def test_external_signoff_with_remaining_preconditions_does_not_satisfy_gate():
     ] is False
 
 
+def test_external_signoff_with_separator_only_material_does_not_satisfy_gate():
+    module = _load_module()
+    verdict = _signoff_summary()["signoff_verdict"]
+    verdict["external_storage_approver_identity"] = " -- :: // __ "
+    verdict["verdict_date"] = " -- :: // __ "
+    verdict["accepted_upload_effect_paths"] = [" -- :: // __ "]
+    verdict["restore_execution_effects_packet_ref"] = " -- :: // __ "
+    verdict["same_effects_visibility_packet_ref"] = " -- :: // __ "
+    verdict["no_dual_closeout_observation_ref"] = " -- :: // __ "
+    verdict["route_owner_manifest_restore_storage_flip_ref"] = " -- :: // __ "
+
+    summary = _summary(
+        module,
+        external_storage_signoff_summary=_signoff_summary(verdict=verdict),
+    )
+
+    assert summary["checks"]["signoff_verdict"][
+        "signoff_verdict_field_shape_ready"
+    ] is False
+    assert summary["checks"]["signoff_verdict"][
+        "external_storage_signoff_verdict_ready"
+    ] is False
+    assert summary["restore_external_storage_signoff_gates"][
+        "external_storage_signoff_for_restore_transfer_ready"
+    ] is False
+    assert summary["restore_external_storage_signoff_gates"][
+        "external_storage_signoff_verdict_ready"
+    ] is False
+    assert summary["restore_external_storage_signoff_gates"][
+        "storage_artifact_handoff_ready"
+    ] is False
+
+
 def test_external_signoff_without_nonclaims_does_not_satisfy_gate():
     module = _load_module()
     summary = _summary(
@@ -493,6 +526,7 @@ def test_missing_false_external_signoff_live_gate_fails_docs_index():
     ] is False
     assert summary["stop_line"]["docs_index_ready"] is False
 
+
 def test_readiness_source_must_keep_false_handoff_gates():
     module = _load_module()
     readiness = (
@@ -509,6 +543,33 @@ def test_readiness_source_must_keep_false_handoff_gates():
 
     assert summary["checks"]["restore_external_storage_signoff_readiness"][
         "false_handoff_gates_preserved"
+    ] is False
+    assert summary["restore_external_storage_signoff_readiness"][
+        "restore_external_storage_signoff_readiness_ready"
+    ] is False
+    assert summary["stop_line"][
+        "restore_external_storage_signoff_readiness_ready"
+    ] is False
+    assert summary["stop_line"]["restore_external_storage_signoff_truth_ready"] is False
+
+
+def test_readiness_source_must_require_material_dependency_row_refs():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/restore_external_storage_signoff_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_external_storage_signoff_readiness_rs=readiness.replace(
+            "has_material_evidence(&row.evidence_ref)",
+            "has_evidence(&row.evidence_ref)",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["restore_external_storage_signoff_readiness"][
+        "dependency_rows_ready"
     ] is False
     assert summary["restore_external_storage_signoff_readiness"][
         "restore_external_storage_signoff_readiness_ready"

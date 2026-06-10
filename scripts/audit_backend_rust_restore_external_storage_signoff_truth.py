@@ -349,6 +349,14 @@ def _summary_gate_ready(
     )
 
 
+def _has_identity_material(value: str) -> bool:
+    return any(character.isascii() and character.isalnum() for character in value)
+
+
+def _has_material_value(value: Any) -> bool:
+    return isinstance(value, str) and bool(value) and _has_identity_material(value)
+
+
 def _dependency_row(
     *,
     ready: bool,
@@ -436,28 +444,28 @@ def current_signoff_dependency_rows(
 def _signoff_field_shape_ready(verdict: dict[str, Any]) -> bool:
     return (
         all(field in verdict for field in required_signoff_fields())
-        and isinstance(verdict.get("external_storage_approver_identity"), str)
-        and bool(verdict.get("external_storage_approver_identity"))
+        and _has_material_value(verdict.get("external_storage_approver_identity"))
         and verdict.get("verdict") == "approved"
-        and isinstance(verdict.get("verdict_date"), str)
-        and bool(verdict.get("verdict_date"))
-        and isinstance(verdict.get("approved_restore_transfer_boundary"), str)
+        and _has_material_value(verdict.get("verdict_date"))
+        and _has_material_value(verdict.get("approved_restore_transfer_boundary"))
         and "restore" in verdict.get("approved_restore_transfer_boundary", "").lower()
         and isinstance(verdict.get("accepted_restore_artifact_classes"), list)
         and "restore_artifact" in verdict.get("accepted_restore_artifact_classes", [])
         and isinstance(verdict.get("accepted_upload_effect_paths"), list)
         and len(verdict.get("accepted_upload_effect_paths", [])) > 0
-        and isinstance(verdict.get("restore_execution_effects_packet_ref"), str)
-        and bool(verdict.get("restore_execution_effects_packet_ref"))
-        and isinstance(verdict.get("same_effects_visibility_packet_ref"), str)
-        and bool(verdict.get("same_effects_visibility_packet_ref"))
-        and isinstance(verdict.get("no_dual_closeout_observation_ref"), str)
-        and bool(verdict.get("no_dual_closeout_observation_ref"))
+        and all(
+            _has_material_value(path)
+            for path in verdict.get("accepted_upload_effect_paths", [])
+        )
+        and _has_material_value(verdict.get("restore_execution_effects_packet_ref"))
+        and _has_material_value(verdict.get("same_effects_visibility_packet_ref"))
+        and _has_material_value(verdict.get("no_dual_closeout_observation_ref"))
         and verdict.get("fallback_reextraction_observed") is False
         and verdict.get("orphan_upload_paths_observed") is False
         and verdict.get("remaining_preconditions") == []
-        and isinstance(verdict.get("route_owner_manifest_restore_storage_flip_ref"), str)
-        and bool(verdict.get("route_owner_manifest_restore_storage_flip_ref"))
+        and _has_material_value(
+            verdict.get("route_owner_manifest_restore_storage_flip_ref")
+        )
     )
 
 
@@ -571,6 +579,9 @@ def restore_external_storage_signoff_readiness_gates(
         "dependency_rows_ready",
         "missing_dependency_rows",
         "dependency_row_ready",
+        "has_material_evidence(&row.evidence_ref)",
+        "has_material_evidence(&row.evidence_scope)",
+        "dependency_rows_reject_separator_only_refs_without_signoff_or_handoff_claims",
         '"official_restore_worker_image_proof"',
         '"rust_restore_execution_effects_packet"',
         '"same_effects_python_rollback_visibility"',
