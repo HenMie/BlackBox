@@ -878,6 +878,7 @@ def audit_memory_rebuild_table_fill_handoff_evidence_source(source: str) -> dict
             "no_dual_consumer_observed: no_dual_consumer_observed(",
             "in_flight_rollback_policy_recorded: has_evidence(&input.in_flight_rollback_policy_evidence) && memory_rebuild_table_fill_rollback_policy_strategy( &input.in_flight_rollback_policy_evidence, ) .is_some()",
             "rollback_target_verified: has_evidence(&input.rollback_target_evidence)",
+            "memory_rebuild_table_fill_rollback_target_strategy( &input.mode, &input.rollback_target_evidence, ) .is_some()",
             "table_fill_handoff_evidence_blocks_separator_only_proof_refs",
         ),
         "table_fill_handoff_evidence_requires_explicit_rollback_policy_strategy": _has_all(
@@ -891,6 +892,18 @@ def audit_memory_rebuild_table_fill_handoff_evidence_source(source: str) -> dict
             '"fail" => Some(MemoryRebuildTableFillRollbackPolicyStrategy::Fail)',
             '"requeue" => Some(MemoryRebuildTableFillRollbackPolicyStrategy::Requeue)',
             "table_fill_handoff_evidence_blocks_vague_rollback_policy_text",
+        ),
+
+        "table_fill_handoff_evidence_requires_explicit_rollback_target_strategy": _has_all(
+            normalized,
+            "memory_rebuild_table_fill_rollback_target_strategy( &input.mode, &input.rollback_target_evidence, ) .is_some()",
+            "pub enum MemoryRebuildTableFillRollbackTargetStrategy",
+            "PythonMemoryRebuildTask",
+            "pub fn memory_rebuild_table_fill_rollback_target_strategy(",
+            '"python_memory_rebuild_task" => {',
+            "table_fill_handoff_evidence_blocks_vague_rollback_target_text",
+            "table_fill_handoff_evidence_blocks_wrong_target_token",
+            "table_fill_handoff_evidence_accepts_only_explicit_rollback_target_strategy",
         ),
         "table_fill_handoff_evidence_stop_line_keeps_nonclaims_explicit": _has_all(
             normalized,

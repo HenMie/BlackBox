@@ -59,6 +59,12 @@ pub enum MemoryRebuildTableFillRollbackPolicyStrategy {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryRebuildTableFillRollbackTargetStrategy {
+    PythonMemoryRebuildTask,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryRebuildTableFillHandoffEvidenceInput {
     pub mode: String,
     pub rust_table_fill_runtime_evidence: String,
@@ -95,7 +101,12 @@ pub fn evaluate_memory_rebuild_table_fill_handoff_evidence(
                 &input.in_flight_rollback_policy_evidence,
             )
             .is_some(),
-        rollback_target_verified: has_evidence(&input.rollback_target_evidence),
+        rollback_target_verified: has_evidence(&input.rollback_target_evidence)
+            && memory_rebuild_table_fill_rollback_target_strategy(
+                &input.mode,
+                &input.rollback_target_evidence,
+            )
+            .is_some(),
     };
     let owner_flip_decision = evaluate_memory_rebuild_owner_flip_guard(guard_input);
 
@@ -313,19 +324,37 @@ fn has_identity_material(value: &str) -> bool {
 pub fn memory_rebuild_table_fill_rollback_policy_strategy(
     value: &str,
 ) -> Option<MemoryRebuildTableFillRollbackPolicyStrategy> {
-    let policy = value
-        .trim()
-        .split(|character: char| character == ':' || character.is_whitespace())
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-
-    match policy.as_str() {
+    match leading_policy_token(value).as_str() {
         "drain" => Some(MemoryRebuildTableFillRollbackPolicyStrategy::Drain),
         "fail" => Some(MemoryRebuildTableFillRollbackPolicyStrategy::Fail),
         "requeue" => Some(MemoryRebuildTableFillRollbackPolicyStrategy::Requeue),
         _ => None,
     }
+}
+
+pub fn memory_rebuild_table_fill_rollback_target_strategy(
+    mode: &str,
+    value: &str,
+) -> Option<MemoryRebuildTableFillRollbackTargetStrategy> {
+    if !table_fill_or_all(mode) {
+        return None;
+    }
+
+    match leading_policy_token(value).as_str() {
+        "python_memory_rebuild_task" => {
+            Some(MemoryRebuildTableFillRollbackTargetStrategy::PythonMemoryRebuildTask)
+        }
+        _ => None,
+    }
+}
+
+fn leading_policy_token(value: &str) -> String {
+    value
+        .trim()
+        .split(|character: char| character == ':' || character.is_whitespace())
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
 }
 
 fn table_fill_or_all(mode: &str) -> bool {
@@ -369,10 +398,11 @@ mod tests {
         MemoryRebuildTableFillNoDualConsumerObservation,
         MemoryRebuildTableFillQueuePartitionObservation,
         MemoryRebuildTableFillQueuePartitionObservationBuildError,
-        MemoryRebuildTableFillRollbackPolicyStrategy,
+        MemoryRebuildTableFillRollbackPolicyStrategy, MemoryRebuildTableFillRollbackTargetStrategy,
         evaluate_memory_rebuild_table_fill_handoff_evidence,
         materialize_memory_rebuild_table_fill_queue_partition_observation_from_reliable_queue,
         memory_rebuild_table_fill_rollback_policy_strategy,
+        memory_rebuild_table_fill_rollback_target_strategy,
     };
     use crate::{
         RedisReliableQueueClaimCyclePlan, build_redis_reliable_queue_claim_cycle_plan,
@@ -456,7 +486,7 @@ mod tests {
             in_flight_rollback_policy_evidence:
                 "drain active table_fill/all owner queue before rollback".to_string(),
             rollback_target_evidence:
-                "Python memory_rebuild_task table_fill/all rollback target verified".to_string(),
+                "python_memory_rebuild_task: Python memory_rebuild_task table_fill/all rollback target verified".to_string(),
         }
     }
 
@@ -875,6 +905,76 @@ mod tests {
                 .owner_flip_decision
                 .missing_evidence
                 .contains(&"in-flight rollback policy is not recorded")
+        );
+    }
+
+    #[test]
+    fn table_fill_handoff_evidence_blocks_vague_rollback_target_text() {
+        let mut input = ready_input("table_fill");
+        input.rollback_target_evidence =
+            "operator recorded rollback target notes for table-fill work".to_string();
+
+        let decision = evaluate_memory_rebuild_table_fill_handoff_evidence(input);
+
+        assert!(!decision.table_fill_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"Python rollback target verification is missing")
+        );
+    }
+
+    #[test]
+    fn table_fill_handoff_evidence_blocks_wrong_target_token() {
+        let mut input = ready_input("all");
+        input.rollback_target_evidence =
+            "python_restore_user_task: Python restore rollback target verified".to_string();
+
+        let decision = evaluate_memory_rebuild_table_fill_handoff_evidence(input);
+
+        assert!(!decision.table_fill_handoff_evidence_ready);
+        assert!(
+            decision
+                .owner_flip_decision
+                .missing_evidence
+                .contains(&"Python rollback target verification is missing")
+        );
+    }
+
+    #[test]
+    fn table_fill_handoff_evidence_accepts_only_explicit_rollback_target_strategy() {
+        assert_eq!(
+            memory_rebuild_table_fill_rollback_target_strategy(
+                "table_fill",
+                "python_memory_rebuild_task: Python memory_rebuild_task rollback target verified"
+            ),
+            Some(MemoryRebuildTableFillRollbackTargetStrategy::PythonMemoryRebuildTask)
+        );
+        assert_eq!(
+            memory_rebuild_table_fill_rollback_target_strategy(
+                "all",
+                "python_memory_rebuild_task Python memory rebuild rollback target verified"
+            ),
+            Some(MemoryRebuildTableFillRollbackTargetStrategy::PythonMemoryRebuildTask)
+        );
+        assert_eq!(
+            memory_rebuild_table_fill_rollback_target_strategy(
+                "vectors",
+                "python_memory_rebuild_task: wrong mode"
+            ),
+            None
+        );
+        assert_eq!(
+            memory_rebuild_table_fill_rollback_target_strategy(
+                "table_fill",
+                "operator rollback target notes"
+            ),
+            None
+        );
+        assert_eq!(
+            memory_rebuild_table_fill_rollback_target_strategy("table_fill", ""),
+            None
         );
     }
 
