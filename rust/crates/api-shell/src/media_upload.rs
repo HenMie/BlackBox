@@ -1632,10 +1632,6 @@ fn ensure_generated_image_link_failure_rollback_completed(
         ));
     }
 
-    if rollback.file_deleted {
-        return Ok(());
-    }
-
     let visibility = probe_media_file_visibility(
         storage_root,
         &MediaFileVisibilityRequest {
@@ -4392,6 +4388,46 @@ mod tests {
 
         ensure_generated_image_link_failure_rollback_completed(&storage_root, &response).expect(
             "missing file plus deleted asset should be a complete generated-image rollback",
+        );
+        remove_temp_storage_root(&storage_root);
+    }
+
+    #[test]
+    fn generated_image_link_failure_rollback_rejects_visible_file_even_when_reported_deleted() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-generated-image-link-rollback-visible-file-{}",
+            Uuid::new_v4()
+        ));
+        let request = valid_delete_request();
+        let full_path = storage_path_under(&storage_root, &request.storage_path);
+        fs::create_dir_all(full_path.parent().expect("parent should exist"))
+            .expect("storage parent should be created");
+        fs::write(&full_path, b"must-not-trust-delete-flag")
+            .expect("visible media file should be created");
+        let response = super::MediaUploadDeleteResponseContract {
+            asset: MediaAssetDeleteResponseContract {
+                asset_id: request.asset_id,
+                storage_path: request.storage_path,
+                asset_deleted: true,
+            },
+            file_deleted: true,
+        };
+
+        let error = ensure_generated_image_link_failure_rollback_completed(
+            &storage_root,
+            &response,
+        )
+        .expect_err(
+            "generated-image rollback must prove disk absence even when file_deleted is true",
+        );
+
+        assert_eq!(
+            error.message(),
+            "generated-image link rollback must delete the just-created media asset and file"
+        );
+        assert!(
+            full_path.exists(),
+            "rollback completion verification must not hide a still-visible media file"
         );
         remove_temp_storage_root(&storage_root);
     }
