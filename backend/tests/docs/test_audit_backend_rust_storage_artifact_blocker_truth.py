@@ -587,6 +587,41 @@ def test_media_generated_image_storage_readiness_requires_summary_ref_shape_guar
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
+def test_media_generated_image_storage_readiness_requires_checksum_identity_guard():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT / "rust/crates/api-shell/src/media_generated_image_storage_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        media_generated_image_storage_readiness_rs=readiness.replace(
+            "has_material_evidence(&evidence.content_checksum)",
+            "true",
+        ).replace(
+            ".contains(&media.content_checksum)",
+            ".contains(&media.storage_path)",
+        ).replace(
+            ".contains(&generated.content_checksum)",
+            ".contains(&generated.storage_path)",
+        ),
+    )
+
+    media_readiness = summary["media_generated_image_storage_readiness"]
+    assert media_readiness["material_media_generated_image_refs_guard_ready"] is False
+    assert (
+        media_readiness["media_generated_image_storage_readiness_ready"]
+        is False
+    )
+    assert media_readiness["cleanup_handoff_ready"] is False
+    assert media_readiness["storage_artifact_handoff_ready"] is False
+    assert media_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["media_generated_image_storage_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
 def test_media_generated_image_storage_readiness_requires_delete_absence_evidence():
     module = _load_module()
     readiness = (
