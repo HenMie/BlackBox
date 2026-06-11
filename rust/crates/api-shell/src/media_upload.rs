@@ -75,6 +75,28 @@ pub struct MediaUploadDeleteResponseContract {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaUploadDeleteAbsenceEvidenceRequest {
+    pub delete_request: MediaUploadDeleteRequest,
+    pub delete_response: MediaUploadDeleteResponseContract,
+    pub visibility: MediaFileVisibilityResponseContract,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaUploadDeleteAbsenceEvidenceContract {
+    pub storage_path: String,
+    pub asset_deleted: bool,
+    pub file_deleted: bool,
+    pub visibility_absent: bool,
+    pub delete_response_matches_request: bool,
+    pub same_artifact_checked: bool,
+    pub rust_delete_absence_evidence_ready: bool,
+    pub owner_boundary: String,
+    pub stop_line: String,
+}
+
+pub const MEDIA_UPLOAD_DELETE_ABSENCE_EVIDENCE_STOP_LINE: &str = "Media upload delete absence evidence is Rust candidate-delete evidence only: it binds one delete response to the same Rust-visible storage artifact absence after asset/file delete handling, but it does not transfer public media route ownership, prove old-owner stop-writing, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact handoff, broaden /api, complete Phase 5, or claim Python retirement.";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaUploadPublicRouteCandidateValidationContract {
     pub user_id: Uuid,
     pub storage_path: String,
@@ -1173,6 +1195,52 @@ pub fn materialize_media_upload_write_visibility_evidence(
     })
 }
 
+pub fn materialize_media_upload_delete_absence_evidence(
+    request: &MediaUploadDeleteAbsenceEvidenceRequest,
+) -> Result<MediaUploadDeleteAbsenceEvidenceContract, MediaUploadError> {
+    let asset_request = validate_media_upload_delete_request(&request.delete_request)?;
+    let response_asset = &request.delete_response.asset;
+    if response_asset.asset_id != asset_request.asset_id
+        || response_asset.storage_path != asset_request.storage_path
+    {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload delete absence evidence must describe the same delete asset".to_string(),
+        ));
+    }
+    if !response_asset.asset_deleted {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload delete absence evidence requires deleted asset response".to_string(),
+        ));
+    }
+    if request.visibility.storage_path != request.delete_request.storage_path {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload delete absence evidence must describe the same storage_path".to_string(),
+        ));
+    }
+    if request.visibility.exists
+        || request.visibility.is_file
+        || request.visibility.byte_size.is_some()
+    {
+        return Err(MediaUploadError::InvalidInput(
+            "media upload delete absence evidence must show storage file absence".to_string(),
+        ));
+    }
+
+    Ok(MediaUploadDeleteAbsenceEvidenceContract {
+        storage_path: request.delete_request.storage_path.clone(),
+        asset_deleted: true,
+        file_deleted: request.delete_response.file_deleted,
+        visibility_absent: true,
+        delete_response_matches_request: true,
+        same_artifact_checked: true,
+        rust_delete_absence_evidence_ready: true,
+        owner_boundary:
+            "rust candidate-delete media upload evidence below Python-owned public media route"
+                .to_string(),
+        stop_line: MEDIA_UPLOAD_DELETE_ABSENCE_EVIDENCE_STOP_LINE.to_string(),
+    })
+}
+
 pub fn materialize_generated_image_upload_link_visibility_evidence(
     request: &GeneratedImageUploadLinkVisibilityEvidenceRequest,
 ) -> Result<GeneratedImageUploadLinkVisibilityEvidenceContract, MediaUploadError> {
@@ -1752,12 +1820,13 @@ mod tests {
         GeneratedImageRollbackVisibilityPrepareRequest,
         GeneratedImageUploadLinkVisibilityEvidenceRequest,
         GeneratedImageUploadMessageMediaLinkRequest, MediaUploadCreateRequest,
-        MediaUploadDeleteRequest, MediaUploadWriteVisibilityEvidenceRequest,
-        UploadMediaGeneratedImageCleanupEvidenceRequest, compute_media_upload_sha256_hex,
-        create_media_upload, delete_media_upload,
+        MediaUploadDeleteAbsenceEvidenceRequest, MediaUploadDeleteRequest,
+        MediaUploadWriteVisibilityEvidenceRequest, UploadMediaGeneratedImageCleanupEvidenceRequest,
+        compute_media_upload_sha256_hex, create_media_upload, delete_media_upload,
         ensure_generated_image_link_failure_rollback_completed,
         materialize_generated_image_rollback_visibility_prepare,
         materialize_generated_image_upload_link_visibility_evidence,
+        materialize_media_upload_delete_absence_evidence,
         materialize_media_upload_delete_after_asset_response,
         materialize_media_upload_public_route_candidate_validation,
         materialize_media_upload_public_route_prepare,
@@ -1934,6 +2003,31 @@ mod tests {
             asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000456").unwrap(),
             storage_path: "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png"
                 .to_string(),
+        }
+    }
+
+    fn valid_delete_response(
+        request: &MediaUploadDeleteRequest,
+        file_deleted: bool,
+    ) -> super::MediaUploadDeleteResponseContract {
+        super::MediaUploadDeleteResponseContract {
+            asset: MediaAssetDeleteResponseContract {
+                asset_id: request.asset_id,
+                storage_path: request.storage_path.clone(),
+                asset_deleted: true,
+            },
+            file_deleted,
+        }
+    }
+
+    fn absent_visibility_response(
+        request: &MediaUploadDeleteRequest,
+    ) -> MediaFileVisibilityResponseContract {
+        MediaFileVisibilityResponseContract {
+            storage_path: request.storage_path.clone(),
+            exists: false,
+            is_file: false,
+            byte_size: None,
         }
     }
 
@@ -4266,6 +4360,141 @@ mod tests {
 
         let error = validate_media_upload_delete_request(&request).expect_err("path should fail");
         assert_eq!(error.message(), "Invalid storage path");
+    }
+
+    #[test]
+    fn materializes_media_upload_delete_absence_evidence_for_deleted_asset_and_absent_file() {
+        let request = valid_delete_request();
+        let evidence = materialize_media_upload_delete_absence_evidence(
+            &MediaUploadDeleteAbsenceEvidenceRequest {
+                delete_request: request.clone(),
+                delete_response: valid_delete_response(&request, true),
+                visibility: absent_visibility_response(&request),
+            },
+        )
+        .expect("deleted asset plus absent storage file should produce delete evidence");
+
+        assert_eq!(evidence.storage_path, request.storage_path);
+        assert!(evidence.asset_deleted);
+        assert!(evidence.file_deleted);
+        assert!(evidence.visibility_absent);
+        assert!(evidence.delete_response_matches_request);
+        assert!(evidence.same_artifact_checked);
+        assert!(evidence.rust_delete_absence_evidence_ready);
+        assert!(evidence.owner_boundary.contains("candidate-delete"));
+        assert!(evidence.stop_line.contains("public media route ownership"));
+        assert!(evidence.stop_line.contains("old-owner stop-writing"));
+        assert!(evidence.stop_line.contains("cleanup handoff"));
+        assert!(evidence.stop_line.contains("storage/artifact handoff"));
+        assert!(evidence.stop_line.contains("Python retirement"));
+    }
+
+    #[test]
+    fn materializes_media_upload_delete_absence_evidence_when_file_was_already_absent() {
+        let request = valid_delete_request();
+        let evidence = materialize_media_upload_delete_absence_evidence(
+            &MediaUploadDeleteAbsenceEvidenceRequest {
+                delete_request: request.clone(),
+                delete_response: valid_delete_response(&request, false),
+                visibility: absent_visibility_response(&request),
+            },
+        )
+        .expect("asset deletion plus verified absence should not require file_deleted=true");
+
+        assert!(evidence.asset_deleted);
+        assert!(!evidence.file_deleted);
+        assert!(evidence.visibility_absent);
+        assert!(evidence.rust_delete_absence_evidence_ready);
+    }
+
+    #[test]
+    fn rejects_media_upload_delete_absence_evidence_for_response_storage_drift() {
+        let request = valid_delete_request();
+        let mut response = valid_delete_response(&request, true);
+        response.asset.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/other.png".to_string();
+
+        let error = materialize_media_upload_delete_absence_evidence(
+            &MediaUploadDeleteAbsenceEvidenceRequest {
+                delete_request: request.clone(),
+                delete_response: response,
+                visibility: absent_visibility_response(&request),
+            },
+        )
+        .expect_err("delete absence evidence must reject mismatched response storage_path");
+
+        assert_eq!(
+            error.message(),
+            "media upload delete absence evidence must describe the same delete asset"
+        );
+    }
+
+    #[test]
+    fn rejects_media_upload_delete_absence_evidence_for_visibility_storage_drift() {
+        let request = valid_delete_request();
+        let mut visibility = absent_visibility_response(&request);
+        visibility.storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/other.png".to_string();
+
+        let error = materialize_media_upload_delete_absence_evidence(
+            &MediaUploadDeleteAbsenceEvidenceRequest {
+                delete_request: request.clone(),
+                delete_response: valid_delete_response(&request, true),
+                visibility,
+            },
+        )
+        .expect_err("delete absence evidence must reject visibility for another artifact");
+
+        assert_eq!(
+            error.message(),
+            "media upload delete absence evidence must describe the same storage_path"
+        );
+    }
+
+    #[test]
+    fn rejects_media_upload_delete_absence_evidence_when_asset_delete_missed() {
+        let request = valid_delete_request();
+        let mut response = valid_delete_response(&request, false);
+        response.asset.asset_deleted = false;
+
+        let error = materialize_media_upload_delete_absence_evidence(
+            &MediaUploadDeleteAbsenceEvidenceRequest {
+                delete_request: request.clone(),
+                delete_response: response,
+                visibility: absent_visibility_response(&request),
+            },
+        )
+        .expect_err("absence evidence must not turn an asset delete miss into readiness");
+
+        assert_eq!(
+            error.message(),
+            "media upload delete absence evidence requires deleted asset response"
+        );
+    }
+
+    #[test]
+    fn rejects_media_upload_delete_absence_evidence_when_file_remains_visible() {
+        let request = valid_delete_request();
+        let visibility = MediaFileVisibilityResponseContract {
+            storage_path: request.storage_path.clone(),
+            exists: true,
+            is_file: true,
+            byte_size: Some(12),
+        };
+
+        let error = materialize_media_upload_delete_absence_evidence(
+            &MediaUploadDeleteAbsenceEvidenceRequest {
+                delete_request: request.clone(),
+                delete_response: valid_delete_response(&request, true),
+                visibility,
+            },
+        )
+        .expect_err("absence evidence must reject a still-visible file after delete");
+
+        assert_eq!(
+            error.message(),
+            "media upload delete absence evidence must show storage file absence"
+        );
     }
 
     #[tokio::test]
