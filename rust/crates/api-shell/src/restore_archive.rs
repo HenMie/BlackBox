@@ -178,6 +178,8 @@ pub struct RestoreArtifactCleanupEvidenceRequest {
     pub archive_size_bytes: i64,
     pub preflight: RestoreArchivePreflight,
     pub rollback_discoverability: RestoreUploadRollbackDiscoverabilityPlan,
+    #[serde(default)]
+    pub post_stage_visibility: Option<RestoreUploadPostStageVisibilityPlan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,15 +190,19 @@ pub struct RestoreArtifactCleanupEvidenceContract {
     pub import_table_count: usize,
     pub upload_file_count: usize,
     pub rollback_existing_upload_count: usize,
+    pub staged_upload_file_count: usize,
+    pub visible_upload_file_count: usize,
+    pub post_stage_visibility_ready: bool,
     pub rust_write_ready: bool,
     pub rust_discover_or_serve_ready: bool,
     pub cleanup_handoff_ready: bool,
     pub rollback_discoverability_stop_line: String,
+    pub post_stage_visibility_stop_line: Option<String>,
     pub owner_boundary: String,
     pub stop_line: String,
 }
 
-pub const RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE: &str = "Restore artifact cleanup evidence is Rust evidence-matrix prep only: it records one Rust-visible restore archive with import preflight and upload rollback-discoverability planning as restore_artifact write/discover evidence while intentionally leaving restore/import execution, old-owner stop-writing, old-cleaner disablement, real post-handoff rollback discoverability, external sign-off, cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven.";
+pub const RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE: &str = "Restore artifact cleanup evidence is Rust evidence-matrix prep only: it records one Rust-visible restore archive with import preflight, upload rollback-discoverability planning, and post-stage upload visibility evidence when the archive stages uploads as restore_artifact write/discover evidence while intentionally leaving restore/import execution owner transfer, old-owner stop-writing, old-cleaner disablement, real post-handoff rollback discoverability, external sign-off, cleanup handoff, storage/artifact handoff, broad /api cutover, and Python retirement unproven.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum RestoreArchiveInspectionError {
@@ -831,6 +837,80 @@ pub fn plan_restore_upload_post_stage_visibility(
     })
 }
 
+fn validate_restore_artifact_post_stage_visibility(
+    preflight: &RestoreArchivePreflight,
+    post_stage_visibility: Option<&RestoreUploadPostStageVisibilityPlan>,
+) -> Result<(usize, usize, bool, Option<String>), &'static str> {
+    let Some(post_stage_visibility) = post_stage_visibility else {
+        if preflight.upload_file_entries.is_empty() {
+            return Ok((0, 0, true, None));
+        }
+        return Err(
+            "restore artifact post-stage visibility evidence is required for upload entries",
+        );
+    };
+
+    if post_stage_visibility.stop_line != RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE {
+        return Err("restore artifact post-stage visibility stop_line mismatch");
+    }
+    validate_restore_artifact_upload_entries(
+        &post_stage_visibility.staged_upload_file_entries,
+        "restore artifact post-stage staged_upload_file_entries must be safe uploads paths",
+        "restore artifact post-stage staged_upload_file_entries must not contain duplicates",
+    )?;
+    validate_restore_artifact_upload_entries(
+        &post_stage_visibility.visible_upload_file_entries,
+        "restore artifact post-stage visible_upload_file_entries must be safe uploads paths",
+        "restore artifact post-stage visible_upload_file_entries must not contain duplicates",
+    )?;
+    validate_restore_artifact_upload_entries(
+        &post_stage_visibility.missing_visible_staged_upload_entries,
+        "restore artifact post-stage missing_visible_staged_upload_entries must be safe uploads paths",
+        "restore artifact post-stage missing_visible_staged_upload_entries must not contain duplicates",
+    )?;
+    validate_restore_artifact_upload_entries(
+        &post_stage_visibility.unexpected_visible_upload_entries,
+        "restore artifact post-stage unexpected_visible_upload_entries must be safe uploads paths",
+        "restore artifact post-stage unexpected_visible_upload_entries must not contain duplicates",
+    )?;
+
+    if post_stage_visibility.staged_upload_file_entries != preflight.upload_file_entries {
+        return Err("restore artifact post-stage staged uploads must match preflight uploads");
+    }
+    if post_stage_visibility.replaced_existing_uploads
+        != preflight.upload_stage_would_replace_existing
+    {
+        return Err("restore artifact post-stage replacement readiness must match preflight");
+    }
+    if !post_stage_visibility.stage_result_visibility_ready {
+        return Err("restore artifact post-stage visibility must be ready");
+    }
+    if !post_stage_visibility
+        .missing_visible_staged_upload_entries
+        .is_empty()
+    {
+        return Err("restore artifact post-stage visibility must not miss staged uploads");
+    }
+    if !post_stage_visibility
+        .unexpected_visible_upload_entries
+        .is_empty()
+    {
+        return Err("restore artifact post-stage visibility must not contain unexpected uploads");
+    }
+    if post_stage_visibility.visible_upload_file_entries
+        != post_stage_visibility.staged_upload_file_entries
+    {
+        return Err("restore artifact post-stage visible uploads must match staged uploads");
+    }
+
+    Ok((
+        post_stage_visibility.staged_upload_file_entries.len(),
+        post_stage_visibility.visible_upload_file_entries.len(),
+        true,
+        Some(post_stage_visibility.stop_line.clone()),
+    ))
+}
+
 pub fn materialize_restore_artifact_cleanup_evidence(
     request: &RestoreArtifactCleanupEvidenceRequest,
 ) -> Result<RestoreArtifactCleanupEvidenceContract, &'static str> {
@@ -881,6 +961,16 @@ pub fn materialize_restore_artifact_cleanup_evidence(
         return Err("restore artifact rollback replacement readiness must match preflight");
     }
 
+    let (
+        staged_upload_file_count,
+        visible_upload_file_count,
+        post_stage_visibility_ready,
+        post_stage_visibility_stop_line,
+    ) = validate_restore_artifact_post_stage_visibility(
+        &request.preflight,
+        request.post_stage_visibility.as_ref(),
+    )?;
+
     let import_table_count = request.preflight.import_table_rows.len();
     let upload_file_count = request.preflight.upload_file_entries.len();
     let rollback_existing_upload_count = request
@@ -895,11 +985,13 @@ pub fn materialize_restore_artifact_cleanup_evidence(
                 request.archive_filename, request.archive_size_bytes
             ),
             rust_discover_or_serve_evidence_ref: format!(
-                "restore_preflight:{}:tables={}:uploads={}:existing_uploads={}",
+                "restore_preflight:{}:tables={}:uploads={}:existing_uploads={}:post_stage_visible={}:ready={}",
                 request.archive_filename,
                 import_table_count,
                 upload_file_count,
-                rollback_existing_upload_count
+                rollback_existing_upload_count,
+                visible_upload_file_count,
+                post_stage_visibility_ready
             ),
         },
     )?;
@@ -911,12 +1003,16 @@ pub fn materialize_restore_artifact_cleanup_evidence(
         import_table_count,
         upload_file_count,
         rollback_existing_upload_count,
+        staged_upload_file_count,
+        visible_upload_file_count,
+        post_stage_visibility_ready,
         rust_write_ready: true,
         rust_discover_or_serve_ready: true,
         cleanup_handoff_ready: false,
         rollback_discoverability_stop_line: request.rollback_discoverability.stop_line.clone(),
+        post_stage_visibility_stop_line,
         owner_boundary:
-            "Rust restore archive preflight evidence below Python restore/storage cleanup authority"
+            "Rust restore archive preflight and post-stage upload visibility evidence below Python restore/storage cleanup authority"
                 .to_string(),
         stop_line: RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE.to_string(),
     })
@@ -1257,12 +1353,12 @@ mod tests {
         RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,
         RestoreArtifactCleanupEvidenceRequest, RestoreImportNormalizationPlan, RestoreImportPlan,
         RestoreImportTableRows, RestoreStickerTagMigrationPlan,
-        RestoreUploadRollbackDiscoverabilityPlan, RestoreUploadStageResult,
-        inspect_restore_archive, materialize_restore_artifact_cleanup_evidence,
-        plan_restore_archive_preflight, plan_restore_import_from_archive,
-        plan_restore_upload_post_stage_visibility, plan_restore_upload_rollback_discoverability,
-        plan_restore_upload_rollback_impact, read_restore_archive_payload,
-        rename_restore_path_no_replace, stage_restore_upload_files,
+        RestoreUploadPostStageVisibilityPlan, RestoreUploadRollbackDiscoverabilityPlan,
+        RestoreUploadStageResult, inspect_restore_archive,
+        materialize_restore_artifact_cleanup_evidence, plan_restore_archive_preflight,
+        plan_restore_import_from_archive, plan_restore_upload_post_stage_visibility,
+        plan_restore_upload_rollback_discoverability, plan_restore_upload_rollback_impact,
+        read_restore_archive_payload, rename_restore_path_no_replace, stage_restore_upload_files,
     };
 
     fn temp_archive_path(name: &str) -> std::path::PathBuf {
@@ -2136,6 +2232,13 @@ mod tests {
         let rollback_discoverability =
             plan_restore_upload_rollback_discoverability(&path, &uploads_dir)
                 .expect("rollback discoverability should plan");
+        let stage_dir = root.join(".restore-stage-test");
+        let backup_dir = root.join(".restore-backup-test");
+        let stage_result = stage_restore_upload_files(&path, &uploads_dir, &stage_dir, &backup_dir)
+            .expect("restore uploads should stage");
+        let post_stage_visibility =
+            plan_restore_upload_post_stage_visibility(&stage_result, &uploads_dir)
+                .expect("post-stage visibility should plan");
 
         let evidence =
             materialize_restore_artifact_cleanup_evidence(&RestoreArtifactCleanupEvidenceRequest {
@@ -2145,6 +2248,7 @@ mod tests {
                     .len() as i64,
                 preflight,
                 rollback_discoverability,
+                post_stage_visibility: Some(post_stage_visibility),
             })
             .expect("restore artifact evidence should materialize");
 
@@ -2156,6 +2260,13 @@ mod tests {
         assert_eq!(evidence.import_table_count, 2);
         assert_eq!(evidence.upload_file_count, 1);
         assert_eq!(evidence.rollback_existing_upload_count, 1);
+        assert_eq!(evidence.staged_upload_file_count, 1);
+        assert_eq!(evidence.visible_upload_file_count, 1);
+        assert!(evidence.post_stage_visibility_ready);
+        assert_eq!(
+            evidence.post_stage_visibility_stop_line.as_deref(),
+            Some(super::RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE)
+        );
         assert!(evidence.rust_write_ready);
         assert!(evidence.rust_discover_or_serve_ready);
         assert!(!evidence.cleanup_handoff_ready);
@@ -2176,6 +2287,13 @@ mod tests {
                 .observation
                 .rust_discover_or_serve_evidence_ref
                 .contains("restore_preflight:restore-artifact-evidence.tar.gz:tables=2")
+        );
+        assert!(
+            evidence
+                .partial_observation
+                .observation
+                .rust_discover_or_serve_evidence_ref
+                .contains("post_stage_visible=1:ready=true")
         );
         assert!(
             evidence
@@ -2233,11 +2351,21 @@ mod tests {
             upload_stage_would_replace_existing: true,
             stop_line: super::RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE.to_string(),
         };
+        let base_post_stage_visibility = RestoreUploadPostStageVisibilityPlan {
+            staged_upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+            visible_upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+            missing_visible_staged_upload_entries: vec![],
+            unexpected_visible_upload_entries: vec![],
+            stage_result_visibility_ready: true,
+            replaced_existing_uploads: true,
+            stop_line: super::RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE.to_string(),
+        };
         let base_request = RestoreArtifactCleanupEvidenceRequest {
             archive_filename: "restore-artifact.tar.gz".to_string(),
             archive_size_bytes: 2048,
             preflight: base_preflight,
             rollback_discoverability: base_rollback,
+            post_stage_visibility: Some(base_post_stage_visibility),
         };
 
         let mut wrong_extension = base_request.clone();
@@ -2377,6 +2505,40 @@ mod tests {
         assert_eq!(
             replacement_mismatch_error,
             "restore artifact rollback replacement readiness must match preflight"
+        );
+
+        let mut missing_post_stage_visibility = replacement_mismatch.clone();
+        missing_post_stage_visibility
+            .rollback_discoverability
+            .upload_stage_would_replace_existing = true;
+        missing_post_stage_visibility.post_stage_visibility = None;
+        let missing_post_stage_error =
+            materialize_restore_artifact_cleanup_evidence(&missing_post_stage_visibility)
+                .expect_err("upload restore evidence must bind post-stage visibility");
+        assert_eq!(
+            missing_post_stage_error,
+            "restore artifact post-stage visibility evidence is required for upload entries"
+        );
+
+        let mut drifted_post_stage_visibility = missing_post_stage_visibility.clone();
+        drifted_post_stage_visibility.post_stage_visibility =
+            Some(RestoreUploadPostStageVisibilityPlan {
+                staged_upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+                visible_upload_file_entries: vec![],
+                missing_visible_staged_upload_entries: vec![
+                    "uploads/user/new-image.png".to_string(),
+                ],
+                unexpected_visible_upload_entries: vec![],
+                stage_result_visibility_ready: false,
+                replaced_existing_uploads: true,
+                stop_line: super::RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE.to_string(),
+            });
+        let drifted_post_stage_error =
+            materialize_restore_artifact_cleanup_evidence(&drifted_post_stage_visibility)
+                .expect_err("drifted post-stage visibility must fail closed");
+        assert_eq!(
+            drifted_post_stage_error,
+            "restore artifact post-stage visibility must be ready"
         );
     }
 

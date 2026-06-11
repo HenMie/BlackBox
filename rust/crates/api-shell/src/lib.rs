@@ -891,14 +891,14 @@ pub use restore_after_effects_acceptance_readiness::{
 };
 pub use restore_archive::{
     RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE,
-    RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,
-    RestoreArtifactCleanupEvidenceContract, RestoreArtifactCleanupEvidenceRequest,
-    RestoreImportNormalizationPlan, RestoreImportPlan, RestoreImportTableRows,
-    RestoreStickerTagMigrationPlan, RestoreUploadRollbackDiscoverabilityPlan,
-    RestoreUploadStageResult, inspect_restore_archive,
+    RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE, RestoreArchiveInspection,
+    RestoreArchiveInspectionError, RestoreArchivePreflight, RestoreArtifactCleanupEvidenceContract,
+    RestoreArtifactCleanupEvidenceRequest, RestoreImportNormalizationPlan, RestoreImportPlan,
+    RestoreImportTableRows, RestoreStickerTagMigrationPlan, RestoreUploadPostStageVisibilityPlan,
+    RestoreUploadRollbackDiscoverabilityPlan, RestoreUploadStageResult, inspect_restore_archive,
     materialize_restore_artifact_cleanup_evidence, plan_restore_archive_preflight,
-    plan_restore_import_from_archive, plan_restore_upload_rollback_discoverability,
-    stage_restore_upload_files,
+    plan_restore_import_from_archive, plan_restore_upload_post_stage_visibility,
+    plan_restore_upload_rollback_discoverability, stage_restore_upload_files,
 };
 pub use restore_closeout_plan::{
     RestoreJobCloseoutPlan, RestoreRuntimeCloseoutPlan, plan_restore_job_closeout,

@@ -19,11 +19,11 @@ use crate::cleanup_partial_artifact_matrix::{
 use crate::media_generated_image_storage_readiness::current_upload_media_generated_image_cleanup_evidence;
 use crate::media_upload::UploadMediaGeneratedImageCleanupEvidenceContract;
 use crate::restore_archive::{
-    RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE, RestoreArchivePreflight,
-    RestoreArtifactCleanupEvidenceContract, RestoreArtifactCleanupEvidenceRequest,
-    RestoreImportNormalizationPlan, RestoreImportTableRows,
-    RestoreUploadRollbackDiscoverabilityPlan, materialize_restore_artifact_cleanup_evidence,
-    restore_artifact_summary_ref_shape_ready,
+    RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE, RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE,
+    RestoreArchivePreflight, RestoreArtifactCleanupEvidenceContract,
+    RestoreArtifactCleanupEvidenceRequest, RestoreImportNormalizationPlan, RestoreImportTableRows,
+    RestoreUploadPostStageVisibilityPlan, RestoreUploadRollbackDiscoverabilityPlan,
+    materialize_restore_artifact_cleanup_evidence, restore_artifact_summary_ref_shape_ready,
 };
 
 pub const CLEANUP_PARTIAL_ARTIFACT_MATRIX_READINESS_STOP_LINE: &str = "Cleanup partial artifact matrix readiness is Rust materialized all-class write/discover evidence only: it binds current backup_artifact, export_artifact, restore_artifact, and upload_media_generated_image cleanup evidence plus current blocker refs, but it does not prove old-owner stop-writing, prove old-cleaner disablement, prove rollback discoverability after real handoff, approve external storage sign-off, complete cleanup handoff, transfer storage/artifact ownership, flip route-owner manifest storage ownership, broaden /api, complete Phase 5, or retire Python.";
@@ -404,6 +404,15 @@ pub fn current_restore_artifact_cleanup_evidence()
             upload_stage_would_replace_existing: true,
             stop_line: RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE.to_string(),
         },
+        post_stage_visibility: Some(RestoreUploadPostStageVisibilityPlan {
+            staged_upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+            visible_upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+            missing_visible_staged_upload_entries: vec![],
+            unexpected_visible_upload_entries: vec![],
+            stage_result_visibility_ready: true,
+            replaced_existing_uploads: true,
+            stop_line: RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE.to_string(),
+        }),
     })
 }
 

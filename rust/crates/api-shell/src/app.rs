@@ -4061,9 +4061,10 @@ mod tests {
         EXPORT_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, ExportArtifactCleanupEvidenceContract,
         ExportArtifactCleanupEvidenceRequest, GeneratedImageUploadLinkVisibilityEvidenceContract,
         MediaUploadWriteVisibilityEvidenceContract, RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE,
-        RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE, RestoreArchivePreflight,
-        RestoreArtifactCleanupEvidenceContract, RestoreArtifactCleanupEvidenceRequest,
-        RestoreImportNormalizationPlan, RestoreImportTableRows,
+        RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE, RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE,
+        RestoreArchivePreflight, RestoreArtifactCleanupEvidenceContract,
+        RestoreArtifactCleanupEvidenceRequest, RestoreImportNormalizationPlan,
+        RestoreImportTableRows, RestoreUploadPostStageVisibilityPlan,
         RestoreUploadRollbackDiscoverabilityPlan,
         UPLOAD_MEDIA_GENERATED_IMAGE_CLEANUP_EVIDENCE_STOP_LINE,
         UploadMediaGeneratedImageCleanupEvidenceContract,
@@ -4232,6 +4233,15 @@ mod tests {
                 upload_stage_would_replace_existing: true,
                 stop_line: RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE.to_string(),
             },
+            post_stage_visibility: Some(RestoreUploadPostStageVisibilityPlan {
+                staged_upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+                visible_upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+                missing_visible_staged_upload_entries: vec![],
+                unexpected_visible_upload_entries: vec![],
+                stage_result_visibility_ready: true,
+                replaced_existing_uploads: true,
+                stop_line: RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE.to_string(),
+            }),
         }
     }
 
@@ -4332,11 +4342,17 @@ mod tests {
                 import_table_count: 2,
                 upload_file_count: 1,
                 rollback_existing_upload_count: 1,
+                staged_upload_file_count: 1,
+                visible_upload_file_count: 1,
+                post_stage_visibility_ready: true,
                 rust_write_ready: true,
                 rust_discover_or_serve_ready: true,
                 cleanup_handoff_ready: false,
                 rollback_discoverability_stop_line: "restore rollback discoverability prep"
                     .to_string(),
+                post_stage_visibility_stop_line: Some(
+                    RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE.to_string(),
+                ),
                 owner_boundary:
                     "Rust restore archive preflight evidence below Python restore/storage cleanup authority"
                         .to_string(),
@@ -16851,6 +16867,13 @@ mod tests {
         assert_eq!(json["import_table_count"], 2);
         assert_eq!(json["upload_file_count"], 1);
         assert_eq!(json["rollback_existing_upload_count"], 1);
+        assert_eq!(json["staged_upload_file_count"], 1);
+        assert_eq!(json["visible_upload_file_count"], 1);
+        assert_eq!(json["post_stage_visibility_ready"], true);
+        assert_eq!(
+            json["post_stage_visibility_stop_line"],
+            RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE
+        );
         assert_eq!(json["rust_write_ready"], true);
         assert_eq!(json["rust_discover_or_serve_ready"], true);
         assert_eq!(json["cleanup_handoff_ready"], false);

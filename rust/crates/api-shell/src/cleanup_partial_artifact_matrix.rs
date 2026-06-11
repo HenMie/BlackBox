@@ -19,8 +19,9 @@ use crate::media_upload::{
     materialize_upload_media_generated_image_cleanup_evidence,
 };
 use crate::restore_archive::{
-    RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, RestoreArtifactCleanupEvidenceContract,
-    RestoreArtifactCleanupEvidenceRequest, materialize_restore_artifact_cleanup_evidence,
+    RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE,
+    RestoreArtifactCleanupEvidenceContract, RestoreArtifactCleanupEvidenceRequest,
+    materialize_restore_artifact_cleanup_evidence,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -130,6 +131,25 @@ fn validate_restore_artifact_cleanup_evidence(
     if evidence.cleanup_handoff_ready {
         return Err("restore artifact cleanup evidence must not claim cleanup handoff readiness");
     }
+    if evidence.upload_file_count > 0 {
+        if evidence.staged_upload_file_count != evidence.upload_file_count
+            || evidence.visible_upload_file_count != evidence.upload_file_count
+        {
+            return Err(
+                "restore artifact cleanup evidence must bind staged and visible upload counts",
+            );
+        }
+        if !evidence.post_stage_visibility_ready {
+            return Err("restore artifact cleanup evidence must bind ready post-stage visibility");
+        }
+        if evidence.post_stage_visibility_stop_line.as_deref()
+            != Some(RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE)
+        {
+            return Err(
+                "restore artifact cleanup evidence post-stage visibility stop_line mismatch",
+            );
+        }
+    }
     if evidence.stop_line != RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE {
         return Err("restore artifact cleanup evidence stop_line mismatch");
     }
@@ -201,9 +221,10 @@ mod tests {
     };
     use crate::restore_archive::{
         RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE,
-        RestoreArchivePreflight, RestoreArtifactCleanupEvidenceContract,
-        RestoreArtifactCleanupEvidenceRequest, RestoreImportNormalizationPlan,
-        RestoreImportTableRows, RestoreUploadRollbackDiscoverabilityPlan,
+        RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE, RestoreArchivePreflight,
+        RestoreArtifactCleanupEvidenceContract, RestoreArtifactCleanupEvidenceRequest,
+        RestoreImportNormalizationPlan, RestoreImportTableRows,
+        RestoreUploadPostStageVisibilityPlan, RestoreUploadRollbackDiscoverabilityPlan,
     };
 
     fn partial(
@@ -258,10 +279,16 @@ mod tests {
             import_table_count: 2,
             upload_file_count: 1,
             rollback_existing_upload_count: 1,
+            staged_upload_file_count: 1,
+            visible_upload_file_count: 1,
+            post_stage_visibility_ready: true,
             rust_write_ready: true,
             rust_discover_or_serve_ready: true,
             cleanup_handoff_ready: false,
             rollback_discoverability_stop_line: "restore rollback discoverability prep".to_string(),
+            post_stage_visibility_stop_line: Some(
+                RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE.to_string(),
+            ),
             owner_boundary: "Rust restore archive preflight evidence below Python restore/storage cleanup authority".to_string(),
             stop_line: RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE.to_string(),
         }
@@ -455,6 +482,15 @@ mod tests {
                 upload_stage_would_replace_existing: true,
                 stop_line: RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE.to_string(),
             },
+            post_stage_visibility: Some(RestoreUploadPostStageVisibilityPlan {
+                staged_upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+                visible_upload_file_entries: vec!["uploads/user/new-image.png".to_string()],
+                missing_visible_staged_upload_entries: vec![],
+                unexpected_visible_upload_entries: vec![],
+                stage_result_visibility_ready: true,
+                replaced_existing_uploads: true,
+                stop_line: RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE.to_string(),
+            }),
         }
     }
 
