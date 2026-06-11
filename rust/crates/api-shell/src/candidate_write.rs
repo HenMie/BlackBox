@@ -97,6 +97,9 @@ use crate::restore_archive::{
     plan_restore_import_from_archive, read_restore_archive_payload, stage_restore_upload_files,
 };
 use crate::restore_closeout_plan::plan_restore_runtime_closeout_for_task;
+use crate::restore_execution_effects_packet_readiness::{
+    RestoreExecutionCloseoutResult, RestoreExecutionEffectsPacket, RestoreExecutionQueuedRebuildJob,
+};
 use crate::scheduler_lock_redis::RedisSchedulerLeaseStore;
 use crate::validate_candidate_memory_rebuild_runtime_start_mode;
 use crate::{backup_cron_schedule_key, diary_cron_schedule_key, moments_cron_schedule_key};
@@ -287,6 +290,8 @@ pub struct CandidateRestoreExecuteResponse {
     pub warnings: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution_effects_packet: Option<RestoreExecutionEffectsPacket>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -6415,7 +6420,49 @@ where
             queued_rebuild_jobs,
             warnings,
             error: outcome.error,
+            execution_effects_packet: None,
         };
+        let execution_effects_packet =
+            if response.status == "ok" && !response.staged_upload_files.is_empty() {
+                Some(RestoreExecutionEffectsPacket {
+                    user_id: response.user_id.clone(),
+                    job_id: response.job_id.clone(),
+                    filename: response.filename.clone(),
+                    status: response.status.clone(),
+                    staged_upload_files: response.staged_upload_files.clone(),
+                    replaced_existing_uploads: response.replaced_existing_uploads,
+                    queued_rebuild_jobs: response
+                        .queued_rebuild_jobs
+                        .iter()
+                        .map(|job| RestoreExecutionQueuedRebuildJob {
+                            character_id: job.character_id.clone(),
+                            job_id: job.job_id.clone(),
+                        })
+                        .collect(),
+                    warnings: response.warnings.clone(),
+                    error: response.error.clone(),
+                    closeout_result: RestoreExecutionCloseoutResult {
+                        user_id: response.user_id.clone(),
+                        job_id: response.job_id.clone(),
+                        filename: response.filename.clone(),
+                        status: response.status.clone(),
+                        staged_upload_files: response.staged_upload_files.clone(),
+                        queued_rebuild_jobs: response
+                            .queued_rebuild_jobs
+                            .iter()
+                            .map(|job| RestoreExecutionQueuedRebuildJob {
+                                character_id: job.character_id.clone(),
+                                job_id: job.job_id.clone(),
+                            })
+                            .collect(),
+                    },
+                    closeout_error_message: response.error.clone(),
+                })
+            } else {
+                None
+            };
+        let mut response = response;
+        response.execution_effects_packet = execution_effects_packet;
         self.repo
             .mark_restore_runtime_completed(request.job_id, &response)
             .await?;
@@ -13844,6 +13891,33 @@ mod tests {
         assert_eq!(response.queued_rebuild_jobs.len(), 2);
         assert_eq!(response.warnings.len(), 0);
         assert!(response.error.is_none());
+        let packet = response
+            .execution_effects_packet
+            .as_ref()
+            .expect("restore execute should materialize an execution effects packet");
+        assert_eq!(packet.user_id, response.user_id);
+        assert_eq!(packet.job_id, response.job_id);
+        assert_eq!(packet.filename, response.filename);
+        assert_eq!(packet.status, response.status);
+        assert_eq!(packet.staged_upload_files, response.staged_upload_files);
+        assert_eq!(
+            packet.replaced_existing_uploads,
+            response.replaced_existing_uploads
+        );
+        assert_eq!(packet.warnings, response.warnings);
+        assert_eq!(packet.error, response.error);
+        assert_eq!(packet.closeout_result.user_id, response.user_id);
+        assert_eq!(packet.closeout_result.job_id, response.job_id);
+        assert_eq!(packet.closeout_result.filename, response.filename);
+        assert_eq!(packet.closeout_result.status, response.status);
+        assert_eq!(
+            packet.closeout_result.staged_upload_files,
+            response.staged_upload_files
+        );
+        assert_eq!(
+            packet.closeout_result.queued_rebuild_jobs.len(),
+            response.queued_rebuild_jobs.len()
+        );
 
         let queued = queue.memory_rebuild_entries.lock().unwrap().clone();
         assert_eq!(
