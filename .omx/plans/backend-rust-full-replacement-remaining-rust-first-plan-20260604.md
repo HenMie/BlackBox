@@ -228,6 +228,13 @@ Required evidence:
 - Rollback target can discover/read/serve Rust-produced artifacts before Python retirement.
 - External/storage approval is recorded when applicable.
 
+Acceleration rule:
+
+- Prefer real owner-transfer evidence over another standalone audit-wording hardening slice. A P1-C slice should make at least one currently false handoff primitive materially closer to true: Rust owner-write for a missing artifact class, Rust discover/serve for Rust-produced artifacts, old Python stop-writing, old-cleaner disablement, rollback discoverability after real handoff, or external storage signoff.
+- Treat audit/proof-runner edits as integration support for a concrete implementation/proof slice, not as the default next slice. They are appropriate only when they lock fresh Rust behavior or prevent a near-term overclaim.
+- Bias the next storage lane toward `restore_artifact` or `upload_media_generated_image`, because backup/export already has stronger partial evidence while restore and media still carry the largest owner-write / stop-writing gaps.
+- Keep the slice small enough to verify and commit the same day: one artifact class, one handoff primitive, targeted Rust tests, relevant truth audit, and explicit non-claims.
+
 ### P2 — Rust public route-family ownership
 
 Goal: every public route family is implemented and evidence-backed in Rust before broad default flip.
@@ -384,6 +391,8 @@ Parallel work is allowed after C0 is clean. The lead remains responsible for int
 
 ### Wave P1 parallel lanes
 
+Speed-up posture: run implementation-first P1-C lanes before additional shared documentation/audit polishing. Keep P1-D read-only until a lane has fresh Rust behavior or proof to integrate; then serialize shared truth-file updates in one small commit.
+
 | Lane | Default roles | Write scope | Parallelism boundary | Required local gate |
 | --- | --- | --- | --- | --- |
 | P1-A substrate/observability | `executor` + `verifier` | `config.rs`, `observability.rs`, owner-state tests | Must coordinate before touching `app.rs`/`lib.rs` | config, observability, observability-security audit |
@@ -437,8 +446,11 @@ Team shutdown rule:
 
 Next block after this plan update:
 
-1. Complete C0: finish or unwind the current moments/diary reliable-queue scheduler-preview dirty slice, keep `backend/uv.lock` unstaged, verify, and commit only that slice.
-2. Start Wave P1 with at most three concurrent implementation lanes: P1-A substrate, one P1-B runtime sublane, and one P1-C storage sublane. Keep P1-D verifier read-only until one implementation lane is ready to integrate evidence.
-3. Merge and commit one lane at a time on `spike/backend-rust-planning`, running the lane gate plus `git diff --check` before each commit.
+1. Protect any pre-existing dirty work: identify its owner/scope, do not mix it with the acceleration slice, and keep `backend/uv.lock` unstaged unless explicitly owned by the active lane.
+2. Start with one implementation-first P1-C acceleration slice, not another audit-only slice. Recommended first choices:
+   - `upload_media_generated_image`: prove Rust owner-write plus Rust discover/serve for a Rust-produced upload/generated-image artifact, then bind only the matching audit/readiness evidence.
+   - `restore_artifact`: prove Rust restore owner-write/closeout effects and rollback-visible artifact identity, then bind only the matching restore/storage blocker evidence.
+3. Add old Python stop-writing or old-cleaner disablement evidence only for the artifact class just advanced; do not attempt a global cleanup-handoff claim in the same slice.
+4. Commit one verified slice at a time on `spike/backend-rust-planning`, running the lane gate, the relevant blocker audit, and `git diff --check` before each commit.
 
 Stop-line: C0/P1 work must not modify Python production logic, must not claim route-family owner transfer, and must not claim runtime/scheduler handoff until live broker/scheduler/worker evidence exists.
