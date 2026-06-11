@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::media_asset::MediaAssetCreateResponseContract;
+use crate::media_asset::{MediaAssetCreateResponseContract, MediaAssetDeleteResponseContract};
 use crate::restore_archive::restore_artifact_summary_ref_shape_ready;
 use crate::{
     GENERATED_IMAGE_ROLLBACK_VISIBILITY_PREPARE_STOP_LINE,
@@ -13,20 +13,24 @@ use crate::{
     GeneratedImageUploadLinkVisibilityEvidenceContract,
     GeneratedImageUploadLinkVisibilityEvidenceRequest, GeneratedImageUploadMessageMediaLinkRequest,
     GeneratedImageUploadMessageMediaLinkResponseContract,
+    MEDIA_UPLOAD_DELETE_ABSENCE_EVIDENCE_STOP_LINE,
     MEDIA_UPLOAD_WRITE_VISIBILITY_EVIDENCE_STOP_LINE, MediaFileVisibilityResponseContract,
-    MediaUploadCreateRequest, MediaUploadCreateResponseContract, MediaUploadError,
+    MediaUploadCreateRequest, MediaUploadCreateResponseContract,
+    MediaUploadDeleteAbsenceEvidenceContract, MediaUploadDeleteAbsenceEvidenceRequest,
+    MediaUploadDeleteRequest, MediaUploadDeleteResponseContract, MediaUploadError,
     MediaUploadWriteVisibilityEvidenceContract, MediaUploadWriteVisibilityEvidenceRequest,
     MessageMediaLinkResponseContract, UPLOAD_MEDIA_GENERATED_IMAGE_CLEANUP_EVIDENCE_STOP_LINE,
     UploadMediaGeneratedImageCleanupEvidenceContract,
     UploadMediaGeneratedImageCleanupEvidenceRequest,
     materialize_generated_image_rollback_visibility_prepare,
     materialize_generated_image_upload_link_visibility_evidence,
+    materialize_media_upload_delete_absence_evidence,
     materialize_media_upload_write_visibility_evidence,
     materialize_upload_media_generated_image_cleanup_evidence,
     validate_media_upload_delete_request,
 };
 
-pub const MEDIA_GENERATED_IMAGE_STORAGE_READINESS_STOP_LINE: &str = "Media/generated-image storage readiness is Rust materialized candidate-write evidence only: it binds media upload write/discover visibility, generated-image upload plus MessageMedia link visibility, upload_media_generated_image cleanup-matrix evidence, rollback delete-shape prep, and current storage blocker refs, but it does not transfer generated-image runtime ownership, transfer public media route ownership, prove old Python stop-writing, prove old cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, flip route-owner manifest storage ownership, approve external storage sign-off, prove rollback discoverability after real handoff, broaden /api, complete Phase 5, or retire Python.";
+pub const MEDIA_GENERATED_IMAGE_STORAGE_READINESS_STOP_LINE: &str = "Media/generated-image storage readiness is Rust materialized candidate-write evidence only: it binds media upload write/discover visibility, media upload delete absence evidence, generated-image upload plus MessageMedia link visibility, upload_media_generated_image cleanup-matrix evidence, rollback delete-shape prep, and current storage blocker refs, but it does not transfer generated-image runtime ownership, transfer public media route ownership, prove old Python stop-writing, prove old cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, flip route-owner manifest storage ownership, approve external storage sign-off, prove rollback discoverability after real handoff, broaden /api, complete Phase 5, or retire Python.";
 
 const REQUIRED_MEDIA_GENERATED_IMAGE_DOMAINS: [&str; 2] =
     ["media_upload", "upload_media_generated_image"];
@@ -50,6 +54,8 @@ const MEDIA_GENERATED_IMAGE_STORAGE_NON_CLAIMS: [&str; 12] = [
 pub struct MediaGeneratedImageStorageReadinessMaterializeRequest {
     #[serde(default)]
     pub media_upload_evidence: Option<MediaUploadWriteVisibilityEvidenceContract>,
+    #[serde(default)]
+    pub media_upload_delete_absence_evidence: Option<MediaUploadDeleteAbsenceEvidenceContract>,
     #[serde(default)]
     pub generated_image_evidence: Option<GeneratedImageUploadLinkVisibilityEvidenceContract>,
     #[serde(default)]
@@ -77,6 +83,7 @@ pub struct MediaGeneratedImageStorageReadinessMaterializeRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaGeneratedImageStorageReadinessChecks {
     pub media_upload_evidence_ready: bool,
+    pub media_upload_delete_absence_evidence_ready: bool,
     pub generated_image_evidence_ready: bool,
     pub cleanup_evidence_ready: bool,
     pub rollback_prepare_ready: bool,
@@ -94,6 +101,7 @@ pub struct MediaGeneratedImageStorageReadinessStopLine {
     pub media_generated_image_storage_readiness_truth_ready: bool,
     pub media_generated_image_storage_packet_ready: bool,
     pub media_upload_write_discover_ready: bool,
+    pub media_upload_delete_absence_ready: bool,
     pub generated_image_write_link_discover_ready: bool,
     pub upload_media_generated_image_cleanup_evidence_ready: bool,
     pub generated_image_rollback_visibility_prepare_ready: bool,
@@ -115,6 +123,7 @@ pub struct MediaGeneratedImageStorageReadinessStopLine {
 pub struct MediaGeneratedImageStorageReadinessSummary {
     pub summary_kind: String,
     pub media_upload_evidence: Option<MediaUploadWriteVisibilityEvidenceContract>,
+    pub media_upload_delete_absence_evidence: Option<MediaUploadDeleteAbsenceEvidenceContract>,
     pub generated_image_evidence: Option<GeneratedImageUploadLinkVisibilityEvidenceContract>,
     pub cleanup_evidence: Option<UploadMediaGeneratedImageCleanupEvidenceContract>,
     pub rollback_prepare: Option<GeneratedImageRollbackVisibilityPrepareResponseContract>,
@@ -179,6 +188,22 @@ fn media_upload_evidence_ready(
         && evidence.stop_line == MEDIA_UPLOAD_WRITE_VISIBILITY_EVIDENCE_STOP_LINE
 }
 
+fn media_upload_delete_absence_evidence_ready(
+    evidence: Option<&MediaUploadDeleteAbsenceEvidenceContract>,
+) -> bool {
+    let Some(evidence) = evidence else {
+        return false;
+    };
+
+    has_material_evidence(&evidence.storage_path)
+        && evidence.asset_deleted
+        && evidence.visibility_absent
+        && evidence.delete_response_matches_request
+        && evidence.same_artifact_checked
+        && evidence.rust_delete_absence_evidence_ready
+        && evidence.stop_line == MEDIA_UPLOAD_DELETE_ABSENCE_EVIDENCE_STOP_LINE
+}
+
 fn generated_image_evidence_ready(
     evidence: Option<&GeneratedImageUploadLinkVisibilityEvidenceContract>,
 ) -> bool {
@@ -200,6 +225,20 @@ fn generated_image_evidence_ready(
         && evidence.rust_discover_or_serve_evidence_ready
         && evidence.same_artifact_checked
         && evidence.stop_line == GENERATED_IMAGE_UPLOAD_LINK_VISIBILITY_EVIDENCE_STOP_LINE
+}
+
+fn delete_absence_binds_media_upload_evidence(
+    media: Option<&MediaUploadWriteVisibilityEvidenceContract>,
+    delete: Option<&MediaUploadDeleteAbsenceEvidenceContract>,
+) -> bool {
+    let Some(media) = media else {
+        return false;
+    };
+    let Some(delete) = delete else {
+        return false;
+    };
+
+    delete.storage_path == media.storage_path
 }
 
 fn partial_artifact_evidence_is_readiness_only(
@@ -443,6 +482,27 @@ fn visibility_response(request: &MediaUploadCreateRequest) -> MediaFileVisibilit
     }
 }
 
+fn current_media_upload_delete_request() -> MediaUploadDeleteRequest {
+    let request = current_media_upload_request();
+    MediaUploadDeleteRequest {
+        user_id: request.user_id,
+        asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000456")
+            .expect("sample UUID should parse"),
+        storage_path: request.storage_path,
+    }
+}
+
+fn absent_visibility_response(
+    request: &MediaUploadDeleteRequest,
+) -> MediaFileVisibilityResponseContract {
+    MediaFileVisibilityResponseContract {
+        storage_path: request.storage_path.clone(),
+        exists: false,
+        is_file: false,
+        byte_size: None,
+    }
+}
+
 fn generated_image_upload_link_response(
     request: &GeneratedImageUploadMessageMediaLinkRequest,
 ) -> GeneratedImageUploadMessageMediaLinkResponseContract {
@@ -484,6 +544,23 @@ pub fn current_media_upload_write_visibility_evidence()
             0,
         ),
         visibility: visibility_response(&request),
+    })
+}
+
+pub fn current_media_upload_delete_absence_evidence()
+-> Result<MediaUploadDeleteAbsenceEvidenceContract, MediaUploadError> {
+    let request = current_media_upload_delete_request();
+    materialize_media_upload_delete_absence_evidence(&MediaUploadDeleteAbsenceEvidenceRequest {
+        delete_request: request.clone(),
+        delete_response: MediaUploadDeleteResponseContract {
+            asset: MediaAssetDeleteResponseContract {
+                asset_id: request.asset_id,
+                storage_path: request.storage_path.clone(),
+                asset_deleted: true,
+            },
+            file_deleted: true,
+        },
+        visibility: absent_visibility_response(&request),
     })
 }
 
@@ -529,11 +606,16 @@ pub fn materialize_media_generated_image_storage_readiness_summary(
     let non_claims = media_generated_image_storage_non_claims();
     let nonclaims_preserved = nonclaims_preserved(&non_claims);
     let media = request.media_upload_evidence.as_ref();
+    let delete_absence = request.media_upload_delete_absence_evidence.as_ref();
     let generated = request.generated_image_evidence.as_ref();
     let cleanup = request.cleanup_evidence.as_ref();
     let rollback = request.rollback_prepare.as_ref();
 
     let media_upload_evidence_ready = media_upload_evidence_ready(media) && nonclaims_preserved;
+    let media_upload_delete_absence_evidence_ready =
+        media_upload_delete_absence_evidence_ready(delete_absence)
+            && delete_absence_binds_media_upload_evidence(media, delete_absence)
+            && nonclaims_preserved;
     let generated_image_evidence_ready =
         generated_image_evidence_ready(generated) && nonclaims_preserved;
     let cleanup_evidence_ready = cleanup_evidence_ready(cleanup)
@@ -565,6 +647,7 @@ pub fn materialize_media_generated_image_storage_readiness_summary(
         && cleanup_and_storage_blocker_refs_bound
         && nonclaims_preserved;
     let media_generated_image_storage_packet_ready = media_upload_evidence_ready
+        && media_upload_delete_absence_evidence_ready
         && generated_image_evidence_ready
         && cleanup_evidence_ready
         && rollback_prepare_ready
@@ -576,20 +659,22 @@ pub fn materialize_media_generated_image_storage_readiness_summary(
         && nonclaims_preserved;
 
     let conclusion = if media_generated_image_storage_packet_ready {
-        "Media/generated-image storage readiness is Rust-bound as candidate-write evidence only: media upload write/discover, generated-image upload plus MessageMedia link visibility, cleanup-matrix evidence, rollback delete-shape prep, and storage blocker refs are current, while generated-image runtime ownership, public media route ownership, old Python stop-writing, old cleaner disablement, cleanup handoff, storage/artifact handoff, route-owner manifest storage flip, external sign-off, rollback after real handoff, broad /api cutover, Phase 5 decommission, and Python retirement remain false."
+        "Media/generated-image storage readiness is Rust-bound as candidate-write evidence only plus candidate-delete absence evidence: media upload write/discover, media upload delete absence, generated-image upload plus MessageMedia link visibility, cleanup-matrix evidence, rollback delete-shape prep, and storage blocker refs are current, while generated-image runtime ownership, public media route ownership, old Python stop-writing, old cleaner disablement, cleanup handoff, storage/artifact handoff, route-owner manifest storage flip, external sign-off, rollback after real handoff, broad /api cutover, Phase 5 decommission, and Python retirement remain false."
     } else {
-        "Media/generated-image storage readiness is pending current media/generated-image evidence, rollback prep, storage refs, or non-claim preservation; no media/generated-image storage authority transfer is claimed."
+        "Media/generated-image storage readiness is pending current media/generated-image write/delete evidence, rollback prep, storage refs, or non-claim preservation; no media/generated-image storage authority transfer is claimed."
     };
 
     MediaGeneratedImageStorageReadinessSummary {
         summary_kind: "media_generated_image_storage_readiness".to_string(),
         media_upload_evidence: request.media_upload_evidence,
+        media_upload_delete_absence_evidence: request.media_upload_delete_absence_evidence,
         generated_image_evidence: request.generated_image_evidence,
         cleanup_evidence: request.cleanup_evidence,
         rollback_prepare: request.rollback_prepare,
         required_media_generated_image_domains: media_generated_image_storage_required_domains(),
         checks: MediaGeneratedImageStorageReadinessChecks {
             media_upload_evidence_ready,
+            media_upload_delete_absence_evidence_ready,
             generated_image_evidence_ready,
             cleanup_evidence_ready,
             rollback_prepare_ready,
@@ -606,6 +691,7 @@ pub fn materialize_media_generated_image_storage_readiness_summary(
             media_generated_image_storage_readiness_truth_ready: true,
             media_generated_image_storage_packet_ready,
             media_upload_write_discover_ready: media_upload_evidence_ready,
+            media_upload_delete_absence_ready: media_upload_delete_absence_evidence_ready,
             generated_image_write_link_discover_ready: generated_image_evidence_ready,
             upload_media_generated_image_cleanup_evidence_ready: cleanup_evidence_ready,
             generated_image_rollback_visibility_prepare_ready: rollback_prepare_ready,
@@ -635,6 +721,7 @@ mod tests {
         MediaGeneratedImageStorageReadinessMaterializeRequest,
         current_generated_image_rollback_visibility_prepare,
         current_generated_image_upload_link_visibility_evidence,
+        current_media_upload_delete_absence_evidence,
         current_media_upload_write_visibility_evidence,
         current_upload_media_generated_image_cleanup_evidence,
         materialize_media_generated_image_storage_readiness_summary,
@@ -645,6 +732,10 @@ mod tests {
             media_upload_evidence: Some(
                 current_media_upload_write_visibility_evidence()
                     .expect("media upload evidence should materialize"),
+            ),
+            media_upload_delete_absence_evidence: Some(
+                current_media_upload_delete_absence_evidence()
+                    .expect("media upload delete absence evidence should materialize"),
             ),
             generated_image_evidence: Some(
                 current_generated_image_upload_link_visibility_evidence()
@@ -683,6 +774,7 @@ mod tests {
         );
         assert_eq!(summary.required_media_generated_image_domains.len(), 2);
         assert!(summary.checks.media_upload_evidence_ready);
+        assert!(summary.checks.media_upload_delete_absence_evidence_ready);
         assert!(summary.checks.generated_image_evidence_ready);
         assert!(summary.checks.cleanup_evidence_ready);
         assert!(summary.checks.rollback_prepare_ready);
@@ -694,6 +786,7 @@ mod tests {
         assert!(summary.checks.storage_artifact_handoff_still_blocked);
         assert!(summary.stop_line.media_generated_image_storage_packet_ready);
         assert!(summary.stop_line.media_upload_write_discover_ready);
+        assert!(summary.stop_line.media_upload_delete_absence_ready);
         assert!(summary.stop_line.generated_image_write_link_discover_ready);
         assert!(
             summary
@@ -740,6 +833,10 @@ mod tests {
                     current_media_upload_write_visibility_evidence()
                         .expect("media upload evidence should materialize"),
                 ),
+                media_upload_delete_absence_evidence: Some(
+                    current_media_upload_delete_absence_evidence()
+                        .expect("media upload delete absence evidence should materialize"),
+                ),
                 generated_image_evidence: Some(
                     current_generated_image_upload_link_visibility_evidence()
                         .expect("generated-image evidence should materialize"),
@@ -764,12 +861,55 @@ mod tests {
         );
 
         assert!(summary.checks.media_upload_evidence_ready);
+        assert!(summary.checks.media_upload_delete_absence_evidence_ready);
         assert!(summary.checks.generated_image_evidence_ready);
         assert!(summary.checks.cleanup_evidence_ready);
         assert!(summary.checks.rollback_prepare_ready);
         assert!(!summary.checks.media_generated_image_refs_bound);
         assert!(!summary.checks.cleanup_and_storage_blocker_refs_bound);
         assert!(!summary.stop_line.media_generated_image_storage_packet_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_media_delete_absence_evidence_that_targets_different_upload_artifact() {
+        let mut request = current_request();
+        request
+            .media_upload_delete_absence_evidence
+            .as_mut()
+            .expect("media upload delete absence evidence should be present")
+            .storage_path =
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/other-delete.png".to_string();
+
+        let summary = materialize_media_generated_image_storage_readiness_summary(request);
+
+        assert!(summary.checks.media_upload_evidence_ready);
+        assert!(!summary.checks.media_upload_delete_absence_evidence_ready);
+        assert!(summary.checks.generated_image_evidence_ready);
+        assert!(summary.checks.cleanup_evidence_ready);
+        assert!(!summary.stop_line.media_generated_image_storage_packet_ready);
+        assert!(!summary.stop_line.media_upload_delete_absence_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_media_delete_absence_evidence_with_stale_handoff_stop_line() {
+        let mut request = current_request();
+        request
+            .media_upload_delete_absence_evidence
+            .as_mut()
+            .expect("media upload delete absence evidence should be present")
+            .stop_line = "media upload delete handoff complete".to_string();
+
+        let summary = materialize_media_generated_image_storage_readiness_summary(request);
+
+        assert!(summary.checks.media_upload_evidence_ready);
+        assert!(!summary.checks.media_upload_delete_absence_evidence_ready);
+        assert!(!summary.stop_line.media_generated_image_storage_packet_ready);
+        assert!(!summary.stop_line.media_upload_delete_absence_ready);
+        assert!(!summary.stop_line.public_media_route_owner_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }

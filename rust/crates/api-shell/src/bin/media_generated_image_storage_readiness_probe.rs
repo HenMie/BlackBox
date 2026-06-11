@@ -5,7 +5,7 @@ use blackbox_api_shell::{
     MediaGeneratedImageStorageReadinessSummary,
     current_generated_image_rollback_visibility_prepare,
     current_generated_image_upload_link_visibility_evidence,
-    current_media_upload_write_visibility_evidence,
+    current_media_upload_delete_absence_evidence, current_media_upload_write_visibility_evidence,
     current_upload_media_generated_image_cleanup_evidence,
     materialize_media_generated_image_storage_readiness_summary,
 };
@@ -51,6 +51,11 @@ fn materialize_probe_summary(
         MediaGeneratedImageStorageReadinessMaterializeRequest {
             media_upload_evidence: if options.bind_evidence {
                 Some(current_media_upload_write_visibility_evidence()?)
+            } else {
+                None
+            },
+            media_upload_delete_absence_evidence: if options.bind_evidence {
+                Some(current_media_upload_delete_absence_evidence()?)
             } else {
                 None
             },
@@ -143,6 +148,7 @@ mod tests {
             "media_generated_image_storage_readiness"
         );
         assert!(!summary.checks.media_upload_evidence_ready);
+        assert!(!summary.checks.media_upload_delete_absence_evidence_ready);
         assert!(!summary.checks.generated_image_evidence_ready);
         assert!(!summary.checks.cleanup_evidence_ready);
         assert!(!summary.checks.rollback_prepare_ready);
@@ -168,11 +174,13 @@ mod tests {
         .expect("summary should materialize");
 
         assert!(summary.checks.media_upload_evidence_ready);
+        assert!(summary.checks.media_upload_delete_absence_evidence_ready);
         assert!(summary.checks.generated_image_evidence_ready);
         assert!(summary.checks.cleanup_evidence_ready);
         assert!(summary.checks.rollback_prepare_ready);
         assert!(summary.stop_line.media_generated_image_storage_packet_ready);
         assert!(summary.stop_line.media_upload_write_discover_ready);
+        assert!(summary.stop_line.media_upload_delete_absence_ready);
         assert!(summary.stop_line.generated_image_write_link_discover_ready);
         assert!(
             summary
@@ -222,6 +230,10 @@ mod tests {
         );
         assert_eq!(
             value["stop_line"]["media_generated_image_storage_packet_ready"],
+            true
+        );
+        assert_eq!(
+            value["stop_line"]["media_upload_delete_absence_ready"],
             true
         );
         assert_eq!(

@@ -569,7 +569,7 @@ pub use media_generated_image_storage_readiness::{
     MediaGeneratedImageStorageReadinessStopLine, MediaGeneratedImageStorageReadinessSummary,
     current_generated_image_rollback_visibility_prepare,
     current_generated_image_upload_link_visibility_evidence,
-    current_media_upload_write_visibility_evidence,
+    current_media_upload_delete_absence_evidence, current_media_upload_write_visibility_evidence,
     current_upload_media_generated_image_cleanup_evidence,
     materialize_media_generated_image_storage_readiness_summary,
     media_generated_image_storage_non_claims, media_generated_image_storage_required_domains,
