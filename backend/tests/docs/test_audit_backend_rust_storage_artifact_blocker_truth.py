@@ -461,6 +461,40 @@ def test_backup_export_archive_storage_readiness_requires_summary_ref_shape_guar
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
+def test_backup_export_archive_storage_readiness_requires_identity_ref_guard():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT / "rust/crates/api-shell/src/backup_export_archive_storage_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        backup_export_archive_storage_readiness_rs=readiness.replace(
+            "backup_artifact_refs_bind_identity(evidence)",
+            "true",
+            1,
+        ).replace(
+            "export_artifact_refs_bind_identity(evidence)",
+            "true",
+            1,
+        ),
+    )
+
+    archive_readiness = summary["backup_export_archive_storage_readiness"]
+    assert archive_readiness["material_archive_refs_guard_ready"] is False
+    assert (
+        archive_readiness["backup_export_archive_storage_readiness_ready"]
+        is False
+    )
+    assert archive_readiness["cleanup_handoff_ready"] is False
+    assert archive_readiness["storage_artifact_handoff_ready"] is False
+    assert archive_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["backup_export_archive_storage_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
 def test_backup_export_archive_storage_readiness_rejects_missing_probe_gate():
     module = _load_module()
     probe = (
