@@ -46,6 +46,23 @@ pub struct MediaFileDeleteResponseContract {
     pub deleted: bool,
 }
 
+pub const MEDIA_FILE_DELETE_VISIBILITY_PREVIEW_STOP_LINE: &str = concat!(
+    "Media delete visibility preview is Rust local cleanup proof only: it mirrors ",
+    "delete path confinement and no-follow visibility without deleting files, and ",
+    "does not prove cleanup handoff, storage/artifact handoff, broad /api cutover, ",
+    "Phase 5 completion, or Python retirement."
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaFileDeleteVisibilityPreviewContract {
+    pub storage_path: String,
+    pub exists: bool,
+    pub is_file: bool,
+    pub byte_size: Option<u64>,
+    pub delete_would_remove_file: bool,
+    pub stop_line: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaFileVisibilityRequest {
     pub storage_path: String,
@@ -506,39 +523,13 @@ pub fn delete_media_file(
     storage_root: &Path,
     request: &MediaFileDeleteRequest,
 ) -> Result<MediaFileDeleteResponseContract, MediaFileError> {
-    if relative_path_has_unsafe_component(&request.storage_path) {
-        return Err(MediaFileError::InvalidStoragePath);
-    }
-    let Some(canonical_root) = existing_canonical_storage_root_no_follow(storage_root)? else {
-        return Ok(MediaFileDeleteResponseContract {
-            storage_path: request.storage_path.clone(),
-            deleted: false,
-        });
-    };
-    let relative_path = Path::new(&request.storage_path);
-    let parent = relative_path
-        .parent()
-        .ok_or(MediaFileError::InvalidStoragePath)?;
-    let filename = relative_path
-        .file_name()
-        .ok_or(MediaFileError::InvalidStoragePath)?;
-    let Some(parent_path) = resolve_existing_media_parent_no_follow(&canonical_root, parent)?
+    let Some((full_path, metadata)) =
+        resolve_media_delete_candidate_no_follow(storage_root, &request.storage_path)?
     else {
         return Ok(MediaFileDeleteResponseContract {
             storage_path: request.storage_path.clone(),
             deleted: false,
         });
-    };
-    let full_path = parent_path.join(filename);
-    let metadata = match fs::symlink_metadata(&full_path) {
-        Ok(metadata) => metadata,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(MediaFileDeleteResponseContract {
-                storage_path: request.storage_path.clone(),
-                deleted: false,
-            });
-        }
-        Err(err) => return Err(MediaFileError::Io(err)),
     };
     if !metadata.file_type().is_file() {
         return Ok(MediaFileDeleteResponseContract {
@@ -550,6 +541,62 @@ pub fn delete_media_file(
     Ok(MediaFileDeleteResponseContract {
         storage_path: request.storage_path.clone(),
         deleted: true,
+    })
+}
+
+fn resolve_media_delete_candidate_no_follow(
+    storage_root: &Path,
+    relative_path: &str,
+) -> Result<Option<(PathBuf, fs::Metadata)>, MediaFileError> {
+    if relative_path_has_unsafe_component(relative_path) {
+        return Err(MediaFileError::InvalidStoragePath);
+    }
+    let Some(canonical_root) = existing_canonical_storage_root_no_follow(storage_root)? else {
+        return Ok(None);
+    };
+    let relative_path = Path::new(relative_path);
+    let parent = relative_path
+        .parent()
+        .ok_or(MediaFileError::InvalidStoragePath)?;
+    let filename = relative_path
+        .file_name()
+        .ok_or(MediaFileError::InvalidStoragePath)?;
+    let Some(parent_path) = resolve_existing_media_parent_no_follow(&canonical_root, parent)?
+    else {
+        return Ok(None);
+    };
+    let full_path = parent_path.join(filename);
+    match fs::symlink_metadata(&full_path) {
+        Ok(metadata) => Ok(Some((full_path, metadata))),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(MediaFileError::Io(err)),
+    }
+}
+
+pub fn preview_media_file_delete_visibility(
+    storage_root: &Path,
+    request: &MediaFileDeleteRequest,
+) -> Result<MediaFileDeleteVisibilityPreviewContract, MediaFileError> {
+    let Some((_, metadata)) =
+        resolve_media_delete_candidate_no_follow(storage_root, &request.storage_path)?
+    else {
+        return Ok(MediaFileDeleteVisibilityPreviewContract {
+            storage_path: request.storage_path.clone(),
+            exists: false,
+            is_file: false,
+            byte_size: None,
+            delete_would_remove_file: false,
+            stop_line: MEDIA_FILE_DELETE_VISIBILITY_PREVIEW_STOP_LINE.to_string(),
+        });
+    };
+    let is_file = metadata.file_type().is_file();
+    Ok(MediaFileDeleteVisibilityPreviewContract {
+        storage_path: request.storage_path.clone(),
+        exists: true,
+        is_file,
+        byte_size: is_file.then_some(metadata.len()),
+        delete_would_remove_file: is_file,
+        stop_line: MEDIA_FILE_DELETE_VISIBILITY_PREVIEW_STOP_LINE.to_string(),
     })
 }
 
@@ -629,11 +676,12 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        MediaFileDeleteRequest, MediaFileVisibilityRequest, MediaFileWriteRequest,
-        MediaStoragePathMaterializeRequest, MediaStoragePathValidationError,
-        commit_temp_media_file_no_replace, create_temp_media_file_for_commit, delete_media_file,
-        materialize_media_storage_path, materialize_media_storage_path_with_parts,
-        media_file_visibility_metadata_no_follow, probe_media_file_visibility,
+        MEDIA_FILE_DELETE_VISIBILITY_PREVIEW_STOP_LINE, MediaFileDeleteRequest,
+        MediaFileVisibilityRequest, MediaFileWriteRequest, MediaStoragePathMaterializeRequest,
+        MediaStoragePathValidationError, commit_temp_media_file_no_replace,
+        create_temp_media_file_for_commit, delete_media_file, materialize_media_storage_path,
+        materialize_media_storage_path_with_parts, media_file_visibility_metadata_no_follow,
+        preview_media_file_delete_visibility, probe_media_file_visibility,
         resolve_media_storage_path_for_write, sanitize_media_filename,
         validate_media_storage_metadata, write_media_file,
     };
@@ -1015,6 +1063,184 @@ mod tests {
         );
         assert_eq!(
             fs::read(&redirected_file).expect("redirected file should remain"),
+            b"must-survive"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[test]
+    fn preview_media_file_delete_visibility_reports_regular_file_without_deleting() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-delete-preview-{}", Uuid::new_v4()));
+        let request = MediaFileWriteRequest {
+            storage_path: "uploads/user/photo.txt".to_string(),
+            content_bytes: b"hello".to_vec(),
+        };
+        write_media_file(&storage_root, &request).expect("write should succeed");
+
+        let response = preview_media_file_delete_visibility(
+            &storage_root,
+            &MediaFileDeleteRequest {
+                storage_path: request.storage_path.clone(),
+            },
+        )
+        .expect("delete preview should succeed");
+
+        assert_eq!(response.storage_path, request.storage_path);
+        assert!(response.exists);
+        assert!(response.is_file);
+        assert_eq!(response.byte_size, Some(5));
+        assert!(response.delete_would_remove_file);
+        assert_eq!(
+            response.stop_line,
+            MEDIA_FILE_DELETE_VISIBILITY_PREVIEW_STOP_LINE
+        );
+        assert!(response.stop_line.contains("without deleting files"));
+        assert!(response.stop_line.contains("cleanup handoff"));
+        assert!(response.stop_line.contains("storage/artifact handoff"));
+        assert!(response.stop_line.contains("broad /api cutover"));
+        assert!(response.stop_line.contains("Phase 5 completion"));
+        assert!(response.stop_line.contains("Python retirement"));
+        assert_eq!(
+            fs::read(storage_root.join("uploads/user/photo.txt"))
+                .expect("preview must preserve file"),
+            b"hello"
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[test]
+    fn preview_media_file_delete_visibility_is_missing_when_storage_root_or_parent_is_absent() {
+        let missing_root =
+            std::env::temp_dir().join(format!("blackbox-media-delete-preview-{}", Uuid::new_v4()));
+
+        let missing_root_response = preview_media_file_delete_visibility(
+            &missing_root,
+            &MediaFileDeleteRequest {
+                storage_path: "uploads/user/photo.txt".to_string(),
+            },
+        )
+        .expect("missing storage root should be a non-existing delete preview");
+
+        assert!(!missing_root_response.exists);
+        assert!(!missing_root_response.is_file);
+        assert_eq!(missing_root_response.byte_size, None);
+        assert!(!missing_root_response.delete_would_remove_file);
+        assert_eq!(
+            missing_root_response.stop_line,
+            MEDIA_FILE_DELETE_VISIBILITY_PREVIEW_STOP_LINE
+        );
+
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-delete-preview-{}", Uuid::new_v4()));
+        fs::create_dir_all(storage_root.join("uploads"))
+            .expect("partial storage root should be created");
+
+        let missing_parent_response = preview_media_file_delete_visibility(
+            &storage_root,
+            &MediaFileDeleteRequest {
+                storage_path: "uploads/user/photo.txt".to_string(),
+            },
+        )
+        .expect("missing parent should be a non-existing delete preview");
+
+        assert!(!missing_parent_response.exists);
+        assert!(!missing_parent_response.is_file);
+        assert_eq!(missing_parent_response.byte_size, None);
+        assert!(!missing_parent_response.delete_would_remove_file);
+        assert_eq!(
+            missing_parent_response.stop_line,
+            MEDIA_FILE_DELETE_VISIBILITY_PREVIEW_STOP_LINE
+        );
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[test]
+    fn preview_media_file_delete_visibility_skips_directory_targets() {
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-delete-preview-dir-{}",
+            Uuid::new_v4()
+        ));
+        let target_dir = storage_root.join("uploads/user/photo.txt");
+        fs::create_dir_all(&target_dir).expect("directory target should exist");
+
+        let response = preview_media_file_delete_visibility(
+            &storage_root,
+            &MediaFileDeleteRequest {
+                storage_path: "uploads/user/photo.txt".to_string(),
+            },
+        )
+        .expect("directory target should be skipped instead of failing");
+
+        assert!(response.exists);
+        assert!(!response.is_file);
+        assert_eq!(response.byte_size, None);
+        assert!(!response.delete_would_remove_file);
+        assert_eq!(
+            response.stop_line,
+            MEDIA_FILE_DELETE_VISIBILITY_PREVIEW_STOP_LINE
+        );
+        assert!(target_dir.is_dir());
+        fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
+    }
+
+    #[test]
+    fn preview_media_file_delete_visibility_rejects_path_traversal() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-media-delete-preview-{}", Uuid::new_v4()));
+
+        let error = preview_media_file_delete_visibility(
+            &storage_root,
+            &MediaFileDeleteRequest {
+                storage_path: "../outside.txt".to_string(),
+            },
+        )
+        .expect_err("path traversal should be rejected");
+
+        assert_eq!(error.to_string(), "Invalid storage path");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preview_media_file_delete_visibility_skips_final_symlink_without_following_target() {
+        use std::os::unix::fs::symlink;
+
+        let storage_root = std::env::temp_dir().join(format!(
+            "blackbox-media-delete-preview-symlink-{}",
+            Uuid::new_v4()
+        ));
+        let parent = storage_root.join("uploads/user");
+        fs::create_dir_all(&parent).expect("storage parent should be created");
+        let target = parent.join("target.txt");
+        fs::write(&target, b"must-survive").expect("target file should be written");
+        let symlink_path = parent.join("photo.txt");
+        symlink(&target, &symlink_path).expect("same-root final symlink should be created");
+
+        let response = preview_media_file_delete_visibility(
+            &storage_root,
+            &MediaFileDeleteRequest {
+                storage_path: "uploads/user/photo.txt".to_string(),
+            },
+        )
+        .expect("final symlink should be skipped instead of followed");
+
+        assert!(response.exists);
+        assert!(!response.is_file);
+        assert_eq!(response.byte_size, None);
+        assert!(!response.delete_would_remove_file);
+        assert_eq!(
+            response.stop_line,
+            MEDIA_FILE_DELETE_VISIBILITY_PREVIEW_STOP_LINE
+        );
+        assert!(
+            fs::symlink_metadata(&symlink_path)
+                .expect("symlink should remain")
+                .file_type()
+                .is_symlink(),
+            "preview must not remove or follow a final symlink"
+        );
+        assert_eq!(
+            fs::read(&target).expect("target should remain visible"),
             b"must-survive"
         );
         fs::remove_dir_all(&storage_root).expect("temp storage root should be removed");
