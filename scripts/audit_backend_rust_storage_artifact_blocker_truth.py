@@ -867,6 +867,7 @@ def storage_artifact_blocker_readiness_gates(
         "required_blocker_packet_fields",
         "storage_artifact_blocker_packet_ready",
         "repo_facing_blocker_truth_ready",
+        "media_upload_delete_absence_context_ready",
         "handoff_blocked_context_ready",
         "restore_partial_prerequisites_context_ready",
         "audit_refs_bound",
@@ -877,6 +878,7 @@ def storage_artifact_blocker_readiness_gates(
         "route_owner_manifest_ready",
         "readme_ready",
         "verification_evidence_ready",
+        "media_upload_delete_absence_ready",
         "storage_artifact_handoff_current_ready",
         "all_storage_domains_handoff_ready",
         "handoff_dependency_chain_ready",
@@ -888,6 +890,11 @@ def storage_artifact_blocker_readiness_gates(
         "no_dual_consumer_or_duplicate_closeout_after_rollback_ready",
         "storage_artifact_handoff_still_blocked",
         "restore_partial_prereq_nonclaims_preserved",
+    )
+    media_upload_delete_absence_context_ready = _has_all(
+        readiness_source,
+        "media_upload_delete_absence_context_ready",
+        "media_upload_delete_absence_ready",
     )
     material_audit_refs_guard_ready = _has_all(
         readiness_source,
@@ -927,6 +934,7 @@ def storage_artifact_blocker_readiness_gates(
         "sample_blocker_packet_stays_below_handoff_and_retirement",
         "compact_probe_json_round_trips_and_preserves_false_gates",
         "storage_artifact_blocker_packet_ready",
+        "media_upload_delete_absence_ready",
         "storage_artifact_handoff_ready",
         "cleanup_handoff_ready",
         "route_owner_manifest_storage_flip_ready",
@@ -936,6 +944,7 @@ def storage_artifact_blocker_readiness_gates(
     readiness_ready = (
         blocker_packet_shape_ready
         and current_blocker_truth_fields_ready
+        and media_upload_delete_absence_context_ready
         and material_audit_refs_guard_ready
         and false_handoff_gates_preserved
         and nonclaims_preserved
@@ -946,6 +955,9 @@ def storage_artifact_blocker_readiness_gates(
         "storage_artifact_blocker_readiness_ready": readiness_ready,
         "blocker_packet_shape_ready": blocker_packet_shape_ready,
         "current_blocker_truth_fields_ready": current_blocker_truth_fields_ready,
+        "media_upload_delete_absence_context_ready": (
+            media_upload_delete_absence_context_ready
+        ),
         "material_audit_refs_guard_ready": material_audit_refs_guard_ready,
         "false_handoff_gates_preserved": false_handoff_gates_preserved,
         "nonclaims_preserved": nonclaims_preserved,

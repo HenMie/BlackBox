@@ -195,6 +195,7 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
         "storage_artifact_blocker_readiness_ready": True,
         "blocker_packet_shape_ready": True,
         "current_blocker_truth_fields_ready": True,
+        "media_upload_delete_absence_context_ready": True,
         "material_audit_refs_guard_ready": True,
         "false_handoff_gates_preserved": True,
         "nonclaims_preserved": True,
@@ -656,6 +657,32 @@ def test_storage_artifact_blocker_readiness_requires_summary_ref_shape_guard():
 
     blocker_readiness = summary["storage_artifact_blocker_readiness"]
     assert blocker_readiness["material_audit_refs_guard_ready"] is False
+    assert blocker_readiness["storage_artifact_blocker_readiness_ready"] is False
+    assert blocker_readiness["storage_artifact_handoff_ready"] is False
+    assert blocker_readiness["cleanup_handoff_ready"] is False
+    assert blocker_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["storage_artifact_blocker_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_storage_artifact_blocker_readiness_requires_delete_absence_context():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT / "rust/crates/api-shell/src/storage_artifact_blocker_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_artifact_blocker_readiness_rs=readiness.replace(
+            "media_upload_delete_absence_context_ready",
+            "media_upload_delete_context_ready",
+        ),
+    )
+
+    blocker_readiness = summary["storage_artifact_blocker_readiness"]
+    assert blocker_readiness["blocker_packet_shape_ready"] is False
     assert blocker_readiness["storage_artifact_blocker_readiness_ready"] is False
     assert blocker_readiness["storage_artifact_handoff_ready"] is False
     assert blocker_readiness["cleanup_handoff_ready"] is False

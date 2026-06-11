@@ -42,6 +42,7 @@ fn sample_storage_artifact_blocker_truth_packet() -> StorageArtifactBlockerTruth
         route_owner_manifest_ready: true,
         readme_ready: true,
         verification_evidence_ready: true,
+        media_upload_delete_absence_ready: true,
         storage_artifact_handoff_current_ready: false,
         all_storage_domains_handoff_ready: false,
         handoff_dependency_chain_ready: false,
@@ -142,6 +143,7 @@ mod tests {
 
         assert!(summary.stop_line.storage_artifact_blocker_packet_ready);
         assert!(summary.stop_line.repo_facing_blocker_truth_ready);
+        assert!(summary.stop_line.media_upload_delete_absence_ready);
         assert!(summary.stop_line.storage_artifact_handoff_still_blocked);
         assert!(
             summary
@@ -174,6 +176,10 @@ mod tests {
         assert_eq!(value["summary_kind"], "storage_artifact_blocker_readiness");
         assert_eq!(
             value["stop_line"]["storage_artifact_blocker_packet_ready"],
+            false
+        );
+        assert_eq!(
+            value["stop_line"]["media_upload_delete_absence_ready"],
             false
         );
         assert_eq!(value["stop_line"]["storage_artifact_handoff_ready"], false);

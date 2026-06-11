@@ -4,11 +4,12 @@ use crate::restore_archive::restore_artifact_summary_ref_shape_ready;
 
 pub const STORAGE_ARTIFACT_BLOCKER_READINESS_STOP_LINE: &str = "Storage/artifact blocker readiness is Rust materialized proof-shape evidence only: it can bind the current repo-facing blocker truth packet, current handoff-blocked context, and partial restore prerequisites, but it does not transfer storage/artifact ownership, prove cleanup handoff, flip the route-owner manifest storage owner, approve external storage sign-off, prove rollback discoverability after real handoff, broaden /api, or retire Python.";
 
-const REQUIRED_BLOCKER_PACKET_FIELDS: [&str; 15] = [
+const REQUIRED_BLOCKER_PACKET_FIELDS: [&str; 16] = [
     "phase5_blockers_ready",
     "route_owner_manifest_ready",
     "readme_ready",
     "verification_evidence_ready",
+    "media_upload_delete_absence_ready",
     "storage_artifact_handoff_current_ready",
     "all_storage_domains_handoff_ready",
     "handoff_dependency_chain_ready",
@@ -38,6 +39,7 @@ pub struct StorageArtifactBlockerTruthPacket {
     pub route_owner_manifest_ready: bool,
     pub readme_ready: bool,
     pub verification_evidence_ready: bool,
+    pub media_upload_delete_absence_ready: bool,
     pub storage_artifact_handoff_current_ready: bool,
     pub all_storage_domains_handoff_ready: bool,
     pub handoff_dependency_chain_ready: bool,
@@ -68,6 +70,7 @@ pub struct StorageArtifactBlockerPacketChecks {
     pub blocker_truth_packet_present: bool,
     pub blocker_truth_packet_field_shape_ready: bool,
     pub repo_facing_blocker_truth_ready: bool,
+    pub media_upload_delete_absence_context_ready: bool,
     pub handoff_blocked_context_ready: bool,
     pub restore_partial_prerequisites_context_ready: bool,
     pub audit_refs_bound: bool,
@@ -79,6 +82,7 @@ pub struct StorageArtifactBlockerStopLine {
     pub storage_artifact_blocker_readiness_truth_ready: bool,
     pub storage_artifact_blocker_packet_ready: bool,
     pub repo_facing_blocker_truth_ready: bool,
+    pub media_upload_delete_absence_ready: bool,
     pub storage_artifact_handoff_still_blocked: bool,
     pub restore_artifact_partial_prerequisites_ready: bool,
     pub rust_restore_execution_effects_packet_ready: bool,
@@ -147,6 +151,10 @@ fn repo_facing_blocker_truth_ready(packet: &StorageArtifactBlockerTruthPacket) -
         && packet.verification_evidence_ready
 }
 
+fn media_upload_delete_absence_context_ready(packet: &StorageArtifactBlockerTruthPacket) -> bool {
+    packet.media_upload_delete_absence_ready
+}
+
 fn handoff_blocked_context_ready(packet: &StorageArtifactBlockerTruthPacket) -> bool {
     !packet.storage_artifact_handoff_current_ready
         && !packet.all_storage_domains_handoff_ready
@@ -173,6 +181,7 @@ fn blocker_truth_packet_field_shape_ready(
     };
 
     repo_facing_blocker_truth_ready(packet)
+        && media_upload_delete_absence_context_ready(packet)
         && handoff_blocked_context_ready(packet)
         && restore_partial_prerequisites_context_ready(packet)
 }
@@ -186,6 +195,8 @@ pub fn materialize_storage_artifact_blocker_readiness_summary(
     let nonclaims_preserved = nonclaims_preserved(&non_claims);
     let repo_facing_blocker_truth_ready =
         packet.is_some_and(repo_facing_blocker_truth_ready) && nonclaims_preserved;
+    let media_upload_delete_absence_context_ready =
+        packet.is_some_and(media_upload_delete_absence_context_ready) && nonclaims_preserved;
     let handoff_blocked_context_ready =
         packet.is_some_and(handoff_blocked_context_ready) && nonclaims_preserved;
     let restore_partial_prerequisites_context_ready =
@@ -204,12 +215,14 @@ pub fn materialize_storage_artifact_blocker_readiness_summary(
     let conclusion = if storage_artifact_blocker_packet_ready {
         "Storage/artifact blocker truth packet is shape-valid and bound to current audit, handoff-current, and restore partial-prerequisite refs, but it is blocker evidence only: storage/artifact handoff, cleanup handoff, manifest flip, external approval, rollback discoverability after real handoff, broad /api cutover, and Python retirement remain false."
     } else if blocker_truth_packet_present {
-        "Storage/artifact blocker truth packet is present but blocked by repo-facing truth, handoff-blocked context, restore partial-prerequisite context, audit refs, or non-claim preservation."
+        "Storage/artifact blocker truth packet is present but blocked by repo-facing truth, media delete-absence readiness, handoff-blocked context, restore partial-prerequisite context, audit refs, or non-claim preservation."
     } else {
         "Storage/artifact blocker readiness is packet-pending; current Rust proof shape is materialized without claiming storage/artifact handoff."
     };
 
     let packet_for_stop_line = request.blocker_truth_packet.as_ref();
+    let media_upload_delete_absence_ready = packet_for_stop_line
+        .is_some_and(|packet| packet.media_upload_delete_absence_ready && nonclaims_preserved);
     let restore_artifact_partial_prerequisites_ready = packet_for_stop_line.is_some_and(|packet| {
         packet.restore_artifact_partial_prerequisites_ready && nonclaims_preserved
     });
@@ -234,6 +247,7 @@ pub fn materialize_storage_artifact_blocker_readiness_summary(
             blocker_truth_packet_present,
             blocker_truth_packet_field_shape_ready,
             repo_facing_blocker_truth_ready,
+            media_upload_delete_absence_context_ready,
             handoff_blocked_context_ready,
             restore_partial_prerequisites_context_ready,
             audit_refs_bound,
@@ -244,6 +258,7 @@ pub fn materialize_storage_artifact_blocker_readiness_summary(
             storage_artifact_blocker_readiness_truth_ready: true,
             storage_artifact_blocker_packet_ready,
             repo_facing_blocker_truth_ready,
+            media_upload_delete_absence_ready,
             storage_artifact_handoff_still_blocked: handoff_blocked_context_ready,
             restore_artifact_partial_prerequisites_ready,
             rust_restore_execution_effects_packet_ready,
@@ -277,6 +292,7 @@ mod tests {
             route_owner_manifest_ready: true,
             readme_ready: true,
             verification_evidence_ready: true,
+            media_upload_delete_absence_ready: true,
             storage_artifact_handoff_current_ready: false,
             all_storage_domains_handoff_ready: false,
             handoff_dependency_chain_ready: false,
@@ -351,6 +367,11 @@ mod tests {
 
         assert!(summary.packet_checks.blocker_truth_packet_field_shape_ready);
         assert!(summary.packet_checks.repo_facing_blocker_truth_ready);
+        assert!(
+            summary
+                .packet_checks
+                .media_upload_delete_absence_context_ready
+        );
         assert!(summary.packet_checks.handoff_blocked_context_ready);
         assert!(
             summary
@@ -359,6 +380,7 @@ mod tests {
         );
         assert!(summary.packet_checks.audit_refs_bound);
         assert!(summary.stop_line.storage_artifact_blocker_packet_ready);
+        assert!(summary.stop_line.media_upload_delete_absence_ready);
         assert!(summary.stop_line.storage_artifact_handoff_still_blocked);
         assert!(
             summary
@@ -457,6 +479,33 @@ mod tests {
         assert!(!summary.packet_checks.handoff_blocked_context_ready);
         assert!(!summary.packet_checks.blocker_truth_packet_field_shape_ready);
         assert!(!summary.stop_line.storage_artifact_blocker_packet_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn packet_requires_media_upload_delete_absence_context() {
+        let mut packet = current_blocker_packet();
+        packet.media_upload_delete_absence_ready = false;
+
+        let summary =
+            materialize_storage_artifact_blocker_readiness_summary(blocker_request(Some(packet)));
+
+        assert!(
+            !summary
+                .packet_checks
+                .media_upload_delete_absence_context_ready
+        );
+        assert!(summary.packet_checks.repo_facing_blocker_truth_ready);
+        assert!(summary.packet_checks.handoff_blocked_context_ready);
+        assert!(
+            summary
+                .packet_checks
+                .restore_partial_prerequisites_context_ready
+        );
+        assert!(!summary.packet_checks.blocker_truth_packet_field_shape_ready);
+        assert!(!summary.stop_line.storage_artifact_blocker_packet_ready);
+        assert!(!summary.stop_line.media_upload_delete_absence_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }
