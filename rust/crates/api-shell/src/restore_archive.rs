@@ -133,6 +133,27 @@ pub struct RestoreUploadRollbackDiscoverabilityPlan {
     pub stop_line: String,
 }
 
+pub const RESTORE_UPLOAD_ROLLBACK_IMPACT_STOP_LINE: &str = concat!(
+    "Rust restore upload rollback impact planning is a non-mutating pre-stage classification proof only: ",
+    "it classifies archive uploads that would replace currently visible upload files, archive uploads ",
+    "that would be new, and currently visible upload files outside the archive before staging, ",
+    "and does not execute restore/import, prove rollback-after-effects, transfer restore runtime ",
+    "ownership, prove storage/artifact handoff, broad /api cutover, or Python retirement.",
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreUploadRollbackImpactPlan {
+    pub archive_upload_file_entries: Vec<String>,
+    pub existing_upload_file_entries: Vec<String>,
+    pub archive_uploads_replacing_existing_entries: Vec<String>,
+    pub archive_uploads_new_entries: Vec<String>,
+    pub existing_uploads_not_in_archive_entries: Vec<String>,
+    pub upload_stage_would_replace_existing: bool,
+    pub impact_classification_ready: bool,
+    pub rollback_discoverability_stop_line: String,
+    pub stop_line: String,
+}
+
 pub const RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE: &str = concat!(
     "Rust restore upload post-stage visibility planning is a local stage-result consistency proof only: ",
     "it compares staged upload entries with currently visible uploads-root files after staging, ",
@@ -737,6 +758,51 @@ fn validated_upload_entry_set(
     Ok(entries)
 }
 
+pub fn plan_restore_upload_rollback_impact(
+    discoverability: &RestoreUploadRollbackDiscoverabilityPlan,
+) -> Result<RestoreUploadRollbackImpactPlan, RestoreArchiveInspectionError> {
+    if discoverability.stop_line != RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE {
+        return Err(RestoreArchiveInspectionError::Io(
+            "restore rollback discoverability stop_line mismatch".to_string(),
+        ));
+    }
+
+    let archive_upload_entries =
+        validated_upload_entry_set(&discoverability.archive_upload_file_entries)?;
+    let existing_upload_entries =
+        validated_upload_entry_set(&discoverability.existing_upload_file_entries)?;
+    let archive_uploads_replacing_existing_entries = archive_upload_entries
+        .intersection(&existing_upload_entries)
+        .cloned()
+        .collect::<Vec<_>>();
+    let archive_uploads_new_entries = archive_upload_entries
+        .difference(&existing_upload_entries)
+        .cloned()
+        .collect::<Vec<_>>();
+    let existing_uploads_not_in_archive_entries = existing_upload_entries
+        .difference(&archive_upload_entries)
+        .cloned()
+        .collect::<Vec<_>>();
+    let impact_classification_ready = archive_uploads_replacing_existing_entries.len()
+        + archive_uploads_new_entries.len()
+        == archive_upload_entries.len()
+        && archive_uploads_replacing_existing_entries.len()
+            + existing_uploads_not_in_archive_entries.len()
+            == existing_upload_entries.len();
+
+    Ok(RestoreUploadRollbackImpactPlan {
+        archive_upload_file_entries: archive_upload_entries.into_iter().collect(),
+        existing_upload_file_entries: existing_upload_entries.into_iter().collect(),
+        archive_uploads_replacing_existing_entries,
+        archive_uploads_new_entries,
+        existing_uploads_not_in_archive_entries,
+        upload_stage_would_replace_existing: discoverability.upload_stage_would_replace_existing,
+        impact_classification_ready,
+        rollback_discoverability_stop_line: discoverability.stop_line.clone(),
+        stop_line: RESTORE_UPLOAD_ROLLBACK_IMPACT_STOP_LINE.to_string(),
+    })
+}
+
 pub fn plan_restore_upload_post_stage_visibility(
     stage_result: &RestoreUploadStageResult,
     uploads_dir: impl AsRef<Path>,
@@ -1187,15 +1253,16 @@ mod tests {
 
     use super::{
         RESTORE_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, RESTORE_IMPORT_TABLES,
-        RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE, RestoreArchiveInspection,
-        RestoreArchiveInspectionError, RestoreArchivePreflight,
+        RESTORE_UPLOAD_POST_STAGE_VISIBILITY_STOP_LINE, RESTORE_UPLOAD_ROLLBACK_IMPACT_STOP_LINE,
+        RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreArchivePreflight,
         RestoreArtifactCleanupEvidenceRequest, RestoreImportNormalizationPlan, RestoreImportPlan,
         RestoreImportTableRows, RestoreStickerTagMigrationPlan,
         RestoreUploadRollbackDiscoverabilityPlan, RestoreUploadStageResult,
         inspect_restore_archive, materialize_restore_artifact_cleanup_evidence,
         plan_restore_archive_preflight, plan_restore_import_from_archive,
         plan_restore_upload_post_stage_visibility, plan_restore_upload_rollback_discoverability,
-        read_restore_archive_payload, rename_restore_path_no_replace, stage_restore_upload_files,
+        plan_restore_upload_rollback_impact, read_restore_archive_payload,
+        rename_restore_path_no_replace, stage_restore_upload_files,
     };
 
     fn temp_archive_path(name: &str) -> std::path::PathBuf {
@@ -1905,6 +1972,141 @@ mod tests {
             b"old-nested"
         );
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_rollback_impact_classifies_archive_overlap_new_and_removed_uploads() {
+        let path = temp_archive_path("rollback-impact.tar.gz");
+        write_archive(
+            &path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads/shared.png", b"new-shared".to_vec()),
+                ("uploads/user/new-image.png", b"new-image".to_vec()),
+                ("uploads/user/nested/new-file.txt", b"new-nested".to_vec()),
+            ],
+        );
+        let root = path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(uploads_dir.join("user/nested")).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("shared.png"), b"old-shared")
+            .expect("shared upload should write");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+        fs::write(uploads_dir.join("user/nested/old-file.txt"), b"old-nested")
+            .expect("old nested upload should write");
+        let discoverability = plan_restore_upload_rollback_discoverability(&path, &uploads_dir)
+            .expect("rollback discoverability should plan without mutation");
+
+        let impact = plan_restore_upload_rollback_impact(&discoverability)
+            .expect("rollback impact should classify safe discoverability");
+
+        assert_eq!(
+            impact.archive_upload_file_entries,
+            vec![
+                "uploads/shared.png".to_string(),
+                "uploads/user/nested/new-file.txt".to_string(),
+                "uploads/user/new-image.png".to_string(),
+            ]
+        );
+        assert_eq!(
+            impact.existing_upload_file_entries,
+            vec![
+                "uploads/old.txt".to_string(),
+                "uploads/shared.png".to_string(),
+                "uploads/user/nested/old-file.txt".to_string(),
+            ]
+        );
+        assert_eq!(
+            impact.archive_uploads_replacing_existing_entries,
+            vec!["uploads/shared.png".to_string()]
+        );
+        assert_eq!(
+            impact.archive_uploads_new_entries,
+            vec![
+                "uploads/user/nested/new-file.txt".to_string(),
+                "uploads/user/new-image.png".to_string(),
+            ]
+        );
+        assert_eq!(
+            impact.existing_uploads_not_in_archive_entries,
+            vec![
+                "uploads/old.txt".to_string(),
+                "uploads/user/nested/old-file.txt".to_string(),
+            ]
+        );
+        assert!(impact.upload_stage_would_replace_existing);
+        assert!(impact.impact_classification_ready);
+        assert_eq!(
+            impact.rollback_discoverability_stop_line,
+            super::RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE
+        );
+        assert_eq!(impact.stop_line, RESTORE_UPLOAD_ROLLBACK_IMPACT_STOP_LINE);
+        assert!(
+            impact
+                .stop_line
+                .contains("non-mutating pre-stage classification proof only")
+        );
+        assert!(impact.stop_line.contains("does not execute restore/import"));
+        assert!(impact.stop_line.contains("rollback-after-effects"));
+        assert!(impact.stop_line.contains("storage/artifact handoff"));
+        assert!(impact.stop_line.contains("broad /api cutover"));
+        assert!(impact.stop_line.contains("Python retirement"));
+        assert_eq!(
+            fs::read(uploads_dir.join("shared.png")).expect("shared upload should survive"),
+            b"old-shared"
+        );
+        assert_eq!(
+            fs::read(uploads_dir.join("old.txt")).expect("old upload should survive"),
+            b"old"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_rollback_impact_fail_closes_on_invalid_discoverability() {
+        let duplicate = RestoreUploadRollbackDiscoverabilityPlan {
+            archive_upload_file_entries: vec![
+                "uploads/image.png".to_string(),
+                "uploads/image.png".to_string(),
+            ],
+            existing_upload_file_entries: vec![],
+            upload_stage_would_replace_existing: false,
+            stop_line: super::RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE.to_string(),
+        };
+        let duplicate_error = plan_restore_upload_rollback_impact(&duplicate)
+            .expect_err("duplicate archive entries should fail closed");
+        assert_eq!(
+            duplicate_error,
+            RestoreArchiveInspectionError::DuplicateUploadPath("uploads/image.png".to_string())
+        );
+
+        let unsafe_existing = RestoreUploadRollbackDiscoverabilityPlan {
+            archive_upload_file_entries: vec!["uploads/image.png".to_string()],
+            existing_upload_file_entries: vec!["uploads/../outside.txt".to_string()],
+            upload_stage_would_replace_existing: true,
+            stop_line: super::RESTORE_ROLLBACK_DISCOVERABILITY_STOP_LINE.to_string(),
+        };
+        let unsafe_error = plan_restore_upload_rollback_impact(&unsafe_existing)
+            .expect_err("unsafe existing entries should fail closed");
+        assert_eq!(
+            unsafe_error,
+            RestoreArchiveInspectionError::UnsafeUploadPath("uploads/../outside.txt".to_string())
+        );
+
+        let wrong_stop_line = RestoreUploadRollbackDiscoverabilityPlan {
+            archive_upload_file_entries: vec!["uploads/image.png".to_string()],
+            existing_upload_file_entries: vec![],
+            upload_stage_would_replace_existing: false,
+            stop_line: "handoff complete".to_string(),
+        };
+        let stop_line_error = plan_restore_upload_rollback_impact(&wrong_stop_line)
+            .expect_err("wrong rollback stop line should fail closed");
+        assert_eq!(
+            stop_line_error,
+            RestoreArchiveInspectionError::Io(
+                "restore rollback discoverability stop_line mismatch".to_string()
+            )
+        );
     }
 
     #[test]
