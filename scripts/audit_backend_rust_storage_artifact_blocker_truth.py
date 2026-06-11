@@ -679,6 +679,17 @@ def media_generated_image_storage_readiness_gates(
         "rust_discover_or_serve_evidence_ready",
         "same_artifact_checked",
     )
+    media_upload_delete_absence_ready = _has_all(
+        readiness_source,
+        "current_media_upload_delete_absence_evidence",
+        "materialize_media_upload_delete_absence_evidence",
+        "MEDIA_UPLOAD_DELETE_ABSENCE_EVIDENCE_STOP_LINE",
+        "media_upload_delete_absence_evidence_ready",
+        "media_upload_delete_absence_ready",
+        "rust_delete_absence_evidence_ready",
+        "delete_absence_binds_media_upload_evidence",
+        "same_artifact_checked",
+    )
     generated_image_write_link_discover_ready = _has_all(
         readiness_source,
         "current_generated_image_upload_link_visibility_evidence",
@@ -780,7 +791,9 @@ def media_generated_image_storage_readiness_gates(
         "--bind-refs",
         "bound_evidence_and_refs_make_packet_ready_but_keep_handoff_false",
         "compact_probe_json_round_trips_and_preserves_false_gates",
+        "current_media_upload_delete_absence_evidence",
         "media_generated_image_storage_packet_ready",
+        "media_upload_delete_absence_ready",
         "generated_image_runtime_owner_ready",
         "public_media_route_owner_ready",
         "storage_artifact_handoff_ready",
@@ -788,6 +801,7 @@ def media_generated_image_storage_readiness_gates(
     )
     readiness_ready = (
         media_upload_write_discover_ready
+        and media_upload_delete_absence_ready
         and generated_image_write_link_discover_ready
         and cleanup_evidence_ready
         and rollback_prepare_ready
@@ -801,6 +815,7 @@ def media_generated_image_storage_readiness_gates(
     return {
         "media_generated_image_storage_readiness_ready": readiness_ready,
         "media_upload_write_discover_ready": media_upload_write_discover_ready,
+        "media_upload_delete_absence_ready": media_upload_delete_absence_ready,
         "generated_image_write_link_discover_ready": generated_image_write_link_discover_ready,
         "upload_media_generated_image_cleanup_evidence_ready": cleanup_evidence_ready,
         "generated_image_rollback_visibility_prepare_ready": rollback_prepare_ready,

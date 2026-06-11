@@ -152,6 +152,7 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
     assert summary["media_generated_image_storage_readiness"] == {
         "media_generated_image_storage_readiness_ready": True,
         "media_upload_write_discover_ready": True,
+        "media_upload_delete_absence_ready": True,
         "generated_image_write_link_discover_ready": True,
         "upload_media_generated_image_cleanup_evidence_ready": True,
         "generated_image_rollback_visibility_prepare_ready": True,
@@ -536,6 +537,36 @@ def test_media_generated_image_storage_readiness_requires_summary_ref_shape_guar
 
     media_readiness = summary["media_generated_image_storage_readiness"]
     assert media_readiness["material_media_generated_image_refs_guard_ready"] is False
+    assert (
+        media_readiness["media_generated_image_storage_readiness_ready"]
+        is False
+    )
+    assert media_readiness["generated_image_runtime_owner_ready"] is False
+    assert media_readiness["public_media_route_owner_ready"] is False
+    assert media_readiness["storage_artifact_handoff_ready"] is False
+    assert media_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["media_generated_image_storage_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_media_generated_image_storage_readiness_requires_delete_absence_evidence():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT / "rust/crates/api-shell/src/media_generated_image_storage_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        media_generated_image_storage_readiness_rs=readiness.replace(
+            "current_media_upload_delete_absence_evidence",
+            "current_media_upload_delete_evidence",
+        ),
+    )
+
+    media_readiness = summary["media_generated_image_storage_readiness"]
+    assert media_readiness["media_upload_delete_absence_ready"] is False
     assert (
         media_readiness["media_generated_image_storage_readiness_ready"]
         is False
