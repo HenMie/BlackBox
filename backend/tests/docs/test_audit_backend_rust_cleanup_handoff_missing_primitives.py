@@ -200,6 +200,7 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "cleanup_partial_artifact_matrix_readiness_ready": True,
         "required_artifact_classes_complete": True,
         "all_artifact_classes_write_discover_ready": True,
+        "artifact_status_identity_guard_ready": True,
         "required_missing_primitives_preserved": True,
         "cleanup_partial_artifact_matrix_packet_ready": True,
         "material_matrix_refs_guard_ready": True,
@@ -578,6 +579,37 @@ def test_cleanup_partial_artifact_matrix_readiness_requires_extra_primitive_regr
 
     matrix_readiness = summary["cleanup_partial_artifact_matrix_readiness"]
     assert matrix_readiness["required_missing_primitives_preserved"] is False
+    assert (
+        matrix_readiness["cleanup_partial_artifact_matrix_readiness_ready"]
+        is False
+    )
+    assert matrix_readiness["cleanup_handoff_ready"] is False
+    assert matrix_readiness["storage_artifact_handoff_ready"] is False
+    assert matrix_readiness["python_retirement_ready"] is False
+    assert (
+        summary["stop_line"]["cleanup_partial_artifact_matrix_readiness_ready"]
+        is False
+    )
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_cleanup_partial_artifact_matrix_readiness_requires_artifact_identity_guard():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/cleanup_partial_artifact_matrix_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_partial_artifact_matrix_readiness_rs=readiness.replace(
+            "rejects_artifact_status_rows_without_matching_observation_identity",
+            "accepts_artifact_status_rows_without_matching_observation_identity",
+            1,
+        ),
+    )
+
+    matrix_readiness = summary["cleanup_partial_artifact_matrix_readiness"]
+    assert matrix_readiness["artifact_status_identity_guard_ready"] is False
     assert (
         matrix_readiness["cleanup_partial_artifact_matrix_readiness_ready"]
         is False

@@ -8,7 +8,9 @@ use crate::backup_export_archive_storage_readiness::{
 };
 use crate::backup_list::BackupArtifactCleanupEvidenceContract;
 use crate::cleanup_handoff_evidence::{
-    CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE, CleanupPartialArtifactWriteMatrixContract,
+    CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE, CleanupArtifactWriteObservation,
+    CleanupPartialArtifactWriteMatrixArtifactStatus, CleanupPartialArtifactWriteMatrixContract,
+    CleanupPartialArtifactWriteObservationContract,
 };
 use crate::cleanup_partial_artifact_matrix::{
     CleanupPartialArtifactEvidenceMatrixRequest,
@@ -250,6 +252,7 @@ fn all_artifact_classes_write_discover_ready(
                 && !status.rollback_discoverability_after_real_handoff_ready
                 && !status.external_storage_signoff_ready
                 && !status.artifact_class_cleanup_handoff_ready
+                && artifact_status_binds_observation_identity(status, &matrix.partial_observations)
         })
         && matrix.partial_observations.iter().all(|observation| {
             has_material_evidence(&observation.observation.rust_write_evidence_ref)
@@ -258,6 +261,53 @@ fn all_artifact_classes_write_discover_ready(
                 )
         })
         && matrix.stop_line == CLEANUP_PARTIAL_ARTIFACT_WRITE_MATRIX_STOP_LINE
+}
+
+fn artifact_status_binds_observation_identity(
+    status: &CleanupPartialArtifactWriteMatrixArtifactStatus,
+    observations: &[CleanupPartialArtifactWriteObservationContract],
+) -> bool {
+    let Some(observation) = observations
+        .iter()
+        .find(|observation| observation.observation.artifact_class == status.artifact_class)
+    else {
+        return false;
+    };
+
+    status.rust_write_ready == observation.rust_write_ready
+        && status.rust_discover_or_serve_ready == observation.rust_discover_or_serve_ready
+        && status.old_owner_stop_writing_ready == observation.old_owner_stop_writing_ready
+        && status.artifact_class_cleanup_handoff_ready == observation.cleanup_handoff_ready
+        && !status.old_cleanup_path_disabled_ready
+        && !status.rollback_discoverability_after_real_handoff_ready
+        && !status.external_storage_signoff_ready
+        && observation_ref_binds_artifact_class_identity(&observation.observation)
+}
+
+fn observation_ref_binds_artifact_class_identity(
+    observation: &CleanupArtifactWriteObservation,
+) -> bool {
+    let write_ref = &observation.rust_write_evidence_ref;
+    let discover_ref = &observation.rust_discover_or_serve_evidence_ref;
+
+    match observation.artifact_class.as_str() {
+        "backup_artifact" => {
+            write_ref.contains("backup_archive:") && discover_ref.contains("backup_list_visible:")
+        }
+        "export_artifact" => {
+            write_ref.contains("export_archive:") && discover_ref.contains("export_download_ready:")
+        }
+        "restore_artifact" => {
+            write_ref.contains("restore_archive:") && discover_ref.contains("restore_preflight:")
+        }
+        "upload_media_generated_image" => {
+            write_ref.contains("media_upload:")
+                && write_ref.contains("generated_image:")
+                && discover_ref.contains("media_upload_visible_bytes:")
+                && discover_ref.contains("generated_image_visible_bytes:")
+        }
+        _ => false,
+    }
 }
 
 fn required_missing_primitives_preserved(
@@ -722,6 +772,36 @@ mod tests {
         assert!(!summary.checks.all_artifact_classes_write_discover_ready);
         assert!(!summary.checks.readiness_refs_bound);
         assert!(!summary.checks.blocker_refs_bound);
+        assert!(
+            !summary
+                .stop_line
+                .cleanup_partial_artifact_matrix_packet_ready
+        );
+        assert!(!summary.stop_line.cleanup_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_artifact_status_rows_without_matching_observation_identity() {
+        let mut request = current_request();
+        let matrix = request
+            .partial_matrix
+            .as_mut()
+            .expect("matrix should be present");
+        matrix.partial_observations[0]
+            .observation
+            .rust_write_evidence_ref =
+            "generic Rust write evidence without backup identity".to_string();
+        matrix.partial_observations[0]
+            .observation
+            .rust_discover_or_serve_evidence_ref =
+            "generic Rust discover evidence without backup identity".to_string();
+
+        let summary = materialize_cleanup_partial_artifact_matrix_readiness_summary(request);
+
+        assert!(summary.checks.required_artifact_classes_complete);
+        assert!(!summary.checks.all_artifact_classes_write_discover_ready);
         assert!(
             !summary
                 .stop_line

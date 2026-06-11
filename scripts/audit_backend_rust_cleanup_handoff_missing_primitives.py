@@ -816,6 +816,32 @@ def cleanup_partial_artifact_matrix_readiness_gates(
         "rust_write_ready",
         "rust_discover_or_serve_ready",
     )
+    artifact_status_identity_guard_ready = _has_all(
+        readiness_source,
+        "fn artifact_status_binds_observation_identity",
+        "CleanupPartialArtifactWriteMatrixArtifactStatus",
+        "CleanupPartialArtifactWriteObservationContract",
+        "status.rust_write_ready == observation.rust_write_ready",
+        "status.rust_discover_or_serve_ready == observation.rust_discover_or_serve_ready",
+        "status.old_owner_stop_writing_ready == observation.old_owner_stop_writing_ready",
+        "status.artifact_class_cleanup_handoff_ready == observation.cleanup_handoff_ready",
+        "fn observation_ref_binds_artifact_class_identity",
+        '"backup_artifact"',
+        '"backup_archive:"',
+        '"backup_list_visible:"',
+        '"export_artifact"',
+        '"export_archive:"',
+        '"export_download_ready:"',
+        '"restore_artifact"',
+        '"restore_archive:"',
+        '"restore_preflight:"',
+        '"upload_media_generated_image"',
+        '"media_upload:"',
+        '"generated_image:"',
+        '"media_upload_visible_bytes:"',
+        '"generated_image_visible_bytes:"',
+        "rejects_artifact_status_rows_without_matching_observation_identity",
+    )
     required_missing_primitives_preserved = _has_all(
         readiness_source,
         "fn missing_primitives_match_exactly",
@@ -898,6 +924,7 @@ def cleanup_partial_artifact_matrix_readiness_gates(
     readiness_ready = (
         required_artifact_classes_complete
         and all_artifact_classes_write_discover_ready
+        and artifact_status_identity_guard_ready
         and required_missing_primitives_preserved
         and packet_ready
         and material_matrix_refs_guard_ready
@@ -911,6 +938,9 @@ def cleanup_partial_artifact_matrix_readiness_gates(
         "required_artifact_classes_complete": required_artifact_classes_complete,
         "all_artifact_classes_write_discover_ready": (
             all_artifact_classes_write_discover_ready
+        ),
+        "artifact_status_identity_guard_ready": (
+            artifact_status_identity_guard_ready
         ),
         "required_missing_primitives_preserved": (
             required_missing_primitives_preserved
