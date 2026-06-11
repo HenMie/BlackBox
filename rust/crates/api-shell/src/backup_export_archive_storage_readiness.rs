@@ -145,6 +145,44 @@ fn partial_artifact_evidence_is_readiness_only(
         && !partial.cleanup_handoff_ready
 }
 
+fn reference_contains_all(reference: &str, expected_values: &[&str]) -> bool {
+    expected_values
+        .iter()
+        .all(|expected| has_material_evidence(expected) && reference.contains(expected))
+}
+
+fn backup_artifact_refs_bind_identity(evidence: &BackupArtifactCleanupEvidenceContract) -> bool {
+    let size_bytes = evidence.size_bytes.to_string();
+    let write_ref = &evidence
+        .partial_observation
+        .observation
+        .rust_write_evidence_ref;
+    let discover_ref = &evidence
+        .partial_observation
+        .observation
+        .rust_discover_or_serve_evidence_ref;
+
+    reference_contains_all(write_ref, &[&evidence.filename, &size_bytes])
+        && reference_contains_all(discover_ref, &[&evidence.filename])
+}
+
+fn export_artifact_refs_bind_identity(evidence: &ExportArtifactCleanupEvidenceContract) -> bool {
+    let size_bytes = evidence.size_bytes.to_string();
+    let write_ref = &evidence
+        .partial_observation
+        .observation
+        .rust_write_evidence_ref;
+    let discover_ref = &evidence
+        .partial_observation
+        .observation
+        .rust_discover_or_serve_evidence_ref;
+
+    reference_contains_all(
+        write_ref,
+        &[&evidence.job_id, &evidence.filename, &size_bytes],
+    ) && reference_contains_all(discover_ref, &[&evidence.job_id, &evidence.filename])
+}
+
 fn backup_artifact_evidence_ready(
     evidence: Option<&BackupArtifactCleanupEvidenceContract>,
 ) -> bool {
@@ -162,6 +200,7 @@ fn backup_artifact_evidence_ready(
             &evidence.partial_observation,
             "backup_artifact",
         )
+        && backup_artifact_refs_bind_identity(evidence)
 }
 
 fn export_artifact_evidence_ready(
@@ -181,6 +220,7 @@ fn export_artifact_evidence_ready(
             &evidence.partial_observation,
             "export_artifact",
         )
+        && export_artifact_refs_bind_identity(evidence)
 }
 
 fn old_owner_stop_writing_still_open(
@@ -478,6 +518,66 @@ mod tests {
         assert!(summary.checks.backup_artifact_evidence_ready);
         assert!(!summary.checks.export_artifact_evidence_ready);
         assert!(!summary.stop_line.backup_export_archive_storage_packet_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_backup_archive_refs_without_matching_archive_identity() {
+        let mut request = current_request();
+        let backup = request
+            .backup_artifact_evidence
+            .as_mut()
+            .expect("backup evidence should be present");
+        backup
+            .partial_observation
+            .observation
+            .rust_write_evidence_ref = "backup_archive:2026-02-08.tar.gz:2097152".to_string();
+        backup
+            .partial_observation
+            .observation
+            .rust_discover_or_serve_evidence_ref =
+            "backup_list_visible:2026-02-08.tar.gz:2.0 MB".to_string();
+
+        let summary = materialize_backup_export_archive_storage_readiness_summary(request);
+
+        assert!(!summary.checks.backup_artifact_evidence_ready);
+        assert!(summary.checks.export_artifact_evidence_ready);
+        assert!(!summary.stop_line.backup_export_archive_storage_packet_ready);
+        assert!(!summary.stop_line.backup_artifact_write_discover_ready);
+        assert!(summary.stop_line.export_artifact_write_discover_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_export_archive_refs_without_matching_job_archive_identity() {
+        let mut request = current_request();
+        let export = request
+            .export_artifact_evidence
+            .as_mut()
+            .expect("export evidence should be present");
+        let other_archive = "other.tar.gz";
+        export
+            .partial_observation
+            .observation
+            .rust_write_evidence_ref = format!(
+            "export_archive:{}:{}:{}",
+            export.job_id, other_archive, export.size_bytes
+        );
+        export
+            .partial_observation
+            .observation
+            .rust_discover_or_serve_evidence_ref =
+            format!("export_download_ready:{}:{}", export.job_id, other_archive);
+
+        let summary = materialize_backup_export_archive_storage_readiness_summary(request);
+
+        assert!(summary.checks.backup_artifact_evidence_ready);
+        assert!(!summary.checks.export_artifact_evidence_ready);
+        assert!(!summary.stop_line.backup_export_archive_storage_packet_ready);
+        assert!(summary.stop_line.backup_artifact_write_discover_ready);
+        assert!(!summary.stop_line.export_artifact_write_discover_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }
