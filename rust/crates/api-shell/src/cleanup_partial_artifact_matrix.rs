@@ -465,6 +465,9 @@ mod tests {
                 storage_path:
                     "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_photo.png"
                         .to_string(),
+                content_checksum:
+                    "1111111111111111111111111111111111111111111111111111111111111111"
+                        .to_string(),
                 bytes_written: 33,
                 visible_byte_size: 33,
                 write_response_matches_upload: true,
@@ -480,6 +483,9 @@ mod tests {
             generated_image_evidence: GeneratedImageUploadLinkVisibilityEvidenceContract {
                 storage_path:
                     "uploads/00000000-0000-0000-0000-000000000123/2026/04/1234abcd_generated_abcdef12.png"
+                        .to_string(),
+                content_checksum:
+                    "2222222222222222222222222222222222222222222222222222222222222222"
                         .to_string(),
                 media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000777")
                     .expect("valid media asset id"),

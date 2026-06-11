@@ -178,6 +178,7 @@ fn media_upload_evidence_ready(
     };
 
     has_material_evidence(&evidence.storage_path)
+        && has_material_evidence(&evidence.content_checksum)
         && evidence.bytes_written > 0
         && evidence.visible_byte_size == evidence.bytes_written as u64
         && evidence.write_response_matches_upload
@@ -212,6 +213,7 @@ fn generated_image_evidence_ready(
     };
 
     has_material_evidence(&evidence.storage_path)
+        && has_material_evidence(&evidence.content_checksum)
         && !evidence.media_asset_id.is_nil()
         && !evidence.message_media_id.is_nil()
         && !evidence.message_id.is_nil()
@@ -349,7 +351,17 @@ fn cleanup_binds_media_generated_image_evidence(
             .partial_observation
             .observation
             .rust_write_evidence_ref
+            .contains(&media.content_checksum)
+        && cleanup
+            .partial_observation
+            .observation
+            .rust_write_evidence_ref
             .contains(&generated.storage_path)
+        && cleanup
+            .partial_observation
+            .observation
+            .rust_write_evidence_ref
+            .contains(&generated.content_checksum)
         && cleanup
             .partial_observation
             .observation

@@ -140,6 +140,7 @@ pub struct MediaUploadWriteVisibilityEvidenceRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaUploadWriteVisibilityEvidenceContract {
     pub storage_path: String,
+    pub content_checksum: String,
     pub bytes_written: usize,
     pub visible_byte_size: u64,
     pub write_response_matches_upload: bool,
@@ -151,7 +152,7 @@ pub struct MediaUploadWriteVisibilityEvidenceContract {
     pub stop_line: String,
 }
 
-pub const MEDIA_UPLOAD_WRITE_VISIBILITY_EVIDENCE_STOP_LINE: &str = "Media upload write visibility evidence is Rust candidate-write evidence only: it binds one upload create response to the same Rust-visible storage file and byte count, but it does not parse multipart bodies, transfer public media route ownership, transfer generated-image runtime ownership, prove old-owner stop-writing, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
+pub const MEDIA_UPLOAD_WRITE_VISIBILITY_EVIDENCE_STOP_LINE: &str = "Media upload write visibility evidence is Rust candidate-write evidence only: it binds one upload create response to the same Rust-visible storage file, byte count, and content checksum, but it does not parse multipart bodies, transfer public media route ownership, transfer generated-image runtime ownership, prove old-owner stop-writing, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GeneratedImageUploadMessageMediaLinkRequest {
@@ -181,6 +182,7 @@ pub struct GeneratedImageUploadLinkVisibilityEvidenceRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GeneratedImageUploadLinkVisibilityEvidenceContract {
     pub storage_path: String,
+    pub content_checksum: String,
     pub media_asset_id: Uuid,
     pub message_media_id: Uuid,
     pub message_id: Uuid,
@@ -197,7 +199,7 @@ pub struct GeneratedImageUploadLinkVisibilityEvidenceContract {
     pub stop_line: String,
 }
 
-pub const GENERATED_IMAGE_UPLOAD_LINK_VISIBILITY_EVIDENCE_STOP_LINE: &str = "Generated-image upload link visibility evidence is Rust candidate-write evidence only: it binds one generated-image upload composite response and MessageMedia link response to the same Rust-visible storage file and just-created MediaAsset, but it does not transfer generated-image runtime ownership, public media route ownership, prove old-owner stop-writing, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
+pub const GENERATED_IMAGE_UPLOAD_LINK_VISIBILITY_EVIDENCE_STOP_LINE: &str = "Generated-image upload link visibility evidence is Rust candidate-write evidence only: it binds one generated-image upload composite response and MessageMedia link response to the same Rust-visible storage file, content checksum, and just-created MediaAsset, but it does not transfer generated-image runtime ownership, public media route ownership, prove old-owner stop-writing, prove old-cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, broaden /api, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UploadMediaGeneratedImageCleanupEvidenceRequest {
@@ -1181,6 +1183,7 @@ pub fn materialize_media_upload_write_visibility_evidence(
 
     Ok(MediaUploadWriteVisibilityEvidenceContract {
         storage_path: request.upload.storage_path.clone(),
+        content_checksum: asset_request.checksum,
         bytes_written: request.upload_response.bytes_written,
         visible_byte_size,
         write_response_matches_upload: true,
@@ -1290,6 +1293,7 @@ pub fn materialize_generated_image_upload_link_visibility_evidence(
 
     Ok(GeneratedImageUploadLinkVisibilityEvidenceContract {
         storage_path: upload_visibility.storage_path,
+        content_checksum: upload_visibility.content_checksum,
         media_asset_id: uploaded_asset.id,
         message_media_id: link.id,
         message_id: link.message_id,
@@ -1362,9 +1366,11 @@ pub fn materialize_upload_media_generated_image_cleanup_evidence(
         CleanupPartialArtifactWriteObservationRequest {
             artifact_class: "upload_media_generated_image".to_string(),
             rust_write_evidence_ref: format!(
-                "media_upload:{};generated_image:{}:{}",
+                "media_upload:{}:{};generated_image:{}:{}:{}",
                 request.media_upload_evidence.storage_path,
+                request.media_upload_evidence.content_checksum,
                 request.generated_image_evidence.storage_path,
+                request.generated_image_evidence.content_checksum,
                 request.generated_image_evidence.media_asset_id
             ),
             rust_discover_or_serve_evidence_ref: format!(
@@ -2405,6 +2411,7 @@ mod tests {
         .expect("same Rust-written file should produce visibility evidence");
 
         assert_eq!(response.storage_path, request.storage_path);
+        assert_eq!(response.content_checksum, request.checksum);
         assert_eq!(response.bytes_written, bytes_written);
         assert_eq!(response.visible_byte_size, bytes_written as u64);
         assert!(response.write_response_matches_upload);
@@ -2435,6 +2442,7 @@ mod tests {
         .expect("same generated-image file and link should produce visibility evidence");
 
         assert_eq!(response.storage_path, request.upload.storage_path);
+        assert_eq!(response.content_checksum, request.upload.checksum);
         assert_eq!(
             response.media_asset_id.to_string(),
             "00000000-0000-0000-0000-000000000777"
@@ -2520,6 +2528,20 @@ mod tests {
                 .observation
                 .rust_write_evidence_ref
                 .contains("generated_image")
+        );
+        assert!(
+            cleanup_evidence
+                .partial_observation
+                .observation
+                .rust_write_evidence_ref
+                .contains(&media_request.checksum)
+        );
+        assert!(
+            cleanup_evidence
+                .partial_observation
+                .observation
+                .rust_write_evidence_ref
+                .contains(&generated_request.upload.checksum)
         );
         assert!(
             cleanup_evidence
