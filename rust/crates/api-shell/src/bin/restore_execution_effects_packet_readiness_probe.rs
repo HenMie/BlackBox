@@ -56,6 +56,9 @@ fn sample_restore_execution_effects_packet() -> RestoreExecutionEffectsPacket {
         warnings: vec![],
         error: None,
         closeout_result: RestoreExecutionCloseoutResult {
+            user_id: "c056cac0-74f1-43d2-b199-7725d062d9d2".to_string(),
+            job_id: "f927c118-664c-4abc-9c68-66e05a0676ee".to_string(),
+            filename: "2026-06-01.tar.gz".to_string(),
             status: "ok".to_string(),
             staged_upload_files: vec!["uploads/live-restore-upload.txt".to_string()],
             queued_rebuild_jobs: vec![RestoreExecutionQueuedRebuildJob {

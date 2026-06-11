@@ -39,6 +39,9 @@ pub struct RestoreExecutionQueuedRebuildJob {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoreExecutionCloseoutResult {
+    pub user_id: String,
+    pub job_id: String,
+    pub filename: String,
     pub status: String,
     pub staged_upload_files: Vec<String>,
     pub queued_rebuild_jobs: Vec<RestoreExecutionQueuedRebuildJob>,
@@ -151,6 +154,9 @@ fn packet_field_shape_ready(packet: Option<&RestoreExecutionEffectsPacket>) -> b
         && has_material_evidence(&packet.job_id)
         && has_material_evidence(&packet.filename)
         && restore_archive_filename_shape_ready(&packet.filename)
+        && packet.closeout_result.user_id == packet.user_id
+        && packet.closeout_result.job_id == packet.job_id
+        && packet.closeout_result.filename == packet.filename
         && packet.status == "ok"
         && !packet.staged_upload_files.is_empty()
         && all_restore_upload_effect_paths_ready(&packet.staged_upload_files)
@@ -253,6 +259,9 @@ mod tests {
             warnings: vec![],
             error: None,
             closeout_result: RestoreExecutionCloseoutResult {
+                user_id: "c056cac0-74f1-43d2-b199-7725d062d9d2".to_string(),
+                job_id: "f927c118-664c-4abc-9c68-66e05a0676ee".to_string(),
+                filename: "2026-06-01.tar.gz".to_string(),
                 status: "ok".to_string(),
                 staged_upload_files: vec!["uploads/live-restore-upload.txt".to_string()],
                 queued_rebuild_jobs: vec![RestoreExecutionQueuedRebuildJob {
@@ -364,6 +373,29 @@ mod tests {
                 .stop_line
                 .rust_restore_execution_effects_packet_ready
         );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+    }
+
+    #[test]
+    fn rejects_packet_with_mismatched_closeout_identity() {
+        let mut packet = sample_packet();
+        packet.closeout_result.user_id = "00000000-0000-0000-0000-000000000999".to_string();
+        let summary = materialize_restore_execution_effects_packet_readiness_summary(
+            RestoreExecutionEffectsPacketReadinessMaterializeRequest {
+                execution_effects_packet: Some(packet),
+                official_restore_worker_image_proof_ref:
+                    ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
+                        .to_string(),
+            },
+        );
+
+        assert!(!summary.packet_checks.live_packet_field_shape_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rust_restore_execution_effects_packet_ready
+        );
+        assert!(!summary.stop_line.restore_runtime_handoff_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
     }
 
