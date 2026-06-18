@@ -30,6 +30,8 @@ COPY rust/Cargo.toml rust/Cargo.lock ./
 COPY rust/crates ./crates
 RUN mkdir -p /app/backend/app/services
 COPY backend/app/services/prompt_template_defaults.json /app/backend/app/services/prompt_template_defaults.json
+COPY backend/app/services/table_fill_default_scheme.json /app/backend/app/services/table_fill_default_scheme.json
+COPY backend/app/services/table_scheme_default.json /app/backend/app/services/table_scheme_default.json
 RUN cargo build --release -p blackbox-api-shell
 
 # ───── Stage 5: Shared runtime base ─────
