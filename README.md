@@ -20,31 +20,31 @@ BlackBox 是一个面向长期对话的 AI 伴侣应用，集成了多模型网�
 - 用户档案：多档案管理与默认档案切换
 - AI 日记与动态：从上下文自动生成日记和社交内容
 - 图像生成：NovelAI/Gemini 图像能力接入聊天流程
-- 异步任务：基于 TaskIQ 的导入导出、记忆重建与定时任务（动态/日记/备份）
+- 异步任务：Rust worker 负责导入导出、记忆重建、备份、恢复与维护任务；Python TaskIQ 仅保留为显式回滚通道
 - Token 统计：请求级账本、按日聚合和历史图表
 
 ## 架构概览
 
 ```text
 ┌──────────────┐     ┌──────────────┐
-│   Frontend   │────▶│   Backend    │
-│  Next.js 16  │ API │  FastAPI     │
-│  React 19    │ SSE │  Python 3.12 │
-│  Tailwind 4  │     │  SQLAlchemy  │
-└──────────────┘     └──────┬───────┘
-                            │
-                    ┌───────┴───────┐
-                    │               │
-              ┌─────┴─────┐  ┌─────┴─────┐
-              │ PostgreSQL │  │   Redis   │
-              │  pgvector  │  │  7-alpine │
-              └────────────┘  └───────────┘
+│   Frontend   │────▶│   Gateway    │────▶│  Rust API    │
+│  Next.js 16  │ API │    Nginx     │ API │ api-shell    │
+│  React 19    │ SSE │  route map   │ SSE │ Rust workers │
+│  Tailwind 4  │     │              │     │              │
+└──────────────┘     └──────┬───────┘     └──────┬───────┘
+                            │                    │
+                    ┌───────┴────────────────────┴───────┐
+                    │                                    │
+              ┌─────┴─────┐                       ┌─────┴─────┐
+              │ PostgreSQL │                       │   Redis   │
+              │  pgvector  │                       │  7-alpine │
+              └────────────┘                       └───────────┘
 ```
 
 | 层 | 技术栈 |
 | --- | --- |
 | 前端 | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Zustand, shadcn/ui |
-| 后端 | Python 3.12, FastAPI, SQLAlchemy 2.0 (async), Pydantic v2 |
+| 后端 | Rust workspace（`api-shell`、workers、`provider-gateway`、`memory-rag`、`runtime-kernel`）；Python/FastAPI 仅保留迁移、Alembic 与显式回滚面 |
 | 数据库 | PostgreSQL 16 + pgvector |
 | 缓存 | Redis 7 |
 | 鉴权 | JWT (HS256) + Access/Refresh 轮换 |
@@ -54,7 +54,7 @@ BlackBox 是一个面向长期对话的 AI 伴侣应用，集成了多模型网�
 ### 先决条件
 
 - Docker + Docker Compose v2
-- 本地开发额外需要：Python 3.12+、Node.js 20+
+- 本地开发额外需要：Rust 工具链、Python 3.12+（Alembic/测试/回滚工具）、Node.js 20+
 
 ### 生产部署（Docker Compose）
 
@@ -75,55 +75,57 @@ docker compose up -d
 
 # 5) 验证服务
 docker compose ps
-curl http://localhost:8000/health
+curl http://localhost:3000/healthz
+curl http://localhost:3000/api/v1/auth/register-status
 ```
 
 启动后默认地址：
 
-- 前端：http://localhost:3000
-- 后端 API：http://localhost:8000
-- Swagger：http://localhost:8000/docs
+- 前端 / 网关：http://localhost:3000
+- API 入口：http://localhost:3000/api
+- Rust API：compose 内部服务 `blackbox-rust-api:8080`；本地 `make dev` 时为 `http://localhost:8080`
+- Swagger：默认 Rust 运行时不提供 FastAPI Swagger；Python 回滚 API 单独启动后可访问 `http://localhost:8000/docs`
 
 ### 本地开发
 
+默认开发栈已经切到 Rust：`make dev` 会启动 Postgres、Redis、Alembic 迁移、Rust API、Rust workers 和前端；不会启动 Python `uvicorn` 或 TaskIQ。
+
 ```bash
-# 1) 启动基础设施（PostgreSQL + Redis）
-docker compose -f docker-compose.dev.yml up -d
+# 1) 首次安装依赖并生成本地 env 文件
+make dev-setup
 
-# 2) 启动后端
-cd backend
-python -m venv .venv
-# Windows
-.venv/Scripts/activate
-# Linux/macOS
-source .venv/bin/activate
-pip install -r requirements.txt
-alembic upgrade head
-uvicorn app.main:app --reload --port 8000
-
-# 3) 启动异步 Worker（建议，另一个终端）
-cd backend
-# Windows
-.venv/Scripts/activate
-# Linux/macOS
-source .venv/bin/activate
-python -m taskiq worker app.taskiq_broker:broker
-
-# 4) 启动异步 Scheduler（建议，另一个终端）
-cd backend
-# Windows
-.venv/Scripts/activate
-# Linux/macOS
-source .venv/bin/activate
-python -m taskiq scheduler app.taskiq_scheduler:scheduler
-
-# 5) 启动前端（再开一个终端）
-cd frontend
-npm install
-npm run dev
+# 2) 启动完整 Rust 开发栈
+make dev
 ```
 
-前端默认运行在 `http://localhost:3000`，并代理 `/api/*` 到后端。
+默认地址：
+
+- 前端：`http://localhost:3000`
+- Rust API：`http://localhost:8080`
+- 前端 `/api/*` 代理：默认指向 Rust API（`BACKEND_ORIGIN=http://127.0.0.1:8080`）
+
+单独启动某一层时可使用：
+
+```bash
+make dev-infra      # Postgres + Redis
+make dev-migrate    # Alembic 迁移（Python 工具链保留为 schema migration truth）
+make dev-rust-api
+make dev-rust-memory-writeback-worker
+make dev-rust-memory-rebuild-worker
+make dev-rust-export-worker
+make dev-rust-backup-worker
+make dev-rust-restore-worker
+make dev-rust-maintenance-worker
+make dev-frontend
+```
+
+Python 回滚入口仍保留但不属于默认运行路径：
+
+```bash
+make dev-backend    # Python FastAPI rollback API
+make dev-worker     # Python TaskIQ rollback worker
+make dev-scheduler  # Python TaskIQ rollback scheduler
+```
 
 ### 环境文件策略
 
@@ -182,7 +184,7 @@ chmod +x scripts/dev-start-mac.sh scripts/dev-stop-mac.sh
 - 缺失依赖时执行 `make dev-setup`
 - 同步 `.env.dev` 到 `backend/.env`
 - 启动 Postgres / Redis、执行 Alembic 迁移
-- 拉起 backend、TaskIQ worker、TaskIQ scheduler、frontend
+- 拉起 Rust API、Rust workers、frontend（不启动 Python `uvicorn` / TaskIQ）
 
 运行日志会写入 `.zcf/run/`。
 
@@ -201,8 +203,12 @@ chmod +x scripts/dev-start-mac.sh scripts/dev-stop-mac.sh
 | `STORAGE_PATH` | `/app/storage` | 否 | 媒体与导入导出文件存储路径 |
 | `CORS_ORIGINS` | `["http://localhost:3000"]` | 否 | 允许跨域来源（JSON 数组） |
 | `ENCRYPTION_KEY` | 空 | 是 | API Key 加密密钥（Base64 编码 32 字节） |
-| `NEXT_PUBLIC_API_URL` | `http://localhost:8000/api` | 否 | 前端 API 基础路径（默认走 `/api` 代理） |
-| `BACKEND_PORT` | `8000` | 否 | 后端主机端口 |
+| `NEXT_PUBLIC_API_URL` | `/api` | 否 | 前端 API 基础路径（默认走 `/api` 代理） |
+| `BACKEND_PORT` | `8000` | 否 | Python rollback API 容器端口；默认生产入口不映射该端口 |
+| `RUST_API_PORT` | `8080` | 否 | Rust API 主机端口 |
+| `DEFAULT_API_UPSTREAM` | `blackbox-rust-api:8080` / `127.0.0.1:8080` | 否 | 默认 `/api` 上游，生产/开发模板均指向 Rust API |
+| `RUST_RUNTIME_MODE` | `candidate_write` | 否 | Rust API/worker 运行模式 |
+| `BACKEND_ORIGIN` | `http://127.0.0.1:8080` | 否 | 前端开发代理上游 |
 | `FRONTEND_PORT` | `3000` | 否 | 前端主机端口 |
 | `ADMIN_EMAIL` | 未设置 | 否 | 启动时自动提升为管理员的邮箱 |
 | `JWT_ACCESS_TTL_MINUTES` | `15` | 否 | Access Token 过期时间（分钟） |
@@ -239,21 +245,18 @@ python -c "import base64,os; print(base64.b64encode(os.urandom(32)).decode())"
 | Diary | `/social` | 以社交页内标签形式提供日记列表、按日查询与生成 |
 | Moments | `/social` | 以社交页内标签形式提供动态流、生成、点赞与评论 |
 | Token Usage | `/usage/tokens` | 用量历史与汇总 |
-| Backup | `/data` | 导入；导出/状态/下载为 hybrid，owner 仍在 Python |
+| Backup / Export / Restore / Import | `/data` | 公共入口经 Rust/gateway 路由；Python 仅作为显式回滚/兼容工具面 |
 
 ## 项目结构
 
 ```text
 blackbox/
-├── backend/                  # FastAPI 后端
-│   ├── app/
-│   │   ├── main.py           # FastAPI 应用入口
-│   │   ├── routers/          # 认证/管理/聊天/记忆/社交/日历等 API
-│   │   ├── services/         # 业务逻辑（含 llm/ 与 rag/）
-│   │   ├── models/           # SQLAlchemy ORM
-│   │   ├── schemas/          # Pydantic Schema
-│   │   └── deps.py           # 依赖注入
-│   ├── tests/                # 后端 pytest 测试
+├── rust/                     # 默认后端运行时（API shell、workers、provider gateway、memory-rag）
+│   ├── Cargo.toml
+│   └── crates/
+├── backend/                  # Python 迁移/测试/回滚工具面
+│   ├── app/                  # FastAPI compatibility / rollback surfaces
+│   ├── tests/                # pytest 合约、审计与迁移守护测试
 │   ├── alembic/              # 数据库迁移
 │   └── requirements.txt
 ├── frontend/                 # Next.js 前端
@@ -267,7 +270,7 @@ blackbox/
 │   └── package.json
 ├── e2e/                      # Playwright E2E 测试
 ├── tests/                    # 跨模块冒烟与性能脚本
-├── scripts/                  # 开发脚本（含 dev-orchestrator.ps1）
+├── scripts/                  # 开发、迁移、审计与 Rust cutover materializer 脚本
 ├── docker-compose.yml        # 生产编排
 ├── docker-compose.dev.yml    # 开发基础设施
 ├── Makefile                  # 跨平台开发与测试命令
@@ -300,7 +303,7 @@ npx playwright test
 ```bash
 cd backend
 .venv/Scripts/activate
-python ../tests/e2e_smoke_test.py --base-url http://localhost:8000
+python ../tests/e2e_smoke_test.py --base-url http://localhost:8080
 
 # 跳过依赖 LLM 的场景
 python ../tests/e2e_smoke_test.py --skip-llm
@@ -309,7 +312,7 @@ python ../tests/e2e_smoke_test.py --skip-llm
 ### 性能基准
 
 ```bash
-python ../tests/perf_benchmark.py --base-url http://localhost:8000 --iterations 10
+python ../tests/perf_benchmark.py --base-url http://localhost:8080 --iterations 10
 
 # 跳过 SSE 指标
 python ../tests/perf_benchmark.py --skip-llm

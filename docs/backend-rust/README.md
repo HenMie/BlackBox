@@ -1,5 +1,20 @@
 # Backend Rust migration docs index
 
+## Current mainline runtime status
+
+The main branch now treats Rust as the default backend runtime:
+
+- `make dev` starts the Rust API, Rust workers, frontend, PostgreSQL, and Redis.
+- `docker-compose.yml` routes the broad `/api` gateway default to
+  `blackbox-rust-api:${RUST_API_PORT:-8080}`.
+- `.env.example` and `.env.dev.example` default Python runtime emitters/workers
+  to disabled and keep Python rollback gates separate.
+- Python remains in the repository for Alembic migrations, tests, audit
+  materializers, compatibility/reference modules, and explicit rollback targets
+  such as `make dev-backend`, `make dev-worker`, and `make dev-scheduler`.
+- Do not reintroduce Python `uvicorn` or TaskIQ into the default dev/prod
+  runtime path without a new approved rollback/runtime decision.
+
 Date: 2026-03-25
 Worker: worker-3
 Scope: deploy split, verification gates, evidence, and ADR scaffolding for
