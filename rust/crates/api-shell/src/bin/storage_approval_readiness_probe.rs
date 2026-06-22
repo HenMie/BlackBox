@@ -47,11 +47,12 @@ fn sample_storage_approval_verdict() -> StorageApprovalVerdict {
             "restore_artifact".to_string(),
             "upload_media_generated_image".to_string(),
         ],
-        cleanup_handoff_summary_ref: "cleanup-handoff/summary.json".to_string(),
+        cleanup_handoff_summary_ref: ".omx/artifacts/cleanup-handoff-current/summary.json"
+            .to_string(),
         route_owner_manifest_storage_flip_ref:
             ".omx/artifacts/restore-manifest-storage-flip-current/summary.json".to_string(),
-        storage_migration_adr_approval_ref: "docs/backend-rust/storage-migration-adr-template.md"
-            .to_string(),
+        storage_migration_adr_approval_ref:
+            ".omx/artifacts/storage-migration-adr-approval-current/summary.json".to_string(),
         remaining_preconditions: vec![],
         owner_handoff_claimed: false,
     }
@@ -132,6 +133,48 @@ mod tests {
         assert!(!summary.stop_line.broad_api_cutover_ready);
         assert!(!summary.stop_line.python_retirement_ready);
         assert!(summary.conclusion.contains("approval-only"));
+    }
+
+    #[test]
+    fn sample_verdict_probe_uses_artifact_summary_dependency_refs() {
+        let summary = materialize_probe_summary(ProbeOptions {
+            compact: false,
+            sample_verdict: true,
+        });
+        let verdict = summary
+            .storage_approval_verdict
+            .expect("sample verdict should be present");
+
+        assert!(
+            verdict
+                .cleanup_handoff_summary_ref
+                .starts_with(".omx/artifacts/")
+        );
+        assert!(
+            verdict
+                .cleanup_handoff_summary_ref
+                .ends_with("/summary.json")
+        );
+        assert!(
+            verdict
+                .route_owner_manifest_storage_flip_ref
+                .starts_with(".omx/artifacts/")
+        );
+        assert!(
+            verdict
+                .route_owner_manifest_storage_flip_ref
+                .ends_with("/summary.json")
+        );
+        assert!(
+            verdict
+                .storage_migration_adr_approval_ref
+                .starts_with(".omx/artifacts/")
+        );
+        assert!(
+            verdict
+                .storage_migration_adr_approval_ref
+                .ends_with("/summary.json")
+        );
     }
 
     #[test]

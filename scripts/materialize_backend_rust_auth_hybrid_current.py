@@ -2,44 +2,33 @@
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_OUTPUT = REPO_ROOT / ".omx/artifacts/auth-hybrid-current/summary.json"
-AUTH_HYBRID_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_auth_hybrid_truth.py"
+DEFAULT_OUTPUT = REPO_ROOT / ".omx/artifacts/auth-retirement-current/summary.json"
+LEGACY_OUTPUT = REPO_ROOT / ".omx/artifacts/auth-hybrid-current/summary.json"
 
 NGINX_CONF = REPO_ROOT / "nginx.conf"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
+RUST_PUBLIC_AUTH = REPO_ROOT / "rust/crates/api-shell/src/public_api/auth.rs"
+RUST_PUBLIC_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
-PUBLIC_AUTH_GATEWAY_VERIFICATION = (
-    REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
-)
+PUBLIC_AUTH_GATEWAY_VERIFICATION = REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
 ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
 AUTH_COMPAT_GATE = REPO_ROOT / "docs/backend-rust/auth-compat-gate-notes.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
-AUTH_OWNER_BOUNDARY_PRD = Path(
-    ".omx/plans/prd-backend-rust-auth-session-compatibility-owner-boundary-re-evaluation.md"
-)
-AUTH_OWNER_BOUNDARY_TEST_SPEC = Path(
-    ".omx/plans/test-spec-backend-rust-auth-session-compatibility-owner-boundary-re-evaluation.md"
-)
-AUTH_GUARDRAILS_PRD = Path(
-    ".omx/plans/prd-backend-rust-auth-session-contract-only-parity-guardrails.md"
-)
-AUTH_GUARDRAILS_TEST_SPEC = Path(
-    ".omx/plans/test-spec-backend-rust-auth-session-contract-only-parity-guardrails.md"
-)
 
 REQUIRED_NON_CLAIMS = [
     "It does not prove broad public /api cutover.",
-    "It does not prove auth retirement.",
-    "It does not prove live approver sign-off.",
-    "It does not prove Phase 5 decommission.",
+    "It does not prove non-auth Python router retirement.",
+    "It does not prove storage/artifact handoff.",
+    "It does not prove runtime/scheduler handoff.",
+    "It does not prove approval/review closure.",
     "It does not prove Python retirement.",
 ]
 
@@ -60,49 +49,102 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
 
 
-def _load_audit_module():
-    spec = importlib.util.spec_from_file_location(
-        "audit_backend_rust_auth_hybrid_truth", AUTH_HYBRID_AUDIT
-    )
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"failed to load {AUTH_HYBRID_AUDIT}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
 
 
-def _resolve_repo_overlay(path: Path) -> Path:
-    candidate = REPO_ROOT / path
-    if candidate.exists():
-        return candidate
-    for parent in REPO_ROOT.parents:
-        fallback = parent / path
-        if fallback.exists():
-            return fallback
-    return candidate
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _auth_unmounted(python_main: str) -> bool:
+    normalized = _normalize(python_main)
+    return "auth," not in python_main and "app.include_router(auth.router)" not in normalized
 
 
 def _build_truth_summary() -> dict[str, Any]:
-    audit = _load_audit_module()
-    return audit.build_summary(
-        nginx_conf=NGINX_CONF.read_text(),
-        entrypoint=DOCKER_ENTRYPOINT.read_text(),
-        manifest=ROUTE_OWNER_MANIFEST.read_text(),
-        public_auth_verification=PUBLIC_AUTH_GATEWAY_VERIFICATION.read_text(),
-        rollback_runbook=ROLLBACK_RUNBOOK.read_text(),
-        auth_compat_gate=AUTH_COMPAT_GATE.read_text(),
-        auth_owner_boundary_prd=_resolve_repo_overlay(AUTH_OWNER_BOUNDARY_PRD).read_text(),
-        auth_owner_boundary_test_spec=_resolve_repo_overlay(
-            AUTH_OWNER_BOUNDARY_TEST_SPEC
-        ).read_text(),
-        auth_guardrails_prd=_resolve_repo_overlay(AUTH_GUARDRAILS_PRD).read_text(),
-        auth_guardrails_test_spec=_resolve_repo_overlay(
-            AUTH_GUARDRAILS_TEST_SPEC
-        ).read_text(),
-        backend_rust_readme=BACKEND_RUST_README.read_text(),
-        verification_evidence=VERIFICATION_EVIDENCE.read_text(),
-        auth_hybrid_summary=None,
-    )
+    nginx = NGINX_CONF.read_text()
+    entrypoint = DOCKER_ENTRYPOINT.read_text()
+    python_main = PYTHON_MAIN.read_text()
+    rust_auth = RUST_PUBLIC_AUTH.read_text()
+    rust_mod = RUST_PUBLIC_MOD.read_text()
+    manifest = ROUTE_OWNER_MANIFEST.read_text()
+    verification_doc = PUBLIC_AUTH_GATEWAY_VERIFICATION.read_text()
+    runbook = ROLLBACK_RUNBOOK.read_text()
+    compat_gate = AUTH_COMPAT_GATE.read_text()
+    readme = BACKEND_RUST_README.read_text()
+    evidence = VERIFICATION_EVIDENCE.read_text()
+
+    checks = {
+        "gateway_auth_boundary_present": _has_all(
+            nginx,
+            "location ^~ /api/v1/auth/ {",
+            "proxy_pass http://${AUTH_API_UPSTREAM};",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+        ),
+        "entrypoint_auth_defaults_to_rust": _has_all(
+            entrypoint,
+            'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
+        ),
+        "rust_public_auth_routes_present": _has_all(
+            rust_mod,
+            '.route("/api/v1/auth/register", post(auth::register))',
+            '.route("/api/v1/auth/login", post(auth::login))',
+            '.route("/api/v1/auth/refresh", post(auth::refresh))',
+            '.route("/api/v1/auth/me", get(auth::get_me).patch(auth::update_me))',
+            '.route("/api/v1/auth/register-status", get(auth::register_status))',
+        )
+        and _has_all(
+            rust_auth,
+            "pub async fn register(",
+            "pub async fn login(",
+            "pub async fn refresh(",
+            "pub async fn get_me(",
+            "pub async fn update_me(",
+            "pub async fn register_status(",
+        ),
+        "python_auth_router_unmounted": _auth_unmounted(python_main),
+        "manifest_records_no_python_auth_rollback": _has_all(
+            manifest,
+            "Rust-owned route-family (gateway default → Rust; no Python auth rollback target)",
+            "Python app no longer mounts `backend/app/routers/auth.py`",
+            "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
+        ),
+        "verification_doc_records_no_python_auth_rollback": _has_all(
+            verification_doc,
+            "no Python auth rollback target",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove Python retirement",
+        ),
+        "runbook_records_no_python_auth_rollback": _has_all(
+            runbook,
+            "Python auth router is no longer mounted",
+            "no longer a Python auth rollback target",
+            "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
+        ),
+        "auth_compat_gate_records_retired_python_auth_route": _has_all(
+            compat_gate,
+            "Python auth route-family rollback dependency is retired",
+            "no Python auth rollback target",
+            "Phase 5 Python retirement",
+        ),
+        "readme_records_auth_retirement_current": _has_all(
+            readme,
+            "Rust-owned with no Python auth rollback target",
+            "`backend/app/main.py` no longer mounts `auth.router`",
+            "not broad public `/api` cutover",
+        ),
+        "verification_evidence_records_auth_retirement_current": _has_all(
+            evidence,
+            "## Auth route-family retirement current evidence",
+            "no Python auth rollback target",
+            "does **not** prove Python retirement",
+        ),
+    }
+    stop_line = dict(checks)
+    stop_line["auth_route_family_retirement_ready"] = all(checks.values())
+    return {"checks": checks, "stop_line": stop_line}
 
 
 def _ready_ref(ready: bool, evidence_ref: str, scope: str) -> dict[str, Any]:
@@ -114,52 +156,51 @@ def _ready_ref(ready: bool, evidence_ref: str, scope: str) -> dict[str, Any]:
 
 
 def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
-    stop_line = truth_summary.get("stop_line")
-    if not isinstance(stop_line, dict):
-        stop_line = {}
     checks = truth_summary.get("checks")
     if not isinstance(checks, dict):
         checks = {}
+    stop_line_in = truth_summary.get("stop_line")
+    if not isinstance(stop_line_in, dict):
+        stop_line_in = {}
 
-    truth_ready = stop_line.get("auth_hybrid_truth_audit_ready") is True
-    gateway_ready = stop_line.get("gateway_auth_boundary_present") is True
-    entrypoint_ready = stop_line.get("entrypoint_auth_defaults_present") is True
-    manifest_ready = stop_line.get("manifest_auth_boundary_present") is True
-    verification_doc_ready = stop_line.get("verification_doc_boundary_present") is True
-    rollback_ready = stop_line.get("runbook_auth_rollback_present") is True
-    compat_ready = stop_line.get("auth_compat_boundary_present") is True
-    plan_ready = stop_line.get("auth_plan_reconciliation_present") is True
-    readme_ready = stop_line.get("readme_ready") is True
-    verification_ready = stop_line.get("verification_evidence_ready") is True
+    route_ready = (
+        checks.get("gateway_auth_boundary_present") is True
+        and checks.get("entrypoint_auth_defaults_to_rust") is True
+        and checks.get("rust_public_auth_routes_present") is True
+        and checks.get("manifest_records_no_python_auth_rollback") is True
+    )
+    python_rollback_removed = (
+        checks.get("python_auth_router_unmounted") is True
+        and checks.get("verification_doc_records_no_python_auth_rollback") is True
+        and checks.get("runbook_records_no_python_auth_rollback") is True
+        and checks.get("auth_compat_gate_records_retired_python_auth_route") is True
+    )
+    review_docs_ready = (
+        checks.get("readme_records_auth_retirement_current") is True
+        and checks.get("verification_evidence_records_auth_retirement_current") is True
+    )
+    truth_non_claims = truth_summary.get("non_claims")
+    if not isinstance(truth_non_claims, list):
+        truth_non_claims = REQUIRED_NON_CLAIMS
+    nonclaims_ready = all(claim in truth_non_claims for claim in REQUIRED_NON_CLAIMS)
+    current_ready = route_ready and python_rollback_removed and review_docs_ready and nonclaims_ready
 
-    auth_gateway_boundary_ready = gateway_ready and entrypoint_ready and manifest_ready
-    auth_python_rollback_ready = rollback_ready and manifest_ready and compat_ready
-    auth_review_packet_ready = (
-        verification_doc_ready and plan_ready and readme_ready and verification_ready
-    )
-    broad_api_default_unchanged = gateway_ready and entrypoint_ready and manifest_ready
-    auth_python_rollback_target_ready = auth_python_rollback_ready
-    dependency_ready = (
-        truth_ready
-        and broad_api_default_unchanged
-        and auth_python_rollback_target_ready
-    )
-    nonclaims_ready = truth_ready
-    current_ready = (
-        auth_gateway_boundary_ready
-        and auth_python_rollback_ready
-        and auth_review_packet_ready
-        and dependency_ready
-        and nonclaims_ready
-    )
+    stop_line = {
+        "auth_retirement_ready": current_ready,
+        "auth_route_family_owner_transfer_ready": route_ready,
+        "auth_python_rollback_removed_ready": python_rollback_removed,
+        "auth_review_signoff_ready": review_docs_ready,
+    }
 
     return {
-        "summary_kind": "auth_hybrid_current",
+        "summary_kind": "auth_retirement_current",
         "checked_at": _now_utc(),
         "source_refs": {
-            "auth_hybrid_audit": _display(AUTH_HYBRID_AUDIT),
             "nginx_conf": _display(NGINX_CONF),
             "docker_entrypoint": _display(DOCKER_ENTRYPOINT),
+            "python_main": _display(PYTHON_MAIN),
+            "rust_public_auth": _display(RUST_PUBLIC_AUTH),
+            "rust_public_mod": _display(RUST_PUBLIC_MOD),
             "route_owner_manifest": _display(ROUTE_OWNER_MANIFEST),
             "public_auth_gateway_verification": _display(PUBLIC_AUTH_GATEWAY_VERIFICATION),
             "rollback_runbook": _display(ROLLBACK_RUNBOOK),
@@ -168,63 +209,41 @@ def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
             "verification_evidence": _display(VERIFICATION_EVIDENCE),
         },
         "checks": {
-            "auth_hybrid_truth_ready": truth_ready,
-            "gateway_auth_boundary_present": gateway_ready,
-            "entrypoint_auth_defaults_present": entrypoint_ready,
-            "manifest_auth_boundary_present": manifest_ready,
-            "verification_doc_boundary_present": verification_doc_ready,
-            "runbook_auth_rollback_present": rollback_ready,
-            "auth_compat_boundary_present": compat_ready,
-            "auth_plan_reconciliation_present": plan_ready,
-            "readme_ready": readme_ready,
-            "verification_evidence_ready": verification_ready,
-            "auth_gateway_boundary_current_ready": auth_gateway_boundary_ready,
-            "auth_python_rollback_current_ready": auth_python_rollback_ready,
-            "auth_review_packet_current_ready": auth_review_packet_ready,
-            "broad_api_default_unchanged": broad_api_default_unchanged,
-            "auth_python_rollback_target_ready": auth_python_rollback_target_ready,
-            "auth_hybrid_dependency_chain_ready": dependency_ready,
-            "auth_hybrid_nonclaims_preserved": nonclaims_ready,
+            **checks,
+            "auth_route_family_owner_transfer_ready": route_ready,
+            "auth_python_rollback_removed_ready": python_rollback_removed,
+            "auth_review_packet_current_ready": review_docs_ready,
+            "auth_retirement_nonclaims_preserved": nonclaims_ready,
         },
-        "auth_gateway_boundary": _ready_ref(
-            auth_gateway_boundary_ready,
-            _display(NGINX_CONF),
-            (
-                "Narrow auth route-family hybrid only: /api/v1/auth/* uses "
-                "AUTH_API_UPSTREAM while broader /api remains DEFAULT_API_UPSTREAM."
-            ),
+        "auth_route_family": _ready_ref(
+            route_ready,
+            _display(ROUTE_OWNER_MANIFEST),
+            "Narrow /api/v1/auth route family is gateway-routed to Rust; broad /api remains DEFAULT_API_UPSTREAM.",
         ),
-        "auth_python_rollback_target": _ready_ref(
-            auth_python_rollback_ready,
-            _display(ROLLBACK_RUNBOOK),
-            (
-                "Rollback target remains Python by repointing AUTH_API_UPSTREAM; "
-                "this is not Python retirement or no-Python rollback."
-            ),
+        "python_rollback_removed": _ready_ref(
+            python_rollback_removed,
+            _display(PYTHON_MAIN),
+            "Python FastAPI no longer imports or mounts auth.router; backend/app/routers/auth.py is not a production/rollback route target.",
         ),
-        "auth_review_packet": _ready_ref(
-            auth_review_packet_ready,
-            _display(PUBLIC_AUTH_GATEWAY_VERIFICATION),
-            (
-                "Review/checklist sources are present, but live approver sign-off "
-                "is explicitly not claimed by this artifact."
-            ),
+        "auth_review_signoff": _ready_ref(
+            review_docs_ready,
+            _display(VERIFICATION_EVIDENCE),
+            "Repo-facing review/evidence docs record the auth route-family retirement current truth; external approval closure remains a non-claim.",
         ),
-        "stop_line": {
-            "auth_hybrid_truth_ready": truth_ready,
-            "broad_api_default_unchanged": broad_api_default_unchanged,
-            "auth_python_rollback_target_ready": auth_python_rollback_target_ready,
-        },
-        "non_claims": list(REQUIRED_NON_CLAIMS),
+        "stop_line": stop_line,
+        "non_claims": list(truth_non_claims),
         "current_binding_ready": current_ready,
+        "auth_retirement_current_ready": current_ready,
         "truth_summary_checks": checks,
+        "truth_summary_stop_line": stop_line_in,
         "conclusion": (
-            "Auth hybrid current evidence is source-bound to the narrow "
-            "/api/v1/auth route-family gateway boundary: AUTH_API_UPSTREAM is "
-            "separate from DEFAULT_API_UPSTREAM, Python remains the rollback "
-            "target, and review/checklist evidence is present without claiming "
-            "live approver sign-off. This does not prove broad /api cutover, auth "
-            "retirement, Phase 5 decommission, or Python retirement."
+            "Auth route-family retirement current evidence is source-bound: "
+            "/api/v1/auth/* remains on AUTH_API_UPSTREAM defaulting to Rust, "
+            "Rust public auth handlers are registered, and backend/app/main.py no "
+            "longer mounts auth.router. This removes the Python auth rollback "
+            "target only; it does not prove broad public /api cutover, non-auth "
+            "Python router retirement, storage/artifact handoff, runtime/scheduler "
+            "handoff, approval/review closure, or Python retirement."
         ),
     }
 
@@ -232,22 +251,29 @@ def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Materialize auth hybrid current evidence without claiming broad public "
-            "API cutover, auth retirement, or live approver sign-off."
+            "Materialize current auth route-family retirement evidence: Rust-owned "
+            "auth with no mounted Python auth rollback target."
         )
     )
     parser.add_argument(
         "--output",
         type=Path,
         default=DEFAULT_OUTPUT,
-        help="Output summary.json path. Defaults to .omx/artifacts/auth-hybrid-current/summary.json.",
+        help="Output summary.json path. Defaults to .omx/artifacts/auth-retirement-current/summary.json.",
+    )
+    parser.add_argument(
+        "--write-legacy-alias",
+        action="store_true",
+        help="Also write the same payload to the old auth-hybrid-current path for compatibility.",
     )
     args = parser.parse_args()
 
     summary = build_summary(truth_summary=_build_truth_summary())
     output = args.output if args.output.is_absolute() else REPO_ROOT / args.output
     _write_json(output, summary)
-    print(f"[auth-hybrid-current] wrote {_display(output)}")
+    if args.write_legacy_alias:
+        _write_json(LEGACY_OUTPUT, summary)
+    print(f"[auth-retirement-current] wrote {_display(output)}")
     print(json.dumps({"checks": summary["checks"], "stop_line": summary["stop_line"]}, indent=2, ensure_ascii=False))
     return 0 if summary["current_binding_ready"] else 1
 

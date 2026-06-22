@@ -118,10 +118,6 @@ def _location_block(nginx_conf: str, location_line: str) -> str:
 ADMIN_READ_ONLY_LOCATION_LINES: tuple[str, ...] = (
     "location = /api/v1/admin/system-settings {",
     "location = /api/v1/admin/stats {",
-    "location = /api/v1/admin/users {",
-    "location ~ \"^/api/v1/admin/users/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
-    "location = /api/v1/admin/model-presets {",
-    "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
     "location = /api/v1/admin/model-task-defaults {",
     "location ~ \"^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$\" {",
     "location = /api/v1/admin/audit-logs {",
@@ -129,26 +125,40 @@ ADMIN_READ_ONLY_LOCATION_LINES: tuple[str, ...] = (
     "location = /api/v1/admin/error-logs {",
     "location ~ \"^/api/v1/admin/error-logs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
 )
+ADMIN_USER_LIST_LOCATION = "location = /api/v1/admin/users {"
+ADMIN_USER_DETAIL_LOCATION = "location ~ \"^/api/v1/admin/users/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {"
+ADMIN_MODEL_PRESET_LIST_LOCATION = "location = /api/v1/admin/model-presets {"
+ADMIN_MODEL_PRESET_DETAIL_LOCATION = "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {"
+ADMIN_MODEL_PRESET_VALIDATE_LOCATION = "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$\" {"
+ADMIN_MODEL_PRESET_DECRYPT_LOCATION = "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/decrypt$\" {"
 
 
 def audit_rust_admin_sidecars(*, public_mod: str, admin_rs: str) -> dict[str, bool]:
     normalized_mod = _normalize(public_mod)
     admin_source = f"{public_mod}\n{admin_rs}"
     return {
-        "rust_registers_admin_read_and_task_default_assignment_sidecars_without_broad_write_routes": _has_all(
+        "rust_registers_admin_sidecars_with_user_and_model_preset_writes_without_cleanup_runtime": _has_all(
             normalized_mod,
             '"/api/v1/admin/system-settings"',
             "get(admin::read_system_settings).patch(admin::update_system_settings)",
             '"/api/v1/admin/stats"',
             "get(admin::read_admin_stats)",
             '"/api/v1/admin/users"',
-            "get(admin::read_admin_users)",
+            "get(admin::read_admin_users).post(admin::create_admin_user)",
             '"/api/v1/admin/users/{user_id}"',
             "get(admin::read_admin_user)",
+            "patch(admin::update_admin_user)",
+            "delete(admin::delete_admin_user)",
             '"/api/v1/admin/model-presets"',
-            "get(admin::read_admin_model_presets)",
+            "get(admin::read_admin_model_presets).post(admin::create_admin_model_preset)",
             '"/api/v1/admin/model-presets/{preset_id}"',
             "get(admin::read_admin_model_preset)",
+            "patch(admin::update_admin_model_preset)",
+            "delete(admin::delete_admin_model_preset)",
+            '"/api/v1/admin/model-presets/{preset_id}/validate"',
+            "post(admin::validate_admin_model_preset)",
+            '"/api/v1/admin/model-presets/{preset_id}/decrypt"',
+            "post(admin::decrypt_admin_model_preset_key)",
             '"/api/v1/admin/model-task-defaults"',
             "get(admin::read_admin_model_task_defaults)",
             '"/api/v1/admin/model-task-defaults/{task_type}"',
@@ -164,15 +174,23 @@ def audit_rust_admin_sidecars(*, public_mod: str, admin_rs: str) -> dict[str, bo
             '"/api/v1/admin/error-logs/{error_id}"',
             "get(admin::read_error_log)",
         )
-        and public_mod.count("post(admin::") == 1
+        and public_mod.count("post(admin::") == 5
+        and "post(admin::create_admin_user)" in public_mod
+        and "post(admin::create_admin_model_preset)" in public_mod
+        and "post(admin::validate_admin_model_preset)" in public_mod
+        and "post(admin::decrypt_admin_model_preset_key)" in public_mod
         and "post(admin::cleanup_error_logs)" in public_mod
-        and public_mod.count("patch(admin::") == 2
+        and public_mod.count("patch(admin::") == 4
+        and "patch(admin::update_admin_user)" in public_mod
         and "patch(admin::update_system_settings)" in public_mod
+        and "patch(admin::update_admin_model_preset)" in public_mod
         and "patch(admin::update_admin_model_task_default)" in public_mod
-        and public_mod.count("delete(admin::") == 1
+        and public_mod.count("delete(admin::") == 3
+        and "delete(admin::delete_admin_user)" in public_mod
+        and "delete(admin::delete_admin_model_preset)" in public_mod
         and "delete(admin::delete_error_logs)" in public_mod
         and '"/api/v1/admin/error-logs/cleanup"' in public_mod,
-        "rust_admin_read_and_task_default_assignment_handlers_keep_db_and_scope_guards": _has_all(
+        "rust_admin_handlers_keep_db_secret_audit_and_scope_guards": _has_all(
             admin_source,
             "pub async fn read_system_settings(",
             "pub async fn update_system_settings(",
@@ -194,9 +212,40 @@ def audit_rust_admin_sidecars(*, public_mod: str, admin_rs: str) -> dict[str, bo
             "read_admin_user_valid_request_reaches_db_pool_boundary",
             "pub async fn read_admin_model_presets(",
             "pub async fn read_admin_model_preset(",
+            "pub async fn create_admin_model_preset(",
+            "pub async fn update_admin_model_preset(",
+            "pub async fn delete_admin_model_preset(",
+            "pub async fn validate_admin_model_preset(",
+            "pub async fn decrypt_admin_model_preset_key(",
+            "AdminModelPresetCreateRequest",
+            "AdminModelPresetUpdateRequest",
+            "AdminModelPresetValidateResponse",
+            "AdminModelPresetDecryptResponse",
+            "admin_model_preset_create_query",
+            "admin_model_preset_update_query",
+            "admin_model_preset_delete_query",
+            "admin_model_preset_validation_query",
+            "admin_model_preset_validation_update_query",
+            "admin_model_preset_audit_insert_query",
+            "encrypt_api_key",
+            "decrypt_api_key",
+            "key_hint",
+            "validate_provider_api_key",
+            "ensure_admin_model_preset_update_compatible",
+            "token_usage_ledger_for_preset_query",
+            "reprice_model_preset_usage_in_tx",
             "admin_model_preset_public_handler_prep_is_read_only_query_shape",
+            "admin_model_preset_write_sidecar_queries_are_bounded",
+            "admin_model_preset_write_sidecar_validates_payload_like_python_schema",
+            "admin_model_preset_update_plan_records_python_audit_changes",
+            "admin_model_preset_audit_details_match_python_service_shape",
             "read_admin_model_presets_valid_request_reaches_db_pool_boundary",
             "read_admin_model_preset_valid_request_reaches_db_pool_boundary",
+            "create_admin_model_preset_valid_request_reaches_db_pool_boundary",
+            "update_admin_model_preset_valid_request_reaches_db_pool_boundary",
+            "delete_admin_model_preset_valid_request_reaches_db_pool_boundary",
+            "validate_admin_model_preset_valid_request_reaches_db_pool_boundary",
+            "decrypt_admin_model_preset_key_valid_request_reaches_db_pool_boundary",
             "pub async fn read_admin_model_task_defaults(",
             "pub async fn read_admin_model_task_default(",
             "admin_model_task_default_public_handler_prep_is_read_only_query_shape",
@@ -244,14 +293,20 @@ def audit_rust_admin_sidecars(*, public_mod: str, admin_rs: str) -> dict[str, bo
 
 def audit_main_app(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
+    retired_markers = (
+        "app.include_router(admin.router)",
+        "app.include_router(admin_model_presets.router)",
+        "app.include_router(admin_model_task_defaults.router)",
+        "app.include_router(admin_system_settings.router)",
+        "from app.routers import admin_system_settings",
+    )
     return {
-        "main_app_mounts_admin_routers_on_python": _has_all(
-            normalized,
-            "app.include_router(admin.router)",
-            "app.include_router(admin_model_presets.router)",
-            "app.include_router(admin_model_task_defaults.router)",
-            "app.include_router(admin_system_settings.router)",
-        ),
+        "main_app_unmounts_admin_python_rollback_routers": not any(
+            marker in normalized for marker in retired_markers
+        )
+        and "admin," not in normalized
+        and "admin_model_presets," not in normalized
+        and "admin_model_task_defaults," not in normalized,
     }
 
 
@@ -263,7 +318,7 @@ def audit_nginx_gateway(nginx_conf: str) -> dict[str, bool]:
         "location ~ \"^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$\" {"
     )
     return {
-        "nginx_routes_admin_get_patch_options_to_rust_with_python_fallback": all(
+        "nginx_routes_admin_user_model_settings_and_read_methods_to_rust_with_python_fallback": all(
             _has_all(
                 _location_block(nginx_conf, location_line),
                 "error_page 418 = @default_api_upstream;",
@@ -278,6 +333,48 @@ def audit_nginx_gateway(nginx_conf: str) -> dict[str, bool]:
             _location_block(nginx_conf, system_settings_detail),
             "error_page 418 = @default_api_upstream;",
             "if ($request_method !~ ^(GET|PATCH|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        )
+        and _has_all(
+            _location_block(nginx_conf, ADMIN_USER_LIST_LOCATION),
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        )
+        and _has_all(
+            _location_block(nginx_conf, ADMIN_USER_DETAIL_LOCATION),
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        )
+        and _has_all(
+            _location_block(nginx_conf, ADMIN_MODEL_PRESET_LIST_LOCATION),
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        )
+        and _has_all(
+            _location_block(nginx_conf, ADMIN_MODEL_PRESET_DETAIL_LOCATION),
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        )
+        and _has_all(
+            _location_block(nginx_conf, ADMIN_MODEL_PRESET_VALIDATE_LOCATION),
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(POST|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        )
+        and _has_all(
+            _location_block(nginx_conf, ADMIN_MODEL_PRESET_DECRYPT_LOCATION),
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(POST|OPTIONS)$) {",
             "return 418;",
             "proxy_pass http://${RUST_API_UPSTREAM};",
         )
@@ -332,9 +429,9 @@ def audit_routers(
             "return await error_log_service.get_error_stats(db)",
             "await error_log_service.cleanup_error_logs_task.kiq(",
         ),
-        "backend_config_exposes_default_on_cleanup_emitter_gate": _has_all(
+        "backend_config_exposes_default_off_cleanup_emitter_gate": _has_all(
             backend_config,
-            "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED: bool = True",
+            "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED: bool = False",
         ),
         "admin_model_presets_router_keeps_python_secret_and_validation_side_effects": _has_all(
             _normalize(admin_model_presets_router),
@@ -370,7 +467,7 @@ def audit_services(
     system_settings_service: str,
 ) -> dict[str, bool]:
     return {
-        "admin_services_keep_python_authz_audit_secret_and_settings_side_effects": all(
+        "admin_services_keep_compatibility_authz_audit_secret_and_settings_side_effects": all(
             [
                 _has_all(
                     _normalize(admin_service),
@@ -410,7 +507,7 @@ def audit_services(
                 ),
             ]
         ),
-        "cleanup_task_runtime_nuance_stays_python_and_separate": _has_all(
+        "cleanup_task_runtime_nuance_stays_compatibility_reference_and_separate": _has_all(
             _normalize(error_log_service),
             "@broker.task async def cleanup_error_logs_task(",
             "if rust_candidate_write_enabled():",
@@ -458,16 +555,19 @@ def audit_tests(
 def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "manifest_keeps_admin_read_hybrid_with_python_write_cleanup_owner": _has_all(
+        "manifest_keeps_admin_route_family_rust_owned_without_python_rollback": _has_all(
             normalized,
-            "`/api/v1/admin*` admin read surfaces + system-settings PATCH + error-log delete + cleanup trigger + task-default assignment exceptions + write/cleanup residual",
-            "hybrid (gateway exact/regex GET/OPTIONS plus system-settings/task-default PATCH, error-log DELETE, and cleanup POST trigger → Rust)",
-            "Rust for admin reads, system-settings PATCH, error-log delete, and task-default assignment PATCH; Rust enqueues cleanup trigger without cleanup DB mutation; Python for residual admin writes and cleanup worker/runtime",
-            "Rust for error-log cleanup trigger enqueue; Python where admin maintenance worker/runtime tasks execute",
-            "error-log cleanup runtime handoff evidence, Python cleanup worker rollback surface",
+            "`/api/v1/admin*` admin read/user-write surfaces + system-settings PATCH + admin model-preset CRUD/validation/decrypt + error-log delete + cleanup trigger + task-default assignment exceptions + maintenance cleanup runtime",
+            "Rust-owned route-family (RUST_API_UPSTREAM exact/regex exceptions; no mounted Python admin rollback target)",
+            "Rust for admin reads, admin user create/update/delete, system-settings PATCH, admin model-preset create/update/delete/validation/decrypt, token usage reprice on preset mutations, error-log delete, task-default assignment PATCH, cleanup trigger enqueue, and maintenance-worker cleanup deletes; Python admin routers are compatibility/reference only and are not mounted rollback targets",
+            "Rust for error-log cleanup trigger enqueue and maintenance-worker runtime execution (BLACKBOX_RUST_ROLE=maintenance-worker); Python cleanup_error_logs_task compatibility/reference fallback only, not a mounted admin rollback route target",
+            "GET/POST/OPTIONS /api/v1/admin/model-presets",
+            "GET/PATCH/DELETE/OPTIONS /api/v1/admin/model-presets/{preset_id}",
+            "POST/OPTIONS /api/v1/admin/model-presets/{preset_id}/validate",
+            "POST/OPTIONS /api/v1/admin/model-presets/{preset_id}/decrypt",
             "POST/OPTIONS /api/v1/admin/error-logs/cleanup",
-            "admin user create/update/delete, admin model-preset writes/validation, error-log cleanup runtime handoff evidence, Python cleanup worker rollback surface, and admin audit writes outside the system-settings registration-toggle and task-default assignment audit side effects",
-            "Rollback: remove the admin GET/OPTIONS, system-settings PATCH, error-log DELETE, cleanup POST trigger, and task-default PATCH exceptions or point them back to Python",
+            "Python compatibility/reference only: `backend/app/routers/admin.py`, `backend/app/routers/admin_model_presets.py`, `backend/app/routers/admin_model_task_defaults.py`, and `backend/app/routers/admin_system_settings.py`; `backend/app/main.py` no longer imports or mounts those routers",
+            "Rollback: no mounted Python admin rollback target; restore reviewed Python admin route targets or approved admin service before rollback",
         ),
     }
 
@@ -478,18 +578,18 @@ def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
         "phase3_execution_plan_closes_admin_as_python_stop_line": _has_all(
             normalized,
             "**admin owner-boundary re-evaluation** is now treated as closed",
-            "`/api/v1/admin*` remains explicitly hybrid for GET/OPTIONS reads plus the system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH exceptions while Python owns residual admin writes and cleanup worker/runtime",
-            "`backend/app/main.py` still mounts",
+            "`/api/v1/admin*` is Rust-owned with no mounted Python admin rollback target for the audited system-settings, stats, users, model-presets, model-task-defaults, audit-logs, error-logs, and cleanup trigger surface",
+            "`backend/app/main.py` no longer mounts",
             "admin model preset encryption/decryption/validation",
             "Rust now has gateway-routed `/api/v1/admin` GET/OPTIONS read exceptions",
             "non-allowed-method fallback to `DEFAULT_API_UPSTREAM`",
             "PATCH `/api/v1/admin/system-settings` plus PATCH `/api/v1/admin/model-task-defaults/{task_type}` is a narrow Rust assignment exception",
-            "cleanup nuance remains below handoff",
-            "candidate_write mode skips the Python cleanup worker delete path",
+            "maintenance cleanup nuance is now narrow Rust maintenance-worker ownership below scheduler handoff",
+            "Python cleanup_error_logs_task remains compatibility/reference fallback only, not a mounted admin rollback route target",
             "cleanup_error_logs_task` still exists as",
-            "job-runtime handoff evidence was not",
+            "non-maintenance job-runtime handoff evidence was not",
             "no broad Rust admin write/runtime cutover",
-            "no Rust admin cleanup runtime migration",
+            "no broad Rust admin runtime transfer beyond maintenance cleanup",
             "no admin/auth boundary merge",
         ),
     }
@@ -508,6 +608,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`backend/app/routers/admin_model_presets.py`",
             "`backend/app/routers/admin_model_task_defaults.py`",
             "`backend/app/routers/admin_system_settings.py`",
+            "no mounted Python admin rollback target",
             "`backend/app/services/admin.py`",
             "`backend/app/services/admin_model_task_default.py`",
             "`backend/app/services/error_log.py`",
@@ -518,8 +619,8 @@ def audit_readme(content: str) -> dict[str, bool]:
         "readme_keeps_admin_nonclaims_explicit": _has_all(
             normalized,
             "The admin owner-boundary truth audit is **not** broad Rust admin write/runtime cutover",
-            "**not** Rust admin cleanup runtime migration",
-            "candidate_write mode skips the Python cleanup worker delete path",
+            "**not** broad Rust admin runtime transfer beyond maintenance cleanup",
+            "Python cleanup_error_logs_task remains compatibility/reference fallback only, not a mounted admin rollback route target",
             "**not** error-log cleanup emitter shutdown proof",
             "**not** admin/auth boundary merge",
             "**not** broader remaining-domain migration claim",
@@ -552,8 +653,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "verification_keeps_admin_stop_line": _has_all(
             section,
             "does **not** prove broad Rust admin write/runtime cutover",
-            "does **not** prove Rust admin cleanup runtime migration",
-            "candidate_write mode skips the Python cleanup worker delete path",
+            "does **not** prove broad Rust admin runtime transfer beyond maintenance cleanup",
+            "Python cleanup_error_logs_task remains compatibility/reference fallback only, not a mounted admin rollback route target",
             "does **not** prove error-log cleanup emitter shutdown",
             "does **not** prove admin/auth boundary merge",
             "does **not** prove broader remaining-domain migration claim",
@@ -598,14 +699,15 @@ def admin_current_summary_gates(admin_summary: dict[str, Any] | None) -> dict[st
     dependency_ready = (
         stop_line.get("admin_owner_truth_ready") is True
         and stop_line.get("broad_api_default_unchanged") is True
-        and stop_line.get("python_cleanup_runtime_preserved") is True
-        and stop_line.get("residual_admin_writes_python_owned") is True
+        and stop_line.get("cleanup_runtime_fallback_preserved") is True
+        and stop_line.get("admin_python_rollback_unmounted") is True
     )
 
     non_claims = " ".join(admin_summary.get("non_claims", []))
     nonclaims_preserved = (
         "It does not prove broad Rust admin write/runtime cutover." in non_claims
-        and "It does not prove Rust admin cleanup runtime migration." in non_claims
+        and "It does not prove broad Rust admin runtime transfer beyond maintenance cleanup." in non_claims
+        and "It does not restore a mounted Python admin rollback target." in non_claims
         and "It does not prove error-log cleanup emitter shutdown." in non_claims
         and "It does not prove admin/auth boundary merge." in non_claims
         and "It does not prove broader remaining-domain migration claim." in non_claims
@@ -703,12 +805,11 @@ def build_summary(
     ]
     if stop_line["admin_owner_truth_ready"]:
         conclusion = (
-            "Admin owner-boundary truth is explicit and executable across the Python "
-            "admin routers, authz/audit/secret-management/settings services, current "
+            "Admin route-family rollback retirement truth is explicit and executable across the "
+            "unmounted Python admin compatibility routers, authz/audit/secret-management/settings services, current "
             "admin API regression tests, the route-owner manifest, the Phase 3 "
-            "stop-line, the README index, and the verification map. The repo routes admin GET/OPTIONS reads plus the narrow system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH through Rust with Python fallback, "
-            "while residual DB writes, validation, cleanup runtime handoff evidence, broad audit-write side effects, "
-            "and rollback ownership remain on Python; candidate_write mode skips the old Python cleanup worker delete path."
+            "stop-line, the README index, and the verification map. The repo routes admin GET/POST/PATCH/DELETE/OPTIONS user read/write plus the narrow system-settings PATCH, admin model-preset CRUD/validate/decrypt, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH through Rust with no mounted Python admin rollback target, "
+            "while scheduler ownership, non-maintenance worker/runtime transfer, and storage/artifact handoff remain blocked; Python cleanup_error_logs_task remains compatibility/reference fallback only, and candidate_write mode skips the old Python cleanup worker delete path."
         )
     else:
         conclusion = (

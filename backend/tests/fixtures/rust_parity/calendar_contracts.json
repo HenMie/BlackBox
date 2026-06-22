@@ -39,5 +39,5 @@
     "target_year": 2025,
     "occurrence_date": "2025-02-28"
   },
-  "stop_line": "Calendar contracts now support the calendar month/festival GET/OPTIONS hybrid exception plus the narrow anniversary-write hybrid exception: nginx regex routing migrates safe calendar month reads and anniversary MemoryEvent create/update/delete writes to Rust with Python rollback still mounted, but does not migrate Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad /api cutover, or Python retirement."
+  "stop_line": "Calendar contracts now support the Rust-owned calendar route-family: nginx regex routing sends calendar month/festival GET/OPTIONS reads and anniversary MemoryEvent create/update/delete writes to Rust with no mounted Python calendar rollback target, but does not migrate Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad /api cutover, runtime/scheduler handoff, approval/review closure, or Python retirement."
 }

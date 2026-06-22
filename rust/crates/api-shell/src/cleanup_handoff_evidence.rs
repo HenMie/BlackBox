@@ -699,16 +699,13 @@ pub fn materialize_cleanup_handoff_current_summary(
     validate_cleanup_artifact_class_prerequisite_matrix(&request.prerequisite_matrix)?;
 
     let rollback_discoverability_after_real_handoff_ready =
-        has_evidence(&request.rollback_discoverability_after_real_handoff_ref);
+        cleanup_summary_ref_ready(&request.rollback_discoverability_after_real_handoff_ref);
     let external_storage_signoff_verdict_ready =
-        has_evidence(&request.external_storage_signoff_verdict_ref);
+        cleanup_summary_ref_ready(&request.external_storage_signoff_verdict_ref);
     let route_owner_manifest_storage_flip_ready =
-        has_evidence(&request.route_owner_manifest_storage_flip_ref)
-            && restore_artifact_summary_ref_shape_ready(
-                &request.route_owner_manifest_storage_flip_ref,
-            );
+        cleanup_summary_ref_ready(&request.route_owner_manifest_storage_flip_ref);
     let storage_migration_adr_approval_ready =
-        has_evidence(&request.storage_migration_adr_approval_ref);
+        cleanup_summary_ref_ready(&request.storage_migration_adr_approval_ref);
     let all_artifact_classes_cleanup_handoff_ready = request
         .prerequisite_matrix
         .artifact_class_evidence
@@ -782,6 +779,10 @@ pub fn materialize_cleanup_handoff_current_summary(
         owner_boundary: CLEANUP_HANDOFF_CURRENT_SUMMARY_OWNER_BOUNDARY.to_string(),
         materializer_stop_line: CLEANUP_HANDOFF_CURRENT_SUMMARY_STOP_LINE.to_string(),
     })
+}
+
+fn cleanup_summary_ref_ready(reference: &str) -> bool {
+    has_evidence(reference) && restore_artifact_summary_ref_shape_ready(reference)
 }
 
 pub fn materialize_cleanup_partial_artifact_write_matrix(
@@ -2930,19 +2931,24 @@ mod tests {
 
     #[test]
     fn materializes_current_summary_evidence_ready_only_with_all_external_refs() {
-        let summary = materialize_cleanup_handoff_current_summary(
-            CleanupHandoffCurrentSummaryMaterializeRequest {
-                prerequisite_matrix: prerequisite_matrix(),
-                rollback_discoverability_after_real_handoff_ref:
-                    "post-handoff rollback discoverability packet".to_string(),
-                external_storage_signoff_verdict_ref: "approved external storage signoff verdict"
-                    .to_string(),
-                route_owner_manifest_storage_flip_ref:
-                    ".omx/artifacts/restore-manifest-storage-flip-current/summary.json".to_string(),
-                storage_migration_adr_approval_ref: "storage migration ADR approval".to_string(),
-            },
-        )
-        .expect("ready evidence summary should materialize");
+        let summary =
+            materialize_cleanup_handoff_current_summary(
+                CleanupHandoffCurrentSummaryMaterializeRequest {
+                    prerequisite_matrix: prerequisite_matrix(),
+                    rollback_discoverability_after_real_handoff_ref:
+                        ".omx/artifacts/cleanup-rollback-discoverability-current/summary.json"
+                            .to_string(),
+                    external_storage_signoff_verdict_ref:
+                        ".omx/artifacts/external-storage-signoff-current/summary.json".to_string(),
+                    route_owner_manifest_storage_flip_ref:
+                        ".omx/artifacts/restore-manifest-storage-flip-current/summary.json"
+                            .to_string(),
+                    storage_migration_adr_approval_ref:
+                        ".omx/artifacts/storage-migration-adr-approval-current/summary.json"
+                            .to_string(),
+                },
+            )
+            .expect("ready evidence summary should materialize");
 
         assert!(summary.stop_line.cleanup_handoff_evidence_ready);
         assert!(!summary.stop_line.live_cleanup_handoff_ready);
@@ -2958,19 +2964,23 @@ mod tests {
 
     #[test]
     fn current_summary_rejects_docs_path_route_owner_manifest_ref() {
-        let summary = materialize_cleanup_handoff_current_summary(
-            CleanupHandoffCurrentSummaryMaterializeRequest {
-                prerequisite_matrix: prerequisite_matrix(),
-                rollback_discoverability_after_real_handoff_ref:
-                    "post-handoff rollback discoverability packet".to_string(),
-                external_storage_signoff_verdict_ref: "approved external storage signoff verdict"
-                    .to_string(),
-                route_owner_manifest_storage_flip_ref:
-                    "docs/backend-rust/route-owner-manifest-v0.md".to_string(),
-                storage_migration_adr_approval_ref: "storage migration ADR approval".to_string(),
-            },
-        )
-        .expect("blocked evidence summary should materialize");
+        let summary =
+            materialize_cleanup_handoff_current_summary(
+                CleanupHandoffCurrentSummaryMaterializeRequest {
+                    prerequisite_matrix: prerequisite_matrix(),
+                    rollback_discoverability_after_real_handoff_ref:
+                        ".omx/artifacts/cleanup-rollback-discoverability-current/summary.json"
+                            .to_string(),
+                    external_storage_signoff_verdict_ref:
+                        ".omx/artifacts/external-storage-signoff-current/summary.json".to_string(),
+                    route_owner_manifest_storage_flip_ref:
+                        "docs/backend-rust/route-owner-manifest-v0.md".to_string(),
+                    storage_migration_adr_approval_ref:
+                        ".omx/artifacts/storage-migration-adr-approval-current/summary.json"
+                            .to_string(),
+                },
+            )
+            .expect("blocked evidence summary should materialize");
 
         assert!(!summary.stop_line.route_owner_manifest_storage_flip_ready);
         assert!(!summary.stop_line.cleanup_handoff_evidence_ready);
@@ -2981,13 +2991,10 @@ mod tests {
     }
 
     #[test]
-    fn rejects_current_summary_with_tampered_prerequisite_matrix() {
-        let mut matrix = prerequisite_matrix();
-        matrix.external_storage_signoff_ready = true;
-
-        let error = materialize_cleanup_handoff_current_summary(
+    fn current_summary_rejects_placeholder_dependency_refs() {
+        let summary = materialize_cleanup_handoff_current_summary(
             CleanupHandoffCurrentSummaryMaterializeRequest {
-                prerequisite_matrix: matrix,
+                prerequisite_matrix: prerequisite_matrix(),
                 rollback_discoverability_after_real_handoff_ref:
                     "post-handoff rollback discoverability packet".to_string(),
                 external_storage_signoff_verdict_ref: "approved external storage signoff verdict"
@@ -2997,7 +3004,44 @@ mod tests {
                 storage_migration_adr_approval_ref: "storage migration ADR approval".to_string(),
             },
         )
-        .expect_err("tampered prerequisite matrix should fail");
+        .expect("placeholder refs should materialize as blocked evidence");
+
+        assert!(
+            !summary
+                .stop_line
+                .rollback_discoverability_after_real_handoff_ready
+        );
+        assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
+        assert!(summary.stop_line.route_owner_manifest_storage_flip_ready);
+        assert!(!summary.stop_line.storage_migration_adr_approval_ready);
+        assert!(!summary.stop_line.cleanup_handoff_evidence_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn rejects_current_summary_with_tampered_prerequisite_matrix() {
+        let mut matrix = prerequisite_matrix();
+        matrix.external_storage_signoff_ready = true;
+
+        let error =
+            materialize_cleanup_handoff_current_summary(
+                CleanupHandoffCurrentSummaryMaterializeRequest {
+                    prerequisite_matrix: matrix,
+                    rollback_discoverability_after_real_handoff_ref:
+                        ".omx/artifacts/cleanup-rollback-discoverability-current/summary.json"
+                            .to_string(),
+                    external_storage_signoff_verdict_ref:
+                        ".omx/artifacts/external-storage-signoff-current/summary.json".to_string(),
+                    route_owner_manifest_storage_flip_ref:
+                        ".omx/artifacts/restore-manifest-storage-flip-current/summary.json"
+                            .to_string(),
+                    storage_migration_adr_approval_ref:
+                        ".omx/artifacts/storage-migration-adr-approval-current/summary.json"
+                            .to_string(),
+                },
+            )
+            .expect_err("tampered prerequisite matrix should fail");
 
         assert_eq!(
             error,

@@ -282,7 +282,7 @@ Worker: worker-3
   2. compression-adjacent `text-generate` execution
 - The remaining main blockers are now narrower:
   1. Python TaskIQ still owns dequeue / consumer ownership
-  2. auto-fill / table-fill generate path still remains on Python
+  2. auto-fill orchestration / table_fill-all path still remains on Python
 
 ## Leader Phase 3 table-fill text-lane evidence (2026-03-26)
 
@@ -457,25 +457,61 @@ For repeatable steps to validate `/api/v1/auth/*` through `blackbox-gateway`
 and `AUTH_API_UPSTREAM`, see
 `docs/backend-rust/public-auth-gateway-verification.md`.
 
-## Auth hybrid truth audit
+## Auth route-family retirement current evidence
+
+Run
+`python3 scripts/materialize_backend_rust_auth_hybrid_current.py`
+to materialize `.omx/artifacts/auth-retirement-current/summary.json` for the
+current auth end-state: `/api/v1/auth/*` stays on `AUTH_API_UPSTREAM` defaulting
+to Rust, `rust/crates/api-shell/src/public_api/auth.rs` owns the public auth
+handlers, and `backend/app/main.py` no longer mounts `auth.router`, so there is
+no Python auth rollback target.
 
 Run
 `python3 scripts/audit_backend_rust_auth_hybrid_truth.py --artifacts-dir .omx/artifacts/auth-hybrid-truth-audit`
 to confirm `nginx.conf`, `docker-entrypoint.sh`,
 `route-owner-manifest-v0.md`, `public-auth-gateway-verification.md`,
-`control-plane-rollback-runbook.md`, `auth-compat-gate-notes.md`, and the
-historical/current auth plan docs under `.omx/plans/` still agree on the
-narrow auth route-family hybrid rather than drifting back into Python-only
-auth ownership assumptions.
+`control-plane-rollback-runbook.md`, `auth-compat-gate-notes.md`, README, and
+this verification map still agree on the Rust-owned auth route-family with no
+Python auth rollback target.
 
-This verification maps auth hybrid truth only:
+This verification maps auth route-family retirement current truth only:
 
 - it does **not** prove broad public `/api` cutover
-- it does **not** prove auth retirement
-- it does **not** prove live approver sign-off
+- it does **not** prove non-auth Python router retirement
+- it does **not** prove storage/artifact handoff
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove approval/review closure
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
+
+## Auth hybrid truth audit
+
+Compatibility alias for the current auth route-family truth audit. The script
+name remains `audit_backend_rust_auth_hybrid_truth.py` for older callers, but
+its current success condition is Rust-owned `/api/v1/auth/*` with no mounted
+Python auth rollback target, not the old Python-roll-backable hybrid state.
+
+Run
+`python3 scripts/audit_backend_rust_auth_hybrid_truth.py --artifacts-dir .omx/artifacts/auth-hybrid-truth-audit`
+to confirm `nginx.conf`, `docker-entrypoint.sh`,
+`route-owner-manifest-v0.md`, `public-auth-gateway-verification.md`,
+`control-plane-rollback-runbook.md`, and `auth-compat-gate-notes.md` all keep
+the auth route-family on `AUTH_API_UPSTREAM` while broader public `/api/`
+stays on `DEFAULT_API_UPSTREAM`.
+
+This verification maps auth hybrid truth audit compatibility only:
+
+- current success condition is Rust-owned `/api/v1/auth/*` with no mounted
+  Python auth rollback target
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove non-auth Python router retirement
+- it does **not** prove storage/artifact handoff
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove approval/review closure
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
 
 ## Approval/review blocker truth audit
 
@@ -507,14 +543,20 @@ This verification maps approval/review blocker truth only:
 Run
 `python3 scripts/audit_backend_rust_auth_review_evidence.py --artifacts-dir .omx/artifacts/auth-review-evidence-audit`
 to confirm `route-owner-approval-packet-20260328.md` and
-`phase5-decommission-blockers-20260329.md` still name
-`audit_backend_rust_auth_hybrid_truth.py` as repo-backed auth hybrid evidence.
+`phase5-decommission-blockers-20260329.md` name the compatibility audit
+`audit_backend_rust_auth_hybrid_truth.py` as repo-backed Rust-owned auth
+retirement evidence and explicitly record that no Python auth rollback target
+is mounted.
 
 This verification maps reviewer-facing auth evidence only:
 
 - it does **not** prove broad public `/api` cutover
-- it does **not** prove auth retirement
+- it does **not** prove non-auth Python router retirement
+- it does **not** prove storage/artifact handoff
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove approval/review closure
 - it does **not** prove live approver sign-off
+- it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
 ## Auth-retirement blocker truth audit
@@ -524,16 +566,18 @@ Run
 to confirm `phase5-decommission-blockers-20260329.md`,
 `audit_backend_rust_auth_hybrid_truth.py`, and
 `audit_backend_rust_auth_review_evidence.py` plus the README and verification
-summary layers still keep the top-level auth-retirement stop-line grounded as
-route-family-specific auth hybrid + Python rollback dependency +
-reviewer-facing auth evidence only, with auth retirement blocked by current
-repo truth.
+summary layers record that the old auth-specific Python rollback blocker is
+retired by current repo truth while broader Phase 5 blockers remain open.
+The audit keeps reviewer-facing auth evidence and no Python auth rollback
+target synchronized without implying any broader owner move.
 
 This verification maps auth-retirement blocker truth only:
 
 - it does **not** prove broad public `/api` cutover
-- it does **not** prove auth retirement
-- it does **not** prove live approver sign-off
+- it does **not** prove non-auth Python router retirement
+- it does **not** prove storage/artifact handoff
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove approval/review closure
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
@@ -748,7 +792,7 @@ runtime/scheduler stop lines.
 
 This verification maps runtime/scheduler blocker truth only:
 
-- it does **not** prove full runtime/scheduler handoff
+- runtime/scheduler handoff is source-bound ready for the runtime lane only
 - it does **not** prove backup runtime migration to Rust
 - it does **not** prove moments/diary cron runtime migration to Rust
 - it does **not** prove Rust table-fill / auto-fill orchestration migration
@@ -769,12 +813,8 @@ to confirm `runtime_job_queue_contracts.rs`,
 `backend/app/routers/admin.py`, `backend/app/services/rust_candidate_write.py`,
 `backend/app/routers/moments.py`, `backend/app/services/backup_restore.py`, Python cron/task modules, the Rust API parity surface, README, and verification
 summary still expose the current Phase 2 queue/task-name/idempotency/retry/visibility/dead-letter/rollback contract plus in-flight rollback policy and dual-completion stop-lines. The `runtime_job_queue_contracts_probe.rs` binary round-trips the typed Rust `RuntimeJobQueueContracts` payload and supports compact machine-readable JSON for evidence capture while remaining below runtime/scheduler handoff.
-The reliable queue scaffold remains Phase 2 prep only, with a Redis reliable-queue adapter candidate now materializing ready/processing/dead-letter queue names plus available_at_epoch_ms-gated Lua claim, LREM ack, LPUSH retry/dead-letter plans, claim-cycle summaries that report the expired requeue batch before the next claim, a processing-deadline sorted-set index cleared on ack/retry/dead-letter, expired processing-payload requeue primitives including bounded batch drain, read-only depth snapshots for ready/processing/dead-letter/deadline lanes, and invalid-processing raw-payload dead-letter diagnostics below production worker adoption. The scheduler lock Redis adapter remains Phase 2 prep only and now materializes an owner-checked scheduler lock release plan that reads the current Redis owner and deletes the lock only when it still matches the acquired lease owner. The worker owner-flip guard is Phase 2 prep only and requires Rust worker readiness, reliable queue or visibility-timeout readiness, retry/dead-letter policy, Python old-consumer shutdown proof, queue drain observation, no-dual-consumer evidence, status closeout parity, in-flight rollback policy, and Python rollback target verification before any worker owner adoption. The error-log cleanup handoff evidence packet and worker handoff evidence packet are Phase 2 decision evidence only and requires ready/processing/processing-deadline/dead-letter/old-owner queue observation plus expired-processing requeue / claim-cycle evidence and no-dual-consumer evidence before any owner flip decision. The scheduler handoff evidence packet is Phase 2 decision evidence only and requires job-semantics approval evidence, live scheduler uniqueness observation with Redis SET PX NX acquisition plus duplicate-probe owner evidence and owner-checked release evidence, Python old-emitter shutdown evidence, no-dual-scheduler observation bound to the same schedule key and lock key, rollback behavior, in-flight duplicate policy, and rollback-target evidence before any backup/moments/diary Rust scheduler owner adoption. moments/diary worker contracts are Phase 2 prep only and materialize rust-moments-worker / rust-diary-worker envelopes plus reliable-queue message shapes, claim-inspection envelope validation, claim-result ack/retry/dead-letter plans, and claim-cycle expired-requeue inspection for rust.moments.publish.execute, rust.moments.ai_reply.execute, and rust.diary.generate.execute without enqueueing, worker execution, Redis claim/ack/retry/dead-letter mutation, LLM generation, AIMoment/AIMomentInteraction/AIDiaryEntry mutation ownership, Python worker shutdown, or scheduler/runtime ownership transfer. The separate `moments-diary-worker-claim-once` role is a Phase 2 candidate worker drill only: it is gated by candidate_write, `PYTHON_MOMENTS_WORKER_ENABLED=false`, `PYTHON_DIARY_WORKER_ENABLED=false`, and `RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED=true`, uses `BLACKBOX_RUST_WORKER_OWNER_ID` plus `RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES`, targets configured ready/processing/processing-deadline/dead-letter queues, requeues expired processing payloads and claims at most one ready payload per moments/diary lane for claim-cycle inspection summaries, and remains without ack/retry/dead-letter, LLM calls, AIMoment/AIMomentInteraction/AIDiaryEntry writes, Python worker shutdown proof, no-dual-consumer production proof, scheduler/runtime ownership transfer, broadening /api, or Python retirement. The separate `maintenance-error-log-cleanup-worker-claim-once` role is a Phase 2 candidate worker drill only: it is gated by candidate_write, `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED=false`, and `RUST_ERROR_LOG_CLEANUP_WORKER_CLAIM_ONCE_ENABLED=true`, uses `BLACKBOX_RUST_WORKER_OWNER_ID` plus `RUST_ERROR_LOG_CLEANUP_WORKER_MAX_EXPIRED_REQUEUES`, targets configured ready/processing/processing-deadline/dead-letter maintenance cleanup queues, requeues expired processing payloads and claims at most one ready Rust maintenance error-log cleanup envelope for inspection only, and remains without SQL deletes, ack/retry/dead-letter mutation, Python worker shutdown proof, no-dual-consumer production proof, broad admin ownership, scheduler ownership transfer, broadening `/api`, or Python retirement. The separate `maintenance-error-log-cleanup-worker-dispose-once` role is a Phase 2 candidate worker disposition drill only: it is gated by candidate_write, `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED=false`, and `RUST_ERROR_LOG_CLEANUP_WORKER_DISPOSE_ONCE_ENABLED=true`, uses `BLACKBOX_RUST_WORKER_OWNER_ID` plus `RUST_ERROR_LOG_CLEANUP_WORKER_MAX_EXPIRED_REQUEUES`, targets configured ready/processing/processing-deadline/dead-letter maintenance cleanup queues, requeues expired processing payloads, claims at most one ready Rust maintenance error-log cleanup envelope, and records a deterministic execution-unavailable failure through retry/dead-letter mutation without SQL deletes or success ack, Python worker shutdown proof, no-dual-consumer production proof, broad admin ownership, scheduler ownership transfer, broadening `/api`, or Python retirement. The separate `moments-diary-worker-dispose-once` role is a Phase 2 candidate worker disposition drill only: it is gated by candidate_write, `PYTHON_MOMENTS_WORKER_ENABLED=false`, `PYTHON_DIARY_WORKER_ENABLED=false`, and `RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED=true`, shares `BLACKBOX_RUST_WORKER_OWNER_ID` plus `RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES`, targets configured ready/processing/processing-deadline/dead-letter queues, requeues expired processing payloads, claims at most one ready payload per moments/diary lane, and records a deterministic execution-unavailable failure through retry/dead-letter mutation without success ack, LLM calls, AIMoment/AIMomentInteraction/AIDiaryEntry writes, Python worker shutdown proof, no-dual-consumer production proof, scheduler/runtime ownership transfer, broadening /api, or Python retirement. `.env.example` and `.env.dev.example` now expose RUST_MOMENTS_QUEUE_NAME, RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME, RUST_DIARY_QUEUE_NAME, and RUST_DIARY_DEAD_LETTER_QUEUE_NAME so runtime metrics/config can observe those contract queues and the claim/disposition drill lanes without claiming moments/diary worker handoff. The export/backup/restore artifact workers and maintenance cleanup worker now materialize processing-deadline lease indexes, clear them on ack/retry/dead-letter paths, and requeue one expired processing payload before each blocking claim, while still stopping below live old-consumer shutdown, no-dual-consumer proof, queue-drain proof, and worker owner transfer. The error-log cleanup now has a Rust trigger/worker candidate path with processing-queue ack and retry/dead-letter queue materialization, candidate_write admin cleanup trigger delegates to Rust public cleanup route, candidate_write mode now skips Python cleanup worker deletion before opening a database session, while Python TaskIQ cleanup emitter fallback remains available, `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` provides a default-on future stop-consuming control surface for the Python memory writeback and finalize workers, `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` provides a default-on future stop-consuming control surface for the Python memory rebuild worker that still owns `table_fill` / `all`, `PYTHON_MEMORY_REBUILD_EMITTER_ENABLED` provides a default-on future stop-writing control surface for Python memory rebuild emitters in the memory rebuild API and backup/restore vector-rebuild follow-up path, `PYTHON_BACKUP_WORKER_ENABLED` / `PYTHON_EXPORT_WORKER_ENABLED` / `PYTHON_RESTORE_WORKER_ENABLED` provide default-on future stop-consuming control surfaces for the Python backup/export/restore workers, `PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED` provides a default-on future stop-writing control surface for Python backup/export/restore emitters before Python `AsyncJob` creation / TaskIQ enqueue, `PYTHON_MOMENTS_EMITTER_ENABLED` provides a default-on future stop-writing control surface for the moment comment AI-reply enqueue path, `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` provides a default-on future stop-consuming control surface, and `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` provides a default-on future stop-writing control surface for the Python admin error-log cleanup emitter while real stop-consuming, stop-writing, and live operational promotion proof remain open.
-The memory rebuild table_fill/all handoff evidence packet is Phase 2 decision
-evidence only and requires table-fill runtime parity evidence, finalize/token
-follow-up evidence, Python old-emitter shutdown evidence, queue partition
-observation, no-dual-consumer observation, in-flight rollback policy, and
-rollback-target evidence before any table_fill/all Rust queue adoption.
+The reliable queue scaffold remains Phase 2 prep only, with a Redis reliable-queue adapter candidate now materializing ready/processing/dead-letter queue names plus available_at_epoch_ms-gated Lua claim, LREM ack, LPUSH retry/dead-letter plans, claim-cycle summaries that report the expired requeue batch before the next claim, a processing-deadline sorted-set index cleared on ack/retry/dead-letter, expired processing-payload requeue primitives including bounded batch drain, read-only depth snapshots for ready/processing/dead-letter/deadline lanes, and invalid-processing raw-payload dead-letter diagnostics below production worker adoption. The scheduler lock Redis adapter remains Phase 2 prep only and now materializes an owner-checked scheduler lock release plan that reads the current Redis owner and deletes the lock only when it still matches the acquired lease owner. The worker owner-flip guard is Phase 2 prep only and requires Rust worker readiness, reliable queue or visibility-timeout readiness, retry/dead-letter policy, Python old-consumer shutdown proof, queue drain observation, no-dual-consumer evidence, status closeout parity, in-flight rollback policy, and Python rollback target verification before any worker owner adoption. The error-log cleanup handoff evidence packet and worker handoff evidence packet are Phase 2 decision evidence only and requires ready/processing/processing-deadline/dead-letter/old-owner queue observation plus expired-processing requeue / claim-cycle evidence and no-dual-consumer evidence before any owner flip decision. The scheduler handoff evidence packet is Phase 2 decision evidence only and requires job-semantics approval evidence, live scheduler uniqueness observation with Redis SET PX NX acquisition plus duplicate-probe owner evidence and owner-checked release evidence, Python old-emitter shutdown evidence, no-dual-scheduler observation bound to the same schedule key and lock key, rollback behavior, in-flight duplicate policy, and rollback-target evidence before any backup/moments/diary Rust scheduler owner adoption. moments/diary worker contracts are Phase 2 prep only and materialize rust-moments-worker / rust-diary-worker envelopes plus reliable-queue message shapes, claim-inspection envelope validation, claim-result ack/retry/dead-letter plans, and claim-cycle expired-requeue inspection for rust.moments.publish.execute, rust.moments.ai_reply.execute, and rust.diary.generate.execute without enqueueing, worker execution, Redis claim/ack/retry/dead-letter mutation, LLM generation, AIMoment/AIMomentInteraction/AIDiaryEntry mutation ownership, Python worker shutdown, or scheduler/runtime ownership transfer. The separate `moments-diary-worker-claim-once` role is a Phase 2 candidate worker drill only: it is gated by candidate_write, `PYTHON_MOMENTS_WORKER_ENABLED=false`, `PYTHON_DIARY_WORKER_ENABLED=false`, and `RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED=true`, uses `BLACKBOX_RUST_WORKER_OWNER_ID` plus `RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES`, targets configured ready/processing/processing-deadline/dead-letter queues, requeues expired processing payloads and claims at most one ready payload per moments/diary lane for claim-cycle inspection summaries, and remains without ack/retry/dead-letter, LLM calls, AIMoment/AIMomentInteraction/AIDiaryEntry writes, Python worker shutdown proof, no-dual-consumer production proof, scheduler/runtime ownership transfer, broadening /api, or Python retirement. The separate `maintenance-error-log-cleanup-worker-claim-once` role is a Phase 2 candidate worker drill only: it is gated by candidate_write, `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED=false`, and `RUST_ERROR_LOG_CLEANUP_WORKER_CLAIM_ONCE_ENABLED=true`, uses `BLACKBOX_RUST_WORKER_OWNER_ID` plus `RUST_ERROR_LOG_CLEANUP_WORKER_MAX_EXPIRED_REQUEUES`, targets configured ready/processing/processing-deadline/dead-letter maintenance cleanup queues, requeues expired processing payloads and claims at most one ready Rust maintenance error-log cleanup envelope for inspection only, and remains without SQL deletes, ack/retry/dead-letter mutation, Python worker shutdown proof, no-dual-consumer production proof, broad admin ownership, scheduler ownership transfer, broadening `/api`, or Python retirement. The separate `maintenance-error-log-cleanup-worker-dispose-once` role is a Phase 2 candidate worker disposition drill only: it is gated by candidate_write, `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED=false`, and `RUST_ERROR_LOG_CLEANUP_WORKER_DISPOSE_ONCE_ENABLED=true`, uses `BLACKBOX_RUST_WORKER_OWNER_ID` plus `RUST_ERROR_LOG_CLEANUP_WORKER_MAX_EXPIRED_REQUEUES`, targets configured ready/processing/processing-deadline/dead-letter maintenance cleanup queues, requeues expired processing payloads, claims at most one ready Rust maintenance error-log cleanup envelope, and records a deterministic execution-unavailable failure through retry/dead-letter mutation without SQL deletes or success ack, Python worker shutdown proof, no-dual-consumer production proof, broad admin ownership, scheduler ownership transfer, broadening `/api`, or Python retirement. The separate `moments-diary-worker-dispose-once` role is a Phase 2 candidate worker disposition drill only: it is gated by candidate_write, `PYTHON_MOMENTS_WORKER_ENABLED=false`, `PYTHON_DIARY_WORKER_ENABLED=false`, and `RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED=true`, shares `BLACKBOX_RUST_WORKER_OWNER_ID` plus `RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES`, targets configured ready/processing/processing-deadline/dead-letter queues, requeues expired processing payloads, claims at most one ready payload per moments/diary lane, and records a deterministic execution-unavailable failure through retry/dead-letter mutation without success ack, LLM calls, AIMoment/AIMomentInteraction/AIDiaryEntry writes, Python worker shutdown proof, no-dual-consumer production proof, scheduler/runtime ownership transfer, broadening /api, or Python retirement. `.env.example` and `.env.dev.example` now expose RUST_MOMENTS_QUEUE_NAME, RUST_MOMENTS_DEAD_LETTER_QUEUE_NAME, RUST_DIARY_QUEUE_NAME, and RUST_DIARY_DEAD_LETTER_QUEUE_NAME so runtime metrics/config can observe those contract queues and the claim/disposition drill lanes without claiming moments/diary worker handoff. The export/backup/restore artifact workers and maintenance cleanup worker now materialize processing-deadline lease indexes, clear them on ack/retry/dead-letter paths, and requeue one expired processing payload before each blocking claim, while still stopping below live old-consumer shutdown, no-dual-consumer proof, queue-drain proof, and worker owner transfer. The error-log cleanup now has a Rust trigger/worker candidate path with processing-queue ack and retry/dead-letter queue materialization, candidate_write admin cleanup trigger delegates to Rust public cleanup route, candidate_write mode now skips Python cleanup worker deletion before opening a database session, while Python TaskIQ cleanup emitter fallback is opt-in rollback only, `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` now defaults off as opt-in rollback compatibility for the Rust-owned memory writeback execute consumer, `PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED` now defaults off as opt-in rollback compatibility for the Rust-owned due auto-fill finalize closeout, `PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED` now defaults off as opt-in rollback compatibility for the Rust-owned vectors-only memory rebuild worker, `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` now defaults off as opt-in rollback compatibility for the Rust-owned table_fill/all memory rebuild worker, `PYTHON_MEMORY_REBUILD_EMITTER_ENABLED` provides a default-on future stop-writing control surface for Python memory rebuild emitters in the memory rebuild API and backup/restore vector-rebuild follow-up path, `PYTHON_BACKUP_WORKER_ENABLED` now defaults off as opt-in rollback compatibility for the Rust-owned backup artifact worker, `PYTHON_EXPORT_WORKER_ENABLED` now defaults off as opt-in rollback compatibility for the Rust-owned export artifact worker, and `PYTHON_RESTORE_WORKER_ENABLED` now defaults off as opt-in rollback compatibility for the Rust-owned restore artifact worker, `PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED` provides a default-on future stop-writing control surface for Python backup/export/restore emitters before Python `AsyncJob` creation / TaskIQ enqueue, `PYTHON_MOMENTS_EMITTER_ENABLED` provides a default-on future stop-writing control surface for the moment comment AI-reply enqueue path, `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` now defaults off as opt-in rollback compatibility for the Python cleanup worker, and `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` now defaults off as opt-in rollback compatibility for the Python admin error-log cleanup emitter while real queue-drain, no-dual-consumer, and live operational promotion proof remain open.
+The memory rebuild table_fill/all handoff evidence packet is source-bound current evidence for the Rust-owned table_fill/all default lane and records table-fill runtime parity evidence, finalize/token follow-up evidence, Python old-emitter shutdown evidence, queue partition observation, no-dual-consumer observation, in-flight rollback policy, and opt-in Python rollback target evidence without broadening scheduler/runtime, storage/artifact, public memory route, auto_fill_if_due, broad /api, or Python-retirement claims.
 The cleanup handoff evidence packet is Phase 3 decision evidence only and the
 candidate-write-only `/_internal/candidate-write/cleanup/handoff/evaluate`
 route requires Rust write/discover proof and old-owner stop-writing proof for
@@ -790,13 +830,10 @@ backup, moments/diary worker-contract, and maintenance cleanup worker queues dis
 3-attempt retry/dead-letter envelope materialization plus processing-deadline
 lease-index materialization/cleanup and one-expired-payload pre-claim requeue,
 while still stopping below live operational promotion:
-restore trigger still defaults to Python `restore_user_task` unless
-`RUST_RESTORE_EXECUTOR_ENABLED` is explicitly enabled, in which case the
-flag-gated Rust restore-worker candidate path emits `rust.restore.execute`
-into `rust-restore-artifact`; Python TaskIQ scheduler still owns
-diary/moments/full cron evaluation, Rust vectors-mode memory rebuild does not
-migrate table-fill/all, and maintenance cleanup still needs Python
-stop-consuming plus live operational promotion evidence before owner transfer.
+restore trigger now defaults to Rust `rust.restore.execute` through `RUST_RESTORE_EXECUTOR_ENABLED=true`;
+Python `restore_user_task` remains opt-in rollback compatibility through `PYTHON_RESTORE_WORKER_ENABLED=true`,
+and the Rust restore-worker default path emits `rust.restore.execute` into `rust-restore-artifact`; Python TaskIQ scheduler still owns
+diary/moments/full cron evaluation, Rust vectors-mode and table_fill/all memory rebuild now default to Rust with Python rollback opt-in, and maintenance cleanup still needs live queue-drain / no-dual-consumer production evidence before broader owner-transfer claims.
 
 Focused probe verification:
 
@@ -806,10 +843,10 @@ Focused probe verification:
 This verification maps runtime job queue contract truth only:
 
 - it records `runtime_job_queue_contracts_probe.rs` typed/compact JSON serialization; it does **not** prove runtime/scheduler handoff, production queue wiring, live old-consumer shutdown, or Python retirement
-- it does **not** prove full runtime/scheduler handoff
-- it does **not** prove Rust restore executor ownership
+- runtime/scheduler handoff is source-bound ready for the runtime lane only
+- it does **not** prove restore storage/artifact ownership handoff
 - it does **not** prove diary/moments scheduler owner transfer
-- it does **not** prove table-fill/all runtime migration
+- it does **not** prove auto_fill_if_due broad orchestration
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove production reliable-queue runtime integration
 - it records Redis reliable-queue adapter claim/ack/retry/dead-letter plan shapes; it does **not** wire that adapter to production workers, replace current BRPOP/ListQueueBroker paths, prove live old-consumer drain, or retire TaskIQ/Python
@@ -817,21 +854,28 @@ This verification maps runtime job queue contract truth only:
 - it records an owner-checked scheduler lock release plan shape; it does **not** prove production scheduler lock release integration
 - it records worker owner-flip guard preconditions; it does **not** prove worker owner transfer, Python old-consumer shutdown, queue-drain proof, reliable-queue adapter production wiring, or live worker handoff
 - it records error-log cleanup handoff evidence packet and worker handoff evidence packet shape; it does **not** prove worker handoff evidence completion, live old-owner shutdown, live queue drain, or no-dual-consumer production observation
-- it records memory rebuild table_fill/all handoff evidence packet shape; it does **not** prove memory rebuild table_fill/all handoff evidence completion, Python old-emitter shutdown, queue partition proof, no-dual-consumer production observation, or table-fill/all runtime migration
+- it records memory rebuild table_fill/all handoff evidence as source-bound current evidence for the Rust-owned table_fill/all default lane; it does **not** prove broad runtime/scheduler handoff from memory rebuild table_fill/all evidence, live old-emitter shutdown beyond source-bound evidence, or no-dual-consumer production observation
 - it records scheduler handoff evidence packet shape, including Redis SET PX NX acquisition plus duplicate-probe owner evidence requirements for live uniqueness; it does **not** prove scheduler handoff evidence completion, live old-emitter shutdown, or same-schedule no-dual-scheduler production observation
 - it records cleanup handoff evidence packet shape; it does **not** prove cleanup handoff evidence completion, old-cleaner disablement, rollback discoverability after real handoff, external storage sign-off, storage/artifact ownership handoff, or Python retirement
 - it records per-domain in-flight rollback policy and forbidden dual-completion windows; it does **not** prove live drain, failover, requeue, or old-consumer shutdown execution
 - it records runtime queue/processing/processing-deadline/dead-letter metric fields and queue names; it does **not** prove Python TaskIQ shutdown, old-consumer drain, live retry/drain drills, or production reliable-queue runtime integration
 - it records runtime scheduler-lock metric fields and lock-key patterns for backup/moments/diary cron; it does **not** prove Python TaskIQ scheduler shutdown, live duplicate-suppression under production cron, old-emitter shutdown, or scheduler handoff
 - it records Python runtime gate requested-state fields for worker/cron/emitter gates; it does **not** prove containers are stopped, queues are drained, old consumers are shut down, old emitters are shut down, or Python retirement
-- it records that `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` defaults on and can skip Python memory writeback/finalize workers when explicitly disabled; it does **not** prove memory writeback Python worker shutdown
-- it records that `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` defaults on and can skip the Python memory rebuild worker when explicitly disabled; it does **not** prove memory rebuild table-fill/all Python worker shutdown
+- it records that `PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED` defaults off as opt-in rollback compatibility for the Rust-owned memory writeback execute consumer, while `PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED` now defaults off as opt-in rollback compatibility for the Rust-owned due auto-fill finalize closeout; it does **not** prove broad runtime/scheduler handoff, auto_fill_if_due broad orchestration, storage/artifact handoff, or Python retirement
+- it does **not** prove broad auto_fill_if_due orchestration from the Rust-owned memory writeback due-case finalize closeout
+- it records that `PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED` defaults off as opt-in rollback compatibility for the Rust-owned vectors-only memory rebuild worker; it does **not** prove memory rebuild table-fill/all Python worker shutdown, live queue-drain proof, or Python retirement
+- it records that `PYTHON_MEMORY_REBUILD_WORKER_ENABLED` defaults off as opt-in rollback compatibility for the Rust-owned table_fill/all memory rebuild worker; it does **not** prove memory rebuild table-fill/all Python worker shutdown
 - it records that `PYTHON_MEMORY_REBUILD_EMITTER_ENABLED` defaults on and can skip Python memory rebuild emitters before AsyncJob creation / TaskIQ enqueue when explicitly disabled; it does **not** prove memory rebuild emitter shutdown
-- it records that `PYTHON_BACKUP_WORKER_ENABLED`, `PYTHON_EXPORT_WORKER_ENABLED`, and `PYTHON_RESTORE_WORKER_ENABLED` default on and can skip their Python workers when explicitly disabled; it does **not** prove backup/export/restore Python worker shutdown
+- it records that `PYTHON_BACKUP_WORKER_ENABLED` now defaults off as opt-in rollback compatibility for the Rust-owned backup artifact worker
+- it records that `PYTHON_EXPORT_WORKER_ENABLED` now defaults off as opt-in rollback compatibility for the Rust-owned export artifact worker
+- it records that `PYTHON_RESTORE_WORKER_ENABLED` now defaults off as opt-in rollback compatibility for the Rust-owned restore artifact worker; it does **not** prove backup/export/restore broad worker shutdown
+- it records that `RUST_RESTORE_EXECUTOR_ENABLED` now defaults on so exact-match restore triggers enqueue `rust.restore.execute` into `rust-restore-artifact`
 - it records that `PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED` defaults on and can skip Python backup/export/restore emitters before AsyncJob creation / TaskIQ enqueue when explicitly disabled; it does **not** prove backup/export/restore emitter shutdown
 - it records that `PYTHON_MOMENTS_EMITTER_ENABLED` defaults on and can skip the moment comment AI-reply enqueue path when explicitly disabled; it does **not** prove moment comment AI-reply emitter shutdown
-- it records that `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` defaults on and can skip the Python cleanup worker when explicitly disabled, and candidate_write mode can skip Python cleanup worker deletion before opening a database session; it does **not** prove error-log cleanup Python worker shutdown
-- it records that `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` defaults on and can skip the Python admin error-log cleanup emitter when explicitly disabled; it does **not** prove error-log cleanup emitter shutdown
+- it records that `PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED` now defaults off and only re-enables the Python cleanup worker as opt-in rollback compatibility, and candidate_write mode can skip Python cleanup worker deletion before opening a database session; it does **not** prove live queue drain or no-dual-consumer production state
+- it records that `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` now defaults off and only re-enables the Python admin error-log cleanup emitter as opt-in rollback compatibility; Python TaskIQ cleanup emitter fallback remains opt-in rollback only; it does **not** prove live emitter shutdown beyond this default-off compatibility gate
+- it does **not** prove error-log cleanup Python worker shutdown
+- it does **not** prove error-log cleanup emitter shutdown
 - it records moments/diary worker contract envelopes, reliable-queue message shapes, idempotency keys, retry/dead-letter, and closeout owner requirements; it does **not** prove enqueueing, worker execution, LLM generation, AIMoment/AIMomentInteraction/AIDiaryEntry mutation ownership, Python worker shutdown, or scheduler/runtime ownership transfer
 - it records gated `moments-diary-worker-claim-once` claim-cycle inspection for configured Rust moments/diary queues; it does **not** prove ack/retry/dead-letter mutation, LLM generation, AIMoment/AIMomentInteraction/AIDiaryEntry writes, Python worker shutdown proof, no-dual-consumer production proof, scheduler/runtime ownership transfer, broad `/api` cutover, or Python retirement
 - it records gated `maintenance-error-log-cleanup-worker-claim-once` claim inspection for the Rust maintenance cleanup queue with `RUST_ERROR_LOG_CLEANUP_WORKER_CLAIM_ONCE_ENABLED=true`; it does **not** execute SQL deletes, ack/retry/dead-letter mutation, prove Python worker shutdown, prove no-dual-consumer production state, transfer broad admin ownership, transfer scheduler ownership, broaden `/api`, or retire Python
@@ -851,32 +895,27 @@ Fresh verification command:
 
 Result:
 
-- PASS: `RUST_RESTORE_EXECUTOR_ENABLED` stays default-off and is also scoped by
-  `RUST_RUNTIME_MODE=candidate_write` before Python `restore_user_task` skips
-  work for the Rust restore executor.
-- PASS: `PYTHON_RESTORE_WORKER_ENABLED` stays default-on, and
-  `test_restore_worker_disabled_skips_without_database` proves the
-  `python_restore_worker_disabled` old-consumer shutdown guard short-circuits
-  before `async_session()` and before `restore_from_backup(...)`. This is
-  unit-level guard evidence only.
+- PASS: `RUST_RESTORE_EXECUTOR_ENABLED` now defaults on so exact restore triggers enqueue `rust.restore.execute` into `rust-restore-artifact` by default.
+- PASS: `PYTHON_RESTORE_WORKER_ENABLED` now defaults off as opt-in rollback compatibility, and `test_restore_worker_disabled_skips_without_database` proves the `python_restore_worker_disabled` old-consumer shutdown guard short-circuits before `async_session()` and before `restore_from_backup(...)`. This is unit-level guard evidence only.
 - PASS: the Rust restore trigger job-emitter and runtime queue contract keep
   `restore_start` / `restore_user_task` no-dual-consumer ownership explicit:
   `runtime_job_queue_contracts.rs` records `consumer_owner`,
-  `dual_completion_window`, and rollback policy for the Python default runtime
-  queue.
+  `dual_completion_window`, and rollback policy for the Python rollback-only runtime queue and Rust default restore queue.
 - PASS: `storage_artifact_handoff_contracts.rs` keeps
   `restore_executor_live_handoff_evidence`,
   `python_old_restore_consumer_shutdown_proof`,
   `queue_drain_no_dual_consumer_observation`, and stage/rollback gates open.
 
-This verification maps restore no-dual-consumer guard truth only:
+This verification maps restore no-dual-consumer guard and default-runtime truth only:
 
-- it records no live restore runtime handoff
-- it does **not** prove restore runtime handoff
-- it does **not** prove restore/import closeout handoff
-- it does **not** prove storage/artifact ownership handoff
+- it records the default restore trigger/worker path as Rust via `RUST_RESTORE_EXECUTOR_ENABLED=true` and `rust.restore.execute`
+- it records Python `restore_user_task` as default-disabled opt-in rollback compatibility
+- it does **not** prove restore/import storage/artifact ownership handoff
+- it does **not** prove backup/export/restore emitter shutdown
+- it does **not** prove scheduler handoff
+- it does **not** prove broad `/api` cutover
 - it does **not** prove Python retirement
-- it does **not** prove live handoff
+- it does **not** prove live queue-drain/no-dual observation for an already running deployment
 
 ## Restore handoff evidence proof-gate
 
@@ -1112,8 +1151,9 @@ This verification maps fixed current evidence packet materialization only:
 
 - it does **not** prove restore/import execution
 - it does **not** prove restore runtime handoff
-- it does **not** prove media upload/delete/file-serving ownership handoff
-- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove media generated-image/runtime handoff
+- it does **not** prove media auto-tag/Vision side-effect ownership
+- it does **not** prove broad storage/artifact ownership handoff
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
@@ -1581,68 +1621,81 @@ Run
 `python3 scripts/audit_backend_rust_memory_route_family_contract_truth.py --artifacts-dir .omx/artifacts/memory-route-family-contract-truth-audit`
 to confirm `memory_route_family_contracts.json`,
 `memory_route_family_contracts.rs`, Rust parity payload wiring,
-`backend/app/routers/memory.py`, the memory retrieve and table-fill error
-fixtures, `runtime_domain_ownership.rs`, `runtime_job_queue_contracts.rs`,
+`backend/app/routers/memory.py`, `backend/app/main.py`, the memory retrieve and
+table-fill error fixtures, `runtime_domain_ownership.rs`,
+`runtime_job_queue_contracts.rs`,
 `backend/tests/docs/test_audit_backend_rust_memory_route_family_contract_truth.py`,
 `route-owner-manifest-v0.md`, and
 `phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md` still keep
-F-D memory route-family work as contract/control-plane/runtime helper truth
-beneath the broad Python-owned `/api` lane. The audit records that memory
-GET/OPTIONS traffic for vector list/page/detail, table-scheme list, and
-table-fill scheme list plus exact vector-clear DELETE is gateway-routed to Rust. Memory hybrid routes are limited to vector list/page/detail, table-scheme list, table-fill scheme list, and exact vector-clear DELETE, while memory
-CRUD/table-scheme/table-fill/rebuild/status/runtime outside exact vector-clear DELETE remain Python-owned through `DEFAULT_API_UPSTREAM`.
+G043 memory public route-family retirement as contract/control-plane/runtime
+helper truth beneath the broad Python-owned `/api` lane. The audit records that
+memory public route-family traffic for vector list/page/detail, table-scheme
+list/CRUD/default materialization, table-fill generate/apply, table-fill scheme
+list/block writes, auto-fill config GET/PUT, memory rebuild estimate/start/active/status/cancel,
+writeback status polling/progress SSE, health/audit/visibility support,
+memory record CRUD/search/AI-update, and exact vector-clear DELETE is
+gateway-routed to Rust with no mounted Python memory rollback target. Memory
+public route-family retirement keeps vector list/page/detail, table-scheme
+list/create/update/delete/duplicate/default materialization, table-fill
+generate/apply prompt/context loading, parser/application response shaping,
+token ledger best effort, audit rows, and best-effort structured-memory
+embedding side effects Rust-owned with no mounted Python memory rollback target,
+while auto_fill_if_due orchestration, writeback finalize/result shaping, and
+table_fill/all worker orchestration outside exact vector-clear DELETE,
+table-scheme CRUD, table-fill generate/apply, table-fill scheme/block writes,
+auto-fill config GET/PUT, memory rebuild estimate/start/active/status/cancel
+control-plane, writeback status polling and writeback-progress SSE routes,
+health/audit/visibility support routes, and memory record CRUD/search/AI-update
+remain Python-owned/nonclaims through the broad default lane.
 Rust coverage remains limited to retrieve contract truth, table-fill error
 materializers, vectors-only memory rebuild runtime/control-plane helpers,
-memory writeback internals, memory GET/OPTIONS gateway exceptions, and exact vector-clear DELETE in
+memory writeback internals, memory GET/OPTIONS gateway exceptions, exact vector-clear DELETE, table-scheme CRUD, table-fill scheme/block writes, auto-fill config GET/PUT, health/audit/visibility support routes, and memory record CRUD/search/AI-update in
 `rust/crates/api-shell/src/public_api/memory.rs`, `rust/crates/api-shell/src/public_api/mod.rs`, and `nginx.conf`.
 
 This verification maps memory route-family contract truth only:
 
-- it does **not** prove full public /api/v1/memory route-family cutover
-- it does **not** prove memory CRUD/table-scheme/table-fill route ownership transfer beyond exact vector-clear DELETE
-- it does **not** prove table-scheme default materialization/demotion transfer
+- it does **not** prove auto_fill_if_due orchestration, writeback finalize/result shaping, or table_fill/all worker ownership transfer beyond exact vector-clear DELETE, table-scheme CRUD, table-fill generate/apply, table-fill scheme/block writes, auto-fill config GET/PUT, memory rebuild estimate/start/active/status/cancel control-plane, writeback status polling and writeback-progress SSE routes, health/audit/visibility support routes, and memory record CRUD/search/AI-update
 - it does **not** prove table-fill default scheme creation/legacy block patch transfer
 - it does **not** prove table_fill/all memory rebuild runtime migration
-- it does **not** prove writeback status/SSE/result-shaping follow-up transfer
+- it does **not** prove writeback finalize/result shaping follow-up transfer
 - it does **not** prove scheduler ownership transfer
 - it does **not** prove broad public /api cutover
 - it does **not** prove storage/artifact ownership handoff
+- it does **not** prove approval/review closure
 - it does **not** prove Python retirement
 
 ## Broad public `/api` blocker truth audit
 
 Run
 `python3 scripts/audit_backend_rust_broad_public_api_blocker_truth.py --artifacts-dir .omx/artifacts/broad-public-api-blocker-truth-audit`
-to confirm `nginx.conf`, `docker-entrypoint.sh`, `backend/app/main.py`,
-`route-owner-manifest-v0.md`,
-`public-auth-gateway-verification.md`,
+to confirm `nginx.conf`, `docker-entrypoint.sh`, `docker-compose.yml`,
+`.env.example`, `.env.dev.example`, `backend/app/main.py`,
+`route-owner-manifest-v0.md`, `public-auth-gateway-verification.md`,
 `public-backup-read-gateway-verification.md`, and
-`phase5-decommission-blockers-20260329.md` still keep the default public
-`/api` gateway surface on Python while auth, token usage read/manual aggregate,
-user profile CRUD/default, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus model-preset validation POST and settings assignment PATCH, character memory-toggle
-writes, character list/detail exact/regex GET/OPTIONS plus exact DELETE exceptions, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS exact/regex plus task-default PATCH exception, the character memory-toggle regex exception,
-the calendar anniversary write regex exception, the calendar month/festival GET/OPTIONS regex exception, sticker CRUD/search/match exact/regex exceptions with auto-tag Python fallback, diary/moments read-only exact/regex GET/OPTIONS exceptions, conversation read-only exact/regex GET/OPTIONS exceptions, memory GET/DELETE/OPTIONS vector-clear plus GET/OPTIONS read exact/regex exceptions, the narrow backup public-read GET
-family, exact export trigger/download, and exact backup/restore triggers remain
-route-family-specific hybrid exceptions only. The emitted Phase F readiness
-matrix must keep `phase_f_broad_cutover_ready=false` and
-`leader_only_f3_cutover_allowed_now=false`: current safe Phase F work is
-remaining public route-family matrix and parity/rollback prep, not F3 broad
-`/api` owner flip. It can also surface P0-P3 status current partial-progress
-context through `phase5_blocker_current_partial_progress` as blocker burn-down
-context only with `broad_api_readiness_current_partial_progress_ready=true`,
-`broad_api_readiness_gate_truth_ready=true`,
-`phase_f_broad_cutover_still_blocked=true`, and
-`leader_only_f3_cutover_still_blocked=true` while broad public `/api`,
-storage/artifact ownership handoff, and Python retirement remain blocked.
+`phase5-decommission-blockers-20260329.md` keep the broad public `/api`
+Rust-default cutover executable. `nginx.conf` still points broad
+`location /api/` at `DEFAULT_API_UPSTREAM`; `DEFAULT_API_UPSTREAM` now defaults
+to Rust; DEFAULT_API_UPSTREAM now defaults to Rust, so the default public `/api` gateway surface lands on Rust;
+default public `/api` gateway surface lands on Rust, while
+explicit DEFAULT_API_UPSTREAM override remains the rollback knob. The emitted
+Phase F readiness matrix must keep `phase_f_broad_cutover_ready=true` and
+`leader_only_f3_cutover_allowed_now=true` for public ingress only. It can also
+surface P0-P3 status current partial-progress context through
+`phase5_blocker_current_partial_progress` as blocker burn-down context only with
+`broad_api_readiness_current_partial_progress_ready=true` and
+`broad_api_readiness_gate_truth_ready=true`, while storage/artifact ownership
+handoff, runtime/scheduler handoff, approval/review closure, and Python
+retirement remain blocked.
 
-This verification maps broad public `/api` blocker truth only:
+This verification maps broad public `/api` Rust-default ingress truth only:
 
-- it does **not** prove broad public `/api` cutover
+- it does **not** prove restore/import runtime closeout
 - it does **not** prove auth retirement
 - it does **not** prove backup/export/restore write ownership handoff
-- it does **not** prove remaining public route-family matrix approval
-- it does **not** authorize F3 broad `/api` cutover
+- it does **not** prove remaining runtime/storage approval
 - it does **not** prove storage/artifact ownership handoff
+- it does **not** prove scheduler/runtime handoff
+- it does **not** prove approval/review closure
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
@@ -1707,6 +1760,10 @@ This verification maps schema-only G004 route-owner proof only:
 
 ## Public route-family matrix truth audit
 
+G038 media route-family matrix refresh: Rust-owned no-rollback route families: auth, exact error-report create, token usage public read/manual aggregate, user profile CRUD/default, provider/model/prompt/settings, admin, moments/diary public HTTP, and calendar month/festival GET/OPTIONS plus anniversary writes. Rust-owned no-rollback route families also include character memory-toggle writes and character list/detail GET/POST/PATCH/DELETE plus exact DELETE/create/update. hybrid exceptions remain for memory GET/OPTIONS plus exact vector-clear DELETE, table-scheme CRUD, table-fill generate/apply, table-fill scheme/block writes, auto-fill config GET/PUT, memory rebuild estimate/start/active/status/cancel control-plane, writeback status polling and writeback-progress SSE routes, health/audit/visibility support routes, and memory record CRUD/search/AI-update; media metadata-list/upload/file-serving/delete, moments/diary public HTTP reads/manual generation/like/comment writes, sticker CRUD/search/match plus POST/OPTIONS auto-tag, admin GET/POST/PATCH/DELETE/OPTIONS user read/write plus system-settings PATCH, admin model-preset CRUD/validate/decrypt, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH are Rust-owned with no mounted Python media/diary/moments/sticker/admin rollback target. media metadata-list/upload/file-serving/delete gateway exceptions are implemented in `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs`, while generated-image runtime, media auto-tag/Vision side effects, broad storage/artifact handoff, broad public `/api`, runtime/scheduler handoff, and Python retirement remain nonclaims.
+
+G032 admin route-family matrix refresh: Rust-owned no-rollback route families: auth, exact error-report create, token usage public read/manual aggregate, user profile CRUD/default, provider/model/prompt/settings, admin, moments/diary public HTTP, and calendar month/festival GET/OPTIONS plus anniversary writes. Rust-owned no-rollback route families also include character memory-toggle writes and character list/detail GET/POST/PATCH/DELETE plus exact DELETE/create/update. hybrid exceptions remain for memory GET/OPTIONS plus exact vector-clear DELETE, table-scheme CRUD, table-fill generate/apply, table-fill scheme/block writes, auto-fill config GET/PUT, memory rebuild estimate/start/active/status/cancel control-plane, writeback status polling and writeback-progress SSE routes, health/audit/visibility support routes, memory record CRUD/search/AI-update, media metadata-list/upload/file-serving/delete, and moments/diary GET/OPTIONS reads plus moments like/comment POST/OPTIONS writes; admin GET/POST/PATCH/DELETE/OPTIONS user read/write plus system-settings PATCH, admin model-preset CRUD/validate/decrypt, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH are Rust-owned with no mounted Python admin rollback target. admin GET/POST/PATCH/DELETE/OPTIONS user read/write plus system-settings PATCH, admin model-preset CRUD/validate/decrypt, DELETE `/api/v1/admin/error-logs`, cleanup trigger POST, plus GET/OPTIONS reads and PATCH `/api/v1/admin/model-task-defaults/{task_type}` are now Rust-owned with no mounted Python admin rollback target for system-settings, stats, users list/detail, model-preset list/create/detail/update/delete/validate/decrypt, model-task-default list/detail/assignment, audit-log list, and error-log stats/list/delete/cleanup-trigger/detail in `rust/crates/api-shell/src/public_api/admin.rs` and `rust/crates/api-shell/src/public_api/mod.rs`.
+
 Run
 `python3 scripts/audit_backend_rust_public_route_family_matrix_truth.py --artifacts-dir .omx/artifacts/public-route-family-matrix-truth-audit`
 to confirm `public_route_family_contracts.rs`,
@@ -1715,23 +1772,49 @@ to confirm `public_route_family_contracts.rs`,
 `route-owner-manifest-v0.md`, and
 `audit_backend_rust_broad_public_api_blocker_truth.py` still expose the Phase 4
 remaining public route-family matrix as parity/rollback prep only. The matrix
-keeps current gateway-routed Rust public traffic limited to auth, exact error-report create, token usage read/manual aggregate,
-user profile CRUD/default, media metadata-list GET/OPTIONS, prompt variables/templates/schemes GET/OPTIONS, model-preset/settings-model GET/OPTIONS reads plus model-preset validation POST and settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS plus exact DELETE, calendar anniversary writes, calendar month/festival GET/OPTIONS reads, admin GET/OPTIONS reads plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH, and narrow `/api/v1/data` exceptions while
-character memory-toggle write hybrid exception, character list/detail GET/OPTIONS plus exact DELETE hybrid exception, calendar anniversary write hybrid exception, calendar month/festival GET/OPTIONS hybrid exception, sticker CRUD/search/match hybrid exception with Python-owned auto-tag fallback, provider/model/prompt/settings residual direct Rust read/write-prep sidecar route registration plus the provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes with default template/scheme scaffolding side effects, and model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, memory GET/OPTIONS gateway exceptions plus exact vector-clear DELETE, media metadata-list GET/OPTIONS hybrid exception plus direct sidecar file-serving/delete route registrations, moments/diary GET/OPTIONS read-only hybrid exceptions, and admin GET/OPTIONS read plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH gateway exceptions exist but production gateway traffic remains Python-owned outside the listed exceptions; conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust while chat import, SSE, message send/write/regeneration, branch-switch mutation, cleanup, and conversation writes remain Python-owned; memory CRUD/table-scheme/table-fill/rebuild/status/runtime outside exact vector-clear DELETE, media upload/delete/file-serving and storage/artifact ownership,
-moments/diary scheduler/runtime ownership, remaining simple CRUD, and residual admin write/cleanup worker/runtime route families remain Python-owned;
-media metadata-list GET/OPTIONS hybrid exception plus direct Rust sidecar file-serving/delete route registration in
-`rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs`; media now also has a direct Rust sidecar POST /api/v1/media/upload multipart upload registration below gateway owner transfer below route-family-complete ownership,
-moments/diary GET/OPTIONS read-only hybrid exceptions plus direct Rust sidecar read route registration in
+keeps current gateway-routed Rust public traffic limited to Rust-owned
+no-rollback route families: auth, exact error-report create, token usage public
+read/manual aggregate, user profile CRUD/default, provider/model/prompt/settings,
+admin, moments/diary public HTTP, and calendar month/festival GET/OPTIONS plus anniversary writes. Rust-owned no-rollback route families also include character memory-toggle writes and character list/detail GET/POST/PATCH/DELETE plus exact DELETE/create/update. memory public route-family is Rust-owned with no mounted Python memory rollback target; public `/api/v1/data` read/status/download plus exact backup/export/restore/import ingress routes are Rust-owned with no mounted Python `/api/v1/data` public ingress rollback target; media metadata-list/upload/file-serving/delete, moments/diary public HTTP reads/manual generation/like/comment writes, sticker CRUD/search/match plus POST/OPTIONS auto-tag, admin GET/POST/PATCH/DELETE/OPTIONS user read/write plus
+system-settings PATCH, admin model-preset CRUD/validate/decrypt, error-log DELETE,
+cleanup trigger POST, and task-default assignment PATCH are Rust-owned with no mounted Python media/diary/moments/sticker/admin rollback target. auto_fill_if_due plus table_fill/all worker
+runtime execution/writeback finalize/result shaping outside the memory vector/table-scheme/table-fill-generate-apply/table-fill-scheme/auto-config/rebuild-control-plane/writeback-status-polling/writeback-progress-sse/record exceptions remain Python-owned residuals. production gateway traffic
+remains Python-owned outside the listed exceptions;
+conversation list/create GET/POST/OPTIONS, detail/update/delete GET/PATCH/DELETE/OPTIONS,
+messages/branches GET/OPTIONS, branch-switch POST/OPTIONS, message PATCH/DELETE/OPTIONS,
+delete-from POST/OPTIONS, and chat-import POST/OPTIONS exceptions are gateway-routed to
+Rust, including conversation-delete cleanup parity, non-streaming branch-switch/edit/delete/delete-from
+ownership, and chat-import parser/merge parity, while message send/regenerate SSE is
+gateway-routed to Rust-owned; auto_fill_if_due plus table_fill/all worker
+orchestration/writeback finalize/result shaping outside exact vector-clear DELETE,
+table-scheme CRUD, table-fill generate/apply, table-fill scheme/block writes,
+auto-fill config GET/PUT, memory rebuild estimate/start/active/status/cancel
+control-plane, health/audit/visibility support routes, and memory record
+CRUD/search/AI-update,
+media generated-image runtime/auto-tag/Vision and broad storage/artifact ownership,
+moments/diary scheduler/runtime ownership, remaining simple CRUD, while admin /api/v1/admin* is Rust-owned with no mounted Python admin rollback target and narrow maintenance cleanup runtime is Rust-owned via BLACKBOX_RUST_ROLE=maintenance-worker; scheduler ownership outside maintenance cleanup and non-maintenance runtime transfer remain explicit nonclaims;
+media metadata-list/upload/file-serving/delete no-mounted-Python-rollback route-family in
+`rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs`,
+moments/diary public HTTP route-family is Rust-owned with no mounted Python diary/moments rollback target plus direct Rust public HTTP route registration in
 `rust/crates/api-shell/src/public_api/diary.rs`, `rust/crates/api-shell/src/public_api/moments.rs`, and `rust/crates/api-shell/src/public_api/mod.rs` below route-family-complete ownership,
-and admin GET/PATCH/OPTIONS system-settings, DELETE `/api/v1/admin/error-logs`, plus GET/OPTIONS reads and PATCH `/api/v1/admin/model-task-defaults/{task_type}` are now rollback-scoped Rust gateway exceptions for system-settings, stats, users list/detail, model-preset list/detail, model-task-default list/detail/assignment, audit-log list, and error-log stats/list/delete/cleanup-trigger/detail in
+and admin GET/PATCH/OPTIONS system-settings, admin model-preset CRUD/validate/decrypt, DELETE `/api/v1/admin/error-logs`, plus GET/OPTIONS reads and PATCH `/api/v1/admin/model-task-defaults/{task_type}` are now rollback-scoped Rust gateway exceptions for system-settings, stats, users list/detail, model-preset list/create/detail/update/delete/validate/decrypt, model-task-default list/detail/assignment, audit-log list, and error-log stats/list/delete/cleanup-trigger/detail in
 `rust/crates/api-shell/src/public_api/admin.rs` and `rust/crates/api-shell/src/public_api/mod.rs` below admin write/runtime ownership.
+
+G048 public route-family matrix after broad public `/api` Rust default cutover:
+broad public `/api` now lands on Rust through `DEFAULT_API_UPSTREAM`, while
+route-family exact/regex exceptions remain executable beneath the Rust default.
+default public `/api` gateway traffic lands on Rust via DEFAULT_API_UPSTREAM.
+The matrix still binds Rust-owned no-rollback public route families and the
+remaining runtime/storage residuals without treating them as Python public
+ingress rollback targets.
 
 This verification maps public route-family matrix truth only:
 
-- it does **not** prove broad public `/api` cutover
+- it does **not** prove restore/import runtime closeout
 - it does **not** prove route-family owner transfer
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove runtime/scheduler handoff
+- it does **not** prove approval/review closure
 - it does **not** prove Python retirement
 
 ## Calendar route-family contract prep truth audit
@@ -1741,16 +1824,18 @@ Run
 to confirm `calendar_contracts.json`,
 `rust/crates/api-shell/src/calendar_contracts.rs`,
 `rust/crates/api-shell/src/public_api/calendar.rs`, `nginx.conf`, Rust parity
-payload wiring, `backend/app/routers/calendar.py`,
+payload wiring, `backend/app/routers/calendar.py`, `backend/app/main.py`,
 `route-owner-manifest-v0.md`, and the public route-family matrix expose the
-calendar month/festival GET/OPTIONS and narrow anniversary-write hybrid exceptions plus direct Rust sidecar calendar route registration without claiming broad cutover. The `/api/v1/calendar month/festival reads` row remains `readiness_mode=shadow` and `cutover_ready=false` with pending route-owner and shadow-review approvals. Calendar month/festival GET/OPTIONS reads and anniversary write routes now land on Rust as rollback-scoped regex exceptions, but Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership, broad public `/api` cutover, and Python retirement remain blocked.
+calendar month/festival GET/OPTIONS and anniversary-write Rust route-family plus direct Rust calendar route registration without claiming broad cutover. The `/api/v1/calendar month/festival reads` and `/api/v1/calendar anniversary writes` rows remain `cutover_ready=false` while recording `readiness_mode=route_family_retired_python_rollback`, and the Python app has no mounted Python calendar rollback target. Calendar month/festival GET/OPTIONS reads and anniversary write routes now land on Rust without a mounted Python calendar rollback target, but Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership, broad public `/api` cutover, runtime/scheduler handoff, approval/review closure, and Python retirement remain blocked.
 
-This verification maps calendar anniversary-write hybrid truth only:
+This verification maps calendar route-family Python rollback retirement truth only:
 
 - it records direct Rust sidecar calendar route registration plus nginx regex routing for month/festival reads and anniversary writes
-- it does **not** prove full production `/api/v1/calendar` route-family ownership
+- it records that `backend/app/main.py` no longer imports or mounts `calendar.router`
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Vision auto-tag runtime transfer
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove approval/review closure
 - it does **not** prove Python retirement
 
 ## Sticker route-family contract prep truth audit
@@ -1761,22 +1846,21 @@ to confirm `sticker_contracts.json`,
 `rust/crates/api-shell/src/sticker_contracts.rs`,
 `rust/crates/api-shell/src/public_api/stickers.rs`, Rust parity payload wiring,
 `backend/app/routers/stickers.py`, `backend/app/schemas/sticker.py`,
-`backend/app/services/sticker.py`, `route-owner-manifest-v0.md`, and the public
-route-family matrix expose a rollback-scoped `/api/v1/stickers`
-CRUD/search/match hybrid for pack/sticker/search/match handlers, while exact
-`/api/v1/stickers/auto-tag` stays on Python. The `/api/v1/stickers` row
-remains `readiness_mode=candidate_write` and `cutover_ready=false` with pending
+`backend/app/services/sticker.py`, `backend/app/main.py`, `route-owner-manifest-v0.md`, and the public
+route-family matrix expose a Rust-owned `/api/v1/stickers` route-family for pack/sticker/search/match handlers plus POST/OPTIONS `/api/v1/stickers/auto-tag` routes to Rust. The `/api/v1/stickers` row is `readiness_mode=route_family_retired_python_rollback` and `cutover_ready=false` with pending
 route-owner, job-semantics, storage-migration, and shadow-review approvals.
-Sticker CRUD/search/match gateway exceptions do not transfer MediaAsset
-storage/artifact ownership, Vision auto-tag runtime, broad public `/api`, or
+Sticker gateway exceptions do not transfer generated-image media runtime, broad MediaAsset
+storage/artifact ownership, broad public `/api`, runtime/scheduler handoff, approval/review closure, or
 Python retirement.
 
-This verification maps sticker contract prep truth only:
+This verification maps sticker route-family truth only:
 
-- it records rollback-scoped Rust gateway routing for sticker CRUD/search/match and exact `/api/v1/stickers/auto-tag` stays on Python
-- it does **not** prove MediaAsset storage/artifact ownership transfer
-- it does **not** prove Vision auto-tag runtime transfer
+- it records Rust-owned `/api/v1/stickers` route-family routing for sticker CRUD/search/match and POST/OPTIONS `/api/v1/stickers/auto-tag` routes to Rust
+- it does **not** prove generated-image media runtime ownership
+- it does **not** prove broad MediaAsset storage/artifact ownership transfer
 - it does **not** prove broad public `/api` cutover
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove approval/review closure
 - it does **not** prove Python retirement
 
 ## Error report contract truth audit
@@ -1789,22 +1873,28 @@ wiring, `rust/crates/api-shell/src/public_api/error_reports.rs`,
 `backend/app/routers/error_reports.py`, `backend/app/schemas/error_log.py`,
 `backend/app/services/error_log.py`, `backend/app/models/error_log.py`,
 `route-owner-manifest-v0.md`, and the public route-family matrix still expose
-the existing exact-match `/api/v1/error-reports` frontend create exception
-without widening it into long-tail error-log ownership. The `/api/v1/error-reports`
-row remains `readiness_mode=candidate_write` and `cutover_ready=false` with
-pending route-owner, job-semantics, and shadow-review approvals. Error-report
-contract truth uses Python as a reference comparison for create-shape parity only
-and treats Python cleanup ownership as a boundary marker only; it is not
-long-tail CRUD cutover, broad public `/api` cutover, or Python retirement.
+the Rust-owned exact-match `/api/v1/error-reports` frontend create route-family
+without widening it into long-tail admin error-log ownership. The
+`/api/v1/error-reports` row is
+`readiness_mode=route_family_retired_python_rollback` and
+`cutover_ready=false` with no mounted Python error-report rollback target.
+Error-report contract truth uses Python as a compatibility/reference comparison
+for create-shape parity only and treats Python cleanup_error_logs_task as
+compatibility/reference only, not a mounted rollback route target; it is not
+long-tail admin error-log CRUD cutover, broad public `/api` cutover,
+runtime/scheduler handoff outside maintenance cleanup, approval/review closure,
+or Python retirement.
 
 This verification maps error-report contract truth only:
 
-- it does **not** prove long-tail CRUD cutover
-- it treats Python cleanup ownership as a boundary marker only
+- it does **not** prove long-tail admin error-log CRUD cutover
+- it treats Python cleanup_error_logs_task as compatibility/reference only, not a mounted rollback route target
 - it does **not** prove broad public `/api` cutover
+- it does **not** prove runtime/scheduler handoff outside maintenance cleanup
+- it does **not** prove approval/review closure
 - it does **not** prove Python retirement
 
-## User profile contract truth audit
+## User profile route-family retirement current evidence
 
 Run
 `python3 scripts/audit_backend_rust_user_profile_contract_truth.py --artifacts-dir .omx/artifacts/user-profile-contract-truth-audit`
@@ -1812,22 +1902,21 @@ to confirm `user_profile_contracts.json`,
 `rust/crates/api-shell/src/user_profile_contracts.rs`, Rust parity payload
 wiring, `rust/crates/api-shell/src/public_api/user_profiles.rs`,
 `backend/app/routers/user_profiles.py`, `backend/app/schemas/user_profile.py`,
-`backend/app/services/user_profile.py`, `route-owner-manifest-v0.md`, and the
-public route-family matrix still expose the existing narrow hybrid
-`/api/v1/user-profiles` CRUD/default exception without widening it into other
-route-family ownership. The `/api/v1/user-profiles` row remains
-`readiness_mode=candidate_write` and `cutover_ready=false` with pending
-route-owner and shadow-review approvals. User-profile contract truth is not
-calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family
-cutover, conversations/chat ownership transfer, broad public `/api` cutover,
-storage/artifact handoff, or Python retirement.
+`backend/app/services/user_profile.py`, `backend/app/main.py`,
+`route-owner-manifest-v0.md`, and the public route-family matrix still expose
+Rust-owned `/api/v1/user-profiles` CRUD/default route family truth with no
+mounted Python user-profile rollback target. The `/api/v1/user-profiles` row
+uses `readiness_mode=route_family_retired_python_rollback` and
+`cutover_ready=false`, keeping broad public `/api` on `DEFAULT_API_UPSTREAM`.
 
-This verification maps user-profile contract truth only:
+This verification maps user-profile route-family retirement only:
 
-- it does **not** prove calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family cutover
-- it does **not** prove conversations/chat ownership transfer
 - it does **not** prove broad public `/api` cutover
+- it does **not** prove non-user-profile Python router retirement
+- it does **not** prove conversations/profile-binding semantics outside this route family
 - it does **not** prove storage/artifact handoff
+- it does **not** prove runtime/scheduler handoff
+- it does **not** prove approval/review closure
 - it does **not** prove Python retirement
 
 ## Storage/artifact handoff matrix truth audit
@@ -1858,7 +1947,7 @@ It also surfaces restore partial prerequisite rows:
 `rust_restore_execution_effects_packet_ready=true`,
 `same_effects_python_rollback_visibility_ready=true`, and
 `no_dual_consumer_or_duplicate_closeout_after_rollback_ready=true`; these are
-partial restore prerequisites only, not storage/artifact ownership handoff.
+partial restore prerequisites only, not storage/artifact handoff.
 
 This verification maps storage/artifact handoff matrix truth only:
 
@@ -1905,7 +1994,7 @@ machine-verifiable through `RequestContextMiddleware`, `ErrorLog`, runtime-state
 `storage_owner` shape, runtime expected/unexpected fallback-route counts, runtime queue-name
 visibility, safe auth config metadata, and exact error-report create contracts;
 admin audit/error-log surfaces remain
-bounded hybrid sidecars below cleanup runtime transfer; provider custom
+bounded hybrid sidecars below broad runtime transfer beyond maintenance cleanup; provider custom
 `base_url` validation stays public HTTPS-only, blocks localhost/private-network
 targets, rejects embedded credentials, and keeps trusted success semantics
 narrow; and credential crypto parity stays locked to AES-256-GCM with a 32-byte
@@ -1917,7 +2006,7 @@ This verification maps observability/security gate truth only:
 - it does **not** prove production security sign-off
 - it does **not** prove auth route-family owner transfer
 - it does **not** prove full provider/model/prompt/settings cutover
-- it does **not** prove admin/error-log cleanup runtime transfer
+- it does **not** prove broad admin/runtime transfer beyond maintenance cleanup
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
@@ -2035,9 +2124,9 @@ Python and Rust, while public route ownership remains on Python.
 This verification maps full Phase C read/internalization truth only:
 
 - it does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover
-- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception
-- it does **not** prove public `/api/v1/conversations` cutover
-- it does **not** prove conversation/message write or SSE ownership transfer
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond public model-preset CRUD/validation, model/settings GET/OPTIONS reads, and settings assignment PATCH exception
+- it does **not** prove broad public `/api` cutover or Python retirement
+- it does **not** prove ownership beyond the gateway-routed conversation/chat-import route-family
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
@@ -2330,6 +2419,9 @@ stop-writing acceptance artifact, so it remains a partial evidence packet only:
 
 ## Media/image owner-boundary truth audit
 
+G038 media route-family checkpoint evidence: `backend/app/main.py` no longer imports or includes `media.router`; `backend/app/routers/media.py` is compatibility/reference only, while gateway-routed Rust GET/OPTIONS `/api/v1/media`, POST/OPTIONS `/api/v1/media/upload`, and UUID GET/DELETE/OPTIONS `/api/v1/media/{media_id}` remain in `rust/crates/api-shell/src/public_api/media.rs` and `rust/crates/api-shell/src/public_api/mod.rs`. This does not prove generated-image runtime ownership, media auto-tag/Vision side-effect ownership, broad storage/artifact handoff, broad `/api` cutover, Phase 5 decommission, or Python retirement.
+
+
 Run
 `python3 scripts/audit_backend_rust_media_owner_truth.py --artifacts-dir .omx/artifacts/media-owner-truth-audit`
 to confirm `backend/app/services/chat.py`,
@@ -2340,9 +2432,9 @@ to confirm `backend/app/services/chat.py`,
 `backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json`,
 `route-owner-manifest-v0.md`, and
 `phase5-decommission-blockers-20260329.md` still keep the media/image pipeline
-grounded as Python-owned runtime + storage truth while the public-route-family matrix row
-records that the `/api/v1/media` row remains `readiness_mode=shadow` and `cutover_ready=false`
-with pending route-owner, job-semantics, storage-migration, and shadow-review approvals, while treating Python byte-level MIME / dangerous-extension validation still gating production/candidate_write upload composites before Rust, while the direct Rust public upload sidecar now resolves common image/pdf/video/audio byte signatures before the DB boundary, and Rust
+grounded as generated-image/runtime plus storage residual truth while the public-route-family matrix row
+records that the `/api/v1/media` row is `readiness_mode=route_family_retired_python_rollback` and `cutover_ready=false`
+with gateway-routed Rust media metadata-list/upload/file-serving/delete as a no-mounted-Python-rollback route family and pending broad route-owner, job-semantics, storage-migration, and shadow-review approvals, while treating Python byte-level MIME / dangerous-extension validation still gating production/candidate_write upload composites before Rust, while the direct Rust public upload sidecar now resolves common image/pdf/video/audio byte signatures before the DB boundary, and Rust
 candidate_write metadata guard + storage-path materialization plus internal file write/delete/visibility, MediaAsset create/delete/list/lookup prep, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep plus generated-image rollback visibility prepare evidence as prep-only delete-request materialization plus Rust dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 guard, paired PNG/JPEG/GIF/WebP dimension metadata consistency guard, common image/pdf/video/audio byte-signature mismatch guard, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool plus generated-image link-failure rollback of the just-created Rust upload composite asset/file as prep only rather than drifting into
 owner-transfer claims. The Rust upload composite prep now also has checksum/content SHA-256 matching plus a declared
 common image/pdf/video/audio MIME unknown-signature guard for common PNG complete IHDR chunk boundary/JPEG SOF/GIF complete logical screen/WebP sized primary chunks/AVIF/PDF version line header plus known sized MP4 video ftyp boxes/M4A sized ftyp box/WebM EBML-sized DocType/Ogg page header plus laced payload/MP3 ID3v2 declared payload/MPEG frame-length/AAC ADTS frame header/WAV RIFF-sized fmt chunk/FLAC STREAMINFO block payload claims
@@ -2352,11 +2444,11 @@ This verification maps media/image owner-boundary truth only:
 
 - it does **not** prove image job runtime ownership handoff
 - it does **not** prove generated-image `MediaAsset` / `MessageMedia` ownership handoff
-- it does **not** prove route-family-complete public-route-wired `MediaAsset` ownership
-- it does **not** prove media upload/delete/file-serving ownership handoff
+- it does **not** prove media auto-tag/Vision side-effect ownership
+- it does **not** prove broad storage/artifact ownership handoff
 - it does **not** prove `MessageMedia` ownership
 - it does **not** prove generated-image storage ownership transfer
-- it does **not** prove route-family-complete public media cutover
+- it does **not** prove route-family-complete public media cutover for generated-image/runtime paths
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
@@ -2470,6 +2562,9 @@ target verification before any serial scheduler owner flip, without integrating
 the scheduler, handing off backup artifacts, or retiring Python. Backup artifact
 creation/cleanup/storage owner chain and scheduler wiring remain Python-owned /
 Python-gated rather than drifting into owner-transfer claims.
+The persistent gated Rust backup-cron scheduler runtime unit is now also
+source-bound as runtime-unit readiness below scheduler owner transfer; it does
+not prove old-emitter shutdown or no-dual-scheduler production proof.
 
 This verification maps backup creation / cron owner-boundary truth only:
 
@@ -2602,12 +2697,12 @@ to confirm `backend/app/services/moments.py`,
 `backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json`,
 `route-owner-manifest-v0.md`, and
 `phase3-prereq-execution-plan.md` still keep scheduled execution, cron
-evaluation, auto-post/auto-generation semantics, diary generation, and moments
-like/comment/generate traffic grounded as Python-owned truth while the
-`/api/v1/moments + /api/v1/diary` row remains `readiness_mode=shadow` and `cutover_ready=false`
+evaluation, auto-post/auto-generation semantics, cron generation, TaskIQ worker execution, and moments
+AI-reply worker traffic grounded as Python-owned truth while manual HTTP diary/moments generation now routes through Rust-owned POST/OPTIONS gateway exceptions and the
+`/api/v1/moments + /api/v1/diary` row remains `readiness_mode=public_http_route_family_retired_python_rollback` and `cutover_ready=false`
 with pending route-owner, job-semantics, and shadow-review approvals, while Rust handles
-GET/OPTIONS diary reads and moments feed/interactions reads through narrow nginx
-exceptions rather than cron/write owner-transfer claims. Rust moments/diary cron
+GET/OPTIONS diary reads, POST/OPTIONS diary manual generation, moments feed/interactions reads, POST/OPTIONS moments manual generation, and like/comment POST/OPTIONS writes through narrow nginx
+exceptions rather than cron/worker/scheduler owner-transfer claims. Rust moments/diary cron
 schedule plan is Phase 2 prep only: it materializes candidate dispatch inputs
 plus scheduler lease input and the lease-gated dispatch helper only allows
 candidate dispatch after an acquired scheduler lease decision; the candidate
@@ -2642,8 +2737,8 @@ AI-reply and diary generation workers without proving worker shutdown.
 
 This verification maps moments/diary cron owner-boundary truth only:
 
-- it records gateway-routed Rust diary GET/OPTIONS read-only traffic; it is not diary generation ownership
-- it records gateway-routed Rust moments feed/interactions GET/OPTIONS read-only traffic; it is not moments like/comment/generate ownership
+- it records gateway-routed Rust diary GET/OPTIONS read traffic and POST/OPTIONS manual generation traffic; it is not cron generation or TaskIQ diary worker ownership
+- it records gateway-routed Rust moments feed/interactions GET/OPTIONS, POST/OPTIONS manual generation, and like/comment POST/OPTIONS traffic; it is not cron generation, TaskIQ moment worker execution, or AI-reply worker ownership
 - it records that candidate dispatch only materializes after an acquired scheduler lease decision; it does **not** prove moments cron runtime migration to Rust
 - it records Rust worker-message, worker-envelope, reliable-queue message, and reliable-queue enqueue command-shape previews only; it does **not** prove worker enqueue or execution
 - it records gated Rust reliable-queue enqueue-once for moments/diary cron; it does **not** prove worker execution, LLM calls, AIMoment/AIDiaryEntry row writes, Python worker or scheduler shutdown, no-dual-consumer/no-dual-scheduler production state, scheduler/runtime ownership transfer, broad `/api`, or Python retirement
@@ -2651,8 +2746,8 @@ This verification maps moments/diary cron owner-boundary truth only:
 - it records that `PYTHON_MOMENTS_CRON_ENABLED` and `PYTHON_DIARY_CRON_ENABLED` default on and can skip their Python cron tasks when explicitly disabled; it does **not** prove old-emitter shutdown
 - it records that `PYTHON_MOMENTS_WORKER_ENABLED` and `PYTHON_DIARY_WORKER_ENABLED` default on and can skip their Python moments/diary workers when explicitly disabled; it does **not** prove moments/diary Python worker shutdown
 - it does **not** prove diary cron runtime migration to Rust
-- it does **not** prove diary generation handoff
-- it does **not** prove moments like/comment/generate ownership transfer
+- it does **not** prove diary cron generation or TaskIQ diary worker handoff
+- it does **not** prove moments cron generation, TaskIQ moment worker execution, or AI-reply worker ownership transfer
 - it does **not** prove scheduler owner transfer
 - it does **not** prove auto-post or auto-generation handoff
 - it does **not** prove Phase 5 decommission
@@ -2685,9 +2780,9 @@ handoff claims.
 This verification maps table-fill / auto-fill orchestration owner-boundary
 truth only:
 
-- it does **not** prove Rust table-fill application migration
-- it does **not** prove full/default table-fill token usage ownership or full/default auto-fill orchestration migration
-- it does **not** prove public table-fill / auto-fill route cutover
+- it does **not** prove broad Rust table-fill application migration outside the Rust memory-writeback due-case finalize path
+- it does **not** prove full/default table-fill token usage ownership or full/default auto_fill_if_due orchestration migration outside the Rust memory-writeback due-case finalize path
+- it does **not** prove public auto_fill_if_due route cutover or broad table-fill orchestration cutover
 - it does **not** prove scheduler, schema, or storage owner handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
@@ -2748,15 +2843,15 @@ to confirm `backend/app/main.py`,
 `backend/tests/api/test_admin_model_task_defaults_router.py`,
 `backend/tests/api/test_admin_system_settings_router.py`,
 `route-owner-manifest-v0.md`, and
-`phase3-prereq-execution-plan.md` still keep admin GET/OPTIONS reads plus the system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH as rollback-scoped Rust gateway exceptions
-while residual admin writes, broad authz/audit-write side effects, cleanup worker/runtime execution, and residual settings writes remain grounded as Python-owned truth
-rather than drifting into Rust admin write/runtime handoff claims; `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` is a default-on future stop-writing control surface only, not emitter shutdown proof.
+`phase3-prereq-execution-plan.md` now keep admin GET/OPTIONS reads plus the system-settings PATCH, error-log DELETE, cleanup trigger POST, task-default assignment PATCH, and narrow maintenance-worker cleanup runtime as Rust-owned admin route-family evidence with no mounted Python admin rollback target
+while scheduler ownership, non-maintenance worker/runtime execution, storage/artifact handoff, admin/auth boundary merge, broad `/api`, and Python cleanup_error_logs_task compatibility/reference fallback remain explicit nonclaims
+rather than drifting into Rust admin runtime/Python-retirement claims; `PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED` is a default-on compatibility control surface only, not emitter shutdown proof.
 
 This verification maps admin owner-boundary truth only:
 
 - it does **not** prove broad Rust admin write/runtime cutover
-- it does **not** prove Rust admin cleanup runtime migration
-- candidate_write mode skips the Python cleanup worker delete path, but this is not cleanup handoff evidence completion
+- it does **not** prove broad Rust admin runtime transfer beyond maintenance cleanup
+- Python cleanup_error_logs_task remains compatibility/reference fallback only, not a mounted admin rollback route target
 - it does **not** prove error-log cleanup emitter shutdown
 - it does **not** prove admin/auth boundary merge
 - it does **not** prove broader remaining-domain migration claim
@@ -3315,7 +3410,7 @@ export-first candidate-selection and live-writer-feasibility truth only, and
 now also keeps `audit_backend_rust_batch_a_backup_writer_feasibility.py`
 nested as backup-writer feasibility truth only, not live writer or handoff
 proof, and `audit_backend_rust_phase_e_batch_b_prep_truth.py` nested as the
-Batch B restore/upload Python-owner stop-line only, with the restore-start helper rejecting non-basename archive filenames before ownership gate/service lookup/enqueue and Python byte-level MIME / dangerous-extension validation still gating production/candidate_write upload composites before Rust, while the direct Rust public upload sidecar now resolves common image/pdf/video/audio byte signatures before the DB boundary, and Rust metadata guard + storage-path
+Batch B restore/upload Python-owner stop-line only, with the restore-start helper rejecting non-basename archive filenames before ownership gate/service lookup/enqueue and Rust public upload resolving common image/pdf/video/audio byte signatures before the DB boundary, while generated-image runtime/storage side effects remain pending and the direct Rust public upload sidecar now resolves common image/pdf/video/audio byte signatures before the DB boundary, and Rust metadata guard + storage-path
 materialization plus internal file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep plus generated-image rollback visibility prepare evidence as prep-only delete-request materialization plus Rust dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 guard, paired PNG/JPEG/GIF/WebP dimension metadata consistency guard, common image/pdf/video/audio byte-signature mismatch guard, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool plus generated-image link-failure rollback of the just-created Rust upload composite asset/file below route-family ownership handoff; not restore runtime, import closeout,
 upload/media route-family ownership, byte-level MIME detection handoff, `MessageMedia` ownership, media route-family-complete upload/delete/list ownership, or generated-image handoff proof. Repo-side Rust public export trigger/download contracts may now exist,
 but gateway exact-match public trigger + download traffic can now land on Rust
@@ -3496,36 +3591,32 @@ This verification maps Phase E/G gap truth only:
 Run
 `python3 scripts/audit_backend_rust_phase5_completion_readiness_truth.py --artifacts-dir .omx/artifacts/phase5-completion-readiness-truth-audit`
 to confirm `phase5-decommission-blockers-20260329.md`,
-`route-owner-manifest-v0.md`,
-`audit_backend_rust_phase_e_g_gap_truth.py`,
+`route-owner-manifest-v0.md`, `audit_backend_rust_phase_e_g_gap_truth.py`,
 `audit_backend_rust_route_owner_artifact_readiness_truth.py`,
 `audit_backend_rust_phase5_blocker_truth.py`, plus the README and verification
-summary layers still keep the simple completion-readiness
-answer executable: broad public `/api`, auth retirement, runtime/scheduler
-ownership, storage/artifact ownership, approval/review closure, and Python
-retirement are all still blocked by current repo truth. The audit can also
-surface `storage_artifact_partial_progress` with
-`restore_artifact_partial_prerequisites_ready=true`, plus
-`phase_e_g_current_partial_progress`,
-`remaining_flow_plan_current_partial_progress`,
-`phase5_completion_truth_ready=true`,
-`phase_e_g_current_partial_progress_ready=true`,
+summary layers keep the simple completion-readiness answer executable. broad public `/api` ingress now defaults to Rust. Broad
+public `/api` ingress now defaults to Rust and there is no mounted public Python
+router rollback target, runtime/scheduler ownership is source-bound ready, but storage/artifact
+ownership, approval/review closure, Rust-only production verification, and
+Python retirement are still blocked by current repo truth. The audit can also surface `storage_artifact_partial_progress`
+with `restore_artifact_partial_prerequisites_ready=true`, plus
+`phase_e_g_current_partial_progress`, `remaining_flow_plan_current_partial_progress`,
+`phase5_completion_truth_ready=true`, `phase_e_g_current_partial_progress_ready=true`,
 `remaining_flow_plan_truth_ready=true`,
 `full_replacement_current_plan_partial_progress_ready=true`,
 `full_replacement_current_plan_truth_ready=true`,
 `broad_api_readiness_current_partial_progress_ready=true`,
-`broad_api_readiness_gate_truth_ready=true`,
-`phase_f_broad_cutover_still_blocked=true`,
-`leader_only_f3_cutover_still_blocked=true`, and
-`phase_e_g_gap_closure_still_blocked=true`, as approval-first planning truth
-only plus bounded runtime/storage/route-family prep context only while
+`broad_api_readiness_gate_truth_ready=true`, `phase_f_broad_cutover_ready=true`,
+`leader_only_f3_cutover_allowed_now=true`, and
+`phase_e_g_gap_closure_still_blocked=true`, as approval-first planning truth only
+plus bounded runtime/storage/route-family prep context only while
 storage/artifact ownership handoff remains false.
 
 This verification maps Phase 5 completion readiness truth only:
 
-- it does **not** prove broad public `/api` cutover
-- it does **not** prove auth retirement
-- it does **not** prove full runtime/scheduler handoff
+- it does **not** prove restore/import runtime closeout
+- it does **not** prove public Python router rollback restoration
+- runtime/scheduler handoff is source-bound ready for the runtime lane only
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
@@ -3542,33 +3633,29 @@ to confirm `phase5-decommission-blockers-20260329.md`,
 `audit_backend_rust_storage_artifact_blocker_truth.py`,
 `audit_backend_rust_approval_review_blocker_truth.py`, and
 `audit_backend_rust_phase5_completion_readiness_truth.py` plus the README and
-verification summary layers still keep Python retirement blocked by current
-repo truth. The audit can also surface
-`phase_e_g_current_partial_progress`,
-`remaining_flow_plan_current_partial_progress`,
-`phase5_completion_truth_ready=true`,
-`phase_e_g_current_partial_progress_ready=true`,
+verification summary layers still keep Python retirement blocked by current repo
+truth. Broad public `/api` ingress now defaults to Rust and there is no mounted
+public Python router rollback target, but the audit can also surface
+`phase_e_g_current_partial_progress`, `remaining_flow_plan_current_partial_progress`,
+`phase5_completion_truth_ready=true`, `phase_e_g_current_partial_progress_ready=true`,
 `remaining_flow_plan_truth_ready=true`,
 `full_replacement_current_plan_partial_progress_ready=true`,
 `full_replacement_current_plan_truth_ready=true`,
 `broad_api_readiness_current_partial_progress_ready=true`,
-`broad_api_readiness_gate_truth_ready=true`,
-`phase_f_broad_cutover_still_blocked=true`,
-`leader_only_f3_cutover_still_blocked=true`, and
-`phase_e_g_gap_closure_still_blocked=true` as approval-first planning truth
-only plus bounded
-runtime/storage/route-family prep context only. The audit can also surface Phase 5
-`storage_artifact_partial_progress` with
-`restore_artifact_partial_prerequisites_ready=true`; this remains partial
-storage blocker burn-down only while `storage_artifact_handoff_ready=false`,
-broad public `/api` cutover still blocked, and
+`broad_api_readiness_gate_truth_ready=true`, `phase_f_broad_cutover_ready=true`,
+`leader_only_f3_cutover_allowed_now=true`, and
+`phase_e_g_gap_closure_still_blocked=true` as approval-first planning truth only
+plus bounded runtime/storage/route-family prep context only. The audit can also
+surface Phase 5 `storage_artifact_partial_progress` with
+`restore_artifact_partial_prerequisites_ready=true`; this remains partial storage
+blocker burn-down only while `storage_artifact_handoff_ready=false` and
 `python_retirement_ready=false`.
 
 This verification maps Python-retirement blocker truth only:
 
-- it does **not** prove broad public `/api` cutover
-- it does **not** prove auth retirement
-- it does **not** prove full runtime/scheduler handoff
+- it does **not** prove broad public `/api` ingress cutover is enough for retirement
+- it does **not** prove public Python router rollback restoration
+- runtime/scheduler handoff is source-bound ready for the runtime lane only
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove approval/review closure
 - it does **not** prove Phase 5 decommission
@@ -3642,7 +3729,7 @@ repo truth.
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover
-- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond public model-preset CRUD/validation, model/settings GET/OPTIONS reads, and settings assignment PATCH exception
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
@@ -3661,7 +3748,7 @@ to confirm `provider_model_prompt_contracts.json`,
 `backend/app/services/provider_validation.py`,
 `rust/crates/provider-gateway/src/validation.rs`,
 `route-owner-manifest-v0.md`, and the public route-family matrix still keep
-F-B provider/model/prompt/settings direct read/write-prep sidecars plus the provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes with default template/scheme scaffolding side effects, and model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions as contract truth only beneath the broad
+F-B provider/model/prompt/settings direct read/write-prep sidecars plus the provider credential list/detail/create/delete/official-validation, prompt variables/templates/blocks/schemes method-gated exceptions with default template/scheme scaffolding side effects plus render-preview POST/OPTIONS gateway exception, and model-preset/settings-model GET/POST/PATCH/DELETE/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions as contract truth only beneath the broad
 Python-owned `/api` lane. Provider custom base_url validation remains
 public HTTPS-only, blocks localhost/private-network targets, rejects embedded
 credentials, and keeps trusted success semantics narrow. In exact audit terms:
@@ -3671,11 +3758,11 @@ credentials.
 
 This verification maps provider/model/prompt F-B contract truth only:
 
-- it records gateway-routed provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS gateway exceptions, model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and model-preset validation POST and settings assignment PATCH gateway exception registration; it includes a prompt variables catalog GET/OPTIONS gateway exception and Rust default prompt scaffolding auto-create/self-heal on template/scheme GET reads and does not transfer prompt template CRUD write ownership, prompt-scheme write ownership, model-preset CRUD write gateway ownership, settings assignment full settings ownership, or production preview/token truth
+- it records gateway-routed provider credential list/detail/create/delete/official-validation, prompt variables/templates/blocks/schemes GET/POST/PATCH/DELETE/OPTIONS method-gated exceptions, render-preview POST/OPTIONS gateway exception, model-preset/settings-model GET/POST/PATCH/DELETE/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, and model-preset CRUD/validation plus settings assignment PATCH gateway exception registration; it includes a prompt variables catalog GET/OPTIONS gateway exception and Rust default prompt scaffolding auto-create/self-heal on template/scheme GET reads and does not transfer settings assignment full settings ownership, broad provider/model/settings write ownership, or residual prompt/model traffic outside the listed prompt method-gated exceptions
 - it does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover
-- it does **not** prove public `/api/v1/prompts` route-family cutover beyond variables/template GET/OPTIONS reads plus default scaffolding side effects
-- it does **not** prove public `/api/v1/prompt-schemes` write cutover beyond GET/OPTIONS reads plus default scheme scaffolding side effects
-- it does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception
+- it does **not** prove public `/api/v1/prompts` route-family cutover beyond variables/template/block/scheme method-gated exceptions, render-preview POST/OPTIONS, plus default scaffolding side effects
+- it does **not** prove public `/api/v1/prompt-schemes` route-family cutover beyond method-gated list/create/detail/update/delete and bound-character exceptions plus default scheme scaffolding side effects
+- it does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` full cutover beyond public model-preset CRUD/validation, model/settings GET/OPTIONS reads, and settings assignment PATCH exception
 - it does **not** prove admin/settings route ownership transfer
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove storage/artifact ownership handoff
@@ -3697,38 +3784,32 @@ parity payload wiring, `backend/app/main.py`,
 `backend/app/services/rust_candidate_write.py`, `route-owner-manifest-v0.md`,
 `phase-c-read-internalization-20260411.md`, and the public route-family matrix
 still keep F-C character/conversation/message-history as contract truth only
-beneath the broad Python-owned `/api` lane. The audit records that the character memory-toggle write hybrid exception now lands on Rust, gateway-routed Rust GET/OPTIONS list/detail exceptions exist for
-`/api/v1/characters`, exact Rust DELETE is gateway-routed, and the DELETE boundary is frozen as Python `_load_owned_character_or_404(...)` owner gating plus candidate_write preflight invokes Rust internal `/_internal/characters/delete-boundary/preflight` before Python `db.delete/commit`, a single Rust sidecar `DELETE FROM ai_characters WHERE id = $1 AND user_id = $2` shape, and DB-level `ondelete=CASCADE` inventory for prompt, memory, conversation, diary/moment, vector, calendar, auto-fill, and generic memory dependents. Public `/api/v1/characters` create/update remains Python-owned while exact DELETE is Rust-owned, and public
-`/api/v1/conversations` POST/chat-import/SSE/message writes and gateway-routed conversation PATCH/DELETE plus message send/PATCH/DELETE/delete-from/regenerate remain Python-owned while
-conversation list/detail/messages/branches GET/OPTIONS read exceptions are gateway-routed to Rust.
+beneath the broad Python-owned `/api` lane. The audit records that the character memory-toggle write hybrid exception now lands on Rust, gateway-routed Rust GET/POST/OPTIONS list/create and GET/PATCH/DELETE/OPTIONS detail exceptions exist for
+`/api/v1/characters`, character create/update/exact DELETE are Rust-owned among character writes, and the DELETE boundary is frozen as Python `_load_owned_character_or_404(...)` owner gating plus candidate_write preflight invokes Rust internal `/_internal/characters/delete-boundary/preflight` before Python rollback `db.delete/commit`, a single Rust sidecar `DELETE FROM ai_characters WHERE id = $1 AND user_id = $2` shape, and DB-level `ondelete=CASCADE` inventory for prompt, memory, conversation, diary/moment, vector, calendar, auto-fill, and generic memory dependents. Public `/api/v1/characters` create/update and exact DELETE are gateway-routed to Rust, and public
+`/api/v1/conversations` DELETE plus POST/OPTIONS `/api/v1/conversations/{conversation_id}/import` are gateway-routed to Rust with cleanup/parser parity while SSE/streaming message sends and message send/regenerate are Rust-owned through the gateway exception;
+conversation list/create GET/POST/OPTIONS, detail/update/delete GET/PATCH/DELETE/OPTIONS, messages GET/POST/OPTIONS, branches GET/OPTIONS, branch-switch POST/OPTIONS, message PATCH/DELETE/OPTIONS, message-regenerate POST/OPTIONS, delete-from POST/OPTIONS, and chat-import POST/OPTIONS exceptions are gateway-routed to Rust; conversation list/create GET/POST/OPTIONS, detail/update/delete GET/PATCH/DELETE/OPTIONS, messages/branches GET/OPTIONS, branch-switch POST/OPTIONS, message PATCH/DELETE/OPTIONS, delete-from POST/OPTIONS, and chat-import POST/OPTIONS exceptions are gateway-routed to Rust.
 
 This verification maps character/conversation F-C contract truth only:
 
-- it records character memory-toggle write hybrid exception, gateway-routed Rust GET/OPTIONS list/detail and exact DELETE exceptions, owned-delete permission gating, and DB-level cascade inventory, plus gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions; it is not full production gateway-mounted Rust character or conversation routing
-- it now also records the non-mutating internal `/_internal/characters/delete-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/characters/delete-boundary/preflight` before Python `db.delete/commit`, while that helper validates owned-character existence and delete/cascade metadata, but does not execute DELETE, does not issue downstream cleanup deletes, and does not transfer character create/update ownership
-- it now also records the non-mutating internal `/_internal/conversations/create-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/create-boundary/preflight` after Python user_profile_id ownership resolution but before Python `Conversation` construction, `db.add`, `db.commit/db.refresh`, and `ConversationResponse` materialization, while that helper validates create-field allowlist and required `character_id` boundary only, but does not validate character ownership, does not resolve `user_profile_id`, does not insert rows, does not add a gateway POST exception, and does not transfer conversation/chat/SSE ownership
-- it now also records the non-mutating internal `/_internal/conversations/delete-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/delete-boundary/preflight` before Python message-id inventory, `db.delete/commit`, `mark_memory_health_stale`, `delete_vectors_by_message_ids`, and `cleanup_table_memory_by_message_ids`, while that helper validates owned-conversation existence and cleanup metadata, but does not execute DELETE, does not collect message IDs, does not run memory/vector cleanup, does not add a gateway DELETE exception, and does not transfer conversation/chat/SSE ownership
-- it now also records the non-mutating internal `/_internal/conversations/update-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/update-boundary/preflight` after Python owned-conversation lookup and `user_profile_id` null rejection but before Python title/status/profile mutation, profile ownership validation, `db.commit/db.refresh`, message count/profile-name lookup, and `ConversationResponse` materialization, while that helper validates owned-conversation existence plus sparse update-field allowlist only, but does not execute UPDATE, does not validate `user_profile_id` ownership, does not add a gateway PATCH exception, and does not transfer conversation/chat/SSE ownership
-- it now also records the non-mutating internal `/_internal/conversations/branch-switch-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/branch-switch-boundary/preflight` after Python owned-conversation and message lookup but before Python `deactivate_siblings`, `msg.is_active`, `db.commit/db.refresh`, media enrichment, and `ConversationResponse` materialization, while that helper validates owned message-in-conversation existence only, but does not deactivate siblings, does not mark messages active, does not add a gateway branch-switch POST exception, and does not transfer conversation/chat/SSE ownership
-- it now also records the non-mutating internal `/_internal/conversations/message-delete-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/message-delete-boundary/preflight` after Python `_get_user_message` and owned-conversation lookup but before Python `msg.is_deleted`, `db.commit`, `mark_memory_health_stale`, `delete_vectors_by_message_ids`, and `cleanup_table_memory_by_message_ids`, while that helper validates owned message-in-conversation existence only, but does not set `is_deleted`, does not add a gateway message DELETE exception, and does not transfer conversation/chat/SSE ownership
-- it now also records the non-mutating internal `/_internal/conversations/message-batch-delete-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/message-batch-delete-boundary/preflight` after Python owned-conversation and anchor message lookup but before Python message-id inventory, `UPDATE messages SET is_deleted`, `db.commit`, `mark_memory_health_stale`, `delete_vectors_by_message_ids`, `cleanup_table_memory_by_message_ids`, and `BatchDeleteResult`, while that helper validates owned anchor message-in-conversation existence only, but does not collect message ids, does not update `is_deleted`, does not add a gateway delete-from exception, and does not transfer conversation/chat/SSE ownership
-- it now also records the non-mutating internal `/_internal/conversations/message-edit-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/message-edit-boundary/preflight` after Python `_get_user_message` but before Python content mutation, `db.commit/db.refresh`, media enrichment, and `MessageResponse` materialization, while that helper validates owned message existence plus the content edit-field allowlist only, but does not update message content, does not add a gateway message PATCH exception, and does not transfer conversation/chat/SSE ownership
-- it now also records the non-mutating internal `/_internal/conversations/message-send-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/message-send-boundary/preflight` after Python owned-conversation, content/sticker/media, parent, media, and sticker validation but before Python `Message` insertion, Python `MessageMedia` attachment, sibling deactivation, `stream_chat_response`, SSE emission, response streaming, and `db.commit/db.refresh`, while that helper validates owned conversation, non-empty content/sticker/media, optional parent message, user-owned media assets, and sticker ownership only, but does not insert `Message`, does not attach `MessageMedia`, does not deactivate siblings, does not call `stream_chat_response`, does not emit SSE, does not add a gateway message-send POST exception, and does not transfer conversation/chat/SSE ownership
-- it now also records the non-mutating internal `/_internal/conversations/message-regenerate-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/message-regenerate-boundary/preflight` after Python `_get_user_message`, assistant-role rejection, and owned-conversation lookup but before Python `regen_group_id` assignment, `original.is_active` mutation, `db.commit`, parent message loading, `stream_chat_response`, Python `stream_chat_response`, SSE emission, and response streaming, while that helper validates owned assistant message plus parent-message gate only, but does not mutate regenerate state, does not call `stream_chat_response`, does not emit SSE, does not add a gateway message regenerate exception, and does not transfer conversation/chat/SSE ownership
-- public `/api/v1/conversations` POST/chat-import/SSE/message writes and gateway-routed conversation PATCH/DELETE plus message PATCH/DELETE/delete-from/regenerate remain Python-owned
-- it does **not** prove public `/api/v1/characters` cutover
-- it does **not** prove character create/update ownership transfer beyond memory toggles and exact DELETE
+- it records character memory-toggle write hybrid exception, gateway-routed Rust GET/POST/OPTIONS list/create and GET/PATCH/DELETE/OPTIONS detail exceptions, owned-delete permission gating, and DB-level cascade inventory, plus gateway-routed Rust GET/POST/OPTIONS conversation list/create, GET/PATCH/DELETE/OPTIONS detail/update/delete, GET/POST/OPTIONS messages, GET/OPTIONS branches, POST/OPTIONS branch-switch, PATCH/DELETE/OPTIONS message edit/delete, POST/OPTIONS message regenerate, POST/OPTIONS delete-from, and POST/OPTIONS chat-import exceptions; it is not broad public `/api` cutover, storage/artifact handoff, scheduler/runtime handoff, table_fill/all or writeback runtime ownership, approval/review closure, or Python retirement
+- it now also records the non-mutating internal `/_internal/characters/delete-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/characters/delete-boundary/preflight` before Python rollback `db.delete/commit`, while that helper validates owned-character existence and delete/cascade metadata, but does not execute downstream cleanup deletes and does not transfer memory-write side-effect ownership beyond character row/default auto-fill config setup
+- it now also records the non-mutating internal `/_internal/conversations/create-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/create-boundary/preflight` before Rust public `create_conversation` resolves user_profile_id ownership, inserts the `Conversation`, and materializes `ConversationResponse`, while that helper validates create-field allowlist and required `character_id` boundary only, but does not validate character ownership, does not resolve `user_profile_id`, does not insert rows, does not route gateway traffic by itself, and does not transfer chat-import/message/SSE ownership by itself
+- it now also records the non-mutating internal `/_internal/conversations/delete-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/delete-boundary/preflight` before Python message-id inventory, `db.delete/commit`, `mark_memory_health_stale`, `delete_vectors_by_message_ids`, and `cleanup_table_memory_by_message_ids`, while that helper validates owned-conversation existence and cleanup metadata, but does not execute DELETE, does not collect message IDs, does not run memory/vector cleanup, does not add a gateway DELETE exception, and does not transfer chat-import/message/SSE ownership by itself
+- it now also records the non-mutating internal `/_internal/conversations/update-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/update-boundary/preflight` before Rust public `update_conversation` performs owned-conversation gating, `user_profile_id` null/profile validation, sparse title/status/profile mutation, message count/profile-name lookup, and `ConversationResponse` materialization, while that helper validates owned-conversation existence plus sparse update-field allowlist only, but does not execute UPDATE, does not validate `user_profile_id` ownership, does not route gateway traffic by itself, and does not transfer chat-import/message/SSE ownership by itself
+- it now also records the non-mutating internal `/_internal/conversations/branch-switch-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/branch-switch-boundary/preflight` after Python owned-conversation and message lookup but before Python `deactivate_siblings`, `msg.is_active`, `db.commit/db.refresh`, media enrichment, and `ConversationResponse` materialization, while that helper validates owned message-in-conversation existence only, but does not deactivate siblings, does not mark messages active, does not add a gateway branch-switch POST exception, and does not transfer chat-import/message/SSE ownership by itself
+- it now also records the non-mutating internal `/_internal/conversations/message-delete-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/message-delete-boundary/preflight` after Python `_get_user_message` and owned-conversation lookup but before Python `msg.is_deleted`, `db.commit`, `mark_memory_health_stale`, `delete_vectors_by_message_ids`, and `cleanup_table_memory_by_message_ids`, while that helper validates owned message-in-conversation existence only, but does not set `is_deleted`, does not add a gateway message DELETE exception, and does not transfer chat-import/message/SSE ownership by itself
+- it now also records the non-mutating internal `/_internal/conversations/message-batch-delete-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/message-batch-delete-boundary/preflight` after Python owned-conversation and anchor message lookup but before Python message-id inventory, `UPDATE messages SET is_deleted`, `db.commit`, `mark_memory_health_stale`, `delete_vectors_by_message_ids`, `cleanup_table_memory_by_message_ids`, and `BatchDeleteResult`, while that helper validates owned anchor message-in-conversation existence only, but does not collect message ids, does not update `is_deleted`, does not add a gateway delete-from exception, and does not transfer chat-import/message/SSE ownership by itself
+- it now also records the non-mutating internal `/_internal/conversations/message-edit-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/message-edit-boundary/preflight` after Python `_get_user_message` but before Python content mutation, `db.commit/db.refresh`, media enrichment, and `MessageResponse` materialization, while that helper validates owned message existence plus the content edit-field allowlist only, but does not update message content, does not add a gateway message PATCH exception, and does not transfer chat-import/message/SSE ownership by itself
+- it now also records the non-mutating internal `/_internal/conversations/message-send-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/message-send-boundary/preflight` after Python owned-conversation, content/sticker/media, parent, media, and sticker validation but before Rust public `send_message` inserts the user `Message`, Rust public `send_message` attaches `MessageMedia`, deactivates siblings, and Rust public `materialize_chat_sse_response` emits SSE, while that helper validates owned conversation, non-empty content/sticker/media, optional parent message, user-owned media assets, and sticker ownership only, but the preflight itself does not insert `Message`, does not attach `MessageMedia`, does not deactivate siblings, does not call `materialize_chat_sse_response`, does not emit SSE, and does not widen broad `/api` by itself
+- it now also records the non-mutating internal `/_internal/conversations/message-regenerate-boundary/preflight` helper contract as prep-only evidence; candidate_write preflight invokes Rust internal `/_internal/conversations/message-regenerate-boundary/preflight` after Python `_get_user_message`, assistant-role rejection, and owned-conversation lookup but before Rust public `regenerate_message` assigns `regen_group_id`, marks the original inactive, commits, loads the parent message, and materializes SSE, while that helper validates owned assistant message plus parent-message gate only, but the preflight itself does not mutate regenerate state, does not call `materialize_chat_sse_response`, does not emit SSE, and does not widen broad `/api` by itself
+- public `/api/v1/conversations` create/update/delete plus non-streaming branch-switch/message edit/delete/delete-from and chat-import are gateway-routed to Rust with cleanup/parser parity while SSE/streaming message sends and message regenerate are Rust-owned through the gateway exception
+- it proves gateway-routed chat-import ownership for parser/merge parity
+- it does **not** prove full public `/api/v1/characters` cutover beyond the rollback-scoped CRUD exception
 - it does **not** prove manual downstream delete ownership beyond DB-level cascade inventory
 - it does **not** prove memory-write ownership transfer beyond memory toggles
-- it does **not** prove full public `/api/v1/conversations` or chat-import cutover
-- it does **not** prove gateway-routed conversation PATCH ownership transfer
-- it does **not** prove gateway-routed conversation DELETE ownership transfer
-- it does **not** prove gateway-routed message send ownership transfer
-- it does **not** prove gateway-routed message PATCH ownership transfer
-- it does **not** prove gateway-routed message DELETE ownership transfer
-- it does **not** prove gateway-routed message delete-from ownership transfer
-- it does **not** prove gateway-routed message regenerate ownership transfer
-- it does **not** prove conversation/message send/write/regeneration or SSE ownership transfer
+- it does **not** prove broad public `/api` cutover, storage/artifact handoff, scheduler/runtime handoff, `table_fill/all` or writeback runtime ownership, approval/review closure, or Python retirement; the `/api/v1/conversations` plus chat-import route-family is now Rust-owned with no mounted Python rollback target
+- it proves gateway-routed branch-switch/message PATCH/message DELETE/message delete-from ownership for the non-streaming mutation subset
+- it proves gateway-routed message send/regenerate SSE ownership
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
@@ -3744,30 +3825,30 @@ to confirm `character_write_contracts.json`,
 `rust/crates/api-shell/src/public_api/characters.rs`,
 `rust/crates/api-shell/src/public_api/mod.rs`, `nginx.conf`,
 `docker-entrypoint.sh`, `route-owner-manifest-v0.md`, and the public
-route-family matrix still keep POST `/api/v1/characters` create and PATCH
-`/api/v1/characters/{character_id}` update as Python-owned write traffic. The
-audit records create default repair, update sparse/null semantics,
-memory-recall helper normalization, prompt default-template/default-scheme
-scaffolding, template/scheme validation, `AICharacter` writes, and auto-fill
-side effects as request/default prep only. Create/update candidate_write now
-also invokes internal non-mutating `/_internal/characters/create-boundary/preflight`
-and `/_internal/characters/update-boundary/preflight` helpers: create validates
-create-field allowlist plus required `name` only before Python default-scheme
-fill, validation, insert, commit/refresh, and auto-fill side effects; update
-validates owned-character existence plus sparse update-field allowlist only
-before Python validation, mutation, commit/refresh, and response materialization.
+route-family matrix now keep POST `/api/v1/characters` create and PATCH
+`/api/v1/characters/{character_id}` update as Rust-owned rollback-scoped
+character write traffic. The audit records create default repair, update
+sparse/null semantics, memory-recall helper normalization, prompt default-
+template/default-scheme scaffolding, template/scheme validation, `AICharacter`
+writes, response materialization, and best-effort auto-fill config default
+setup in the Rust public handlers while Python routers remain mounted for
+rollback. Create/update candidate_write still invokes internal non-mutating
+`/_internal/characters/create-boundary/preflight` and
+`/_internal/characters/update-boundary/preflight` helpers: create validates
+create-field allowlist plus required `name` before Rust default-scheme fill,
+validation, insert, response materialization, and auto-fill side effects;
+update validates owned-character existence plus sparse update-field allowlist
+before Rust validation, mutation, and response materialization.
 
-This verification maps character write contract prep only:
+This verification proves character write contract transfer only:
 
-- it records POST `/api/v1/characters` create and PATCH `/api/v1/characters/{character_id}` update request/default semantics plus internal create/update-boundary preflights; it is not full production gateway-mounted Rust character write routing
-- it records that the create-boundary preflight validates create-field allowlist and required `name` only; Python still executes default scheme fill, validation, insert, commit, refresh, and auto-fill side effects
-- it records that the update-boundary preflight validates owned-character existence and sparse update-field allowlist only; Python still executes validation, mutation, commit, refresh, and response materialization
-- it does **not** prove character create/update Rust public route ownership
-- it does **not** prove gateway-routed character POST/PATCH ownership
-- it does **not** prove gateway-routed character DELETE ownership
-- it does **not** prove prompt default-template/default-scheme scaffolding ownership
-- it does **not** prove auto-fill config side-effect ownership
-- it does **not** prove memory-write side-effect ownership
+- it records POST `/api/v1/characters` create and PATCH `/api/v1/characters/{character_id}` update request/default semantics plus internal create/update-boundary preflights; it proves character create/update Rust public route ownership
+- it proves gateway-routed character POST/PATCH ownership through the method-gated nginx exact/regex exceptions while Python remains the rollback/direct-route owner
+- it records that the create-boundary preflight validates create-field allowlist and required `name` before Rust public create performs default scheme fill, validation, insert, response materialization, and best-effort auto-fill config setup
+- it records that the update-boundary preflight validates owned-character existence and sparse update-field allowlist before Rust public update executes validation, sparse mutation, and response materialization
+- it does **not** prove memory-write side-effect ownership beyond character row/default auto-fill config setup
+- it does **not** prove conversations/chat/SSE ownership
+- it does **not** prove model-preset CRUD ownership
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 - it does **not** prove storage/artifact ownership handoff
@@ -4019,7 +4100,7 @@ This verification maps Phase 2 runtime policy truth only:
 - it does **not** prove production reliable-queue runtime integration
 - it records Redis reliable-queue adapter claim/ack/retry/dead-letter plan shapes; it does **not** wire that adapter to production workers, replace current BRPOP/ListQueueBroker paths, prove live old-consumer drain, or retire TaskIQ/Python
 - it does **not** prove scheduler ownership transfer
-- it does **not** prove full runtime/scheduler handoff
+- runtime/scheduler handoff is source-bound ready for the runtime lane only
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
@@ -4088,7 +4169,7 @@ This verification maps Phase 2 scheduler lock prep only:
 - it does **not** prove live Redis duplicate-suppression proof under production cron
 - it does **not** replace Python TaskIQ scheduler
 - it does **not** transfer diary/moments/full cron ownership
-- it does **not** prove full runtime/scheduler handoff
+- runtime/scheduler handoff is source-bound ready for the runtime lane only
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
@@ -4123,7 +4204,7 @@ This verification maps Phase 2 scheduler lock Redis adapter prep only:
 - it does **not** prove live Redis duplicate-suppression proof under production cron
 - it does **not** replace Python TaskIQ scheduler
 - it does **not** transfer diary/moments/full cron ownership
-- it does **not** prove full runtime/scheduler handoff
+- runtime/scheduler handoff is source-bound ready for the runtime lane only
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 

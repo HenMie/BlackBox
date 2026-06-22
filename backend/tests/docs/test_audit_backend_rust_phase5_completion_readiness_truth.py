@@ -24,6 +24,26 @@ def _load_module():
     return module
 
 
+def _production_verification_current():
+    return {
+        "summary_kind": "rust_only_production_verification_current",
+        "current_binding_ready": True,
+        "checks": {
+            "production_profile_current_bound": True,
+            "default_compose_excludes_python_api_worker_scheduler": True,
+            "rollback_profile_exposes_python_api_worker_scheduler": True,
+            "python_retirement_nonclaims_preserved": True,
+        },
+        "stop_line": {
+            "rust_only_production_verification_ready": True,
+            "storage_artifact_handoff_ready": False,
+            "approval_review_closure_ready": False,
+            "phase5_completion_ready": False,
+            "python_retirement_ready": False,
+        },
+    }
+
+
 def _summary(module, **overrides):
     payload = {
         "phase5_blockers": (
@@ -47,6 +67,10 @@ def _summary(module, **overrides):
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
         "storage_artifact_blocker_summary": None,
+        "approval_review_closure_current_summary": None,
+        "rust_only_production_verification_current_summary": (
+            _production_verification_current()
+        ),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -68,13 +92,11 @@ def test_repo_phase5_completion_readiness_truth_audit_is_ready():
     }
     assert summary["phase5_completion_ready"] is False
     assert summary["blocked_by"] == [
-        "broad_public_api_cutover_ready",
-        "auth_retirement_ready",
-        "runtime_scheduler_handoff_ready",
         "storage_artifact_handoff_ready",
         "approval_review_closure_ready",
         "python_retirement_ready",
     ]
+    assert summary["readiness"]["rust_only_production_verification_ready"] is True
     assert summary["phase5_completion_current"] == {
         "phase5_completion_current_ready": False,
         "all_completion_domains_ready": False,
@@ -108,7 +130,27 @@ def test_repo_phase5_completion_readiness_truth_audit_is_ready():
         "rust_restore_execution_effects_packet_ready": False,
         "same_effects_python_rollback_visibility_ready": False,
         "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
+        "restore_after_effects_current_partial_progress_ready": False,
+        "restore_after_effects_current_bound": False,
+        "external_storage_signoff_for_restore_transfer_ready": False,
+        "route_owner_manifest_restore_storage_flip_ready": False,
+        "rollback_after_rust_restore_effects_ready": False,
+        "rollback_after_rust_restore_effects_still_blocked": False,
+        "restore_after_effects_rollback_current_ready": False,
+        "uploads_extraction_owner_transfer_ready": False,
         "storage_artifact_handoff_still_blocked": False,
+    }
+    assert summary["approval_review_partial_progress"] == {
+        "approval_review_partial_progress_ready": False,
+        "approval_review_current_binding_ready": False,
+        "approval_review_dependency_chain_ready": False,
+        "phase_a_signoff_current_ready": False,
+        "route_owner_approval_current_ready": False,
+        "storage_approval_current_ready": False,
+        "shadow_review_current_ready": False,
+        "approved_closure_signoff_still_pending": False,
+        "approval_review_nonclaims_preserved": False,
+        "approval_review_closure_still_blocked": False,
     }
     assert "truthful no" in summary["conclusion"].lower()
 
@@ -122,6 +164,29 @@ def test_phase_e_g_partial_progress_artifact_tracks_blocker_fields():
         / "phase-e-g-after-remaining-flow-blocker-fields-v3"
         / "summary.json"
     )
+
+
+def test_storage_artifact_blocker_source_prefers_current_with_legacy_fallback(tmp_path):
+    module = _load_module()
+
+    assert module.STORAGE_ARTIFACT_BLOCKER_CURRENT_SUMMARY == (
+        REPO_ROOT / ".omx/artifacts/storage-artifact-blocker-current/summary.json"
+    )
+    assert module.STORAGE_ARTIFACT_BLOCKER_LEGACY_RESTORE_PREREQS_SUMMARY == (
+        REPO_ROOT
+        / ".omx/artifacts"
+        / "storage-artifact-blocker-after-restore-prereqs-binding"
+        / "summary.json"
+    )
+
+    current = tmp_path / "current.json"
+    legacy = tmp_path / "legacy.json"
+    current.write_text('{"source": "current"}')
+    legacy.write_text('{"source": "legacy"}')
+
+    assert module._read_first_json_if_exists(current, legacy) == {"source": "current"}
+    current.unlink()
+    assert module._read_first_json_if_exists(current, legacy) == {"source": "legacy"}
 
 
 def _phase5_completion_summary(module, *, domain_overrides=None, non_claims=None):
@@ -143,7 +208,7 @@ def _phase5_completion_summary(module, *, domain_overrides=None, non_claims=None
         },
         "stop_line": {
             "broad_public_api_cutover_ready": True,
-            "auth_retirement_ready": True,
+            "remaining_python_router_retirement_ready": True,
             "runtime_scheduler_handoff_ready": True,
             "storage_artifact_handoff_ready": True,
             "approval_review_closure_ready": True,
@@ -170,6 +235,56 @@ def _storage_artifact_blocker_summary():
             "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
             "storage_artifact_handoff_still_blocked": True,
             "restore_partial_prereq_nonclaims_preserved": True,
+        },
+        "restore_after_effects_current": {
+            "restore_after_effects_current_bound": True,
+            "restore_after_effects_current_partial_progress_ready": True,
+            "official_restore_worker_image_proof_ready": True,
+            "rust_restore_execution_effects_packet_ready": True,
+            "same_effects_python_rollback_visibility_ready": True,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+            "external_storage_signoff_for_restore_transfer_ready": False,
+            "route_owner_manifest_restore_storage_flip_ready": False,
+            "rollback_after_rust_restore_effects_ready": False,
+            "rollback_after_rust_restore_effects_still_blocked": True,
+            "restore_after_effects_rollback_current_ready": False,
+            "uploads_extraction_owner_transfer_ready": False,
+            "storage_artifact_handoff_still_blocked": True,
+            "python_retirement_still_blocked": True,
+            "restore_after_effects_nonclaims_preserved": True,
+        },
+    }
+
+
+def _storage_artifact_blocker_g087_mixed_summary():
+    return {
+        "storage_artifact_handoff_current": {
+            "storage_artifact_handoff_current_ready": False,
+        },
+        "restore_artifact_partial_prerequisites_current": {
+            "restore_artifact_partial_prerequisites_ready": False,
+            "rust_restore_execution_effects_packet_ready": True,
+            "same_effects_python_rollback_visibility_ready": False,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
+            "storage_artifact_handoff_still_blocked": True,
+            "restore_partial_prereq_nonclaims_preserved": True,
+        },
+        "restore_after_effects_current": {
+            "restore_after_effects_current_bound": True,
+            "restore_after_effects_current_partial_progress_ready": False,
+            "official_restore_worker_image_proof_ready": True,
+            "rust_restore_execution_effects_packet_ready": True,
+            "same_effects_python_rollback_visibility_ready": False,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
+            "external_storage_signoff_for_restore_transfer_ready": False,
+            "route_owner_manifest_restore_storage_flip_ready": False,
+            "rollback_after_rust_restore_effects_ready": False,
+            "rollback_after_rust_restore_effects_still_blocked": True,
+            "restore_after_effects_rollback_current_ready": False,
+            "uploads_extraction_owner_transfer_ready": False,
+            "storage_artifact_handoff_still_blocked": True,
+            "python_retirement_still_blocked": True,
+            "restore_after_effects_nonclaims_preserved": True,
         },
     }
 
@@ -220,6 +335,29 @@ def _phase_e_g_gap_partial_progress_summary():
     }
 
 
+def _approval_review_closure_current_summary():
+    return {
+        "current_binding_ready": True,
+        "checks": {
+            "approval_review_dependency_chain_ready": True,
+            "approved_closure_signoff_still_pending": True,
+            "approval_review_nonclaims_preserved": True,
+        },
+        "approval_review_closure_signoff": {
+            "ready": False,
+            "verdict": "pending",
+            "approver": "",
+            "evidence_ref": "",
+        },
+        "stop_line": {
+            "phase_a_signoff_current_ready": True,
+            "route_owner_approval_current_ready": True,
+            "storage_approval_current_ready": True,
+            "shadow_review_current_ready": True,
+        },
+    }
+
+
 def test_phase5_completion_summary_can_satisfy_current_completion_only():
     module = _load_module()
     summary = _summary(
@@ -236,9 +374,6 @@ def test_phase5_completion_summary_can_satisfy_current_completion_only():
     }
     assert summary["phase5_completion_ready"] is False
     assert summary["blocked_by"] == [
-        "broad_public_api_cutover_ready",
-        "auth_retirement_ready",
-        "runtime_scheduler_handoff_ready",
         "storage_artifact_handoff_ready",
         "approval_review_closure_ready",
         "python_retirement_ready",
@@ -254,8 +389,8 @@ def test_phase_e_g_current_partial_progress_is_phase5_context_only():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "this blocks truthful Phase 5 completion",
-            "this is tracked elsewhere",
+            "Auth no longer blocks Phase 5 via a Python auth rollback target",
+            "Auth status is tracked elsewhere",
             1,
         ),
         phase_e_g_gap_partial_progress_summary=(
@@ -287,7 +422,7 @@ def test_phase_e_g_current_partial_progress_is_phase5_context_only():
     assert summary["stop_line"]["phase5_completion_truth_ready"] is False
 
 
-def test_phase_e_g_current_partial_progress_rejects_broad_cutover_overclaim():
+def test_phase_e_g_current_partial_progress_tracks_broad_cutover_as_historical_context():
     module = _load_module()
     phase_e_g_summary = _phase_e_g_gap_partial_progress_summary()
     phase_e_g_summary["remaining_flow_plan_current_partial_progress"][
@@ -304,6 +439,7 @@ def test_phase_e_g_current_partial_progress_rejects_broad_cutover_overclaim():
     assert summary["phase_e_g_current_partial_progress"][
         "phase_e_g_current_partial_progress_ready"
     ] is False
+    assert summary["readiness"]["broad_public_api_cutover_ready"] is True
 
 
 def test_phase_e_g_current_partial_progress_rejects_f3_overclaim():
@@ -338,9 +474,125 @@ def test_storage_artifact_partial_progress_does_not_satisfy_phase5_completion():
         "rust_restore_execution_effects_packet_ready": True,
         "same_effects_python_rollback_visibility_ready": True,
         "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+        "restore_after_effects_current_partial_progress_ready": True,
+        "restore_after_effects_current_bound": True,
+        "external_storage_signoff_for_restore_transfer_ready": False,
+        "route_owner_manifest_restore_storage_flip_ready": False,
+        "rollback_after_rust_restore_effects_ready": False,
+        "rollback_after_rust_restore_effects_still_blocked": True,
+        "restore_after_effects_rollback_current_ready": False,
+        "uploads_extraction_owner_transfer_ready": False,
         "storage_artifact_handoff_still_blocked": True,
     }
     assert summary["readiness"]["storage_artifact_handoff_ready"] is False
+
+
+def test_storage_artifact_partial_progress_accepts_rollback_after_effects_current_packet():
+    module = _load_module()
+    blocker_summary = _storage_artifact_blocker_summary()
+    blocker_summary["restore_after_effects_current"][
+        "rollback_after_rust_restore_effects_ready"
+    ] = True
+    blocker_summary["restore_after_effects_current"][
+        "rollback_after_rust_restore_effects_still_blocked"
+    ] = False
+    blocker_summary["restore_after_effects_current"][
+        "restore_after_effects_rollback_current_ready"
+    ] = True
+
+    summary = _summary(
+        module,
+        storage_artifact_blocker_summary=blocker_summary,
+    )
+
+    assert summary["storage_artifact_partial_progress"][
+        "storage_artifact_partial_progress_ready"
+    ] is True
+    assert summary["storage_artifact_partial_progress"][
+        "rollback_after_rust_restore_effects_ready"
+    ] is True
+    assert summary["storage_artifact_partial_progress"][
+        "rollback_after_rust_restore_effects_still_blocked"
+    ] is False
+    assert summary["storage_artifact_partial_progress"][
+        "restore_after_effects_rollback_current_ready"
+    ] is True
+    assert summary["readiness"]["storage_artifact_handoff_ready"] is False
+    assert summary["phase5_completion_ready"] is False
+
+
+def test_storage_artifact_partial_progress_binds_g087_mixed_restore_packet():
+    module = _load_module()
+    summary = _summary(
+        module,
+        storage_artifact_blocker_summary=(
+            _storage_artifact_blocker_g087_mixed_summary()
+        ),
+    )
+
+    assert summary["storage_artifact_partial_progress"] == {
+        "storage_artifact_partial_progress_ready": False,
+        "restore_artifact_partial_prerequisites_ready": False,
+        "rust_restore_execution_effects_packet_ready": True,
+        "same_effects_python_rollback_visibility_ready": False,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
+        "restore_after_effects_current_partial_progress_ready": False,
+        "restore_after_effects_current_bound": True,
+        "external_storage_signoff_for_restore_transfer_ready": False,
+        "route_owner_manifest_restore_storage_flip_ready": False,
+        "rollback_after_rust_restore_effects_ready": False,
+        "rollback_after_rust_restore_effects_still_blocked": True,
+        "restore_after_effects_rollback_current_ready": False,
+        "uploads_extraction_owner_transfer_ready": False,
+        "storage_artifact_handoff_still_blocked": True,
+    }
+    assert summary["readiness"]["storage_artifact_handoff_ready"] is False
+    assert summary["readiness"]["python_retirement_ready"] is False
+    assert summary["phase5_completion_ready"] is False
+
+
+def test_approval_review_partial_progress_tracks_pending_signoff_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        approval_review_closure_current_summary=(
+            _approval_review_closure_current_summary()
+        ),
+    )
+
+    assert summary["approval_review_partial_progress"] == {
+        "approval_review_partial_progress_ready": True,
+        "approval_review_current_binding_ready": True,
+        "approval_review_dependency_chain_ready": True,
+        "phase_a_signoff_current_ready": True,
+        "route_owner_approval_current_ready": True,
+        "storage_approval_current_ready": True,
+        "shadow_review_current_ready": True,
+        "approved_closure_signoff_still_pending": True,
+        "approval_review_nonclaims_preserved": True,
+        "approval_review_closure_still_blocked": True,
+    }
+    assert summary["readiness"]["approval_review_closure_ready"] is False
+
+
+def test_approval_review_partial_progress_rejects_missing_pending_signoff():
+    module = _load_module()
+    payload = _approval_review_closure_current_summary()
+    payload["approval_review_closure_signoff"]["verdict"] = "approved"
+    payload["approval_review_closure_signoff"]["ready"] = True
+    payload["checks"]["approved_closure_signoff_still_pending"] = False
+
+    summary = _summary(
+        module,
+        approval_review_closure_current_summary=payload,
+    )
+
+    assert summary["approval_review_partial_progress"][
+        "approval_review_partial_progress_ready"
+    ] is False
+    assert summary["approval_review_partial_progress"][
+        "approved_closure_signoff_still_pending"
+    ] is False
     assert summary["phase5_completion_ready"] is False
     assert "storage_artifact_handoff_ready" in summary["blocked_by"]
 
@@ -363,6 +615,30 @@ def test_storage_artifact_partial_progress_rejects_handoff_claim():
     assert summary["storage_artifact_partial_progress"][
         "storage_artifact_handoff_still_blocked"
     ] is False
+
+
+def test_storage_artifact_partial_progress_rejects_rollback_after_effects_claim():
+    module = _load_module()
+    blocker_summary = _storage_artifact_blocker_summary()
+    blocker_summary["restore_after_effects_current"][
+        "rollback_after_rust_restore_effects_ready"
+    ] = True
+    blocker_summary["restore_after_effects_current"][
+        "rollback_after_rust_restore_effects_still_blocked"
+    ] = False
+
+    summary = _summary(
+        module,
+        storage_artifact_blocker_summary=blocker_summary,
+    )
+
+    assert summary["storage_artifact_partial_progress"][
+        "storage_artifact_partial_progress_ready"
+    ] is False
+    assert summary["storage_artifact_partial_progress"][
+        "rollback_after_rust_restore_effects_ready"
+    ] is True
+    assert summary["readiness"]["storage_artifact_handoff_ready"] is False
 
 
 def test_phase5_completion_summary_rejects_missing_domain_evidence():
@@ -407,7 +683,7 @@ def test_phase5_completion_summary_rejects_nonclaim_overreach():
     assert summary["phase5_completion_ready"] is False
 
 
-def test_phase5_blocker_missing_auth_completion_boundary_fails_audit():
+def test_phase5_blocker_missing_auth_retired_boundary_fails_audit():
     module = _load_module()
     blockers = (
         REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
@@ -415,8 +691,8 @@ def test_phase5_blocker_missing_auth_completion_boundary_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "this blocks truthful Phase 5 completion",
-            "this is tracked elsewhere",
+            "Auth no longer blocks Phase 5 via a Python auth rollback target",
+            "Auth status is tracked elsewhere",
             1,
         ),
     )
@@ -447,8 +723,7 @@ def test_route_owner_manifest_media_storage_owner_flip_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "n/a | Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; "
-            "no storage handoff) | Python |",
+            "n/a | Rust route-scoped user media only; broad storage/artifact ownership handoff remains Python/pending | n/a |",
             "n/a | Rust | Python |",
             1,
         ),
@@ -464,8 +739,8 @@ def test_route_owner_manifest_missing_split_backup_trigger_row_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger handler; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
-            "| `/api/v1/data` backup trigger (`POST /backup`) | Python | production | Python | Python | Python | Python | Python |",
+            "Rust-owned route-family (exact backup trigger exception -> Rust; no mounted Python backup public ingress rollback target)",
+            "Python-owned backup trigger with mounted Python rollback target",
             1,
         ),
     )
@@ -516,7 +791,6 @@ def test_readme_missing_phase5_completion_truth_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_phase5_completion_readiness_truth.py`",
             "`removed_phase5_completion_readiness_truth.py`",
-            2,
         ),
     )
 
@@ -524,20 +798,20 @@ def test_readme_missing_phase5_completion_truth_index_fails_audit():
     assert summary["stop_line"]["phase5_completion_truth_ready"] is False
 
 
-def test_verification_missing_auth_retirement_nonclaim_fails_audit():
+def test_verification_missing_public_python_rollback_nonclaim_fails_audit():
     module = _load_module()
     verification = (
         REPO_ROOT / "docs/backend-rust/verification-evidence.md"
     ).read_text()
     section_start = verification.index("## Phase 5 completion readiness truth audit")
-    section_end = verification.index("## Remaining-flow plan truth audit")
+    section_end = verification.index("## Python-retirement blocker truth audit")
     section = verification[section_start:section_end]
     summary = _summary(
         module,
         verification_evidence=(
             verification[:section_start]
             + section.replace(
-                "does **not** prove auth retirement",
+                "does **not** prove public Python router rollback restoration",
                 "does **not** prove route-family closure",
                 1,
             )

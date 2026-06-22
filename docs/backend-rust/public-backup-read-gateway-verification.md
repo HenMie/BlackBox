@@ -16,7 +16,7 @@ backup public-read hybrid boundary.
 |------|--------|
 | Stack | `make dev` or full `docker compose` with API, Rust API, gateway, Postgres, Redis, and shared auth/config secrets as in `.env.example`. |
 | Gateway | Requests must hit the gateway listener, not only direct FastAPI/Rust ports. |
-| Upstream | `docker-entrypoint.sh` exports `BACKUP_READ_API_UPSTREAM` (default: Rust API). Confirm `nginx.conf` has exact/regex backup public-read locations that proxy to `http://${BACKUP_READ_API_UPSTREAM}` while the broader `location /api/` still points to `DEFAULT_API_UPSTREAM` (default Python API). |
+| Upstream | `docker-entrypoint.sh` exports `BACKUP_READ_API_UPSTREAM` (default: Rust API). Confirm `nginx.conf` has exact/regex backup public-read locations that proxy to `http://${BACKUP_READ_API_UPSTREAM}` while the broader `location /api/` still points to `DEFAULT_API_UPSTREAM` (default Rust API). |
 | Auth | These endpoints still require an authenticated user. Obtain a bearer token through the gateway (for example via `/api/v1/auth/login` as documented in `public-auth-gateway-verification.md`). |
 | Route-family scope | This checklist covers only backup public-read GET traffic. It does **not** include `POST /api/v1/data/export`, `POST /api/v1/data/restore`, `POST /api/v1/data/import`, or `GET /api/v1/data/export/{job_id}/download`. |
 
@@ -41,10 +41,10 @@ gateway, set `BACKUP_READ_API_UPSTREAM` to the Python API upstream (for example
 ## Truthful boundary
 
 This checklist verifies only the current backup public-read GET-family hybrid.
-It does **not** prove broad public `/api` cutover, backup/export/restore write
+It does **not** prove Python retirement or runtime/storage handoff beyond broad public `/api` default cutover, backup/export/restore write
 ownership handoff, `GET /api/v1/data/export/{job_id}/download`
 download/file-serving handoff, storage/artifact ownership handoff, Phase 5
-decommission, or Python retirement. Rolling this route family back by changing
+decommission, or Python retirement. `DEFAULT_API_UPSTREAM` now defaults to Rust. Rolling this route family back by changing
 `BACKUP_READ_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM`
 public `/api/` default unchanged, and it must not be narrated as write/storage
 owner transfer.

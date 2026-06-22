@@ -120,9 +120,9 @@ def audit_py_restore_gating(
     normalized_restore_worker_disabled_test = _normalize(restore_worker_disabled_test)
 
     return {
-        "restore_guard_requires_mode_and_flag": _has_all(
+        "restore_guard_defaults_to_rust_and_requires_mode": _has_all(
             normalized_config,
-            "RUST_RESTORE_EXECUTOR_ENABLED: bool = False",
+            "RUST_RESTORE_EXECUTOR_ENABLED: bool = True",
         )
         and _has_all(
             normalized_service,
@@ -135,7 +135,7 @@ def audit_py_restore_gating(
             "RUST_RUNTIME_MODE",
             "RUST_RESTORE_EXECUTOR_ENABLED",
         ),
-        "restore_user_task_defaults_to_python_consumer": _has_all(
+        "restore_user_task_remains_python_rollback_consumer": _has_all(
             normalized_service,
             "async def restore_user_task(",
             "if not settings.PYTHON_RESTORE_WORKER_ENABLED:",
@@ -144,9 +144,9 @@ def audit_py_restore_gating(
             "select(AsyncJob).where(",
             "restore_from_backup(db, uid, filename)",
         ),
-        "python_restore_worker_disabled_gate_is_default_on_and_before_db": _has_all(
+        "python_restore_worker_disabled_gate_is_default_off_and_before_db": _has_all(
             normalized_config,
-            "PYTHON_RESTORE_WORKER_ENABLED: bool = True",
+            "PYTHON_RESTORE_WORKER_ENABLED: bool = False",
         )
         and _has_all(
             normalized_restore_user_task,
@@ -198,7 +198,7 @@ def audit_rust_restore_slice(candidate_write: str, runtime_contracts: str, hando
     missing_line = _snippet(
         handoff,
         'domain: "restore_artifact".to_string(),',
-        '},\n            domain: "upload_media_generated_image"',
+        'StorageArtifactHandoffContract {\n                domain: "upload_media_generated_image".to_string(),',
     )
 
     return {
@@ -214,34 +214,36 @@ def audit_rust_restore_slice(candidate_write: str, runtime_contracts: str, hando
             "queue.enqueue_restore(",
             "restore_worker",
         ]),
-        "runtime_queue_contract_for_restore_stays_python_closeout": _has_all(
+        "runtime_queue_contract_for_restore_keeps_python_rollback_no_dual": _has_all(
             _normalize(stop_line),
             'task_name: "app.services.backup:restore_user_task".to_string()',
-            "consumer_owner: \"python TaskIQ restore worker\".to_string()",
-            "status_owner: \"python restore runtime/import closeout\".to_string()",
-            "dual_completion_window: \"forbidden: Rust restore executor and Python restore_user_task must not run in parallel for the same restore AsyncJob/filename\"",
-            "rollback_target: \"Python POST /api/v1/data/restore router and restore_user_task\"",
-            "in_flight_rollback_policy:",
-            "drain: already-enqueued Python restore_user_task jobs remain on Python",
+            "legacy Python restore trigger rollback only when RUST_RESTORE_EXECUTOR_ENABLED=false and PYTHON_RESTORE_WORKER_ENABLED=true",
+            "Python restore_user_task opt-in rollback compatibility",
+            "default-disabled through PYTHON_RESTORE_WORKER_ENABLED=false",
+            "Python restore runtime/import closeout for rollback compatibility only",
+            "forbidden: Rust restore-worker and Python restore_user_task must not run in parallel for the same restore AsyncJob/job_id/filename",
+            "Python restore_user_task opt-in rollback fallback (PYTHON_RESTORE_WORKER_ENABLED=true)",
+            "drain: active Rust restore job_id finishes through Rust closeout or fails/dead-letters before explicitly enabling Python restore_user_task rollback for new restore jobs",
+            "default exact restore trigger emits rust.restore.execute",
         ),
         "restore_handoff_contracts_keep_stage_and_swap_gates": _has_all(
             _normalize(missing_line),
-            "restore_executor_live_handoff_evidence",
-            "python_old_restore_consumer_shutdown_proof",
-            "queue_drain_no_dual_consumer_observation",
-            "stage_and_swap_parity",
-            "import_restore_closeout_handoff",
-            "uploads_extraction_owner_transfer",
-            "rollback_after_rust_restore_effects",
-            "Python remains default restore runtime",
-            "default restore runtime",
-            "Python-owned",
+            '"restore_executor_live_handoff_evidence".to_string()',
+            '"python_old_restore_consumer_shutdown_proof".to_string()',
+            '"queue_drain_no_dual_consumer_observation".to_string()',
+            '"stage_and_swap_parity".to_string()',
+            '"import_restore_closeout_handoff".to_string()',
+            '"uploads_extraction_owner_transfer".to_string()',
+            '"rollback_after_rust_restore_effects".to_string()',
+            "Rust restore-worker default runtime",
+            "Python restore_user_task default-disabled",
+            "storage/artifact owner transfer remains below handoff",
         ),
         "restore_contracts_express_no_claims": _has_all(
             normalized_handoff,
             "queue_drain_no_dual_consumer_observation",
             "rollback_after_rust_restore_effects",
-            "Python remains default restore runtime until live handoff proof",
+            "Rust restore-worker default runtime",
         ),
     }
 
@@ -258,18 +260,20 @@ def audit_verification_evidence(ver: str) -> dict[str, bool]:
             "restore_executor_live_handoff_evidence",
             "python_old_restore_consumer_shutdown_proof",
             "queue_drain_no_dual_consumer_observation",
-            "no live restore runtime handoff",
+            "default restore trigger/worker path as Rust",
+            "Python `restore_user_task` as default-disabled opt-in rollback compatibility",
             "PYTHON_RESTORE_WORKER_ENABLED",
             "python_restore_worker_disabled",
             "unit-level guard evidence",
         ),
         "evidence_keeps_nonclaims": _has_all(
             normalized_section,
-            "does **not** prove restore runtime handoff",
-            "does **not** prove restore/import closeout handoff",
-            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove restore/import storage/artifact ownership handoff",
+            "does **not** prove backup/export/restore emitter shutdown",
+            "does **not** prove scheduler handoff",
+            "does **not** prove broad `/api` cutover",
             "does **not** prove Python retirement",
-            "does **not** prove live handoff",
+            "does **not** prove live queue-drain/no-dual observation for an already running deployment",
         ),
         "verification_evidence_exists": _has_all(
             normalized,
@@ -293,24 +297,26 @@ def audit_readme(readme: str) -> dict[str, bool]:
         "readme_indexes_restore_no_dual_scope": _has_all(
             normalized_section,
             "`audit_backend_rust_restore_no_dual_consumer_truth.py`",
-            "restore trigger job-emitter",
+            "restore trigger/worker default guard",
             "RUST_RESTORE_EXECUTOR_ENABLED",
             "PYTHON_RESTORE_WORKER_ENABLED",
-            "Python old-consumer",
+            "restore_user_task",
+            "old-consumer path remains explicit",
             "old-consumer shutdown guard",
             "no-dual-consumer",
-            "unit-level guard evidence",
+            "unit-level evidence",
             "queue drain",
             "rollback",
             "storage/artifact",
         ),
         "readme_keeps_nonclaims": _has_all(
             normalized,
-            "restore no-dual-consumer truth audit is **not** restore runtime ownership handoff",
-            "**not** restore/import status closeout handoff",
-            "**not** storage/artifact ownership handoff",
+            "restore no-dual-consumer truth audit records Rust restore-worker default runtime only",
+            "**not** restore/import storage-artifact owner transfer",
+            "**not** backup/export/restore emitter shutdown",
+            "**not** scheduler handoff",
             "**not** Python retirement",
-            "**not** live owner transfer",
+            "**not** live queue-drain/no-dual proof for an already running deployment",
         ),
     }
 
@@ -424,7 +430,7 @@ def build_summary(
         "restore_no_dual_consumer_guard_ready": stop_line["restore_no_dual_consumer_truth_ready"],
         "python_old_restore_consumer_shutdown_guard_ready": all(
             [
-                py_guard["python_restore_worker_disabled_gate_is_default_on_and_before_db"],
+                py_guard["python_restore_worker_disabled_gate_is_default_off_and_before_db"],
                 py_guard["python_restore_worker_disabled_unit_test_proves_no_db_or_restore"],
             ]
         ),
@@ -442,7 +448,7 @@ def build_summary(
 
     if stop_line["restore_no_dual_consumer_truth_ready"]:
         conclusion = (
-            "Restore no-dual-consumer guard truth is explicit and executable: restore skip guard is scoped to RUST_RESTORE_EXECUTOR_ENABLED=true + RUST_RUNTIME_MODE=candidate_write, PYTHON_RESTORE_WORKER_ENABLED provides a default-on old-consumer shutdown guard that unit tests prove short-circuits before DB/restore work when disabled, Rust restore-start lane remains candidate-write emitter-only, restore-closeout remains Python-owned, and restore worker handoff readiness stays staged through explicit runtime/hand-off evidence gates: live old-consumer shutdown proof, queue drain/no-dual-consumer observation, and rollback/storage artifacts. This is unit-level guard evidence only, not live old-consumer shutdown proof."
+            "Restore no-dual-consumer guard truth is explicit and executable: RUST_RESTORE_EXECUTOR_ENABLED now defaults on for candidate_write restore triggers, PYTHON_RESTORE_WORKER_ENABLED is default-off opt-in rollback compatibility, Python restore_user_task short-circuits before DB/restore work when disabled, and the runtime contracts forbid Rust restore-worker plus Python restore_user_task dual completion for the same restore job. This is default-gate and unit-level guard evidence only, not storage/artifact handoff or live queue-drain proof for an already running deployment."
         )
     else:
         failing = [

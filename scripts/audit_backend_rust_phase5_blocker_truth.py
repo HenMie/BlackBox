@@ -123,7 +123,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     auth_row = next(
         row
         for row in matrix_rows
-        if row["Blocker"] == "Auth route-family is hybrid, not retired"
+        if row["Blocker"] == "Auth route-family Python rollback dependency is retired"
     )
     approval_row = next(
         row
@@ -169,7 +169,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "indexes_auth_retirement_blocker_evidence": _has_all(
             truthful_statement,
             "The auth retirement blocker now also points back to executable `scripts/audit_backend_rust_auth_retirement_blocker_truth.py` blocker truth only",
-            "auth retirement blocked by current repo truth",
+            "retired Python auth rollback target",
             "broad public `/api` cutover",
             "live approver sign-off",
             "Python retirement",
@@ -257,7 +257,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             truthful_statement,
             "simple “is Phase 5 actually complete?” answer",
             "blocker truth only: no",
-            "Broad public `/api`, auth retirement, runtime/scheduler ownership, storage/artifact ownership, approval/review closure, and Python retirement all remain blocked by current repo truth.",
+            "Broad public `/api`, non-auth Python router retirement, runtime/scheduler ownership, storage/artifact ownership, approval/review closure, and Python retirement all remain blocked by current repo truth.",
         ),
         "indexes_python_retirement_blocker_evidence": _has_all(
             truthful_statement,
@@ -291,8 +291,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         ),
         "keeps_phase5_blocker_truth_narrow": _has_all(
             auth_row["Why Phase 5 is still blocked"],
-            "not yet a fully retired Python surface",
-            "truthful Phase 5 completion",
+            "Auth no longer blocks Phase 5 via a Python auth rollback target",
+            "Python retirement proof",
         )
         and _has_all(
             approval_row["Why Phase 5 is still blocked"],

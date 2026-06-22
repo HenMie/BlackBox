@@ -4,8 +4,10 @@ use crate::restore_archive::{
     restore_artifact_summary_ref_shape_ready, restore_upload_effect_path_shape_ready,
 };
 use crate::restore_manifest_storage_flip_readiness::{
-    RestoreManifestStorageFlipDependencyRow, current_restore_manifest_storage_flip_dependency_rows,
+    ROLLBACK_AFTER_RUST_RESTORE_EFFECTS_ROW_ID, RestoreManifestStorageFlipDependencyRow,
+    current_restore_manifest_storage_flip_dependency_rows,
     restore_manifest_storage_flip_required_dependency_rows,
+    restore_manifest_storage_flip_rollback_after_effects_dependency_row,
 };
 
 pub const RESTORE_EXTERNAL_STORAGE_SIGNOFF_READINESS_STOP_LINE: &str = "Restore external storage sign-off readiness is Rust materialized proof-shape evidence only: it can bind current restore dependency rows and an optional external approver verdict for restore transfer scope, but it does not execute restore/import, flip route-owner manifest storage fields, transfer restore runtime ownership, transfer storage/artifact ownership, broaden /api, or retire Python.";
@@ -59,6 +61,8 @@ pub struct RestoreExternalStorageSignoffVerdict {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoreExternalStorageSignoffReadinessMaterializeRequest {
     pub dependency_rows: Vec<RestoreManifestStorageFlipDependencyRow>,
+    #[serde(default)]
+    pub rollback_after_rust_restore_effects_ref: String,
     #[serde(default)]
     pub signoff_verdict: Option<RestoreExternalStorageSignoffVerdict>,
 }
@@ -179,6 +183,9 @@ fn expected_ready_key(row_id: &str) -> Option<&'static str> {
         "no_dual_consumer_or_duplicate_closeout_after_rollback" => {
             Some("no_dual_consumer_or_duplicate_closeout_after_rollback_ready")
         }
+        ROLLBACK_AFTER_RUST_RESTORE_EFFECTS_ROW_ID => {
+            Some("rollback_after_rust_restore_effects_ready")
+        }
         _ => None,
     }
 }
@@ -210,6 +217,21 @@ fn dependency_rows_ready(rows: &[RestoreManifestStorageFlipDependencyRow]) -> bo
     restore_manifest_storage_flip_required_dependency_rows()
         .iter()
         .all(|id| dependency_row_ready(rows, id))
+}
+
+fn rows_with_rollback_after_effects_dependency(
+    mut rows: Vec<RestoreManifestStorageFlipDependencyRow>,
+    rollback_after_rust_restore_effects_ref: &str,
+) -> Vec<RestoreManifestStorageFlipDependencyRow> {
+    let Some(row) = restore_manifest_storage_flip_rollback_after_effects_dependency_row(
+        rollback_after_rust_restore_effects_ref,
+    ) else {
+        return rows;
+    };
+
+    rows.retain(|existing| existing.id != ROLLBACK_AFTER_RUST_RESTORE_EFFECTS_ROW_ID);
+    rows.push(row);
+    rows
 }
 
 fn nonclaims_preserved(non_claims: &[String]) -> bool {
@@ -267,9 +289,13 @@ pub fn materialize_restore_external_storage_signoff_readiness_summary(
     request: RestoreExternalStorageSignoffReadinessMaterializeRequest,
 ) -> RestoreExternalStorageSignoffReadinessSummary {
     let non_claims = restore_external_storage_signoff_non_claims();
-    let missing_dependency_rows = missing_dependency_rows(&request.dependency_rows);
+    let dependency_rows = rows_with_rollback_after_effects_dependency(
+        request.dependency_rows,
+        &request.rollback_after_rust_restore_effects_ref,
+    );
+    let missing_dependency_rows = missing_dependency_rows(&dependency_rows);
     let required_dependency_rows_present = missing_dependency_rows.is_empty();
-    let dependency_rows_ready = dependency_rows_ready(&request.dependency_rows);
+    let dependency_rows_ready = dependency_rows_ready(&dependency_rows);
     let signoff_verdict_present = request.signoff_verdict.is_some();
     let signoff_verdict_field_shape_ready =
         signoff_verdict_field_shape_ready(request.signoff_verdict.as_ref());
@@ -278,22 +304,18 @@ pub fn materialize_restore_external_storage_signoff_readiness_summary(
         signoff_verdict_field_shape_ready && signoff_verdict_nonclaims_preserved;
     let external_storage_signoff_for_restore_transfer_ready =
         dependency_rows_ready && external_storage_signoff_verdict_ready;
-    let official_restore_worker_image_proof_ready = dependency_row_ready(
-        &request.dependency_rows,
-        "official_restore_worker_image_proof",
-    );
-    let rust_restore_execution_effects_packet_ready = dependency_row_ready(
-        &request.dependency_rows,
-        "rust_restore_execution_effects_packet",
-    );
-    let same_effects_python_rollback_visibility_ready = dependency_row_ready(
-        &request.dependency_rows,
-        "same_effects_python_rollback_visibility",
-    );
+    let official_restore_worker_image_proof_ready =
+        dependency_row_ready(&dependency_rows, "official_restore_worker_image_proof");
+    let rust_restore_execution_effects_packet_ready =
+        dependency_row_ready(&dependency_rows, "rust_restore_execution_effects_packet");
+    let same_effects_python_rollback_visibility_ready =
+        dependency_row_ready(&dependency_rows, "same_effects_python_rollback_visibility");
     let no_dual_consumer_or_duplicate_closeout_after_rollback_ready = dependency_row_ready(
-        &request.dependency_rows,
+        &dependency_rows,
         "no_dual_consumer_or_duplicate_closeout_after_rollback",
     );
+    let rollback_after_rust_restore_effects_ready =
+        dependency_row_ready(&dependency_rows, ROLLBACK_AFTER_RUST_RESTORE_EFFECTS_ROW_ID);
 
     let conclusion = if external_storage_signoff_for_restore_transfer_ready {
         "Restore external storage sign-off verdict is shape-valid and dependency-bound, but this remains sign-off proof only: route-owner manifest flip, rollback-after-effects acceptance, restore runtime handoff, storage/artifact handoff, broad /api cutover, and Python retirement are still false."
@@ -305,7 +327,7 @@ pub fn materialize_restore_external_storage_signoff_readiness_summary(
 
     RestoreExternalStorageSignoffReadinessSummary {
         summary_kind: "restore_external_storage_signoff_readiness".to_string(),
-        dependency_rows: request.dependency_rows,
+        dependency_rows,
         required_dependency_rows: restore_manifest_storage_flip_required_dependency_rows(),
         missing_dependency_rows,
         dependency_checks: RestoreExternalStorageSignoffDependencyChecks {
@@ -332,7 +354,7 @@ pub fn materialize_restore_external_storage_signoff_readiness_summary(
             same_effects_python_rollback_visibility_ready,
             no_dual_consumer_or_duplicate_closeout_after_rollback_ready,
             route_owner_manifest_restore_storage_flip_ready: false,
-            rollback_after_rust_restore_effects_ready: false,
+            rollback_after_rust_restore_effects_ready,
             restore_runtime_handoff_ready: false,
             storage_artifact_handoff_ready: false,
             broad_public_api_cutover_ready: false,
@@ -383,6 +405,7 @@ mod tests {
     fn request_with_current_rows() -> RestoreExternalStorageSignoffReadinessMaterializeRequest {
         RestoreExternalStorageSignoffReadinessMaterializeRequest {
             dependency_rows: current_restore_external_storage_signoff_dependency_rows(),
+            rollback_after_rust_restore_effects_ref: String::new(),
             signoff_verdict: None,
         }
     }
@@ -471,6 +494,44 @@ mod tests {
     }
 
     #[test]
+    fn explicit_rollback_after_effects_ref_emits_dependency_row_without_signoff_claims() {
+        let mut request = request_with_current_rows();
+        request.rollback_after_rust_restore_effects_ref =
+            ".omx/artifacts/restore-after-effects-rollback-current/summary.json".to_string();
+
+        let summary = materialize_restore_external_storage_signoff_readiness_summary(request);
+        let rollback_row = summary
+            .dependency_rows
+            .iter()
+            .find(|row| row.id == "rollback_after_rust_restore_effects")
+            .expect("rollback-after-effects row should be emitted");
+
+        assert!(rollback_row.ready);
+        assert_eq!(
+            rollback_row.ready_key,
+            "rollback_after_rust_restore_effects_ready"
+        );
+        assert_eq!(
+            rollback_row.evidence_ref,
+            ".omx/artifacts/restore-after-effects-rollback-current/summary.json"
+        );
+        assert!(summary.stop_line.rollback_after_rust_restore_effects_ready);
+        assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
+        assert!(
+            !summary
+                .stop_line
+                .external_storage_signoff_for_restore_transfer_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .route_owner_manifest_restore_storage_flip_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
     fn signoff_verdict_rejects_remaining_preconditions_or_orphans() {
         let mut verdict = sample_verdict();
         verdict.remaining_preconditions = vec!["rollback drill still pending".to_string()];
@@ -548,6 +609,7 @@ mod tests {
         let summary = materialize_restore_external_storage_signoff_readiness_summary(
             RestoreExternalStorageSignoffReadinessMaterializeRequest {
                 dependency_rows: rows,
+                rollback_after_rust_restore_effects_ref: String::new(),
                 signoff_verdict: None,
             },
         );

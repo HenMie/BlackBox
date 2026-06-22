@@ -32,6 +32,14 @@ ALL_RUNTIME_SERVICES = [
     "blackbox-rust-export-worker",
     "blackbox-rust-backup-worker",
     "blackbox-rust-backup-cron-scheduler-once",
+    "blackbox-rust-backup-cron-scheduler",
+    "blackbox-rust-moments-diary-cron-scheduler-preview",
+    "blackbox-rust-moments-diary-cron-scheduler-enqueue-once",
+    "blackbox-rust-moments-diary-cron-scheduler-duplicate-probe",
+    "blackbox-rust-moments-diary-cron-scheduler",
+    "blackbox-rust-moments-diary-worker-claim-once",
+    "blackbox-rust-moments-diary-worker-dispose-once",
+    "blackbox-rust-moments-diary-worker",
     "blackbox-rust-restore-worker",
 ]
 TRANSIENT_MANIFEST_ERROR_FRAGMENTS = (

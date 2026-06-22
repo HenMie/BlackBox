@@ -5,7 +5,7 @@ use uuid::Uuid;
 pub const CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_ROUTE: &str =
     "/_internal/conversations/message-regenerate-boundary/preflight";
 pub const CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1 AND c.user_id = $2 AND m.is_deleted = FALSE) AS owned_message_exists, EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1 AND c.user_id = $2 AND m.is_deleted = FALSE AND m.role = 'assistant') AS assistant_message_exists, EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = $1 AND c.user_id = $2 AND m.is_deleted = FALSE AND m.role = 'assistant' AND m.parent_id IS NOT NULL) AS parent_pointer_exists, EXISTS(SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN messages parent ON parent.id = m.parent_id AND parent.conversation_id = m.conversation_id WHERE m.id = $1 AND c.user_id = $2 AND m.is_deleted = FALSE AND m.role = 'assistant' AND parent.is_deleted = FALSE) AS parent_message_exists";
-pub const CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_STOP_LINE: &str = "Conversation message-regenerate preflight is non-mutating internal prep only: it validates the owned assistant message and parent-message gate before Python mutation, but it does not assign regen_group_id, does not mark the original inactive, does not commit or refresh, does not call stream_chat_response, does not emit SSE, does not add a gateway regenerate exception, does not cut over broad /api, and does not retire Python.";
+pub const CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_STOP_LINE: &str = "Rust preflight is non-mutating validation shared by the Rust public regenerate handler and Python compatibility/reference path: it validates the owned assistant message and parent-message gate; the preflight itself must not assign regen_group_id, mark the original inactive, commit or refresh, load the parent message for streaming, call materialize_chat_sse_response, emit SSE, or widen broad /api; it does not retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConversationMessageRegeneratePreflightRequest {
@@ -87,7 +87,7 @@ fn materialize_conversation_message_regenerate_preflight_response(
         regenerate_allowed: true,
         non_mutating: true,
         permission_gate_sql: CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_SELECT_SQL,
-        regenerate_contract: "Python remains owner of regen_group_id assignment, original.is_active mutation, db.commit, parent message loading, stream_chat_response, SSE emission, and response streaming after this preflight.",
+        regenerate_contract: "Rust public regenerate_message owns owned assistant lookup via preflight, assistant-role rejection, owned conversation/parent loading, regen_group_id assignment, original inactive mutation, commit, materialize_chat_sse_response SSE emission, token_usage event emission, and memory writeback enqueue where applicable; Python route code is compatibility/reference only; no mounted rollback target remains.",
         stop_line: CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_STOP_LINE,
     }
 }
@@ -160,8 +160,7 @@ mod tests {
         assert!(!CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_SELECT_SQL.contains("UPDATE "));
         assert!(!CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_SELECT_SQL.contains("DELETE FROM"));
         assert!(
-            CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_STOP_LINE
-                .contains("does not add a gateway regenerate exception")
+            CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_STOP_LINE.contains("or widen broad /api")
         );
         assert!(
             CONVERSATION_MESSAGE_REGENERATE_PREFLIGHT_STOP_LINE.contains("does not retire Python")
@@ -190,23 +189,17 @@ mod tests {
         assert!(
             response
                 .regenerate_contract
-                .contains("Python remains owner")
+                .contains("Rust public regenerate_message owns")
         );
+        assert!(response.stop_line.contains(
+            "non-mutating validation shared by the Rust public regenerate handler and Python compatibility/reference path"
+        ));
         assert!(
             response
                 .stop_line
-                .contains("non-mutating internal prep only")
+                .contains("must not assign regen_group_id")
         );
-        assert!(
-            response
-                .stop_line
-                .contains("does not assign regen_group_id")
-        );
-        assert!(response.stop_line.contains("does not emit SSE"));
-        assert!(
-            response
-                .stop_line
-                .contains("does not add a gateway regenerate exception")
-        );
+        assert!(response.stop_line.contains("emit SSE"));
+        assert!(response.stop_line.contains("or widen broad /api"));
     }
 }

@@ -45,14 +45,15 @@ def test_error_report_contracts_lock_constraints_and_persistence_boundary():
         "method": None,
         "status_code": None,
         "user_id_source": "authenticated user",
-        "cleanup_owner": "Python cleanup_error_logs_task worker remains separate",
+        "cleanup_owner": "Rust maintenance-worker cleanup runtime owns cleanup; Python cleanup_error_logs_task remains compatibility/reference only and is not a mounted public error-report rollback route target",
     }
 
 
 def test_error_report_contracts_remain_exact_match_create_not_broad_cutover():
     stop_line = ERROR_REPORT_CONTRACTS["stop_line"]
-    assert "existing exact-match frontend create exception only" in stop_line
-    assert "do not migrate long-tail CRUD" in stop_line
+    assert "Rust-owned exact frontend create route-family only" in stop_line
+    assert "do not migrate long-tail admin error-log CRUD" in stop_line
     assert "broad /api cutover" in stop_line
+    assert "runtime/scheduler handoff outside maintenance cleanup" in stop_line
     assert "Python retirement" in stop_line
-    assert "cleanup task remains a boundary marker" in stop_line
+    assert "not a mounted public error-report rollback route target" in stop_line

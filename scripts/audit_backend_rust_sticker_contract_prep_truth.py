@@ -9,6 +9,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 STICKERS_ROUTER = REPO_ROOT / "backend/app/routers/stickers.py"
+PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
 STICKER_SCHEMA = REPO_ROOT / "backend/app/schemas/sticker.py"
 STICKER_SERVICE = REPO_ROOT / "backend/app/services/sticker.py"
 STICKER_FIXTURE = REPO_ROOT / "backend/tests/fixtures/rust_parity/sticker_contracts.json"
@@ -95,12 +96,19 @@ def _section(markdown: str, heading: str) -> str:
     return "\n".join(lines[start:end])
 
 
-def audit_python_stickers_router(*, stickers_router: str, sticker_schema: str, sticker_service: str) -> dict[str, bool]:
+def audit_python_stickers_router(
+    *,
+    stickers_router: str,
+    python_main: str,
+    sticker_schema: str,
+    sticker_service: str,
+) -> dict[str, bool]:
     router = _normalize(stickers_router)
+    main = _normalize(python_main)
     schema = _normalize(sticker_schema)
     service = _normalize(sticker_service)
     return {
-        "python_stickers_remain_public_owner": _has_all(
+        "python_stickers_router_is_reference_only_and_unmounted": _has_all(
             router,
             'router = APIRouter(prefix="/api/v1/stickers", tags=["stickers"])',
             "async def create_pack(",
@@ -110,8 +118,10 @@ def audit_python_stickers_router(*, stickers_router: str, sticker_schema: str, s
             "async def auto_tag(",
             "async def search_stickers(",
             "async def match_sticker(",
-        ),
-        "python_sticker_constraints_remain_source_truth": _has_all(
+        )
+        and "stickers.router" not in main
+        and "stickers," not in main,
+        "python_sticker_constraints_remain_reference_truth": _has_all(
             router,
             "STICKER_MAX_SIZE_MB = 5",
             "STICKER_MAX_SIZE_BYTES = STICKER_MAX_SIZE_MB * 1024 * 1024",
@@ -123,7 +133,7 @@ def audit_python_stickers_router(*, stickers_router: str, sticker_schema: str, s
             "tags: str = Field(..., min_length=1, max_length=1000)",
             'locale: str = Field("zh-CN", pattern=r"^(zh-CN|en)$")',
         ),
-        "python_sticker_runtime_logic_remains_python": _has_all(
+        "python_sticker_runtime_logic_remains_reference": _has_all(
             service,
             "async def match_sticker_by_keyword(",
             "def _compute_match_score(",
@@ -170,15 +180,16 @@ def audit_rust_sticker_contracts(
             "pub fn sticker_contracts() -> StickerContracts",
             "sticker_contracts_match_shared_truth_source",
             "sticker_contracts_lock_python_size_and_locale_semantics",
-            "Sticker contracts now support the rollback-scoped /api/v1/stickers CRUD/search/match hybrid",
+            "Sticker contracts now support the Rust-owned /api/v1/stickers route-family",
         )
         and _has_all(
             stop_line,
-            "rollback-scoped /api/v1/stickers CRUD/search/match hybrid",
-            "gateway exact/regex routing migrates pack/sticker/search/match handlers to Rust",
-            "auto-tag Vision generation",
-            "MediaAsset storage ownership",
+            "Rust-owned /api/v1/stickers route-family",
+            "pack/sticker/search/match handlers and POST/OPTIONS auto-tag Vision generation to Rust",
+            "generated-image media runtime",
+            "broad MediaAsset storage/artifact ownership transfer",
             "broad /api cutover",
+            "runtime/scheduler handoff",
             "Python retirement",
         ),
         "rust_internal_endpoint_exposes_contract_only": _has_all(
@@ -202,8 +213,9 @@ def audit_rust_sticker_contracts(
             "pub async fn match_sticker(",
             "compute_match_score",
             "validate_sticker_file_size",
-            "Vision auto-tag generation remains Python-owned for stickers",
-            "StatusCode::NOT_IMPLEMENTED",
+            "execute_text_runtime_with_images",
+            "TextRuntimeImage",
+            "parse_auto_tag_response",
             "sticker_public_handler_prep_distinguishes_missing_and_null_cover_url",
             "sticker_public_handler_prep_treats_omitted_sticker_tags_as_noop",
             "sticker_public_handler_prep_matches_python_score_semantics",
@@ -211,6 +223,7 @@ def audit_rust_sticker_contracts(
             "get_pack_valid_request_reaches_db_pool_boundary",
             "search_stickers_valid_request_reaches_db_pool_boundary",
             "match_sticker_valid_request_reaches_db_pool_boundary",
+            "auto_tag_valid_request_reaches_db_pool_boundary",
         )
         and "pub mod stickers;" in public_api_mod_rs
         and _has_all(
@@ -241,6 +254,7 @@ def audit_rust_sticker_contracts(
             "location = /api/v1/stickers/search {",
             "location = /api/v1/stickers/match {",
             "location = /api/v1/stickers/auto-tag {",
+            "if ($request_method !~ ^(POST|OPTIONS)$)",
             "proxy_pass http://${RUST_API_UPSTREAM};",
             "proxy_pass http://${DEFAULT_API_UPSTREAM};",
         ),
@@ -263,19 +277,18 @@ def audit_route_family_matrix(
     )
     manifest = _normalize(route_owner_manifest)
     return {
-        "matrix_tracks_stickers_crud_search_match_hybrid_with_autotag_boundary": (
+        "matrix_tracks_stickers_route_family_retired_python_rollback": (
             stickers_row is not None
-            and stickers_row["traffic_owner"].startswith("hybrid")
-            and stickers_row["rollback_target"].startswith("Python")
+            and stickers_row["traffic_owner"].startswith("Rust-owned route-family")
+            and "not mounted" in stickers_row["python_router"]
+            and stickers_row["rollback_target"].startswith("No mounted Python sticker rollback target")
             and "RUST_API_UPSTREAM" in stickers_row["gateway_surface"]
-            and "/api/v1/stickers/auto-tag -> DEFAULT_API_UPSTREAM" in stickers_row["gateway_surface"]
+            and "POST/OPTIONS /api/v1/stickers/auto-tag -> RUST_API_UPSTREAM" in stickers_row["gateway_surface"]
+            and "Python app has no mounted sticker rollback target" in stickers_row["gateway_surface"]
             and stickers_row["cutover_ready"] is False
-            and stickers_row["readiness_mode"] == "candidate_write"
-            and "Phase 6 observability/security gate before cutover_ready may become true"
+            and stickers_row["readiness_mode"] == "route_family_retired_python_rollback"
+            and "G035 sticker route-family Python rollback retirement gate"
             in stickers_row["phase_gate"]
-            and "Phase 4 sticker route-family rollback gate"
-            in stickers_row["phase_gate"]
-            and "Phase 5 media auto-tag/storage gate" in stickers_row["phase_gate"]
             and stickers_row["route_owner_approval"]
             == "pending_external_approval_no_owner_movement"
             and stickers_row["job_semantics_approval"]
@@ -284,25 +297,25 @@ def audit_route_family_matrix(
             == "pending_external_approval_no_owner_movement"
             and stickers_row["shadow_review_approval"]
             == "pending_external_approval_no_owner_movement"
-            and stickers_row["storage_artifact_owner"] == "Python"
-            and "gateway-routed Rust sticker CRUD/search/match exceptions exist" in stickers_row["parity_status"]
-            and "/api/v1/stickers/auto-tag remains Python-owned" in stickers_row["stop_line"]
-            and "MediaAsset storage/artifact ownership transfer" in stickers_row["stop_line"]
+            and "route-scoped sticker auto-tag image read" in stickers_row["storage_artifact_owner"]
+            and "auto-tag Vision generation" in stickers_row["parity_status"]
+            and "no mounted Python sticker rollback target" in stickers_row["parity_status"]
+            and "Python rollback dependency is retired" in stickers_row["stop_line"]
+            and "broad MediaAsset storage/artifact ownership transfer" in stickers_row["stop_line"]
         ),
         "matrix_keeps_calendar_anniversary_exception_separate_from_stickers": (
             calendar_anniversary_row is not None
-            and calendar_anniversary_row["traffic_owner"].startswith("hybrid")
-            and "anniversary write exception only" in calendar_anniversary_row["parity_status"]
+            and calendar_anniversary_row["traffic_owner"].startswith("Rust-owned route-family")
+            and "calendar anniversary write route-family" in calendar_anniversary_row["parity_status"]
             and "Vision auto-tag runtime ownership" in calendar_anniversary_row["stop_line"]
             and "MediaAsset storage/artifact ownership transfer" in calendar_anniversary_row["stop_line"]
         ),
-        "route_owner_manifest_tracks_sticker_hybrid_and_autotag_boundary": _has_all(
+        "route_owner_manifest_tracks_sticker_retired_python_rollback": _has_all(
             manifest,
-            "`/api/v1/stickers` CRUD/search/match except auto-tag | hybrid (gateway exact/regex → Rust; auto-tag exact → Python)",
-            "exact `/api/v1/stickers/auto-tag` stays on `DEFAULT_API_UPSTREAM`",
-            "remove the sticker exact/regex exceptions",
-            "without widening into Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad `/api` cutover, or Python retirement",
-            "`/api/v1/characters` create/update residual except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Python | production",
+            "`/api/v1/stickers` route-family | Rust-owned route-family",
+            "POST/OPTIONS `/api/v1/stickers/auto-tag` → `RUST_API_UPSTREAM`",
+            "no mounted Python sticker rollback target",
+            "without widening into generated-image media runtime, broad MediaAsset storage/artifact ownership transfer, broad `/api` cutover, runtime/scheduler handoff, approval/review closure, or Python retirement",
         ),
     }
 
@@ -317,11 +330,11 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
         "readme_indexes_sticker_contract_prep_nonclaim": _has_all(
             readme_addendum,
             command,
-            "sticker pack/response/search/match Rust contract prep",
-            "rollback-scoped `/api/v1/stickers` CRUD/search/match hybrid",
-            "`/api/v1/stickers` public route-family row stays `candidate_write` and `cutover_ready=false`",
+            "sticker route-family Rust ownership",
+            "POST/OPTIONS `/api/v1/stickers/auto-tag`",
+            "`/api/v1/stickers` public route-family row is `route_family_retired_python_rollback` and `cutover_ready=false`",
             "pending route-owner, job-semantics, storage-migration, and shadow-review approvals",
-            "auto-tag Vision generation, MediaAsset storage ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
+            "generated-image media runtime, broad MediaAsset storage/artifact ownership, broad public `/api`, runtime/scheduler handoff, approval/review closure, and Python retirement remain blocked",
         ),
         "verification_evidence_indexes_sticker_contract_prep_nonclaim": _has_all(
             verification_section,
@@ -329,13 +342,15 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "sticker_contracts.json",
             "rust/crates/api-shell/src/sticker_contracts.rs",
             "rust/crates/api-shell/src/public_api/stickers.rs",
-            "rollback-scoped `/api/v1/stickers` CRUD/search/match hybrid",
-            "exact `/api/v1/stickers/auto-tag` stays on Python",
-            "`/api/v1/stickers` row remains `readiness_mode=candidate_write` and `cutover_ready=false`",
+            "Rust-owned `/api/v1/stickers` route-family",
+            "POST/OPTIONS `/api/v1/stickers/auto-tag` routes to Rust",
+            "`/api/v1/stickers` row is `readiness_mode=route_family_retired_python_rollback` and `cutover_ready=false`",
             "pending route-owner, job-semantics, storage-migration, and shadow-review approvals",
-            "does **not** prove Vision auto-tag runtime transfer",
-            "does **not** prove MediaAsset storage/artifact ownership transfer",
+            "does **not** prove generated-image media runtime ownership",
+            "does **not** prove broad MediaAsset storage/artifact ownership transfer",
             "does **not** prove broad public `/api` cutover",
+            "does **not** prove runtime/scheduler handoff",
+            "does **not** prove approval/review closure",
             "does **not** prove Python retirement",
         ),
     }
@@ -387,9 +402,11 @@ def sticker_current_summary_gates(
 
     non_claims = " ".join(sticker_summary.get("non_claims", []))
     nonclaims_preserved = (
-        "not Vision auto-tag runtime transfer" in non_claims
-        and "not MediaAsset storage/artifact ownership transfer" in non_claims
+        "not generated-image media runtime ownership" in non_claims
+        and "not broad MediaAsset storage/artifact ownership transfer" in non_claims
         and "not broad public /api cutover" in non_claims
+        and "not runtime/scheduler handoff" in non_claims
+        and "not approval/review closure" in non_claims
         and "not Python retirement" in non_claims
     )
     current_ready = (
@@ -413,6 +430,7 @@ def sticker_current_summary_gates(
 def build_summary(
     *,
     stickers_router: str,
+    python_main: str,
     sticker_schema: str,
     sticker_service: str,
     sticker_fixture: dict[str, Any],
@@ -430,6 +448,7 @@ def build_summary(
 ) -> dict[str, Any]:
     python_checks = audit_python_stickers_router(
         stickers_router=stickers_router,
+        python_main=python_main,
         sticker_schema=sticker_schema,
         sticker_service=sticker_service,
     )
@@ -452,7 +471,7 @@ def build_summary(
     )
     sticker_current = sticker_current_summary_gates(sticker_summary)
     stop_line = {
-        "python_stickers_owner_truth_ready": all(python_checks.values()),
+        "python_stickers_reference_truth_ready": all(python_checks.values()),
         "rust_sticker_contract_prep_ready": all(rust_checks.values()),
         "route_family_matrix_boundary_ready": all(matrix_checks.values()),
         "docs_index_ready": all(docs_checks.values()),
@@ -461,6 +480,7 @@ def build_summary(
     return {
         "files": {
             "stickers_router": display_path(STICKERS_ROUTER),
+            "python_main": display_path(PYTHON_MAIN),
             "sticker_schema": display_path(STICKER_SCHEMA),
             "sticker_service": display_path(STICKER_SERVICE),
             "sticker_fixture": display_path(STICKER_FIXTURE),
@@ -486,17 +506,20 @@ def build_summary(
         "sticker_current": sticker_current,
         "stop_line": stop_line,
         "non_claims": [
-            "not Vision auto-tag runtime transfer",
-            "not MediaAsset storage/artifact ownership transfer",
+            "not generated-image media runtime ownership",
+            "not broad MediaAsset storage/artifact ownership transfer",
             "not broad public /api cutover",
+            "not runtime/scheduler handoff",
+            "not approval/review closure",
             "not Python retirement",
         ],
         "conclusion": (
             "Sticker route-family truth is explicit and executable for the "
-            "rollback-scoped /api/v1/stickers CRUD/search/match hybrid. Rust now "
-            "owns the gateway-routed pack/sticker/search/match exceptions, while "
-            "Python still owns /api/v1/stickers/auto-tag, MediaAsset storage/artifact "
-            "ownership, broad /api, and Python retirement remains blocked."
+            "Rust-owned /api/v1/stickers route-family. Rust now owns the "
+            "gateway-routed pack/sticker/search/match exceptions plus POST/OPTIONS "
+            "/api/v1/stickers/auto-tag, while generated-image media runtime, broad "
+            "MediaAsset storage/artifact ownership, broad /api, runtime/scheduler "
+            "handoff, approval/review closure, and Python retirement remain blocked."
         ),
     }
 
@@ -509,6 +532,7 @@ def main() -> int:
     args = parser.parse_args()
     summary = build_summary(
         stickers_router=_read(STICKERS_ROUTER),
+        python_main=_read(PYTHON_MAIN),
         sticker_schema=_read(STICKER_SCHEMA),
         sticker_service=_read(STICKER_SERVICE),
         sticker_fixture=_read_json(STICKER_FIXTURE),

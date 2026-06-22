@@ -826,21 +826,39 @@ pub fn python_runtime_gate_targets() -> Vec<PythonRuntimeGateMetric> {
     vec![
         PythonRuntimeGateMetric {
             gate: "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED",
-            domain: "memory_writeback_execute_and_finalize",
+            domain: "memory_writeback_execute_rollback_fallback",
             gate_type: "worker_stop_consuming",
-            default_enabled: true,
-            requested_enabled: true,
-            rust_replacement_surface: "rust memory-writeback-worker plus Python finalize follow-up remains",
-            shutdown_proof_status: "requested-state only; no container stop or drain proof",
+            default_enabled: false,
+            requested_enabled: false,
+            rust_replacement_surface: "rust memory-writeback-worker owns default execute consumption; Python memory_writeback_task is opt-in rollback compatibility",
+            shutdown_proof_status: "default-disabled fallback gate only; no queue drain or no-dual-consumer production proof",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED",
+            domain: "memory_writeback_finalize_due_auto_fill",
+            gate_type: "worker_stop_consuming",
+            default_enabled: false,
+            requested_enabled: false,
+            rust_replacement_surface: "rust memory-writeback-worker owns default due auto-fill finalize closeout; Python memory_writeback_finalize_task is opt-in rollback compatibility",
+            shutdown_proof_status: "default-disabled rollback compatibility gate only; no broad table_fill/all runtime, scheduler, or Python retirement proof",
+        },
+        PythonRuntimeGateMetric {
+            gate: "PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED",
+            domain: "memory_rebuild_vectors_rollback_fallback",
+            gate_type: "worker_stop_consuming",
+            default_enabled: false,
+            requested_enabled: false,
+            rust_replacement_surface: "rust memory-rebuild-worker owns vectors-mode default; Python memory_rebuild_task vectors branch is opt-in rollback compatibility",
+            shutdown_proof_status: "default-disabled rollback compatibility gate only; table_fill/all has a separate Rust-owned default lane; no live queue drain, scheduler/runtime, or Python retirement proof",
         },
         PythonRuntimeGateMetric {
             gate: "PYTHON_MEMORY_REBUILD_WORKER_ENABLED",
             domain: "memory_rebuild_table_fill_all",
             gate_type: "worker_stop_consuming",
-            default_enabled: true,
-            requested_enabled: true,
-            rust_replacement_surface: "rust vectors-mode memory-rebuild-worker only; table_fill/all remains Python",
-            shutdown_proof_status: "requested-state only; no table_fill/all Rust owner proof",
+            default_enabled: false,
+            requested_enabled: false,
+            rust_replacement_surface: "rust memory-rebuild-worker owns table_fill/all default; Python memory_rebuild_task table_fill/all branch is opt-in rollback compatibility",
+            shutdown_proof_status: "default-disabled rollback compatibility gate only; no auto_fill_if_due broad orchestration, scheduler/runtime, storage/artifact, broad /api, or Python retirement proof",
         },
         PythonRuntimeGateMetric {
             gate: "PYTHON_MEMORY_REBUILD_EMITTER_ENABLED",
@@ -848,35 +866,35 @@ pub fn python_runtime_gate_targets() -> Vec<PythonRuntimeGateMetric> {
             gate_type: "emitter_stop_writing",
             default_enabled: true,
             requested_enabled: true,
-            rust_replacement_surface: "rust memory rebuild candidate start for vectors mode only",
+            rust_replacement_surface: "rust memory rebuild candidate start for vectors and table_fill/all modes",
             shutdown_proof_status: "requested-state only; not broad memory route cutover",
         },
         PythonRuntimeGateMetric {
             gate: "PYTHON_BACKUP_WORKER_ENABLED",
             domain: "backup_artifact_execute",
             gate_type: "worker_stop_consuming",
-            default_enabled: true,
-            requested_enabled: true,
-            rust_replacement_surface: "rust backup-worker candidate path",
-            shutdown_proof_status: "requested-state only; no live drain or storage handoff proof",
+            default_enabled: false,
+            requested_enabled: false,
+            rust_replacement_surface: "rust backup-worker owns default artifact execution; Python backup_user_task is opt-in rollback compatibility",
+            shutdown_proof_status: "default-disabled rollback compatibility gate only; no backup/export emitter shutdown, scheduler handoff, storage/artifact handoff, or Python retirement proof",
         },
         PythonRuntimeGateMetric {
             gate: "PYTHON_EXPORT_WORKER_ENABLED",
             domain: "export_artifact_execute",
             gate_type: "worker_stop_consuming",
-            default_enabled: true,
-            requested_enabled: true,
-            rust_replacement_surface: "rust export-worker candidate path",
-            shutdown_proof_status: "requested-state only; no live drain or storage handoff proof",
+            default_enabled: false,
+            requested_enabled: false,
+            rust_replacement_surface: "rust export-worker owns default artifact execution; Python export_user_task is opt-in rollback compatibility",
+            shutdown_proof_status: "default-disabled rollback compatibility gate only; no backup/export emitter shutdown, storage/artifact handoff, scheduler handoff, or Python retirement proof",
         },
         PythonRuntimeGateMetric {
             gate: "PYTHON_RESTORE_WORKER_ENABLED",
             domain: "restore_artifact_execute",
             gate_type: "worker_stop_consuming",
-            default_enabled: true,
-            requested_enabled: true,
-            rust_replacement_surface: "flag-gated rust restore-worker candidate path via RUST_RESTORE_EXECUTOR_ENABLED",
-            shutdown_proof_status: "requested-state only; no live drain or storage/artifact handoff proof",
+            default_enabled: false,
+            requested_enabled: false,
+            rust_replacement_surface: "rust restore-worker owns default artifact execution; Python restore_user_task is opt-in rollback compatibility",
+            shutdown_proof_status: "default-disabled rollback compatibility gate only; no backup/export/restore emitter shutdown, storage/artifact handoff, scheduler handoff, or Python retirement proof",
         },
         PythonRuntimeGateMetric {
             gate: "PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED",
@@ -1085,11 +1103,11 @@ mod tests {
                 + metrics.route_family_counts.rust_owner,
             state.route_family_readiness.len()
         );
-        assert_eq!(metrics.route_family_counts.candidate_write, 14);
-        assert_eq!(metrics.route_family_counts.shadow, 6);
+        assert_eq!(metrics.route_family_counts.candidate_write, 17);
+        assert_eq!(metrics.route_family_counts.shadow, 2);
         assert_eq!(metrics.route_family_counts.disabled, 1);
         assert_eq!(metrics.route_family_counts.rust_owner, 0);
-        assert_eq!(metrics.expected_python_fallback_usage_route_count, 19);
+        assert_eq!(metrics.expected_python_fallback_usage_route_count, 4);
         assert_eq!(metrics.unexpected_python_fallback_usage_route_count, 0);
         assert_eq!(
             metrics.unexpected_python_fallback_usage_status,
@@ -1194,10 +1212,10 @@ mod tests {
         assert!(metrics.python_runtime_gates.gates.iter().any(|gate| {
             gate.gate == "PYTHON_RESTORE_WORKER_ENABLED"
                 && gate.domain == "restore_artifact_execute"
-                && gate.requested_enabled
+                && !gate.requested_enabled
                 && gate
                     .rust_replacement_surface
-                    .contains("flag-gated rust restore-worker candidate path")
+                    .contains("rust restore-worker owns default artifact execution")
                 && gate
                     .shutdown_proof_status
                     .contains("no live drain or storage/artifact handoff proof")
@@ -1242,8 +1260,8 @@ mod tests {
         assert_eq!(metrics.ownership_surface_counts.rust, 9);
         assert_eq!(metrics.ownership_surface_counts.python, 0);
         assert_eq!(metrics.ownership_surface_counts.hybrid, 0);
-        assert_eq!(metrics.python_fallback_usage_route_count, 19);
-        assert_eq!(metrics.expected_python_fallback_usage_route_count, 19);
+        assert_eq!(metrics.python_fallback_usage_route_count, 4);
+        assert_eq!(metrics.expected_python_fallback_usage_route_count, 4);
         assert_eq!(metrics.unexpected_python_fallback_usage_route_count, 0);
         assert_eq!(
             metrics.unexpected_python_fallback_usage_status,
@@ -1314,10 +1332,10 @@ mod tests {
     fn runtime_state_payload_exposes_python_fallback_usage_routes() {
         let payload = runtime_state_payload(RuntimeMode::CandidateWrite);
 
-        assert_eq!(payload.python_fallback_usage_routes.len(), 19);
-        assert_eq!(payload.python_fallback_usage_route_count, 19);
-        assert_eq!(payload.expected_python_fallback_usage_routes.len(), 19);
-        assert_eq!(payload.expected_python_fallback_usage_route_count, 19);
+        assert_eq!(payload.python_fallback_usage_routes.len(), 4);
+        assert_eq!(payload.python_fallback_usage_route_count, 4);
+        assert_eq!(payload.expected_python_fallback_usage_routes.len(), 4);
+        assert_eq!(payload.expected_python_fallback_usage_route_count, 4);
         assert_eq!(payload.unexpected_python_fallback_usage_routes.len(), 0);
         assert_eq!(payload.unexpected_python_fallback_usage_route_count, 0);
         assert_eq!(
@@ -1343,7 +1361,7 @@ mod tests {
         assert!(
             payload
                 .python_fallback_usage_routes
-                .contains(&"/api/v1/media".to_string())
+                .contains(&"/api/v1/data backup public-read GET family".to_string())
         );
         assert!(
             payload
@@ -1353,31 +1371,61 @@ mod tests {
     }
 
     #[test]
-    fn runtime_route_family_readiness_keeps_media_shadow_boundary_visible() {
+    fn runtime_route_family_readiness_keeps_media_retired_python_rollback_boundary_visible() {
         let media = runtime_route_family_readiness()
             .into_iter()
             .find(|route| route.route_family == "/api/v1/media")
             .expect("media readiness should exist");
 
-        assert_eq!(media.readiness, "shadow");
+        assert_eq!(media.readiness, "candidate_write");
+        assert!(media.traffic_owner.contains("Rust-owned route-family"));
         assert!(
             media
                 .traffic_owner
-                .contains("metadata-list exact GET/OPTIONS -> Rust")
-        );
-        assert!(media.db_write_owner.contains("metadata-list read only"));
-        assert_eq!(media.storage_owner, "Python");
-        assert!(media.rollback_target.contains("DEFAULT_API_UPSTREAM"));
-        assert!(
-            media
-                .stop_line
-                .contains("not gateway media upload/serve/delete route ownership")
+                .contains("no mounted Python media rollback target")
         );
         assert!(
             media
-                .stop_line
-                .contains("direct Rust upload/file-serving/delete sidecar registrations")
+                .db_write_owner
+                .contains("public upload MediaAsset create")
         );
+        assert!(
+            media
+                .db_write_owner
+                .contains("public delete MediaAsset delete")
+        );
+        assert!(
+            media
+                .storage_owner
+                .contains("Rust route-scoped user media upload/delete file effects")
+        );
+        assert!(
+            media
+                .rollback_target
+                .contains("No Python media rollback target")
+        );
+        assert!(
+            media
+                .stop_line
+                .contains("not generated-image runtime ownership")
+        );
+        assert!(
+            media
+                .stop_line
+                .contains("not media auto-tag/Vision side-effect ownership")
+        );
+        assert!(
+            media
+                .stop_line
+                .contains("not broad storage/artifact handoff")
+        );
+        assert!(
+            media
+                .stop_line
+                .contains("not route-family-complete /api/v1/media cutover")
+        );
+        assert!(media.stop_line.contains("not broad /api cutover"));
+        assert!(media.stop_line.contains("not Python retirement"));
     }
 
     #[test]

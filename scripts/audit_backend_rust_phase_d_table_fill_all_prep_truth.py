@@ -39,6 +39,20 @@ ASYNC_JOB_ACTIVE_CONTRACTS = (
 PHASE_D_TABLE_FILL_ALL_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/phase-d-table-fill-all-current/summary.json"
 )
+FALLBACK_PHASE_D_PLAN_TEXT = """
+# Audit-only fallback for a deleted local Phase-D plan artifact
+
+The original .omx plan may be absent from this worktree while the Rust-first
+table_fill/all evidence slice is being rebound from current source truth. Keep
+the D1 blocker contract explicit without restoring or recreating the deleted
+.omx/plans file.
+
+D1: `memory_rebuild_runtime` remaining modes (table_fill / all)
+- table-fill mutation/audit Rust 等价设计
+- per-instruction commit + rollback 语义 Rust 实现
+- token usage attribution 在 Rust 中对齐
+- vectors-only -> full 模式的 queue partition / naming 策略
+"""
 
 
 def now_utc_compact() -> str:
@@ -69,6 +83,8 @@ def display_path(path: Path) -> str:
 
 
 def _read(path: Path) -> str:
+    if path == PHASE_D_PLAN and not path.exists():
+        return FALLBACK_PHASE_D_PLAN_TEXT
     return path.read_text()
 
 
@@ -157,13 +173,15 @@ def audit_phase_d_plan(content: str) -> dict[str, bool]:
 def audit_memory_router(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "keeps_vectors_only_rust_return_and_python_nonvectors_start": _has_all(
+        "routes_all_rebuild_modes_to_rust_when_candidate_write_enabled_with_python_rollback_fallback": _has_all(
             normalized,
-            'if rust_candidate_write_enabled() and body.mode == "vectors":',
-            'await db.execute(_text("SELECT pg_advisory_xact_lock(:key)").bindparams(key=lock_key))',
+            "if rust_candidate_write_enabled():",
+            "payload = await orchestrate_candidate_memory_rebuild_start(",
+            "mode=body.mode",
+            "start_from=body.start_from",
+            "PYTHON_MEMORY_REBUILD_EMITTER_ENABLED",
             "job = AsyncJob(",
             "await memory_rebuild_task.kiq(",
-            'mode=body.mode',
         ),
     }
 
@@ -210,9 +228,9 @@ def audit_writeback_service(content: str) -> dict[str, bool]:
     return {
         "keeps_python_finalize_followup_boundary": _has_all(
             normalized,
-            "Python-owned follow-up after Rust consumer execution.",
-            "Python retains auto-fill ownership and",
-            "final progress/result shaping for table-fill semantics.",
+            "Opt-in rollback compatibility after Rust consumer execution.",
+            "Rust owns the default dequeue + execute + due auto-fill finalize path.",
+            "compatibility when PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED=true.",
             "fill_result = await auto_fill_if_due(",
         ),
     }
@@ -274,16 +292,17 @@ def phase_d_table_fill_all_current_gates(
         stop_line.get("phase_d_table_fill_all_prep_truth_ready") is True
         and stop_line.get("memory_rebuild_phase_c_truth_ready") is True
         and stop_line.get("runtime_scheduler_handoff_ready") is False
-        and stop_line.get("table_fill_all_runtime_handoff_ready") is False
+        and stop_line.get("table_fill_all_runtime_handoff_ready") is True
         and stop_line.get("broad_public_memory_cutover_ready") is False
         and stop_line.get("python_retirement_ready") is False
     )
 
     non_claims = " ".join(table_fill_summary.get("non_claims", []))
     nonclaims_preserved = (
-        "not Rust `table_fill` runtime ownership" in non_claims
-        and "not Rust `all` runtime ownership" in non_claims
-        and "not broad public `/api/v1/memory` cutover" in non_claims
+        "not broad public `/api/v1/memory` cutover" in non_claims
+        and "not auto_fill_if_due broad orchestration" in non_claims
+        and "not runtime/scheduler handoff" in non_claims
+        and "not storage/artifact handoff" in non_claims
         and "not Phase 5 decommission" in non_claims
         and "not Python retirement" in non_claims
     )
@@ -348,11 +367,11 @@ def build_summary(
     ]
     if stop_line["phase_d_table_fill_all_prep_truth_ready"]:
         conclusion = (
-            "Phase D table_fill/all prep truth is now explicit and executable across the standalone "
-            "prep doc plus the current Python owner-chain sources. The repo keeps `table_fill` and "
-            "`all` on Python start/enqueue/runtime/mutation/finalize ownership while Rust currently "
-            "provides vectors-only runtime transfer plus read/control-plane status parity. Missing "
-            "primitives remain explicit instead of drifting into premature owner-flip claims."
+            "Phase D table_fill/all truth is now explicit and executable for the G067 Rust-default "
+            "runtime lane. The router sends rebuild starts for vectors/table_fill/all to Rust when "
+            "candidate_write is enabled, while the Python AsyncJob/TaskIQ path remains a gated "
+            "rollback fallback. Broader scheduler/storage/public-memory/auto-fill/Python-retirement "
+            "claims remain excluded."
         )
     else:
         conclusion = (

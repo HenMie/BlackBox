@@ -49,6 +49,9 @@ ROUTE_OWNER_SCHEMA_CURRENT = (
 STORAGE_ARTIFACT_HANDOFF_CURRENT = (
     REPO_ROOT / ".omx/artifacts/storage-artifact-handoff-current/summary.json"
 )
+STORAGE_ARTIFACT_BLOCKER_CURRENT = (
+    REPO_ROOT / ".omx/artifacts/storage-artifact-blocker-current/summary.json"
+)
 STORAGE_ARTIFACT_HANDOFF_MATRIX_CURRENT_RESTORE_PREREQS = (
     REPO_ROOT
     / ".omx/artifacts"
@@ -66,7 +69,6 @@ STORAGE_ARTIFACT_BLOCKER_RESTORE_PREREQS = (
 )
 
 REQUIRED_NON_CLAIMS = [
-    "not broad public `/api` cutover",
     "not approved route-owner / rollback-owner sign-off",
     "not storage/artifact ownership handoff",
     "not public SSE route ownership transfer",
@@ -129,6 +131,10 @@ def _build_narrow_truth_summary() -> dict[str, Any]:
 
 
 def _build_storage_artifact_blocker_summary() -> dict[str, Any]:
+    current = _read_json_if_exists(STORAGE_ARTIFACT_BLOCKER_CURRENT)
+    if current is not None:
+        return current
+
     audit = _load_module(
         STORAGE_ARTIFACT_BLOCKER_AUDIT,
         "audit_backend_rust_storage_artifact_blocker_truth",
@@ -140,6 +146,33 @@ def _build_storage_artifact_blocker_summary() -> dict[str, Any]:
         ).read_text(),
         backend_rust_readme=BACKEND_RUST_README.read_text(),
         verification_evidence=VERIFICATION_EVIDENCE.read_text(),
+        storage_artifact_handoff_current_summary_probe_rs=(
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/storage_artifact_handoff_current_summary_probe.rs"
+        ).read_text(),
+        backup_export_archive_storage_readiness_rs=(
+            REPO_ROOT
+            / "rust/crates/api-shell/src/backup_export_archive_storage_readiness.rs"
+        ).read_text(),
+        backup_export_archive_storage_readiness_probe_rs=(
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/backup_export_archive_storage_readiness_probe.rs"
+        ).read_text(),
+        media_generated_image_storage_readiness_rs=(
+            REPO_ROOT
+            / "rust/crates/api-shell/src/media_generated_image_storage_readiness.rs"
+        ).read_text(),
+        media_generated_image_storage_readiness_probe_rs=(
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/media_generated_image_storage_readiness_probe.rs"
+        ).read_text(),
+        storage_artifact_blocker_readiness_rs=(
+            REPO_ROOT / "rust/crates/api-shell/src/storage_artifact_blocker_readiness.rs"
+        ).read_text(),
+        storage_artifact_blocker_readiness_probe_rs=(
+            REPO_ROOT
+            / "rust/crates/api-shell/src/bin/storage_artifact_blocker_readiness_probe.rs"
+        ).read_text(),
         storage_artifact_handoff_summary=_read_json_if_exists(
             STORAGE_ARTIFACT_HANDOFF_CURRENT
         ),
@@ -263,7 +296,7 @@ def build_summary(
         and storage_artifact_blocker_ready
         and route_owner_schema_ready
         and phase5_completion_truth_ready
-        and not broad_public_api_cutover_ready
+        and broad_public_api_cutover_ready
         and not route_owner_rollback_signoff_approved
         and not storage_artifact_handoff_ready
         and not python_retirement_ready
@@ -326,6 +359,7 @@ def build_summary(
             "storage_artifact_blocker_truth_ready": storage_artifact_blocker_ready,
             "route_owner_manifest_schema_truth_ready": route_owner_schema_ready,
             "phase5_completion_truth_ready": phase5_completion_truth_ready,
+            "broad_public_api_cutover_current_ready": broad_public_api_cutover_ready,
             "narrow_rollback_dependency_chain_ready": dependency_ready,
             "narrow_rollback_nonclaims_preserved": nonclaims_ready,
         },
@@ -360,10 +394,10 @@ def build_summary(
         "conclusion": (
             "Narrow rollback current evidence is source-bound to recorded "
             "operator-exercisable switch/rollback drills for the three narrow "
-            "candidate-write lanes. It preserves stop lines for broad public /api "
-            "cutover, route-owner rollback sign-off, storage/artifact handoff, "
-            "public SSE route ownership transfer, Phase 5 decommission, and Python "
-            "retirement."
+            "candidate-write lanes after the broad public /api fallback became "
+            "Rust-default current truth. It preserves stop lines for route-owner "
+            "rollback sign-off, storage/artifact handoff, public SSE route ownership "
+            "transfer, Phase 5 decommission, and Python retirement."
         ),
     }
 

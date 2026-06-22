@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 pub const MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE: &str =
     "/_internal/memory/table-fill/auto-config/upsert-boundary/preflight";
-pub const MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_STOP_LINE: &str = "Memory table-fill auto-config upsert preflight is non-mutating internal prep only: it validates auto-fill config request bounds before Python upsert, but it does not check character ownership, does not insert or update auto_fill_configs, does not run auto_fill_if_due, does not add a gateway PUT exception, does not migrate table_fill/all or auto-fill orchestration ownership, does not cut over broad /api, and does not retire Python.";
+pub const MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_STOP_LINE: &str = "Memory table-fill auto-config upsert preflight is non-mutating internal rollback prep only: it validates auto-fill config request bounds for the legacy Python router and mirrors the Rust public handler validation contract, but it does not check character ownership, does not insert or update auto_fill_configs, does not run auto_fill_if_due, does not own the gateway route by itself, does not migrate table_fill/all or auto-fill orchestration ownership, does not cut over broad /api, and does not retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MemoryTableFillAutoConfigUpsertPreflightRequest {
@@ -173,7 +173,7 @@ pub fn preflight_memory_table_fill_auto_config_upsert(
         update_frequency: request.update_frequency,
         table_config_count,
         bounds_contract: "Matches Python AutoFillConfigUpsert bounds: context_depth 1..=200, update_frequency 1..=100, and per-table enabled/context_depth/update_frequency value shape.",
-        upsert_contract: "Python remains owner of _ensure_owned_character_exists, table_configs normalization, PostgreSQL ON CONFLICT upsert into auto_fill_configs, commit, reload, and response materialization after this preflight.",
+        upsert_contract: "Rust public API owns production _ensure_owned_character_exists, table_configs normalization, PostgreSQL ON CONFLICT upsert into auto_fill_configs, reload, and response materialization; this preflight remains a non-mutating rollback guard.",
         stop_line: MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_STOP_LINE,
     })
 }
@@ -217,7 +217,16 @@ mod tests {
         assert!(response.has_scheme_id);
         assert_eq!(response.table_config_count, 1);
         assert!(response.bounds_contract.contains("context_depth 1..=200"));
-        assert!(response.upsert_contract.contains("Python remains owner"));
+        assert!(
+            response
+                .upsert_contract
+                .contains("Rust public API owns production")
+        );
+        assert!(
+            response
+                .upsert_contract
+                .contains("non-mutating rollback guard")
+        );
         assert!(
             response
                 .stop_line
@@ -227,7 +236,7 @@ mod tests {
         assert!(
             response
                 .stop_line
-                .contains("does not add a gateway PUT exception")
+                .contains("does not own the gateway route by itself")
         );
         assert!(response.stop_line.contains("does not retire Python"));
     }

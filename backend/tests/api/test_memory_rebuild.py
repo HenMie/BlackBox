@@ -30,6 +30,38 @@ HTTP_ERROR_FIXTURE = {
 }
 
 
+@pytest.fixture
+async def client(mock_db, mock_user):
+    """Local compatibility app for Python memory rebuild endpoint tests.
+
+    The shipped FastAPI app no longer mounts the broad Python memory router
+    after Rust route-family cutovers. These tests still exercise the importable
+    Python compatibility/rollback router directly so its residual control-plane
+    behavior remains regression-covered without restoring production ingress.
+    """
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from app.db import get_db
+    from app.deps import get_current_user
+    from app.routers import memory as memory_router
+
+    compat_app = FastAPI()
+    compat_app.include_router(memory_router.router)
+
+    async def _override_db():
+        yield mock_db
+
+    compat_app.dependency_overrides[get_db] = _override_db
+    compat_app.dependency_overrides[get_current_user] = lambda: mock_user
+
+    transport = ASGITransport(app=compat_app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
+    compat_app.dependency_overrides.clear()
+
+
 @pytest.mark.asyncio
 async def test_get_rebuild_estimate(client, mock_db):
     """GET /api/v1/memory/rebuild/{character_id}/estimate returns 200 with estimate."""
@@ -116,7 +148,7 @@ async def test_start_rebuild_conflict(client, mock_db):
 
 
 @pytest.mark.asyncio
-async def test_start_rebuild_conflict_materializes_rust_helper_when_candidate_write_enabled(
+async def test_start_rebuild_table_fill_candidate_write_uses_rust_start_without_python_conflict(
     client,
     mock_db,
 ):
@@ -132,9 +164,9 @@ async def test_start_rebuild_conflict_materializes_rust_helper_when_candidate_wr
             "app.routers.memory.orchestrate_candidate_memory_rebuild_start",
             new_callable=AsyncMock,
             return_value={
-                "character_id": str(CHAR_ID),
+                "job_id": str(JOB_ID),
+                "status": "pending",
                 "mode": "table_fill",
-                "start_from": 0,
             },
         ) as mock_start,
         patch(
@@ -149,16 +181,21 @@ async def test_start_rebuild_conflict_materializes_rust_helper_when_candidate_wr
             json={"mode": "table_fill"},
         )
 
-    assert resp.status_code == HTTP_ERROR_FIXTURE["start_conflict"]["status_code"]
-    assert resp.json()["detail"] == HTTP_ERROR_FIXTURE["start_conflict"]["detail"]
+    assert resp.status_code == 201
+    assert resp.json() == {
+        "job_id": str(JOB_ID),
+        "status": "pending",
+        "mode": "table_fill",
+    }
     mock_get.assert_not_awaited()
+    mock_db.execute.assert_not_awaited()
     mock_start.assert_awaited_once_with(
         user_id=USER_ID,
         character_id=CHAR_ID,
         mode="table_fill",
         start_from=None,
     )
-    mock_materialize.assert_awaited_once_with()
+    mock_materialize.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -1050,7 +1087,7 @@ async def test_cancel_rebuild_not_found_materializes_rust_helper_when_candidate_
 
 
 @pytest.mark.asyncio
-async def test_start_rebuild_enqueue_failure_materializes_rust_helper_when_candidate_write_enabled(
+async def test_start_rebuild_all_candidate_write_uses_rust_start_without_python_enqueue(
     client,
     mock_db,
 ):
@@ -1070,16 +1107,16 @@ async def test_start_rebuild_enqueue_failure_materializes_rust_helper_when_candi
             "app.routers.memory.orchestrate_candidate_memory_rebuild_start",
             new_callable=AsyncMock,
             return_value={
-                "character_id": str(CHAR_ID),
+                "job_id": str(JOB_ID),
+                "status": "pending",
                 "mode": "all",
-                "start_from": 0,
             },
-        ),
+        ) as mock_start,
         patch(
             "app.services.memory_rebuild.memory_rebuild_task.kiq",
             new_callable=AsyncMock,
             side_effect=RuntimeError("queue unavailable"),
-        ),
+        ) as mock_kiq,
         patch(
             "app.routers.memory.materialize_candidate_memory_rebuild_start_enqueue_failure_error",
             new_callable=AsyncMock,
@@ -1092,9 +1129,22 @@ async def test_start_rebuild_enqueue_failure_materializes_rust_helper_when_candi
             json={"mode": "all"},
         )
 
-    assert resp.status_code == HTTP_ERROR_FIXTURE["start_enqueue_failure"]["status_code"]
-    assert resp.json()["detail"] == HTTP_ERROR_FIXTURE["start_enqueue_failure"]["detail"]
-    mock_materialize.assert_awaited_once_with()
+    assert resp.status_code == 201
+    assert resp.json() == {
+        "job_id": str(JOB_ID),
+        "status": "pending",
+        "mode": "all",
+    }
+    mock_get.assert_not_awaited()
+    mock_db.execute.assert_not_awaited()
+    mock_start.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        mode="all",
+        start_from=None,
+    )
+    mock_kiq.assert_not_awaited()
+    mock_materialize.assert_not_awaited()
 
 
 @pytest.mark.asyncio

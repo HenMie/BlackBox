@@ -48,7 +48,7 @@ def test_repo_auth_review_evidence_audit_is_ready():
     assert "reviewer-facing auth evidence is now explicit and executable" in summary[
         "conclusion"
     ].lower()
-    assert "auth retirement" in summary["conclusion"].lower()
+    assert "rust-owned" in summary["conclusion"].lower()
 
 
 def test_route_owner_packet_missing_auth_truth_audit_fails_review_evidence_audit():
@@ -123,7 +123,7 @@ def test_route_owner_packet_broad_cutover_wording_fails_review_evidence_audit():
     assert summary["stop_line"]["auth_review_evidence_audit_ready"] is False
 
 
-def test_route_owner_packet_missing_python_rollback_target_fails_review_evidence_audit():
+def test_route_owner_packet_missing_no_python_rollback_target_fails_review_evidence_audit():
     module = _load_module()
     packet = (
         REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
@@ -131,8 +131,8 @@ def test_route_owner_packet_missing_python_rollback_target_fails_review_evidence
 
     summary = module.build_summary(
         route_owner_approval_packet=packet.replace(
-            "route-family-specific\n   exception that still retains Python rollback target and does not imply broad\n   public `/api` cutover or auth retirement",
-            "route-family-specific\n   exception that keeps rollback detail elsewhere",
+            "no mounted Python auth rollback target",
+            "rollback target status omitted",
             1,
         ),
         phase5_blockers=(
@@ -252,7 +252,7 @@ def test_route_owner_packet_missing_auth_retirement_boundary_fails_review_eviden
 
     summary = module.build_summary(
         route_owner_approval_packet=packet.replace(
-            "auth retirement boundary, and any security follow-ups",
+            "approved Rust-owned auth scope, no-Python-auth-rollback acknowledgement, remaining non-auth Python stop-lines",
             "and any security follow-ups",
             1,
         ),
@@ -269,7 +269,7 @@ def test_route_owner_packet_missing_auth_retirement_boundary_fails_review_eviden
     assert summary["stop_line"]["auth_review_evidence_audit_ready"] is False
 
 
-def test_phase5_blocker_missing_auth_retirement_nonclaim_fails_review_evidence_audit():
+def test_phase5_blocker_missing_non_auth_python_nonclaim_fails_review_evidence_audit():
     module = _load_module()
     blockers = (
         REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
@@ -280,8 +280,8 @@ def test_phase5_blocker_missing_auth_retirement_nonclaim_fails_review_evidence_a
             REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
         ).read_text(),
         phase5_blockers=blockers.replace(
-            "for auth retirement, broader route-owner expansion, or Phase 5 decommission.",
-            "for broader route-owner expansion or Phase 5 decommission.",
+            "Python retirement is still blocked",
+            "backend retirement is still blocked",
             1,
         ),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
@@ -294,7 +294,7 @@ def test_phase5_blocker_missing_auth_retirement_nonclaim_fails_review_evidence_a
     assert summary["stop_line"]["auth_review_evidence_audit_ready"] is False
 
 
-def test_readme_missing_auth_retirement_nonclaim_fails_review_evidence_audit():
+def test_readme_missing_review_scope_nonclaim_fails_review_evidence_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
 
@@ -306,8 +306,8 @@ def test_readme_missing_auth_retirement_nonclaim_fails_review_evidence_audit():
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
         backend_rust_readme=readme.replace(
-            "The reviewer-facing auth packet/blocker audit is **not** broad public `/api`\n  cutover, **not** auth retirement, **not** live approver sign-off, and **not**\n  Python retirement.",
-            "The reviewer-facing auth packet/blocker audit is review-only.",
+            "The reviewer-facing auth packet/blocker audit is **not** broad public",
+            "not route expansion",
             1,
         ),
         verification_evidence=(
@@ -319,7 +319,7 @@ def test_readme_missing_auth_retirement_nonclaim_fails_review_evidence_audit():
     assert summary["stop_line"]["auth_review_evidence_audit_ready"] is False
 
 
-def test_verification_evidence_missing_auth_retirement_nonclaim_fails_review_evidence_audit():
+def test_verification_evidence_missing_approval_closure_nonclaim_fails_review_evidence_audit():
     module = _load_module()
     verification_evidence = (
         REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -334,9 +334,8 @@ def test_verification_evidence_missing_auth_retirement_nonclaim_fails_review_evi
         ).read_text(),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=verification_evidence.replace(
-            "This verification maps reviewer-facing auth evidence only:\n\n- it does **not** prove broad public `/api` cutover\n- it does **not** prove auth retirement",
-            "This verification maps reviewer-facing auth evidence only:\n\n- it does **not** prove broad public `/api` cutover",
-            1,
+            "- it does **not** prove approval/review closure",
+            "",
         ),
     )
 

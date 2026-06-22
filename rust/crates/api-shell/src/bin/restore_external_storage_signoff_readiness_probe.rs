@@ -9,30 +9,50 @@ use blackbox_api_shell::{
 
 type DynError = Box<dyn std::error::Error + Send + Sync + 'static>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct ProbeOptions {
     compact: bool,
     sample_verdict: bool,
+    rollback_after_rust_restore_effects_ref: String,
 }
 
 fn usage() -> &'static str {
-    "usage:\n  restore_external_storage_signoff_readiness_probe [--compact] [--sample-verdict]"
+    "usage:\n  restore_external_storage_signoff_readiness_probe [--compact] [--sample-verdict] [--rollback-after-rust-restore-effects-ref <ref>]"
+}
+
+fn next_arg(args: &[String], idx: usize, flag: &str) -> Result<String, DynError> {
+    args.get(idx + 1)
+        .cloned()
+        .ok_or_else(|| format!("missing value after {flag}\n{}", usage()).into())
 }
 
 fn parse_args(args: &[String]) -> Result<ProbeOptions, DynError> {
     let mut options = ProbeOptions {
         compact: false,
         sample_verdict: false,
+        rollback_after_rust_restore_effects_ref: String::new(),
     };
-    for arg in args {
-        match arg.as_str() {
-            "--compact" => options.compact = true,
-            "--sample-verdict" => options.sample_verdict = true,
+    let mut idx = 0;
+    while idx < args.len() {
+        match args[idx].as_str() {
+            "--compact" => {
+                options.compact = true;
+                idx += 1;
+            }
+            "--sample-verdict" => {
+                options.sample_verdict = true;
+                idx += 1;
+            }
+            "--rollback-after-rust-restore-effects-ref" => {
+                options.rollback_after_rust_restore_effects_ref =
+                    next_arg(args, idx, "--rollback-after-rust-restore-effects-ref")?;
+                idx += 2;
+            }
             "-h" | "--help" => {
                 println!("{}", usage());
                 std::process::exit(0);
             }
-            _ => return Err(format!("unexpected argument: {arg}\n{}", usage()).into()),
+            arg => return Err(format!("unexpected argument: {arg}\n{}", usage()).into()),
         }
     }
     Ok(options)
@@ -64,11 +84,14 @@ fn sample_restore_external_storage_signoff_verdict() -> RestoreExternalStorageSi
 }
 
 fn materialize_probe_summary(
-    options: ProbeOptions,
+    options: &ProbeOptions,
 ) -> RestoreExternalStorageSignoffReadinessSummary {
     materialize_restore_external_storage_signoff_readiness_summary(
         RestoreExternalStorageSignoffReadinessMaterializeRequest {
             dependency_rows: current_restore_external_storage_signoff_dependency_rows(),
+            rollback_after_rust_restore_effects_ref: options
+                .rollback_after_rust_restore_effects_ref
+                .clone(),
             signoff_verdict: options
                 .sample_verdict
                 .then(sample_restore_external_storage_signoff_verdict),
@@ -77,7 +100,7 @@ fn materialize_probe_summary(
 }
 
 fn materialize_probe_summary_json(options: ProbeOptions) -> Result<String, DynError> {
-    let summary = materialize_probe_summary(options);
+    let summary = materialize_probe_summary(&options);
     if options.compact {
         Ok(serde_json::to_string(&summary)?)
     } else {
@@ -100,9 +123,10 @@ mod tests {
 
     #[test]
     fn probe_materializes_current_partial_dependency_rows_without_external_signoff() {
-        let summary = materialize_probe_summary(ProbeOptions {
+        let summary = materialize_probe_summary(&ProbeOptions {
             compact: false,
             sample_verdict: false,
+            rollback_after_rust_restore_effects_ref: String::new(),
         });
 
         assert_eq!(
@@ -132,9 +156,10 @@ mod tests {
 
     #[test]
     fn sample_verdict_probe_stays_below_manifest_and_handoff() {
-        let summary = materialize_probe_summary(ProbeOptions {
+        let summary = materialize_probe_summary(&ProbeOptions {
             compact: false,
             sample_verdict: true,
+            rollback_after_rust_restore_effects_ref: String::new(),
         });
 
         assert!(
@@ -161,10 +186,42 @@ mod tests {
     }
 
     #[test]
+    fn explicit_rollback_ref_probe_emits_dependency_row_without_signoff() {
+        let summary = materialize_probe_summary(&ProbeOptions {
+            compact: false,
+            sample_verdict: false,
+            rollback_after_rust_restore_effects_ref:
+                ".omx/artifacts/restore-after-effects-rollback-current/summary.json".to_string(),
+        });
+        let rollback_row = summary
+            .dependency_rows
+            .iter()
+            .find(|row| row.id == "rollback_after_rust_restore_effects")
+            .expect("rollback-after-effects dependency row should be emitted");
+
+        assert!(rollback_row.ready);
+        assert!(summary.stop_line.rollback_after_rust_restore_effects_ready);
+        assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
+        assert!(
+            !summary
+                .stop_line
+                .external_storage_signoff_for_restore_transfer_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .route_owner_manifest_restore_storage_flip_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
     fn compact_probe_json_round_trips_and_preserves_nonclaims() {
         let json = materialize_probe_summary_json(ProbeOptions {
             compact: true,
             sample_verdict: false,
+            rollback_after_rust_restore_effects_ref: String::new(),
         })
         .expect("json should serialize");
         let value: Value = serde_json::from_str(&json).expect("json should parse");

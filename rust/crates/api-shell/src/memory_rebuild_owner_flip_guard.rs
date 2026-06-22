@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const MEMORY_REBUILD_OWNER_FLIP_GUARD_STOP_LINE: &str = "Memory rebuild table_fill/all owner-flip guard is Phase D prep only: it turns old-emitter shutdown, no-dual-consumer, in-flight rollback, and rollback-target evidence into an explicit decision gate before any table_fill/all Rust queue adoption; it does not enqueue table_fill/all Rust jobs, disable Python producers, change TaskIQ discovery, migrate table-fill runtime ownership, or retire Python.";
+pub const MEMORY_REBUILD_OWNER_FLIP_GUARD_STOP_LINE: &str = "Memory rebuild table_fill/all owner-flip guard is G067 source-bound decision evidence for the already Rust-owned table_fill/all default lane: it turns old-emitter shutdown, no-dual-consumer, in-flight rollback, and rollback-target evidence into an explicit rollback/nonclaim guard; the guard itself does not enqueue table_fill/all Rust jobs, does not disable Python rollback producers, does not change TaskIQ discovery, does not broaden scheduler/runtime handoff, and does not retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryRebuildOwnerFlipGuardInput {
@@ -57,8 +57,8 @@ pub fn evaluate_memory_rebuild_owner_flip_guard(
         mode: input.mode,
         rust_owner_flip_allowed: missing_evidence.is_empty(),
         missing_evidence,
-        current_owner: "python memory_rebuild_task table_fill/all lane",
-        required_rollback_policy: "drain active owner queue, forbid dual consumers, and verify Python rollback target before widening memory_rebuild_runtime ownership",
+        current_owner: "rust memory-rebuild-worker table_fill/all lane",
+        required_rollback_policy: "drain active Rust table_fill/all queue, forbid dual consumers, and verify Python rollback target before rollback or broader memory_rebuild_runtime claims",
         stop_line: MEMORY_REBUILD_OWNER_FLIP_GUARD_STOP_LINE,
     }
 }
@@ -115,7 +115,7 @@ mod tests {
         assert!(
             decision
                 .current_owner
-                .contains("python memory_rebuild_task")
+                .contains("rust memory-rebuild-worker table_fill/all lane")
         );
     }
 
@@ -129,7 +129,7 @@ mod tests {
             assert!(
                 decision
                     .required_rollback_policy
-                    .contains("drain active owner queue")
+                    .contains("drain active Rust table_fill/all queue")
             );
             assert!(
                 decision
@@ -154,7 +154,10 @@ mod tests {
 
     #[test]
     fn owner_flip_guard_stop_line_is_non_runtime_cutover() {
-        assert!(MEMORY_REBUILD_OWNER_FLIP_GUARD_STOP_LINE.contains("Phase D prep only"));
+        assert!(
+            MEMORY_REBUILD_OWNER_FLIP_GUARD_STOP_LINE
+                .contains("G067 source-bound decision evidence")
+        );
         assert!(MEMORY_REBUILD_OWNER_FLIP_GUARD_STOP_LINE.contains("old-emitter shutdown"));
         assert!(MEMORY_REBUILD_OWNER_FLIP_GUARD_STOP_LINE.contains("no-dual-consumer"));
         assert!(

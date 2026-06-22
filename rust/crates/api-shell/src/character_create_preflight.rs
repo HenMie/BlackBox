@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 pub const CHARACTER_CREATE_PREFLIGHT_ROUTE: &str =
     "/_internal/characters/create-boundary/preflight";
-pub const CHARACTER_CREATE_PREFLIGHT_STOP_LINE: &str = "Character CREATE preflight is non-mutating internal prep only: it validates the create-field allowlist and required name boundary, but it does not insert AICharacter rows, does not fill default schemes, does not validate template/scheme bindings, does not create auto-fill config side effects, does not add a gateway POST exception, does not cut over broad /api, and does not retire Python.";
+pub const CHARACTER_CREATE_PREFLIGHT_STOP_LINE: &str = "Character CREATE preflight is non-mutating internal prep only: it validates the create-field allowlist and required name boundary before Rust public create, but it does not insert AICharacter rows by itself, does not cut over memory-write side effects beyond character row/default auto-fill config setup, does not cut over broad /api, and does not retire Python.";
 pub const CHARACTER_CREATE_ALLOWED_FIELDS: [&str; 16] = [
     "name",
     "avatar_url",
@@ -25,7 +25,7 @@ pub const CHARACTER_CREATE_ALLOWED_FIELDS: [&str; 16] = [
 pub const CHARACTER_CREATE_REQUIRED_FIELDS: [&str; 1] = ["name"];
 pub const CHARACTER_CREATE_PYTHON_SIDE_EFFECTS_REMAINING: [&str; 7] = [
     "ensure_default_prompt_templates(db, user.id)",
-    "ensure_default_prompt_schemes(db, user.id)",
+    "ensure_default_prompt_schemes(pool, user.id)",
     "fill_default_scheme_ids(db, user.id, create_data)",
     "validate_template_bindings(db, user.id, create_data)",
     "validate_scheme_bindings(db, user.id, create_data)",
@@ -116,7 +116,7 @@ pub fn preflight_character_create(
         required_fields: CHARACTER_CREATE_REQUIRED_FIELDS.to_vec(),
         rust_preflight_scope: CHARACTER_CREATE_RUST_PREFLIGHT_SCOPE.to_vec(),
         python_side_effects_remaining: CHARACTER_CREATE_PYTHON_SIDE_EFFECTS_REMAINING.to_vec(),
-        create_contract: "Python keeps default prompt templates/schemes, fill_default_scheme_ids, validate_template_bindings, validate_scheme_bindings, AICharacter insert, db.commit, db.refresh, and auto-fill config side effects after this preflight.",
+        create_contract: "Rust public create keeps default prompt templates/schemes, fill_default_scheme_ids, validate_template_bindings, validate_scheme_bindings, AICharacter insert, response materialization, and best-effort auto-fill config setup after this preflight.",
         stop_line: CHARACTER_CREATE_PREFLIGHT_STOP_LINE,
     })
 }
@@ -138,9 +138,7 @@ mod tests {
         assert!(CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"memory_recall_config"));
         assert!(!CHARACTER_CREATE_ALLOWED_FIELDS.contains(&"is_default"));
         assert!(CHARACTER_CREATE_PREFLIGHT_STOP_LINE.contains("does not insert AICharacter rows"));
-        assert!(
-            CHARACTER_CREATE_PREFLIGHT_STOP_LINE.contains("does not add a gateway POST exception")
-        );
+        assert!(CHARACTER_CREATE_PREFLIGHT_STOP_LINE.contains("before Rust public create"));
         assert!(CHARACTER_CREATE_PREFLIGHT_STOP_LINE.contains("does not retire Python"));
         assert!(
             CHARACTER_CREATE_PYTHON_SIDE_EFFECTS_REMAINING
@@ -178,14 +176,18 @@ mod tests {
         assert!(
             response
                 .python_side_effects_remaining
-                .contains(&"ensure_default_prompt_schemes(db, user.id)")
+                .contains(&"ensure_default_prompt_schemes(pool, user.id)")
         );
         assert!(
             response
                 .python_side_effects_remaining
                 .contains(&"AICharacter insert plus db.commit() and db.refresh(character)")
         );
-        assert!(response.create_contract.contains("Python keeps"));
+        assert!(
+            response
+                .create_contract
+                .contains("Rust public create keeps")
+        );
         assert!(
             response
                 .stop_line

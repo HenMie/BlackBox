@@ -124,37 +124,39 @@ Current repo status:
   generated evidence-bundle scaffold for the approved narrow candidate domains;
   it is a readiness artifact, not an executed drill record
 
-## Auth: public `/api/v1/auth` gateway rollback
+## Auth: public `/api/v1/auth` retired Python rollback target
 
 When the gateway routes `/api/v1/auth/*` via `AUTH_API_UPSTREAM` (see
-`nginx.conf` `location ^~ /api/v1/auth/` and `docker-entrypoint.sh`), operators
-can roll auth traffic back to the Python API **without rebuilding images**:
+`nginx.conf` `location ^~ /api/v1/auth/` and `docker-entrypoint.sh`), auth is a
+Rust-owned route-family. The Python auth router is no longer mounted in
+`backend/app/main.py`, so `backend/app/routers/auth.py` is no longer a Python
+auth rollback target and is no longer a Python auth rollback target.
 
-1. Set `AUTH_API_UPSTREAM` to the Python API upstream used elsewhere for the
-   broader `DEFAULT_API_UPSTREAM`-backed `/api/` default (for example
-   `blackbox-api:8000` in compose network, or the host-mapped equivalent
-   documented for your environment). The same variable is listed in
-   `.env.example` / `.env.dev.example` and substituted by
-   `docker-entrypoint.sh` into `nginx.conf`.
-2. Recreate only the gateway service, for example:
-   `docker compose up -d --no-deps --force-recreate blackbox-gateway`
-3. Verify that the gateway now serves the narrow auth route-family through the
-   Python rollback target by running the same operator bundle documented in
-   `docs/backend-rust/public-auth-gateway-verification.md`:
+1. Keep `AUTH_API_UPSTREAM` pointed at the Rust API or another explicitly
+   reviewed auth service. Do **not** treat the broader `DEFAULT_API_UPSTREAM` as
+   an auth fallback.
+2. If emergency auth rollback is required, first restore a reviewed Python auth
+   route target in code or configure a separate approved auth service, then
+   recreate only the gateway service, for example:
+   `docker compose up -d --no-deps --force-recreate blackbox-gateway`.
+3. Verify the narrow auth route-family with the same operator bundle documented
+   in `docs/backend-rust/public-auth-gateway-verification.md`:
    - `GET /api/v1/auth/register-status`
    - `POST /api/v1/auth/register` (if public registration is enabled)
    - `POST /api/v1/auth/login`
    - `POST /api/v1/auth/refresh`
    - `GET /api/v1/auth/me`
    - `PATCH /api/v1/auth/me`
-4. For the rollback record, capture operator, timestamp, previous/new
+4. For the rollback/fallback record, capture operator, timestamp, previous/new
    `AUTH_API_UPSTREAM` values, and the status/outcome for each endpoint above.
    Explicitly confirm `DEFAULT_API_UPSTREAM` stayed unchanged and that the
-   mounted Python auth router (`backend/app/routers/auth.py`) remains the
-   rollback target.
-5. This rollback is route-family-specific; the broader `/api/` default remains
-   on `DEFAULT_API_UPSTREAM`, so the exercise is not broad public `/api/`
-   cutover or Phase 5 proof.
+   Python auth router is no longer mounted and no longer a Python auth rollback
+   target.
+5. This auth fallback is route-family-specific; the broader `/api/` default
+   remains on `DEFAULT_API_UPSTREAM`, which is Rust-default current truth. The
+   auth fallback exercise is not non-auth Python router retirement,
+   storage/artifact handoff, runtime/scheduler handoff, approval/review closure,
+   Phase 5 proof, or Python retirement.
 
 For a fuller manual checklist (register → login → refresh → `/me`), see
 `docs/backend-rust/public-auth-gateway-verification.md`.

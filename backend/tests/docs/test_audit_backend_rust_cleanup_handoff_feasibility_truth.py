@@ -752,8 +752,8 @@ def test_manifest_missing_export_storage_owner_split_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
-            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Rust | Python |",
+            "Python storage/archive residuals remain below ingress",
+            "Rust storage/archive residuals are ready for cleanup handoff",
             1,
         ),
     )
@@ -768,11 +768,8 @@ def test_manifest_collapsed_restore_import_row_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | Python | production | Python | Python | "
-            "Python | Python | Python |",
-            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
-            "Python | production | Python | Python | Python | Python | Python |",
+            "`/api/v1/data` restore/import runtime closeout residuals",
+            "`/api/v1/data` restore/import writes",
             1,
         ),
     )

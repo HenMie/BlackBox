@@ -53,11 +53,13 @@ def test_narrow_rollback_current_materializes_current_evidence_only():
         "storage_artifact_blocker_truth_ready": True,
         "route_owner_manifest_schema_truth_ready": True,
         "phase5_completion_truth_ready": True,
-        "broad_public_api_cutover_ready": False,
+        "broad_public_api_cutover_ready": True,
         "route_owner_rollback_signoff_approved": False,
         "storage_artifact_handoff_ready": False,
         "python_retirement_ready": False,
     }
+    assert summary["checks"]["broad_public_api_cutover_current_ready"] is True
+    assert "not broad public `/api` cutover" not in summary["non_claims"]
     assert "not public SSE route ownership transfer" in summary["non_claims"]
     assert "operator-exercisable switch/rollback drills" in summary["conclusion"]
 
@@ -101,16 +103,17 @@ def test_narrow_rollback_current_rejects_schema_drift():
     assert summary["checks"]["narrow_rollback_dependency_chain_ready"] is False
 
 
-def test_narrow_rollback_current_rejects_broad_cutover_overclaim():
+def test_narrow_rollback_current_rejects_missing_broad_cutover_current_truth():
     module = _load_module()
     payload = _fixture_payload(module)
     phase5 = copy.deepcopy(payload["phase5_completion_summary"])
-    phase5["readiness"]["broad_public_api_cutover_ready"] = True
+    phase5["readiness"]["broad_public_api_cutover_ready"] = False
 
     summary = _summary(module, phase5_completion_summary=phase5)
 
     assert summary["current_binding_ready"] is False
-    assert summary["stop_line"]["broad_public_api_cutover_ready"] is True
+    assert summary["stop_line"]["broad_public_api_cutover_ready"] is False
+    assert summary["checks"]["broad_public_api_cutover_current_ready"] is False
     assert summary["checks"]["narrow_rollback_dependency_chain_ready"] is False
 
 

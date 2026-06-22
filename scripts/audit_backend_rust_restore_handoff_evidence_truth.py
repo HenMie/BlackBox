@@ -339,7 +339,7 @@ def audit_restore_runtime_unit_scaffold(
         ),
         "dockerfile_exposes_restore_worker_runtime_target": _has_all(
             dockerfile_norm,
-            "FROM runtime-base AS rust-restore-worker-runtime",
+            "FROM rust-runtime-base AS rust-restore-worker-runtime",
             'LABEL io.blackbox.runtime-unit="rust-restore-worker"',
             "ENV BLACKBOX_RUNTIME_ROLE=rust-restore-worker",
         ),

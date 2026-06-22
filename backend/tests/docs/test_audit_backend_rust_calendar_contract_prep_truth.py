@@ -36,6 +36,7 @@ def _summary(module, **overrides):
         "route_owner_manifest": (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text(),
+        "backend_main": (REPO_ROOT / "backend/app/main.py").read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -52,7 +53,6 @@ def test_calendar_contract_prep_truth_audit_is_ready_and_nonclaim():
         "docs_index_ready": True,
         "calendar_contract_prep_truth_ready": True,
     }
-    assert "not full production /api/v1/calendar route-family ownership" in summary["non_claims"]
     assert "not broad public /api cutover" in summary["non_claims"]
     assert "month/festival GET/OPTIONS reads" in summary["conclusion"]
     assert "Python retirement remain blocked" in summary["conclusion"]
@@ -96,10 +96,11 @@ def _calendar_summary(
         },
         "non_claims": non_claims
         or [
-            "not full production /api/v1/calendar route-family ownership",
             "not Vision auto-tag runtime transfer",
             "not MediaAsset storage/artifact ownership transfer",
             "not broad public /api cutover",
+            "not runtime/scheduler handoff",
+            "not approval/review closure",
             "not Python retirement",
         ],
     }
@@ -198,19 +199,19 @@ def test_calendar_contract_prep_rejects_sticker_route_owner_claim_in_matrix():
     assert summary["stop_line"]["route_family_matrix_boundary_ready"] is False
 
 
-def test_calendar_contract_prep_rejects_calendar_month_cutover_in_matrix():
+def test_calendar_contract_prep_rejects_calendar_month_python_rollback_claim_in_matrix():
     module = _load_module()
     matrix = module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE)
     for row in matrix["contracts"]:
         if row["route_family"] == "/api/v1/calendar month/festival reads":
-            row["cutover_ready"] = True
-            row["route_owner_approval"] = "approved"
-            row["shadow_review_approval"] = "approved"
+            row["traffic_owner"] = "hybrid (calendar month/festival GET/OPTIONS -> Rust; Python router remains rollback owner)"
+            row["python_router"] = "backend/app/routers/calendar.py"
+            row["rollback_target"] = "Python via removing the calendar month GET/OPTIONS regex exception"
             break
     summary = _summary(module, public_route_family_fixture=matrix)
 
     assert summary["checks"]["route_family_matrix"][
-        "matrix_tracks_calendar_month_reads_as_read_only_hybrid_exception"
+        "matrix_tracks_calendar_month_reads_as_retired_python_rollback"
     ] is False
     assert summary["stop_line"]["route_family_matrix_boundary_ready"] is False
 
@@ -221,7 +222,7 @@ def test_calendar_contract_prep_requires_docs_nonclaim_index():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "Calendar month/festival GET/OPTIONS reads and anniversary write routes now land on Rust as rollback-scoped regex exceptions",
+            "Calendar month/festival GET/OPTIONS reads and anniversary write routes now land on Rust without a mounted Python calendar rollback target",
             "Calendar routes now prove broad ownership",
             1,
         ),

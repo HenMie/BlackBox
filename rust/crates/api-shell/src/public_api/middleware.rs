@@ -29,7 +29,10 @@ fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
         .and_then(|v| v.strip_prefix("Bearer "))
 }
 
-async fn load_user_by_id(pool: &PgPool, user_id: Uuid) -> Result<Option<AuthUser>, sqlx::Error> {
+pub(crate) async fn load_user_by_id(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Option<AuthUser>, sqlx::Error> {
     let row = sqlx::query(
         "SELECT id, email, username, timezone, display_settings, status, role, last_online_at \
          FROM users WHERE id = $1",

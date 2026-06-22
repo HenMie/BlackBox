@@ -78,6 +78,17 @@ def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
     return payload
 
 
+def _normalize_cleanup_authority_summary(
+    cleanup_authority_summary: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not isinstance(cleanup_authority_summary, dict):
+        return None
+    nested = cleanup_authority_summary.get("cleanup_authority_current_summary")
+    if isinstance(nested, dict):
+        return nested
+    return cleanup_authority_summary
+
+
 def _normalize(text: str) -> str:
     return " ".join(text.split())
 
@@ -544,7 +555,7 @@ def build_summary(
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
     cleanup_authority_current = cleanup_authority_current_summary_gates(
-        cleanup_authority_summary
+        _normalize_cleanup_authority_summary(cleanup_authority_summary)
     )
     stop_line = {
         "python_cleanup_sources_ready": all(python_sources.values()),
@@ -645,8 +656,8 @@ def main() -> int:
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         rust_candidate_write=_read(API_SHELL_CANDIDATE_WRITE_RS),
         rust_cleanup_plan=_read(API_SHELL_CLEANUP_PLAN_RS),
-        cleanup_authority_summary=_read_json_if_exists(
-            CLEANUP_AUTHORITY_CURRENT_SUMMARY
+        cleanup_authority_summary=_normalize_cleanup_authority_summary(
+            _read_json_if_exists(CLEANUP_AUTHORITY_CURRENT_SUMMARY)
         ),
     )
     summary_path = artifact_dir / "summary.json"

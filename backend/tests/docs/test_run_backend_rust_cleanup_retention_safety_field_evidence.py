@@ -175,6 +175,14 @@ def test_build_summary_records_partial_cleanup_authority_current_without_handoff
     assert "It does not disable Python cleanup." in current["non_claims"]
 
 
+def test_default_current_summary_path_targets_materialized_packet():
+    module = _load_module()
+
+    assert module.DEFAULT_CURRENT_SUMMARY_PATH == (
+        REPO_ROOT / ".omx/artifacts/cleanup-authority-current-materialized/summary.json"
+    )
+
+
 def test_build_summary_refuses_ready_when_outside_scope_skip_missing(tmp_path):
     module = _load_module()
     rust_summary = _rust_summary()

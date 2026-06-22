@@ -133,14 +133,15 @@ def _provider_model_prompt_summary(
         },
         "non_claims": non_claims
         or [
-            "not provider/model/prompt/settings full cutover beyond provider credential CRUD/official-validation, public model-preset validation POST, settings assignment PATCH, and GET/OPTIONS read exceptions",
-            "not public /api/v1/prompts route-family cutover beyond variables/template GET/OPTIONS reads plus default scaffolding side effects",
-            "not public /api/v1/prompt-schemes write cutover beyond GET/OPTIONS reads plus default scheme scaffolding side effects",
-            "not public /api/v1/model-presets or /api/v1/settings/models full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception",
-            "not admin/settings route ownership transfer",
             "not broad public /api cutover",
-            "not storage/artifact ownership handoff",
-            "not Python retirement",
+            "not full Python retirement",
+            "not Phase 5 decommission",
+            "not admin model-preset/admin task-default widening",
+            "not conversations/chat ownership",
+            "not memory runtime ownership",
+            "not media/storage ownership",
+            "not scheduler/runtime handoff",
+            "not approval/review closure",
         ],
     }
 
@@ -233,7 +234,7 @@ def test_provider_model_prompt_contract_truth_rejects_full_cutover_claim():
     summary = _summary(module, fixture=fixture)
 
     assert summary["checks"]["contract_fixture"][
-        "fixture_keeps_f_b_hybrid_surfaces_not_ready"
+        "fixture_records_retired_python_rollback_surfaces_not_cutover"
     ] is False
     assert summary["stop_line"]["contract_fixture_ready"] is False
 
@@ -428,7 +429,7 @@ def test_provider_model_prompt_contract_truth_allows_prompt_template_block_schem
         ("/api/v1/model-presets/{preset_id}", "patch", "prompts::update_model_preset"),
     ],
 )
-def test_provider_model_prompt_contract_truth_rejects_public_write_route_mount(
+def test_provider_model_prompt_contract_truth_allows_public_model_preset_write_route_mount(
     route_path: str,
     method_expr: str,
     handler_expr: str,
@@ -442,8 +443,8 @@ def test_provider_model_prompt_contract_truth_rejects_public_write_route_mount(
 
     assert summary["checks"]["prompt_variables_public_handler_prep"][
         "rust_prompt_model_public_sidecars_are_registered_and_guarded"
-    ] is False
-    assert summary["stop_line"]["prompt_model_public_sidecars_ready"] is False
+    ] is True
+    assert summary["stop_line"]["prompt_model_public_sidecars_ready"] is True
 
 
 def test_provider_model_prompt_contract_truth_rejects_missing_prompt_db_boundary_guard():
@@ -544,8 +545,8 @@ def test_provider_model_prompt_contract_truth_rejects_contract_surface_prep_cuto
     summary = _summary(
         module,
         contracts_rs=contracts_rs.replace(
-            "provider_model_prompt_contracts_keep_f_b_sidecars_below_public_cutover",
-            "provider_model_prompt_contracts_claim_f_b_public_cutover",
+            "provider_model_prompt_contracts_record_retired_python_rollback_targets",
+            "provider_model_prompt_contracts_claim_mounted_python_rollback_targets",
             1,
         ),
     )

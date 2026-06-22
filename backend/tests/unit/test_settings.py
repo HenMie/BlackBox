@@ -25,8 +25,14 @@ def _base_env():
         "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED": os.environ.get(
             "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED"
         ),
+        "PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED": os.environ.get(
+            "PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED"
+        ),
         "PYTHON_MEMORY_REBUILD_WORKER_ENABLED": os.environ.get(
             "PYTHON_MEMORY_REBUILD_WORKER_ENABLED"
+        ),
+        "PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED": os.environ.get(
+            "PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED"
         ),
         "PYTHON_BACKUP_WORKER_ENABLED": os.environ.get("PYTHON_BACKUP_WORKER_ENABLED"),
         "PYTHON_EXPORT_WORKER_ENABLED": os.environ.get("PYTHON_EXPORT_WORKER_ENABLED"),
@@ -110,40 +116,42 @@ def test_settings_defaults_python_storage_cleanup_enabled_true():
 
     assert settings.PYTHON_STORAGE_CLEANUP_ENABLED is True
     assert settings.RUST_STORAGE_CLEANUP_OWNER_ENABLED is False
-    assert settings.RUST_RESTORE_EXECUTOR_ENABLED is False
-
-
-def test_settings_can_enable_rust_restore_executor_explicitly():
-    """Rust restore executor 只能通过显式 env 开关进入候选执行路径。"""
-    os.environ["ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-    os.environ["RUST_RESTORE_EXECUTOR_ENABLED"] = "true"
-
-    settings = Settings(_env_file=None)
-
     assert settings.RUST_RESTORE_EXECUTOR_ENABLED is True
 
 
-def test_settings_defaults_python_cron_emitters_enabled_true():
-    """默认仍保持 Python cron/worker emitters 开启，避免无显式切换时静默停写。"""
+def test_settings_can_disable_rust_restore_executor_for_rollback_explicitly():
+    """Rust restore executor 默认为开；回滚时可显式关闭。"""
+    os.environ["ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    os.environ["RUST_RESTORE_EXECUTOR_ENABLED"] = "false"
+
+    settings = Settings(_env_file=None)
+
+    assert settings.RUST_RESTORE_EXECUTOR_ENABLED is False
+
+
+def test_settings_defaults_python_cron_emitters_off_after_runtime_handoff():
+    """runtime/scheduler handoff 后 Python cron/worker emitters 默认关闭，仅显式回滚时再开启。"""
     os.environ["ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
     settings = Settings(_env_file=None)
 
-    assert settings.PYTHON_BACKUP_CRON_ENABLED is True
-    assert settings.PYTHON_MOMENTS_CRON_ENABLED is True
-    assert settings.PYTHON_DIARY_CRON_ENABLED is True
-    assert settings.PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED is True
-    assert settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED is True
-    assert settings.PYTHON_BACKUP_WORKER_ENABLED is True
-    assert settings.PYTHON_EXPORT_WORKER_ENABLED is True
-    assert settings.PYTHON_RESTORE_WORKER_ENABLED is True
-    assert settings.PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED is True
-    assert settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED is True
-    assert settings.PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED is True
-    assert settings.PYTHON_MOMENTS_WORKER_ENABLED is True
-    assert settings.PYTHON_MOMENTS_EMITTER_ENABLED is True
-    assert settings.PYTHON_DIARY_WORKER_ENABLED is True
-    assert settings.PYTHON_MEMORY_REBUILD_EMITTER_ENABLED is True
+    assert settings.PYTHON_BACKUP_CRON_ENABLED is False
+    assert settings.PYTHON_MOMENTS_CRON_ENABLED is False
+    assert settings.PYTHON_DIARY_CRON_ENABLED is False
+    assert settings.PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED is False
+    assert settings.PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED is False
+    assert settings.PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED is False
+    assert settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED is False
+    assert settings.PYTHON_BACKUP_WORKER_ENABLED is False
+    assert settings.PYTHON_EXPORT_WORKER_ENABLED is False
+    assert settings.PYTHON_RESTORE_WORKER_ENABLED is False
+    assert settings.PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED is False
+    assert settings.PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED is False
+    assert settings.PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED is False
+    assert settings.PYTHON_MOMENTS_WORKER_ENABLED is False
+    assert settings.PYTHON_MOMENTS_EMITTER_ENABLED is False
+    assert settings.PYTHON_DIARY_WORKER_ENABLED is False
+    assert settings.PYTHON_MEMORY_REBUILD_EMITTER_ENABLED is False
 
 
 def test_settings_can_disable_python_cron_emitters_explicitly():
@@ -153,6 +161,8 @@ def test_settings_can_disable_python_cron_emitters_explicitly():
     os.environ["PYTHON_MOMENTS_CRON_ENABLED"] = "false"
     os.environ["PYTHON_DIARY_CRON_ENABLED"] = "false"
     os.environ["PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED"] = "false"
+    os.environ["PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED"] = "false"
+    os.environ["PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED"] = "false"
     os.environ["PYTHON_MEMORY_REBUILD_WORKER_ENABLED"] = "false"
     os.environ["PYTHON_BACKUP_WORKER_ENABLED"] = "false"
     os.environ["PYTHON_EXPORT_WORKER_ENABLED"] = "false"
@@ -171,6 +181,8 @@ def test_settings_can_disable_python_cron_emitters_explicitly():
     assert settings.PYTHON_MOMENTS_CRON_ENABLED is False
     assert settings.PYTHON_DIARY_CRON_ENABLED is False
     assert settings.PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED is False
+    assert settings.PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED is False
+    assert settings.PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED is False
     assert settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED is False
     assert settings.PYTHON_BACKUP_WORKER_ENABLED is False
     assert settings.PYTHON_EXPORT_WORKER_ENABLED is False

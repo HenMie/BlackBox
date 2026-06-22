@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const MEMORY_REBUILD_QUEUE_PARTITION_PLAN_STOP_LINE: &str = "Memory rebuild queue partition plan is Phase D prep only: it records the vectors-only Rust lane, the still-Python table_fill/all lane, the required future Rust table_fill/all queue partition, old-emitter shutdown evidence, rollback target, and no-dual-consumer checks, but it does not change producers, consumers, Redis queues, TaskIQ discovery, table-fill runtime ownership, scheduler ownership, or Python retirement.";
+pub const MEMORY_REBUILD_QUEUE_PARTITION_PLAN_STOP_LINE: &str = "Memory rebuild queue partition plan records the G067 Rust-default vectors/table_fill/all shared rust-memory-rebuild lane, the default-off Python table_fill/all rollback target, queue partition observation, old-emitter shutdown evidence, rollback target, and no-dual-consumer checks; it does not transfer scheduler ownership, storage/artifact ownership, broad public memory route ownership, auto_fill_if_due broad orchestration, or Python retirement.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryRebuildQueueLanePlan {
@@ -34,35 +34,35 @@ pub fn memory_rebuild_queue_partition_plan() -> MemoryRebuildQueuePartitionPlan 
                 old_emitter_shutdown_proof: "Python router bypasses AsyncJob create + memory_rebuild_task.kiq for vectors when candidate_write is enabled",
                 rollback_target: "route vectors start back to Python memory_rebuild_task with duplicate-prevention guard",
                 no_dual_consumer_check: "fresh vectors jobs must show one Rust queue push and no Python TaskIQ enqueue for the same job",
-                stop_line: "vectors-only lane does not migrate table_fill/all",
+                stop_line: "vectors lane shares the Rust-owned memory_rebuild default queue with table_fill/all",
             },
             MemoryRebuildQueueLanePlan {
                 mode: "table_fill",
-                current_queue: "taskiq",
-                current_producer_owner: "python memory router",
-                current_consumer_owner: "python TaskIQ worker",
-                future_rust_queue: Some("rust-memory-rebuild-table-fill"),
-                old_emitter_shutdown_proof: "missing: Python table_fill start/enqueue path must be unreachable before Rust owner flip",
-                rollback_target: "Python memory_rebuild_task table_fill branch",
+                current_queue: "rust-memory-rebuild",
+                current_producer_owner: "rust candidate_write memory_rebuild_runtime start",
+                current_consumer_owner: "rust memory-rebuild worker",
+                future_rust_queue: Some("rust-memory-rebuild"),
+                old_emitter_shutdown_proof: "Python table_fill start/enqueue path is default-off through PYTHON_MEMORY_REBUILD_WORKER_ENABLED=false",
+                rollback_target: "Python memory_rebuild_task table_fill branch only after explicit PYTHON_MEMORY_REBUILD_WORKER_ENABLED=true rollback",
                 no_dual_consumer_check: "required: queue inspection must prove no simultaneous Python taskiq and Rust table_fill consumers for fresh table_fill jobs",
-                stop_line: "prep only; table_fill producer/consumer remain Python-owned",
+                stop_line: "table_fill uses the Rust-owned default memory_rebuild queue; Python is rollback compatibility only",
             },
             MemoryRebuildQueueLanePlan {
                 mode: "all",
-                current_queue: "taskiq",
-                current_producer_owner: "python memory router",
-                current_consumer_owner: "python TaskIQ worker",
-                future_rust_queue: Some("rust-memory-rebuild-all"),
-                old_emitter_shutdown_proof: "missing: Python all start/enqueue path must be unreachable before Rust owner flip",
-                rollback_target: "Python memory_rebuild_task all branch after safe in-flight handling",
+                current_queue: "rust-memory-rebuild",
+                current_producer_owner: "rust candidate_write memory_rebuild_runtime start",
+                current_consumer_owner: "rust memory-rebuild worker",
+                future_rust_queue: Some("rust-memory-rebuild"),
+                old_emitter_shutdown_proof: "Python all start/enqueue path is default-off through PYTHON_MEMORY_REBUILD_WORKER_ENABLED=false",
+                rollback_target: "Python memory_rebuild_task all branch only after explicit PYTHON_MEMORY_REBUILD_WORKER_ENABLED=true rollback",
                 no_dual_consumer_check: "required: queue inspection must prove no simultaneous Python taskiq and Rust all consumers for fresh all jobs",
-                stop_line: "prep only; all mode is blocked on table_fill runtime ownership",
+                stop_line: "all mode uses the Rust-owned default memory_rebuild queue and includes the Rust table_fill runtime lane",
             },
         ],
         required_before_owner_flip: vec![
-            "Rust DB-backed table-fill apply runtime exists and is covered by per-instruction commit/rollback proof",
-            "Rust token-usage attribution and finalize-follow-up parity are proven",
-            "Python table_fill/all producer path is disabled or unreachable for the cutover window",
+            "Rust DB-backed table-fill apply runtime exists and is covered by source-local per-instruction commit/rollback proof",
+            "Rust token-usage attribution and finalize-follow-up parity are source-bound for the G067 runtime lane",
+            "Python table_fill/all producer path is default-off and only re-enabled for explicit rollback",
             "queue inspection proves no dual producer or dual consumer for fresh table_fill/all jobs",
             "rollback target and in-flight job handling are recorded before widening memory_rebuild_runtime ownership",
         ],
@@ -88,27 +88,23 @@ mod tests {
             .expect("vectors lane should exist");
         assert_eq!(vectors.current_queue, "rust-memory-rebuild");
         assert_eq!(vectors.current_consumer_owner, "rust memory-rebuild worker");
-        assert!(
-            vectors
-                .stop_line
-                .contains("does not migrate table_fill/all")
-        );
+        assert!(vectors.stop_line.contains("shares the Rust-owned"));
 
         let table_fill = plan
             .lanes
             .iter()
             .find(|lane| lane.mode == "table_fill")
             .expect("table_fill lane should exist");
-        assert_eq!(table_fill.current_queue, "taskiq");
-        assert_eq!(table_fill.current_consumer_owner, "python TaskIQ worker");
+        assert_eq!(table_fill.current_queue, "rust-memory-rebuild");
         assert_eq!(
-            table_fill.future_rust_queue,
-            Some("rust-memory-rebuild-table-fill")
+            table_fill.current_consumer_owner,
+            "rust memory-rebuild worker"
         );
+        assert_eq!(table_fill.future_rust_queue, Some("rust-memory-rebuild"));
         assert!(
             table_fill
                 .old_emitter_shutdown_proof
-                .contains("missing: Python table_fill")
+                .contains("PYTHON_MEMORY_REBUILD_WORKER_ENABLED=false")
         );
         assert!(table_fill.no_dual_consumer_check.contains("required"));
 
@@ -119,12 +115,9 @@ mod tests {
             .expect("all lane should exist");
         assert_eq!(
             all.rollback_target,
-            "Python memory_rebuild_task all branch after safe in-flight handling"
+            "Python memory_rebuild_task all branch only after explicit PYTHON_MEMORY_REBUILD_WORKER_ENABLED=true rollback"
         );
-        assert!(
-            all.stop_line
-                .contains("blocked on table_fill runtime ownership")
-        );
+        assert!(all.stop_line.contains("Rust-owned default"));
     }
 
     #[test]
@@ -139,7 +132,7 @@ mod tests {
         assert!(
             plan.required_before_owner_flip
                 .iter()
-                .any(|item| item.contains("Python table_fill/all producer path is disabled"))
+                .any(|item| item.contains("Python table_fill/all producer path is default-off"))
         );
         assert!(
             plan.required_before_owner_flip
@@ -155,12 +148,14 @@ mod tests {
 
     #[test]
     fn stop_line_keeps_partition_plan_prep_only() {
-        assert!(MEMORY_REBUILD_QUEUE_PARTITION_PLAN_STOP_LINE.contains("Phase D prep only"));
+        assert!(MEMORY_REBUILD_QUEUE_PARTITION_PLAN_STOP_LINE.contains("G067 Rust-default"));
         assert!(
-            MEMORY_REBUILD_QUEUE_PARTITION_PLAN_STOP_LINE.contains("does not change producers")
+            MEMORY_REBUILD_QUEUE_PARTITION_PLAN_STOP_LINE
+                .contains("does not transfer scheduler ownership")
         );
         assert!(
-            MEMORY_REBUILD_QUEUE_PARTITION_PLAN_STOP_LINE.contains("table-fill runtime ownership")
+            MEMORY_REBUILD_QUEUE_PARTITION_PLAN_STOP_LINE
+                .contains("broad public memory route ownership")
         );
         assert!(MEMORY_REBUILD_QUEUE_PARTITION_PLAN_STOP_LINE.contains("Python retirement"));
     }

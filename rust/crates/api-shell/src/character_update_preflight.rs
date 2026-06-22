@@ -5,7 +5,7 @@ use uuid::Uuid;
 pub const CHARACTER_UPDATE_PREFLIGHT_ROUTE: &str =
     "/_internal/characters/update-boundary/preflight";
 pub const CHARACTER_UPDATE_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM ai_characters WHERE id = $1 AND user_id = $2) AS owned_character_exists";
-pub const CHARACTER_UPDATE_PREFLIGHT_STOP_LINE: &str = "Character UPDATE preflight is non-mutating internal prep only: it validates the owned-character permission gate and sparse update-field allowlist, but it does not execute UPDATE, does not validate template/scheme bindings, does not run memory-write side effects, does not add a gateway PATCH exception beyond /memory-toggles, does not cut over broad /api, and does not retire Python.";
+pub const CHARACTER_UPDATE_PREFLIGHT_STOP_LINE: &str = "Character UPDATE preflight is non-mutating internal prep only: it validates the owned-character permission gate and sparse update-field allowlist before Rust public update, but it does not execute UPDATE by itself, does not validate template/scheme bindings, does not run memory-write side effects beyond the character row, does not cut over broad /api, and does not retire Python.";
 pub const CHARACTER_UPDATE_ALLOWED_FIELDS: [&str; 14] = [
     "name",
     "avatar_url",
@@ -142,10 +142,7 @@ mod tests {
         assert!(CHARACTER_UPDATE_ALLOWED_FIELDS.contains(&"memory_recall_config"));
         assert!(CHARACTER_UPDATE_ALLOWED_FIELDS.contains(&"prompt_template_id"));
         assert!(!CHARACTER_UPDATE_ALLOWED_FIELDS.contains(&"embedding_model"));
-        assert!(
-            CHARACTER_UPDATE_PREFLIGHT_STOP_LINE
-                .contains("does not add a gateway PATCH exception beyond /memory-toggles")
-        );
+        assert!(CHARACTER_UPDATE_PREFLIGHT_STOP_LINE.contains("before Rust public update"));
         assert!(CHARACTER_UPDATE_PREFLIGHT_STOP_LINE.contains("does not retire Python"));
     }
 

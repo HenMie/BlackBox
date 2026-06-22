@@ -5,37 +5,42 @@ Status: repo-backed contract truth
 
 ## Purpose
 
-Keep `/api/v1/memory` truth explicit while only the read-only vector/table-scheme
-subset is gateway-routed to Rust and the write/runtime route family remains
-Python-owned.
+Keep `/api/v1/memory` truth explicit while vector/table-fill-scheme reads,
+exact vector-clear DELETE, table-scheme CRUD/default materialization,
+table-fill scheme/block writes, auto-fill config GET/PUT, health/audit/visibility support routes,
+and memory record CRUD/search/AI-update are gateway-routed to Rust. The remaining table-fill
+generate/apply and rebuild/status/runtime route family remains Python-owned.
 
 ## Current truth
 
-- memory read-only GET/OPTIONS traffic for vector list/page/detail, table-scheme
-  list, and table-fill scheme list now lands on Rust through exact/regex nginx
-  exceptions
+- memory GET/OPTIONS traffic for vector list/page/detail and table-scheme/table-fill-scheme list,
+  plus table-scheme POST/PATCH/DELETE/duplicate, table-fill scheme/block writes,
+  auto-fill config GET/PUT, health/audit/visibility support routes, memory record CRUD/search/AI-update, and exact
+  vector-clear DELETE now land on Rust through exact/regex nginx exceptions
 - Rust coverage stays below full route-family owner transfer:
   - memory retrieve contract helpers
   - table-fill HTTP error materializers
   - vectors-only memory rebuild runtime/control-plane helpers
   - candidate_write memory writeback internals
-  - gateway-routed Rust vector list/page/detail, existing table-scheme list, and
-    existing table-fill scheme list GET handlers
-- memory writes/rebuild/status/runtime remain Python-owned via `DEFAULT_API_UPSTREAM`
-- default table-scheme materialization/demotion remains Python-owned
+  - gateway-routed Rust vector list/page/detail, table-scheme
+    list/create/update/delete/duplicate/default materialization, table-fill scheme
+    list/create/update/delete/duplicate plus block create/update/delete/reorder for
+    custom schemes, auto-fill config GET/PUT, memory record CRUD/search/AI-update,
+    and exact vector-clear DELETE
+- auto_fill_if_due orchestration, rebuild/status/runtime, writeback finalize/result shaping, and table_fill/all worker orchestration outside vector-clear DELETE, table-scheme CRUD, table-fill generate/apply, table-fill scheme/block writes, auto-fill config GET/PUT, health/audit/visibility support routes, and memory record CRUD/search/AI-update remain Python-owned via `DEFAULT_API_UPSTREAM`
 - default table-fill scheme creation/legacy block patching remains Python-owned
 - `table_fill` / `all` remain Python-owned
-- writeback status/SSE/result-shaping follow-up remains Python-owned where table-fill semantics still apply
+- writeback finalize/result shaping follow-up remains Python-owned where table-fill semantics still apply
 
 ## Non-claims
 
 - not full public `/api/v1/memory` route-family cutover
-- not memory CRUD/table-scheme/table-fill route ownership transfer
-- not table-scheme default materialization/demotion transfer
+- not auto_fill_if_due orchestration, rebuild/status/runtime, writeback finalize/result shaping, or table_fill/all worker ownership transfer
+- not auto_fill_if_due orchestration transfer
 - not table-fill default scheme creation/legacy block patch transfer
 - not table_fill/all memory rebuild runtime migration
-- not writeback status/SSE/result-shaping follow-up transfer
-- not scheduler ownership transfer
+- not writeback finalize/result shaping transfer
+- not scheduler/worker ownership transfer
 - not broad public `/api` cutover
 - not storage/artifact ownership handoff
 - not Python retirement

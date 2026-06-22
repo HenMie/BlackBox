@@ -4,7 +4,6 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, status
-from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1189,20 +1188,6 @@ async def _load_backup_list_with_candidate_shadow(
     return backups, response
 
 
-@router.get("/backups", response_model=BackupListResponse)
-async def get_backup_list(
-    user: User = Depends(get_current_user),
-):
-    """List available backups for the current user."""
-    backups, response = await _load_backup_list_with_candidate_shadow(user_id=user.id)
-    if rust_candidate_write_enabled():
-        try:
-            return await _materialize_backup_list_response(backups)
-        except CandidateWriteClientError as err:
-            _raise_backup_control_plane_error(err)
-    return response
-
-
 @router.post("/backup", response_model=BackupCreateResponse)
 async def trigger_backup(
     body: BackupCreateRequest,
@@ -1381,80 +1366,6 @@ async def trigger_export(
     return response
 
 
-@router.get("/exports", response_model=ExportHistoryResponse)
-async def get_export_history(
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """List recent manual export jobs for the current user."""
-    exports = await list_export_records(db, user.id)
-    response = _build_export_history_response(exports)
-    if rust_candidate_write_enabled():
-        shadow_context = _build_export_history_shadow_context(user_id=user.id)
-        try:
-            rust_payload = await get_candidate_export_history(user_id=user.id)
-        except CandidateWriteClientError as err:
-            _raise_export_history_shadow_read_error(
-                err,
-                shadow_context=shadow_context,
-            )
-        _assert_export_history_shadow_matches(
-            shadow_context=shadow_context,
-            expected=response,
-            rust_payload=rust_payload,
-        )
-        try:
-            return await _materialize_export_history_response(exports)
-        except CandidateWriteClientError as err:
-            _raise_backup_control_plane_error(err)
-
-    return response
-
-
-@router.get("/export/{job_id}/download")
-async def download_export(
-    job_id: uuid.UUID,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Download a completed export file."""
-    job, _ = await _load_backup_job_with_candidate_shadow(
-        user_id=user.id,
-        job_id=job_id,
-        db=db,
-        expected_job_type=JobType.EXPORT,
-    )
-    if job.status != JobStatus.COMPLETED:
-        if rust_candidate_write_enabled():
-            try:
-                status_code, detail = await _materialize_export_download_not_ready_public_detail(
-                    job.status
-                )
-            except CandidateWriteClientError as err:
-                _raise_backup_control_plane_error(err)
-            raise HTTPException(status_code=status_code, detail=detail)
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=_export_not_ready_detail(job.status),
-        )
-
-    file_path = export_file_path(user.id, job_id)
-    if not file_path.exists():
-        if rust_candidate_write_enabled():
-            try:
-                status_code, detail = await _materialize_export_download_missing_file_public_detail()
-            except CandidateWriteClientError as err:
-                _raise_backup_control_plane_error(err)
-            raise HTTPException(status_code=status_code, detail=detail)
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Export file not found on disk")
-
-    return FileResponse(
-        path=str(file_path),
-        media_type="application/gzip",
-        filename=file_path.name,
-    )
-
-
 @router.post("/import", response_model=ImportResponse)
 async def trigger_import(
     file: UploadFile = File(...),
@@ -1546,25 +1457,3 @@ async def trigger_import(
     finally:
         if tmp_path.exists():
             tmp_path.unlink()
-
-
-@router.get("/jobs/{job_id}", response_model=JobStatusResponse)
-async def get_job_status(
-    job_id: uuid.UUID,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Check the status of a backup/export/import job."""
-    candidate_write_enabled = rust_candidate_write_enabled()
-    job, response = await _load_backup_job_with_candidate_shadow(
-        user_id=user.id,
-        job_id=job_id,
-        db=db,
-    )
-    if candidate_write_enabled and job.job_type in _SHADOW_COMPARE_JOB_TYPES:
-        try:
-            return await _materialize_backup_job_status_response(job)
-        except CandidateWriteClientError as err:
-            _raise_backup_control_plane_error(err)
-
-    return response

@@ -9,6 +9,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CALENDAR_ROUTER = REPO_ROOT / "backend/app/routers/calendar.py"
+BACKEND_MAIN = REPO_ROOT / "backend/app/main.py"
 CALENDAR_FIXTURE = REPO_ROOT / "backend/tests/fixtures/rust_parity/calendar_contracts.json"
 PUBLIC_ROUTE_FAMILY_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
@@ -93,9 +94,9 @@ def _section(markdown: str, heading: str) -> str:
     return "\n".join(lines[start:end])
 
 
-def audit_python_calendar_router(calendar_router: str) -> dict[str, bool]:
+def audit_python_calendar_router(calendar_router: str, backend_main: str) -> dict[str, bool]:
     return {
-        "python_calendar_remains_public_owner": _has_all(
+        "python_calendar_reference_source_remains_available": _has_all(
             calendar_router,
             'router = APIRouter(prefix="/api/v1/calendar", tags=["calendar"])',
             "async def get_calendar_month(",
@@ -109,6 +110,10 @@ def audit_python_calendar_router(calendar_router: str) -> dict[str, bool]:
             calendar_router,
             "if source_date.month == 2 and source_date.day == 29:",
             "return date(target_year, 2, 28)",
+        ),
+        "python_calendar_router_not_mounted": (
+            "calendar," not in backend_main
+            and "app.include_router(calendar.router)" not in backend_main
         ),
     }
 
@@ -148,16 +153,19 @@ def audit_rust_calendar_contracts(
             "pub fn calendar_contracts() -> CalendarContracts",
             "calendar_contracts_match_shared_truth_source",
             "calendar_contracts_keep_leap_day_python_semantics",
-            "Calendar contracts now support the calendar month/festival GET/OPTIONS hybrid exception",
+            "Calendar contracts now support the Rust-owned calendar route-family",
         )
         and _has_all(
             stop_line,
-            "calendar month/festival GET/OPTIONS hybrid exception",
-            "narrow anniversary-write hybrid exception",
-            "migrates safe calendar month reads and anniversary MemoryEvent create/update/delete writes to Rust",
+            "Rust-owned calendar route-family",
+            "calendar month/festival GET/OPTIONS reads",
+            "anniversary MemoryEvent create/update/delete writes to Rust",
+            "no mounted Python calendar rollback target",
             "Vision auto-tag runtime ownership",
             "MediaAsset storage/artifact ownership transfer",
             "broad /api cutover",
+            "runtime/scheduler handoff",
+            "approval/review closure",
             "Python retirement",
         ),
         "rust_internal_endpoint_exposes_contract_only": _has_all(
@@ -231,13 +239,14 @@ def audit_route_family_matrix(
     )
     manifest = _normalize(route_owner_manifest)
     return {
-        "matrix_tracks_calendar_anniversary_writes_as_narrow_hybrid_exception": (
+        "matrix_tracks_calendar_anniversary_writes_as_retired_python_rollback": (
             calendar_anniversary_row is not None
-            and calendar_anniversary_row["traffic_owner"].startswith("hybrid")
-            and calendar_anniversary_row["rollback_target"].startswith("Python")
+            and calendar_anniversary_row["traffic_owner"].startswith("Rust-owned route-family")
+            and "not mounted" in calendar_anniversary_row["python_router"]
+            and calendar_anniversary_row["rollback_target"].startswith("No Python calendar rollback target")
             and calendar_anniversary_row["storage_artifact_owner"] == "n/a"
             and calendar_anniversary_row["cutover_ready"] is False
-            and calendar_anniversary_row["readiness_mode"] == "candidate_write"
+            and calendar_anniversary_row["readiness_mode"] == "route_family_retired_python_rollback"
             and calendar_anniversary_row["route_owner_approval"]
             == "pending_external_approval_no_owner_movement"
             and calendar_anniversary_row["job_semantics_approval"]
@@ -248,19 +257,21 @@ def audit_route_family_matrix(
             == "pending_external_approval_no_owner_movement"
             and "RUST_API_UPSTREAM" in calendar_anniversary_row["gateway_surface"]
             and "GET/OPTIONS /api/v1/calendar/{character_id}" in calendar_anniversary_row["gateway_surface"]
-            and "calendar month/festival reads are tracked" in calendar_anniversary_row["stop_line"]
+            and "Python app has no mounted calendar rollback target"
+            in calendar_anniversary_row["gateway_surface"]
+            and "Python rollback dependency is retired" in calendar_anniversary_row["stop_line"]
             and "broad /api cutover" in calendar_anniversary_row["stop_line"]
+            and "Python retirement" in calendar_anniversary_row["stop_line"]
         ),
-        "matrix_tracks_calendar_month_reads_as_read_only_hybrid_exception": (
+        "matrix_tracks_calendar_month_reads_as_retired_python_rollback": (
             calendar_month_row is not None
-            and calendar_month_row["traffic_owner"].startswith("hybrid")
-            and calendar_month_row["rollback_target"].startswith("Python")
+            and calendar_month_row["traffic_owner"].startswith("Rust-owned route-family")
+            and "not mounted" in calendar_month_row["python_router"]
+            and calendar_month_row["rollback_target"].startswith("No Python calendar rollback target")
             and "GET/OPTIONS /api/v1/calendar/{character_id}" in calendar_month_row["gateway_surface"]
             and calendar_month_row["cutover_ready"] is False
-            and calendar_month_row["readiness_mode"] == "shadow"
-            and "Phase 6 observability/security gate before cutover_ready may become true"
-            in calendar_month_row["phase_gate"]
-            and "Phase 4 calendar read route-family rollback gate"
+            and calendar_month_row["readiness_mode"] == "route_family_retired_python_rollback"
+            and "G030 calendar route-family Python rollback retirement gate"
             in calendar_month_row["phase_gate"]
             and calendar_month_row["route_owner_approval"]
             == "pending_external_approval_no_owner_movement"
@@ -271,9 +282,9 @@ def audit_route_family_matrix(
             and calendar_month_row["shadow_review_approval"]
             == "pending_external_approval_no_owner_movement"
             and "festival parity" in calendar_month_row["parity_status"]
+            and "no mounted Python calendar rollback target" in calendar_month_row["parity_status"]
             and "broad /api cutover" in calendar_month_row["stop_line"]
-            and "anniversary writes remain a separate rollback-scoped hybrid exception"
-            in calendar_month_row["stop_line"]
+            and "Python retirement" in calendar_month_row["stop_line"]
         ),
         "matrix_keeps_sticker_autotag_and_storage_python_owned": (
             stickers_row is not None
@@ -288,10 +299,11 @@ def audit_route_family_matrix(
         ),
         "route_owner_manifest_tracks_calendar_split_boundary": _has_all(
             manifest,
-            "`/api/v1/calendar` anniversary write routes | hybrid (gateway regex → Rust)",
-            "`/api/v1/calendar` month/festival reads | hybrid (gateway regex GET/OPTIONS → Rust)",
-            "without widening into Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad `/api` cutover, or Python retirement",
-            "`/api/v1/characters` create/update residual except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Python | production",
+            "`/api/v1/calendar` anniversary write routes | Rust-owned route-family (gateway regex → Rust; no mounted Python rollback)",
+            "`/api/v1/calendar` month/festival reads | Rust-owned route-family (gateway regex GET/OPTIONS → Rust; no mounted Python rollback)",
+            "without widening into Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad `/api` cutover, runtime/scheduler handoff, approval/review closure, or Python retirement",
+            "`/api/v1/characters` list/detail + exact DELETE + create/update writes except memory toggles",
+            "Python rollback/direct route owner remains mounted: `backend/app/routers/characters.py`",
         ),
     }
 
@@ -306,11 +318,11 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
         "readme_indexes_calendar_contract_prep_nonclaim": _has_all(
             readme_addendum,
             command,
-            "calendar month/anniversary Rust contract prep",
-            "direct Rust sidecar calendar route registration",
-            "`/api/v1/calendar month/festival reads` public route-family row stays `shadow` and `cutover_ready=false`",
-            "pending route-owner and shadow-review approvals",
-            "calendar month/festival GET/OPTIONS reads and calendar anniversary write routes now land on Rust as rollback-scoped regex exceptions while Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
+            "calendar route-family Python rollback dependency is retired",
+            "direct Rust calendar route registration",
+            "`/api/v1/calendar month/festival reads` and `/api/v1/calendar anniversary writes` public route-family rows stay `cutover_ready=false`",
+            "no mounted Python calendar rollback target",
+            "Calendar month/festival GET/OPTIONS reads and calendar anniversary write routes now land on Rust without a mounted Python calendar rollback target while Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership, broad public `/api`, runtime/scheduler handoff, approval/review closure, and Python retirement remain blocked",
         ),
         "verification_evidence_indexes_calendar_contract_prep_nonclaim": _has_all(
             verification_section,
@@ -318,13 +330,14 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "calendar_contracts.json",
             "rust/crates/api-shell/src/calendar_contracts.rs",
             "rust/crates/api-shell/src/public_api/calendar.rs",
-            "direct Rust sidecar calendar route registration",
-            "`/api/v1/calendar month/festival reads` row remains `readiness_mode=shadow` and `cutover_ready=false`",
-            "pending route-owner and shadow-review approvals",
-            "Calendar month/festival GET/OPTIONS reads and anniversary write routes now land on Rust as rollback-scoped regex exceptions",
-            "does **not** prove full production `/api/v1/calendar` route-family ownership",
+            "direct Rust calendar route registration",
+            "`/api/v1/calendar month/festival reads` and `/api/v1/calendar anniversary writes` rows remain `cutover_ready=false`",
+            "no mounted Python calendar rollback target",
+            "Calendar month/festival GET/OPTIONS reads and anniversary write routes now land on Rust without a mounted Python calendar rollback target",
             "does **not** prove Vision auto-tag runtime transfer",
             "does **not** prove broad public `/api` cutover",
+            "does **not** prove runtime/scheduler handoff",
+            "does **not** prove approval/review closure",
             "does **not** prove Python retirement",
         ),
     }
@@ -376,11 +389,11 @@ def calendar_current_summary_gates(
 
     non_claims = " ".join(calendar_summary.get("non_claims", []))
     nonclaims_preserved = (
-        "not full production /api/v1/calendar route-family ownership"
-        in non_claims
-        and "not Vision auto-tag runtime transfer" in non_claims
+        "not Vision auto-tag runtime transfer" in non_claims
         and "not MediaAsset storage/artifact ownership transfer" in non_claims
         and "not broad public /api cutover" in non_claims
+        and "not runtime/scheduler handoff" in non_claims
+        and "not approval/review closure" in non_claims
         and "not Python retirement" in non_claims
     )
     current_ready = (
@@ -415,9 +428,10 @@ def build_summary(
     route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    backend_main: str,
     calendar_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    python_checks = audit_python_calendar_router(calendar_router)
+    python_checks = audit_python_calendar_router(calendar_router, backend_main)
     rust_checks = audit_rust_calendar_contracts(
         calendar_contracts_rs=calendar_contracts_rs,
         calendar_public_api_rs=calendar_public_api_rs,
@@ -446,6 +460,7 @@ def build_summary(
     return {
         "files": {
             "calendar_router": display_path(CALENDAR_ROUTER),
+            "backend_main": display_path(BACKEND_MAIN),
             "calendar_fixture": display_path(CALENDAR_FIXTURE),
             "public_route_family_fixture": display_path(PUBLIC_ROUTE_FAMILY_FIXTURE),
             "calendar_contracts_rs": display_path(CALENDAR_CONTRACTS_RS),
@@ -469,26 +484,27 @@ def build_summary(
         "calendar_current": calendar_current,
         "stop_line": stop_line,
         "non_claims": [
-            "not full production /api/v1/calendar route-family ownership",
-
             "not Vision auto-tag runtime transfer",
-        "not MediaAsset storage/artifact ownership transfer",
+            "not MediaAsset storage/artifact ownership transfer",
             "not broad public /api cutover",
+            "not runtime/scheduler handoff",
+            "not approval/review closure",
             "not Python retirement",
         ],
         "conclusion": (
-            "Calendar route-family truth is explicit and executable for calendar "
-            "month/festival GET/OPTIONS reads plus the narrow anniversary-write "
-            "hybrid exceptions. Rust now owns these rollback-scoped gateway "
-            "exceptions, but Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership, broad /api, and "
-            "Python retirement remain blocked."
+            "Calendar route-family truth is explicit and executable: calendar "
+            "month/festival GET/OPTIONS reads plus anniversary-write routes are "
+            "Rust-owned and the Python calendar rollback mount is retired. "
+            "Vision auto-tag runtime ownership, MediaAsset storage/artifact "
+            "ownership, broad /api, runtime/scheduler handoff, approval/review "
+            "closure, and Python retirement remain blocked."
         ),
     }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Audit Rust calendar month/festival read plus anniversary-write hybrid truth without claiming broad cutover."
+        description="Audit Rust calendar route-family no-mounted-Python-rollback truth without claiming broad cutover."
     )
     parser.add_argument("--artifacts-dir", type=Path, default=None)
     args = parser.parse_args()
@@ -505,6 +521,7 @@ def main() -> int:
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        backend_main=_read(BACKEND_MAIN),
         calendar_summary=_read_json_if_exists(CALENDAR_CURRENT_SUMMARY),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)

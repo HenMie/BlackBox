@@ -5,7 +5,7 @@ use uuid::Uuid;
 pub const CONVERSATION_MESSAGE_SEND_PREFLIGHT_ROUTE: &str =
     "/_internal/conversations/message-send-boundary/preflight";
 pub const CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) AS owned_conversation_exists, ($3::uuid IS NULL OR EXISTS(SELECT 1 FROM messages m WHERE m.id = $3 AND m.conversation_id = $1 AND m.is_deleted = FALSE)) AS parent_exists, ($4::uuid IS NULL OR EXISTS(SELECT 1 FROM stickers s JOIN sticker_packs sp ON sp.id = s.pack_id WHERE s.id = $4 AND sp.user_id = $2)) AS sticker_exists, NOT EXISTS(SELECT 1 FROM unnest($5::uuid[]) AS requested(asset_id) LEFT JOIN media_assets ma ON ma.id = requested.asset_id AND ma.user_id = $2 WHERE ma.id IS NULL) AS media_assets_owned";
-pub const CONVERSATION_MESSAGE_SEND_PREFLIGHT_STOP_LINE: &str = "Conversation message-send preflight is non-mutating internal prep only: it validates owned conversation, non-empty content/sticker/media boundary, optional parent message, user-owned media assets, and user-owned sticker gate before Python message creation, but it does not insert Message rows, does not attach MessageMedia rows, does not commit or refresh, does not deactivate siblings, does not call stream_chat_response, does not emit SSE, does not add a gateway message-send POST exception, does not cut over broad /api, and does not retire Python.";
+pub const CONVERSATION_MESSAGE_SEND_PREFLIGHT_STOP_LINE: &str = "Rust preflight is non-mutating validation shared by the Rust public send handler and Python compatibility/reference path: it validates owned conversation, non-empty content/sticker/media boundary, optional parent message, user-owned media assets, and user-owned sticker gate; the preflight itself must not insert Message rows, attach MessageMedia rows, commit or refresh, deactivate siblings, call materialize_chat_sse_response, emit SSE, or widen broad /api; it does not retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConversationMessageSendPreflightRequest {
@@ -111,7 +111,7 @@ fn materialize_conversation_message_send_preflight_response(
         send_allowed: true,
         non_mutating: true,
         permission_gate_sql: CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL,
-        send_contract: "Python remains owner of _get_owned_conversation_or_404, Message construction, db.add/commit/refresh, MessageMedia attachment, deactivate_siblings, stream_chat_response, SSE emission, and response streaming after this preflight.",
+        send_contract: "Rust public send_message owns owned-conversation gating via preflight, empty-send rejection, _validate_parent-compatible parent validation, media/sticker lookup, Message construction, db insert/commit/refresh, MessageMedia attachment, sibling deactivation, materialize_chat_sse_response SSE emission, token_usage event emission, and memory writeback enqueue where applicable; Python route code is compatibility/reference only; no mounted rollback target remains.",
         stop_line: CONVERSATION_MESSAGE_SEND_PREFLIGHT_STOP_LINE,
     })
 }
@@ -175,10 +175,7 @@ mod tests {
         assert!(!CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL.contains("INSERT"));
         assert!(!CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL.contains("UPDATE "));
         assert!(!CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL.contains("DELETE FROM"));
-        assert!(
-            CONVERSATION_MESSAGE_SEND_PREFLIGHT_STOP_LINE
-                .contains("does not add a gateway message-send POST exception")
-        );
+        assert!(CONVERSATION_MESSAGE_SEND_PREFLIGHT_STOP_LINE.contains("or widen broad /api"));
         assert!(CONVERSATION_MESSAGE_SEND_PREFLIGHT_STOP_LINE.contains("does not retire Python"));
     }
 
@@ -211,19 +208,17 @@ mod tests {
             response.permission_gate_sql,
             CONVERSATION_MESSAGE_SEND_PREFLIGHT_SELECT_SQL
         );
-        assert!(response.send_contract.contains("Python remains owner"));
         assert!(
             response
-                .stop_line
-                .contains("non-mutating internal prep only")
+                .send_contract
+                .contains("Rust public send_message owns")
         );
-        assert!(response.stop_line.contains("does not insert Message rows"));
-        assert!(response.stop_line.contains("does not emit SSE"));
-        assert!(
-            response
-                .stop_line
-                .contains("does not add a gateway message-send POST exception")
-        );
+        assert!(response.stop_line.contains(
+            "non-mutating validation shared by the Rust public send handler and Python compatibility/reference path"
+        ));
+        assert!(response.stop_line.contains("must not insert Message rows"));
+        assert!(response.stop_line.contains("emit SSE"));
+        assert!(response.stop_line.contains("or widen broad /api"));
     }
 
     #[test]

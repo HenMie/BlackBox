@@ -23,23 +23,60 @@ def admin_user() -> User:
 
 @pytest.fixture
 async def admin_client(mock_db, admin_user):
+    """Local compatibility app for residual Python error-log admin routes.
+
+    G051 keeps the Python admin cleanup route importable as opt-in rollback
+    compatibility coverage, but production ``app.main`` no longer remounts
+    these retired Python route families. Endpoint-style tests in this module
+    exercise a local app instead of restoring production mounts.
+    """
+    from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
 
     from app.db import get_db
     from app.deps import get_admin_user
-    from app.main import app
+    from app.routers import admin as admin_router
+
+    compat_app = FastAPI()
+    compat_app.include_router(admin_router.router)
 
     async def _override_db():
         yield mock_db
 
-    app.dependency_overrides[get_db] = _override_db
-    app.dependency_overrides[get_admin_user] = lambda: admin_user
+    compat_app.dependency_overrides[get_db] = _override_db
+    compat_app.dependency_overrides[get_admin_user] = lambda: admin_user
 
-    transport = ASGITransport(app=app)
+    transport = ASGITransport(app=compat_app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
 
-    app.dependency_overrides.clear()
+    compat_app.dependency_overrides.clear()
+
+
+@pytest.fixture
+async def client(mock_db, mock_user):
+    """Local compatibility app for residual Python error-report route tests."""
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from app.db import get_db
+    from app.deps import get_current_user
+    from app.routers import error_reports as error_reports_router
+
+    compat_app = FastAPI()
+    compat_app.include_router(error_reports_router.router)
+
+    async def _override_db():
+        yield mock_db
+
+    compat_app.dependency_overrides[get_db] = _override_db
+    compat_app.dependency_overrides[get_current_user] = lambda: mock_user
+
+    transport = ASGITransport(app=compat_app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
+    compat_app.dependency_overrides.clear()
 
 
 @pytest.mark.asyncio

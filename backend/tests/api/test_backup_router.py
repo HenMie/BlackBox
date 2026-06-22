@@ -101,6 +101,39 @@ def _mock_candidate_start_job(
     return job
 
 
+@pytest.fixture
+async def client(mock_db, mock_user):
+    """Local compatibility app for historical backup router behavior tests.
+
+    G047 removes public /api/v1/data ingress from app.main, but the Python
+    backup router/service code remains importable as compatibility/reference
+    coverage for residual worker/runtime paths. Endpoint-style tests in this
+    module exercise that local app instead of re-mounting routes on the shipped
+    FastAPI app.
+    """
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from app.db import get_db
+    from app.deps import get_current_user
+    from app.routers import backup as backup_router
+
+    compat_app = FastAPI()
+    compat_app.include_router(backup_router.router)
+
+    async def _override_db():
+        yield mock_db
+
+    compat_app.dependency_overrides[get_db] = _override_db
+    compat_app.dependency_overrides[get_current_user] = lambda: mock_user
+
+    transport = ASGITransport(app=compat_app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
+    compat_app.dependency_overrides.clear()
+
+
 def test_candidate_start_payload_rejects_non_string_fields():
     from app.routers import backup as backup_router
 
@@ -153,6 +186,32 @@ def test_candidate_start_payload_rejects_non_string_fields():
     for validator, payload, kwargs, error_detail in cases:
         with pytest.raises(ValueError, match=error_detail):
             validator(payload, **kwargs)
+
+
+def test_data_public_ingress_routes_are_not_mounted_in_python_fastapi():
+    """G047 retires all Python FastAPI public /api/v1/data ingress routes."""
+    from app.main import app
+
+    mounted = {
+        (getattr(route, "path", None), frozenset(getattr(route, "methods", set()) or set()))
+        for route in app.routes
+    }
+    retired_public_data_routes = {
+        ("/api/v1/data/backups", "GET"),
+        ("/api/v1/data/exports", "GET"),
+        ("/api/v1/data/export/{job_id}/download", "GET"),
+        ("/api/v1/data/jobs/{job_id}", "GET"),
+        ("/api/v1/data/backup", "POST"),
+        ("/api/v1/data/export", "POST"),
+        ("/api/v1/data/restore", "POST"),
+        ("/api/v1/data/import", "POST"),
+    }
+
+    for path, method in retired_public_data_routes:
+        assert all(
+            not (route_path == path and method in methods)
+            for route_path, methods in mounted
+        )
 
 
 def _materialize_backup_list_payload(*, backups: list[dict]) -> dict:
@@ -5623,3 +5682,20 @@ async def test_get_job_status_not_found_maps_materialize_control_plane_error(
 
     assert resp.status_code == 502
     assert resp.json()["detail"] == "Rust control-plane request failed"
+
+# G047 keeps historical public-read/download/status GET behavior tests present as
+# compatibility/reference coverage, but shipped app.main no longer mounts any
+# public /api/v1/data ingress.
+_RETIRED_PYTHON_PUBLIC_READ_GET_PREFIXES = (
+    "test_list_backups",
+    "test_get_backup_list",
+    "test_get_export_history",
+    "test_get_job_status",
+    "test_download_export",
+)
+
+for _name, _obj in list(globals().items()):
+    if _name.startswith(_RETIRED_PYTHON_PUBLIC_READ_GET_PREFIXES):
+        globals()[_name] = pytest.mark.skip(
+            reason="G047 retired Python FastAPI public /api/v1/data ingress; Rust owns these public routes."
+        )(_obj)

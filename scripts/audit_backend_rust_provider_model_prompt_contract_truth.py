@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -59,20 +60,33 @@ EXPECTED_PUBLIC_SIDECARS = [
     "PATCH /api/v1/prompt-schemes/{scheme_id}",
     "DELETE /api/v1/prompt-schemes/{scheme_id}",
     "GET /api/v1/model-presets",
+    "POST /api/v1/model-presets",
+    "PATCH /api/v1/model-presets/{preset_id}",
+    "DELETE /api/v1/model-presets/{preset_id}",
     "GET /api/v1/settings/models",
     "PATCH /api/v1/settings/models/{task_type}",
 ]
 
 EXPECTED_NON_CLAIMS = [
-    "not provider/model/prompt/settings full cutover beyond provider credential CRUD/official-validation, public model-preset validation POST, settings assignment PATCH, and GET/OPTIONS read exceptions",
-    "not public /api/v1/prompts route-family cutover beyond variables/template GET/OPTIONS reads plus default scaffolding side effects",
-    "not public /api/v1/prompt-schemes write cutover beyond GET/OPTIONS reads plus default scheme scaffolding side effects",
-    "not public /api/v1/model-presets or /api/v1/settings/models full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception",
-    "not admin/settings route ownership transfer",
     "not broad public /api cutover",
-    "not storage/artifact ownership handoff",
-    "not Python retirement",
+    "not full Python retirement",
+    "not Phase 5 decommission",
+    "not admin model-preset/admin task-default widening",
+    "not conversations/chat ownership",
+    "not memory runtime ownership",
+    "not media/storage ownership",
+    "not scheduler/runtime handoff",
+    "not approval/review closure",
 ]
+
+RETIRED_PROVIDER_MODEL_PROMPT_TRAFFIC_OWNER = (
+    "Rust-owned route-family (RUST_API_UPSTREAM exact/regex exceptions; "
+    "no mounted Python provider/model/prompt/settings rollback target)"
+)
+RETIRED_PROVIDER_MODEL_PROMPT_ROLLBACK_TARGET = (
+    "No Python provider/model/prompt/settings rollback target; restore reviewed "
+    "Python route targets or approved service before rollback"
+)
 
 REMAINING_PUBLIC_PREFIXES = [
     "location ^~ /api/v1/providers/credentials",
@@ -84,16 +98,21 @@ REMAINING_PUBLIC_PREFIXES = [
 ]
 
 PROMPT_READ_GATEWAY_SURFACE = (
-    "GET/OPTIONS /api/v1/prompts/variables plus GET/OPTIONS /api/v1/prompts/templates, "
-    "/api/v1/prompts/templates/{template_id}, "
-    "/api/v1/prompts/templates/{template_id}/blocks, "
-    "/api/v1/prompts/templates/{template_id}/bound-characters, "
-    "/api/v1/prompt-schemes, /api/v1/prompt-schemes/{scheme_id}, and "
-    "/api/v1/prompt-schemes/{scheme_id}/bound-characters -> RUST_API_UPSTREAM "
-    "exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; "
-    "render-preview, prompt template/block/scheme writes, model-preset CRUD writes, "
-    "and broad location /api/ remain DEFAULT_API_UPSTREAM; public model-preset "
-    "validation and settings assignment PATCH have their own Rust gateway exceptions"
+    "GET/OPTIONS /api/v1/prompts/variables, POST/OPTIONS /api/v1/prompts/render-preview, "
+    "GET/POST/OPTIONS /api/v1/prompts/templates, "
+    "GET/PATCH/DELETE/OPTIONS /api/v1/prompts/templates/{template_id}, "
+    "POST/OPTIONS /api/v1/prompts/templates/{template_id}/duplicate, "
+    "GET/POST/OPTIONS /api/v1/prompts/templates/{template_id}/blocks, "
+    "PATCH/DELETE/OPTIONS /api/v1/prompts/blocks/{block_id}, "
+    "POST/OPTIONS /api/v1/prompts/templates/{template_id}/blocks/reorder, "
+    "GET/OPTIONS /api/v1/prompts/templates/{template_id}/bound-characters, "
+    "GET/POST/OPTIONS /api/v1/prompt-schemes, "
+    "GET/PATCH/DELETE/OPTIONS /api/v1/prompt-schemes/{scheme_id}, and "
+    "GET/OPTIONS /api/v1/prompt-schemes/{scheme_id}/bound-characters -> RUST_API_UPSTREAM "
+    "exact/regex exceptions; non-matching methods fall back to DEFAULT_API_UPSTREAM "
+    "where Python app has no mounted provider/model/prompt/settings rollback target; "
+    "broad location /api/ remains DEFAULT_API_UPSTREAM; public model-preset CRUD/validation "
+    "and settings assignment PATCH have their own Rust gateway exceptions"
 )
 
 
@@ -101,25 +120,27 @@ PROVIDER_CREDENTIAL_GATEWAY_SURFACE = (
     "GET/POST/OPTIONS /api/v1/providers/credentials, "
     "GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}, and "
     "POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate -> "
-    "RUST_API_UPSTREAM exact/regex exceptions with non-matching methods falling "
-    "back to DEFAULT_API_UPSTREAM; provider credential validation uses stored "
-    "credentials with base_url=None; public model-preset validation has its own "
-    "Rust gateway exception with public HTTPS-only custom base_url guards, while "
-    "prompt templates/render-preview, prompt-schemes, model-preset CRUD writes, "
-    "and broad location /api/ remain "
-    "DEFAULT_API_UPSTREAM; settings assignment PATCH has its own Rust gateway exception"
+    "RUST_API_UPSTREAM exact/regex exceptions; non-matching methods fall back "
+    "to DEFAULT_API_UPSTREAM where Python app has no mounted provider/model/prompt/settings "
+    "rollback target; provider credential validation uses stored credentials with base_url=None; "
+    "public model-preset CRUD/validation has its own Rust gateway exception with "
+    "public HTTPS-only custom base_url guards; broad location /api/ remains "
+    "DEFAULT_API_UPSTREAM; admin model-preset CRUD/validate/decrypt is tracked on the admin surface"
 )
 
 
 MODEL_SETTINGS_GATEWAY_SURFACE = (
-    "GET/OPTIONS /api/v1/model-presets, "
-    "GET/OPTIONS /api/v1/model-presets/{preset_id}, "
+    "GET/POST/OPTIONS /api/v1/model-presets, "
+    "GET/PATCH/DELETE/OPTIONS /api/v1/model-presets/{preset_id}, "
     "POST/OPTIONS /api/v1/model-presets/{preset_id}/validate, "
     "GET/OPTIONS /api/v1/settings/models, and "
     "GET/PATCH/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM "
-    "exact/regex exceptions with non-matching methods falling back to "
-    "DEFAULT_API_UPSTREAM; model-preset CRUD writes, prompt templates/render-preview, "
-    "prompt-schemes, and broad location /api/ remain DEFAULT_API_UPSTREAM"
+    "exact/regex exceptions; non-matching methods fall back to DEFAULT_API_UPSTREAM "
+    "where Python app has no mounted provider/model/prompt/settings rollback target; "
+    "public model-preset CRUD writes now land on Rust; broad location /api/ remains "
+    "DEFAULT_API_UPSTREAM; prompt template/block writes and prompt-scheme writes have their own Rust "
+    "gateway exceptions; admin model-preset CRUD/validate/decrypt and admin task-default ownership "
+    "are tracked on the admin surface"
 )
 
 
@@ -240,30 +261,34 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             surface.get("route_family") for surface in surfaces
         ]
         == EXPECTED_ROUTE_FAMILIES,
-        "fixture_keeps_f_b_hybrid_surfaces_not_ready": all(
+        "fixture_records_retired_python_rollback_surfaces_not_cutover": all(
             surface.get("rust_public_router")
-            and surface.get("rollback_target", "").startswith("Python")
+            and surface.get("rollback_target")
+            == RETIRED_PROVIDER_MODEL_PROMPT_ROLLBACK_TARGET
+            and surface.get("traffic_owner") == RETIRED_PROVIDER_MODEL_PROMPT_TRAFFIC_OWNER
             and surface.get("cutover_ready") is False
             and surface.get("rust_internal_helpers")
+            and all(
+                "compatibility/reference only; not mounted" in router
+                for router in surface.get("python_routers", [])
+            )
             for surface in surfaces
         )
         and provider.get("phase_f_batch")
-        == "F-B provider credential CRUD/official-validation exception with provider/model/prompt/settings residual prep"
+        == "F-B provider credential route-family Rust-owned; Python rollback target retired"
         and provider.get("gateway_surface") == PROVIDER_CREDENTIAL_GATEWAY_SURFACE
-        and provider.get("traffic_owner")
-        == "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; public model-preset validation and settings assignment PATCH are tracked on the model/settings surface; prompt/model residual writes stay Python)"
         and provider.get("db_write_owner")
-        == "hybrid (Rust public provider credential create/delete/is_valid status writes; Python rollback router remains mounted)"
-        and prompt.get("phase_f_batch") == "F-B provider/model/prompt/settings prep"
+        == "Rust public provider credential create/delete/is_valid status writes; Python providers router not mounted"
+        and prompt.get("phase_f_batch")
+        == "F-B prompt and prompt-scheme route-family Rust-owned; Python rollback targets retired"
         and prompt.get("gateway_surface") == PROMPT_READ_GATEWAY_SURFACE
-        and prompt.get("traffic_owner")
-        == "hybrid (prompt variable/template/scheme GET/OPTIONS reads -> Rust with default scaffolding auto-create/self-heal side effects; render-preview and prompt template/block/scheme writes stay Python)"
-        and prompt.get("db_write_owner") == "hybrid (Rust for default prompt template/scheme scaffolding auto-create/self-heal on GET read paths; Python for residual prompt writes/preview)"
-        and model_settings.get("phase_f_batch") == "F-B provider/model/prompt/settings prep"
+        and prompt.get("db_write_owner")
+        == "Rust public prompt template/block/scheme handlers plus default scaffolding and read-only render-preview/token-estimate responses; Python prompts and prompt_schemes routers not mounted"
+        and model_settings.get("phase_f_batch")
+        == "F-B model-preset/settings-model route-family Rust-owned; Python rollback targets retired"
         and model_settings.get("gateway_surface") == MODEL_SETTINGS_GATEWAY_SURFACE
-        and model_settings.get("traffic_owner")
-        == "hybrid (model-preset/settings-model GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH -> Rust; model-preset CRUD writes and prompt residual traffic stay Python)"
-        and model_settings.get("db_write_owner") == "hybrid (Rust public model-preset validation without DB writeback plus settings assignment PATCH profile writes; Python for model-preset CRUD writes and rollback router remains mounted)",
+        and model_settings.get("db_write_owner")
+        == "Rust public model-preset create/update/delete, model-preset validation, and settings assignment handlers; Python model_presets and model_config routers not mounted; admin model-preset/task-default ownership remains separate",
         "fixture_preserves_provider_validation_security_guards": provider.get(
             "safety_guards"
         )
@@ -273,20 +298,20 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "custom base_url validation blocks localhost/private-network targets",
             "custom base_url validation rejects embedded credentials",
             "validation success remains limited to explicit trusted HTTP success codes",
-            "provider credential non-matching methods fall back to Python through DEFAULT_API_UPSTREAM",
+            "Python provider rollback target is not mounted; restore reviewed Python route target or approved service before rollback",
         ]
         and _has_all(
             provider.get("stop_line", ""),
-            "Provider credential list/detail/create/delete/official-validation now lands on Rust",
-            "does not migrate model-preset CRUD writes",
+            "Provider credential route-family Python rollback dependency is retired",
+            "not admin model-preset/admin task-default widening",
             "broad /api cutover",
+            "not Python retirement",
         )
         and "provider credential validation gateway exception uses stored credentials with base_url=None"
         in provider.get("safety_guards", []),
         "fixture_keeps_non_claims_explicit": fixture.get("non_claims")
         == EXPECTED_NON_CLAIMS,
     }
-
 
 def audit_rust_contract_surface(
     *, contracts_rs: str, app_rs: str, lib_rs: str
@@ -298,21 +323,26 @@ def audit_rust_contract_surface(
             "pub struct ProviderModelPromptContracts",
             "pub fn provider_model_prompt_contracts() -> ProviderModelPromptContracts",
             "provider_model_prompt_contracts_match_shared_truth_source",
-            "provider_model_prompt_contracts_keep_f_b_sidecars_below_public_cutover",
+            "provider_model_prompt_contracts_record_retired_python_rollback_targets",
+            RETIRED_PROVIDER_MODEL_PROMPT_TRAFFIC_OWNER,
+            RETIRED_PROVIDER_MODEL_PROMPT_ROLLBACK_TARGET,
+            "compatibility/reference only; not mounted",
+            "no mounted Python provider/model/prompt/settings rollback target",
             "custom base_url validation is scoped to public model-preset validation and keeps HTTPS-only guards",
             "custom base_url validation blocks localhost/private-network targets",
-            "not provider/model/prompt/settings full cutover beyond provider credential CRUD/official-validation, public model-preset validation POST, settings assignment PATCH, and GET/OPTIONS read exceptions",
-            "not public /api/v1/model-presets or /api/v1/settings/models full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception",
+            "custom base_url validation rejects embedded credentials",
+            "validation success remains limited to explicit trusted HTTP success codes",
             "prompt variables catalog and prompt template/scheme GET/OPTIONS reads are Rust gateway exceptions with default scaffolding auto-create/self-heal side effects",
-            "prompt template/block/scheme/bound-character GET/OPTIONS route registration is gateway-routed to Rust, including default scaffolding auto-create/self-heal on the Rust read path; render-preview POST sidecar and prompt template/block/scheme write sidecar registration exist but token metrics and residual writes remain Python production truth",
+            "prompt render-preview POST/OPTIONS token-estimate responses now land on Rust",
+            "prompt template/block CRUD/reorder, prompt-scheme CRUD, and prompt template/scheme bound-character route registration are gateway-routed to Rust; Python prompt rollback targets are not mounted",
             "/_internal/prompts/template-blocks/read-prep",
             "/_internal/prompts/bound-characters/read-prep",
-            "model preset/settings model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions use non-matching-method fallback to Python",
-            "Provider credential list/detail/create/delete/official-validation now lands on Rust",
-            "provider credential non-matching methods fall back to Python through DEFAULT_API_UPSTREAM",
-            "Prompt variables, prompt template list/detail/blocks/bound-characters, and prompt-scheme list/detail/bound-characters GET/OPTIONS are each a narrow gateway-routed Rust exception for reads",
-            "Rust list reads now auto-create missing default templates/schemes and Rust template detail reads self-heal default template blocks",
-            "this does not migrate public preset CRUD writes, settings assignment full settings ownership",
+            "model preset/settings model GET/POST/PATCH/DELETE/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions are Rust-owned for the covered route family",
+            "admin model-preset/admin task-default widening is explicitly out of scope for this route-family retirement",
+            "not broad public /api cutover",
+            "not full Python retirement",
+            "not Phase 5 decommission",
+            "not admin model-preset/admin task-default widening",
         ),
         "rust_parity_payload_and_endpoint_expose_contracts": _has_all(
             app_rs,
@@ -331,7 +361,6 @@ def audit_rust_contract_surface(
         ),
     }
 
-
 def audit_python_gateway_boundary(
     *, python_main: str, nginx_conf: str, entrypoint: str, rust_public_api_mod: str
 ) -> dict[str, bool]:
@@ -339,13 +368,18 @@ def audit_python_gateway_boundary(
     normalized_nginx = _normalize(nginx_conf)
     normalized_entrypoint = _normalize(entrypoint)
     return {
-        "python_main_keeps_f_b_public_routers_mounted": _has_all(
+        "python_main_retires_provider_model_prompt_public_routers": not _has_all(
             normalized_main,
             "app.include_router(providers.router)",
             "app.include_router(prompts.router)",
             "app.include_router(prompt_schemes.router)",
             "app.include_router(model_presets.router)",
             "app.include_router(model_config.router)",
+        )
+        and not re.search(
+            r"^\s*(providers|prompts|prompt_schemes|model_presets|model_config),\s*$",
+            python_main,
+            flags=re.MULTILINE,
         ),
         "gateway_keeps_f_b_traffic_on_default_python_lane": _has_all(
             normalized_nginx,
@@ -354,6 +388,9 @@ def audit_python_gateway_boundary(
             "location = /api/v1/providers/credentials {",
             "location ~ \"^/api/v1/providers/credentials/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location = /api/v1/prompts/variables {",
+            "location = /api/v1/prompts/render-preview {",
+            "location = /api/v1/prompts/templates {",
+            "location ~ \"^/api/v1/prompts/blocks/[0-9A-Fa-f]",
             "location = /api/v1/model-presets {",
             "location ~ \"^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location ~ \"^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$\" {",
@@ -397,18 +434,51 @@ def audit_python_gateway_boundary(
             _has_all(
                 _location_block(nginx_conf, location),
                 "error_page 418 = @default_api_upstream;",
-                "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                method_gate,
                 "return 418;",
                 "proxy_pass http://${RUST_API_UPSTREAM};",
             )
-            for location in [
-                "location = /api/v1/prompts/templates {",
-                "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
-                "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks$\" {",
-                "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/bound-characters$\" {",
-                "location = /api/v1/prompt-schemes {",
-                "location ~ \"^/api/v1/prompt-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
-                "location ~ \"^/api/v1/prompt-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/bound-characters$\" {",
+            for location, method_gate in [
+                (
+                    "location = /api/v1/prompts/templates {",
+                    "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
+                ),
+                (
+                    "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+                    "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {",
+                ),
+                (
+                    "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/duplicate$\" {",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
+                ),
+                (
+                    "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks$\" {",
+                    "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
+                ),
+                (
+                    "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks/reorder$\" {",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
+                ),
+                (
+                    "location ~ \"^/api/v1/prompts/blocks/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+                    "if ($request_method !~ ^(PATCH|DELETE|OPTIONS)$) {",
+                ),
+                (
+                    "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/bound-characters$\" {",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                ),
+                (
+                    "location = /api/v1/prompt-schemes {",
+                    "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
+                ),
+                (
+                    "location ~ \"^/api/v1/prompt-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+                    "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {",
+                ),
+                (
+                    "location ~ \"^/api/v1/prompt-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/bound-characters$\" {",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                ),
             ]
         ),
         "entrypoint_does_not_create_f_b_rust_upstream_exception": _has_all(
@@ -461,9 +531,11 @@ def audit_python_gateway_boundary(
             '"/api/v1/prompt-schemes/{scheme_id}/bound-characters"',
             "get(prompts::get_scheme_bound_characters)",
             '"/api/v1/model-presets"',
-            "get(prompts::list_model_presets)",
+            "get(prompts::list_model_presets).post(prompts::create_model_preset)",
             '"/api/v1/model-presets/{preset_id}"',
             "get(prompts::get_model_preset)",
+            "patch(prompts::update_model_preset)",
+            "delete(prompts::delete_model_preset)",
             '"/api/v1/model-presets/{preset_id}/validate"',
             "post(prompts::validate_model_preset)",
             '"/api/v1/settings/models"',
@@ -482,9 +554,9 @@ def audit_python_gateway_boundary(
         and "delete(prompts::delete_block)" in rust_public_api_mod
         and "post(prompts::reorder_blocks)" in rust_public_api_mod
         and "patch(providers::" not in rust_public_api_mod
-        and "prompts::create_model_preset" not in rust_public_api_mod
-        and "prompts::update_model_preset" not in rust_public_api_mod
-        and "prompts::delete_model_preset" not in rust_public_api_mod,
+        and "post(prompts::create_model_preset)" in rust_public_api_mod
+        and "patch(prompts::update_model_preset)" in rust_public_api_mod
+        and "delete(prompts::delete_model_preset)" in rust_public_api_mod,
     }
 
 
@@ -655,6 +727,9 @@ def audit_prompt_variables_public_handler_prep(
             "pub struct ModelPresetValidateResponse",
             "pub async fn list_model_presets(",
             "pub async fn get_model_preset(",
+            "pub async fn create_model_preset(",
+            "pub async fn update_model_preset(",
+            "pub async fn delete_model_preset(",
             "pub async fn validate_model_preset(",
             "validate_model_preset_key",
             "response_from_model_preset",
@@ -721,9 +796,11 @@ def audit_prompt_variables_public_handler_prep(
             '"/api/v1/prompt-schemes/{scheme_id}/bound-characters"',
             "get(prompts::get_scheme_bound_characters)",
             '"/api/v1/model-presets"',
-            "get(prompts::list_model_presets)",
+            "get(prompts::list_model_presets).post(prompts::create_model_preset)",
             '"/api/v1/model-presets/{preset_id}"',
             "get(prompts::get_model_preset)",
+            "patch(prompts::update_model_preset)",
+            "delete(prompts::delete_model_preset)",
             '"/api/v1/model-presets/{preset_id}/validate"',
             "post(prompts::validate_model_preset)",
             '"/api/v1/settings/models"',
@@ -741,14 +818,15 @@ def audit_prompt_variables_public_handler_prep(
         and "return 418;" in _location_block(
             nginx_conf, "location = /api/v1/prompts/variables {"
         )
-        and "/api/v1/prompts/templates" not in prompts_public_api_rs
-        and "/api/v1/prompt-schemes" not in prompts_public_api_rs
-        and "/api/v1/model-presets" not in prompts_public_api_rs
-        and "/api/v1/settings/models" not in prompts_public_api_rs
         and "location ^~ /api/v1/prompts" not in nginx_conf
         and "location ^~ /api/v1/prompt-schemes" not in nginx_conf
-        and "location = /api/v1/prompts/render-preview" not in nginx_conf
-        and "location ~ ^/api/v1/prompts/blocks/" not in nginx_conf
+        and _has_all(
+            _location_block(nginx_conf, "location = /api/v1/prompts/render-preview {"),
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(POST|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        )
         and all(
             _has_all(
                 _location_block(nginx_conf, location),
@@ -758,19 +836,33 @@ def audit_prompt_variables_public_handler_prep(
                 "proxy_pass http://${RUST_API_UPSTREAM};",
             )
             for location in [
-                "location = /api/v1/prompts/templates {",
-                "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
-                "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks$\" {",
                 "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/bound-characters$\" {",
-                "location = /api/v1/prompt-schemes {",
-                "location ~ \"^/api/v1/prompt-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
                 "location ~ \"^/api/v1/prompt-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/bound-characters$\" {",
+            ]
+        )
+        and all(
+            _has_all(
+                _location_block(nginx_conf, location),
+                "error_page 418 = @default_api_upstream;",
+                method_gate,
+                "return 418;",
+                "proxy_pass http://${RUST_API_UPSTREAM};",
+            )
+            for location, method_gate in [
+                ("location = /api/v1/prompts/templates {", "if ($request_method !~ ^(GET|POST|OPTIONS)$) {"),
+                ("location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {", "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {"),
+                ("location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/duplicate$\" {", "if ($request_method !~ ^(POST|OPTIONS)$) {"),
+                ("location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks$\" {", "if ($request_method !~ ^(GET|POST|OPTIONS)$) {"),
+                ("location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks/reorder$\" {", "if ($request_method !~ ^(POST|OPTIONS)$) {"),
+                ("location ~ \"^/api/v1/prompts/blocks/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {", "if ($request_method !~ ^(PATCH|DELETE|OPTIONS)$) {"),
+                ("location = /api/v1/prompt-schemes {", "if ($request_method !~ ^(GET|POST|OPTIONS)$) {"),
+                ("location ~ \"^/api/v1/prompt-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {", "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {"),
             ]
         )
         and _has_all(
             _location_block(nginx_conf, "location = /api/v1/model-presets {"),
             "error_page 418 = @default_api_upstream;",
-            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
             "return 418;",
             "proxy_pass http://${RUST_API_UPSTREAM};",
         )
@@ -780,7 +872,7 @@ def audit_prompt_variables_public_handler_prep(
                 "location ~ \"^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             ),
             "error_page 418 = @default_api_upstream;",
-            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {",
             "return 418;",
             "proxy_pass http://${RUST_API_UPSTREAM};",
         )
@@ -812,9 +904,9 @@ def audit_prompt_variables_public_handler_prep(
             "proxy_pass http://${RUST_API_UPSTREAM};",
         )
         and "patch(providers::" not in rust_public_api_mod
-        and "prompts::create_model_preset" not in rust_public_api_mod
-        and "prompts::update_model_preset" not in rust_public_api_mod
-        and "prompts::delete_model_preset" not in rust_public_api_mod,
+        and "post(prompts::create_model_preset)" in rust_public_api_mod
+        and "patch(prompts::update_model_preset)" in rust_public_api_mod
+        and "delete(prompts::delete_model_preset)" in rust_public_api_mod,
     }
 
 
@@ -887,13 +979,6 @@ def audit_route_matrix_and_manifest(
         and "/api/v1/prompts/templates" in row["Route prefix / domain"]
         and "/api/v1/prompt-schemes" in row["Route prefix / domain"]
     )
-    residual_prompt_manifest = next(
-        row
-        for row in rows
-        if "/api/v1/prompts" in row["Route prefix / domain"]
-        and "/api/v1/prompt-schemes" in row["Route prefix / domain"]
-        and row["Traffic owner"] == "Python"
-    )
     model_settings_manifest = next(
         row
         for row in rows
@@ -902,79 +987,94 @@ def audit_route_matrix_and_manifest(
         and "settings/models" in row["Route prefix / domain"]
     )
     return {
-        "public_route_family_matrix_keeps_f_b_bounded": provider_row.get("route_family")
+        "public_route_family_matrix_records_retired_python_rollback": provider_row.get("route_family")
         == "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
         and provider_row.get("phase_f_batch")
-        == "F-B model/prompt/provider CRUD with provider-validation security parity"
+        == "provider/model/prompt/settings route-family Rust-owned; Python rollback targets retired"
         and provider_row.get("python_router")
-        == "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py"
+        == "backend/app/routers/providers.py; backend/app/routers/prompts.py; backend/app/routers/prompt_schemes.py; backend/app/routers/model_presets.py; backend/app/routers/model_config.py (compatibility/reference only; not mounted)"
         and _has_all(
             provider_row.get("rust_public_surface", ""),
-            "gateway-routed Rust provider credential list/detail/create/delete/official-validation",
-            "default prompt template/scheme scaffolding auto-create/self-heal",
-            "gateway-routed Rust POST/OPTIONS model-preset validation",
-            "prompt template/block/scheme write sidecars",
-            "no model-preset CRUD write gateway owner",
-            "no production preview/token truth owner",
+            "provider/model/prompt/settings public handlers",
+            "own the covered route family",
+            "provider credential list/detail/create/delete/official-validation",
+            "prompt variables/render-preview/templates/blocks/bound-character routes",
+            "prompt-scheme CRUD/bound-character routes",
+            "public model-preset CRUD/validation routes",
+            "settings-model list/detail/assignment routes",
+            "admin model-preset CRUD and admin task-defaults are tracked on the admin surface",
         )
-        and provider_row.get("gateway_surface")
-        == "GET/POST/OPTIONS /api/v1/providers/credentials, GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}, POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate, GET/OPTIONS /api/v1/prompts/variables, GET/OPTIONS /api/v1/prompts/templates, GET/OPTIONS /api/v1/prompts/templates/{template_id}, GET/OPTIONS /api/v1/prompts/templates/{template_id}/blocks, GET/OPTIONS /api/v1/prompts/templates/{template_id}/bound-characters, GET/OPTIONS /api/v1/prompt-schemes, GET/OPTIONS /api/v1/prompt-schemes/{scheme_id}, GET/OPTIONS /api/v1/prompt-schemes/{scheme_id}/bound-characters, GET/OPTIONS /api/v1/model-presets, GET/OPTIONS /api/v1/model-presets/{preset_id}, POST/OPTIONS /api/v1/model-presets/{preset_id}/validate, GET/OPTIONS /api/v1/settings/models, and GET/PATCH/OPTIONS /api/v1/settings/models/{task_type} -> RUST_API_UPSTREAM exact/regex exceptions with non-matching methods falling back to DEFAULT_API_UPSTREAM; render-preview, prompt template/block/scheme writes, model-preset CRUD writes, and broad location /api/ remain DEFAULT_API_UPSTREAM; settings assignment PATCH has its own Rust gateway exception"
-        and provider_row.get("traffic_owner")
-        == "hybrid (provider credential list/detail/create/delete/official-validation, prompt variable/template/scheme GET/OPTIONS reads plus default scaffolding side effects, model-preset validation POST, and model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH -> Rust; prompt/model residual write traffic stays Python except the settings assignment PATCH exception)"
+        and provider_row.get("traffic_owner") == RETIRED_PROVIDER_MODEL_PROMPT_TRAFFIC_OWNER
         and provider_row.get("db_write_owner")
-        == "hybrid (Rust for provider credential create/delete/is_valid status writes, default prompt template/scheme scaffolding auto-create/self-heal on GET read paths, and settings assignment PATCH profile writes; Python for prompt/model residual writes and model-preset CRUD writes)"
+        == "Rust public provider credential create/delete/is_valid writes, prompt default scaffolding/render-preview/template/block/scheme handlers, public model-preset create/update/delete/validation handlers, and settings assignment handlers; Python provider/model/prompt/settings routers not mounted; admin model-preset/admin task-default ownership remains separate"
         and provider_row.get("job_emitter_owner") == "n/a"
         and provider_row.get("scheduler_owner") == "n/a"
-        and provider_row.get("storage_artifact_owner") == "Python"
-        and provider_row.get("rollback_target")
-        == "Python via removing the provider credential, prompt variables/templates/schemes, model-preset validation, and model-preset/settings-model nginx exceptions or routing them to DEFAULT_API_UPSTREAM"
-        and _has_all(
-            provider_row.get("parity_status", ""),
-            "default scaffolding auto-create/self-heal",
-            "prompt template/block/scheme write sidecars",
-            "settings assignment PATCH gateway exception",
-            "model-preset CRUD write ownership",
-            "production preview/token owner",
-            "prompt-template write ownership",
-            "prompt-scheme write ownership remain Python",
-        )
+        and provider_row.get("storage_artifact_owner") == "n/a"
+        and provider_row.get("rollback_target") == RETIRED_PROVIDER_MODEL_PROMPT_ROLLBACK_TARGET
+        and provider_row.get("readiness_mode") == "route_family_retired_python_rollback"
         and provider_row.get("cutover_ready") is False
         and _has_all(
-            provider_row.get("stop_line", ""),
-            "not full provider/prompt/model/settings write ownership transfer",
-            "not model-preset CRUD write gateway ownership",
-            "not production preview/token truth transfer",
-            "not broad /api cutover",
-            "public HTTPS-only custom base_url validation",
-        ),
-        "manifest_keeps_provider_and_prompt_model_rows_bounded": provider_manifest[
-            "Traffic owner"
-        ]
-        == "hybrid (gateway exact/regex → Rust for provider credential CRUD/official-validation)"
-        and provider_manifest["DB write owner"] == "hybrid (Rust for provider credential create/delete/is_valid status writes; Python rollback router remains mounted)"
-        and provider_manifest["Rollback target"] == "Python"
-        and _has_all(
-            provider_manifest["Evidence"],
+            provider_row.get("gateway_surface", ""),
             "GET/POST/OPTIONS /api/v1/providers/credentials",
             "GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}",
             "POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate",
-            "base_url=None",
-            "model-preset CRUD writes",
-            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
+            "GET/OPTIONS /api/v1/prompts/variables",
+            "POST/OPTIONS /api/v1/prompts/render-preview",
+            "GET/POST/OPTIONS /api/v1/prompts/templates",
+            "GET/PATCH/DELETE/OPTIONS /api/v1/prompts/templates/{template_id}",
+            "GET/POST/OPTIONS /api/v1/prompt-schemes",
+            "GET/PATCH/DELETE/OPTIONS /api/v1/prompt-schemes/{scheme_id}",
+            "GET/POST/OPTIONS /api/v1/model-presets",
+            "GET/PATCH/DELETE/OPTIONS /api/v1/model-presets/{preset_id}",
+            "POST/OPTIONS /api/v1/model-presets/{preset_id}/validate",
+            "GET/OPTIONS /api/v1/settings/models",
+            "GET/PATCH/OPTIONS /api/v1/settings/models/{task_type}",
+            "Python app has no mounted provider/model/prompt/settings rollback target",
+            "admin model-preset CRUD/validate/decrypt and admin task-default assignment are tracked on the admin surface",
         )
-        and prompt_read_manifest["Traffic owner"]
-        == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
-        and prompt_read_manifest["DB write owner"].startswith("hybrid (Rust auto-creates missing default templates/schemes")
-        and prompt_read_manifest["Rollback target"] == "Python"
-        and residual_prompt_manifest["Traffic owner"] == "Python"
-        and residual_prompt_manifest["DB write owner"] == "Python"
-        and residual_prompt_manifest["Rollback target"] == "Python"
-        and model_settings_manifest["Traffic owner"]
-        == "hybrid (gateway exact/regex GET/OPTIONS plus validation POST → Rust)"
-        and model_settings_manifest["DB write owner"].startswith("hybrid (Rust public model-preset validation")
-        and model_settings_manifest["Rollback target"] == "Python",
+        and _has_all(
+            provider_row.get("parity_status", ""),
+            "Rust-owned with Python rollback targets unmounted",
+            "provider credential CRUD/official-validation",
+            "prompt variables/templates/blocks/schemes/render-preview",
+            "public model-preset CRUD/validation",
+            "settings-model GET/PATCH assignment routes",
+            "broad /api",
+            "admin model-preset/admin task-default widening",
+            "Python retirement remain nonclaims",
+        )
+        and _has_all(
+            provider_row.get("stop_line", ""),
+            "Provider/model/prompt/settings route-family Python rollback dependency is retired",
+            "not broad /api cutover",
+            "not admin model-preset/admin task-default widening",
+            "not conversations/chat ownership",
+            "not memory runtime ownership",
+            "not media/storage ownership",
+            "not scheduler/runtime handoff",
+            "not approval/review closure",
+            "not Phase 5 decommission",
+            "not Python retirement",
+        ),
+        "manifest_records_provider_prompt_model_rows_as_retired_rollback": all(
+            row["Traffic owner"] == RETIRED_PROVIDER_MODEL_PROMPT_TRAFFIC_OWNER
+            and row["Rollback target"] == "n/a"
+            and "no mounted Python provider/model/prompt/settings rollback target" in row["Evidence"]
+            and "restore reviewed Python route targets or approved service before rollback" in row["Evidence"]
+            and "broader `/api/` remains on `DEFAULT_API_UPSTREAM`" in row["Evidence"]
+            and "Python retirement" in row["Evidence"]
+            for row in [provider_manifest, prompt_read_manifest, model_settings_manifest]
+        )
+        and provider_manifest["DB write owner"]
+        == "Rust public provider credential create/delete/is_valid status writes; Python providers router not mounted"
+        and prompt_read_manifest["DB write owner"].startswith(
+            "Rust public prompt template/block/scheme handlers"
+        )
+        and model_settings_manifest["DB write owner"].startswith(
+            "Rust public model-preset create/update/delete, model-preset validation, and settings assignment handlers"
+        )
+        and "admin model-preset/task-default ownership remains separate" in model_settings_manifest["DB write owner"],
     }
-
 
 def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
     readme_addendum = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
@@ -993,7 +1093,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             f"`{command}`",
             "F-B provider/model/prompt/settings contract truth executable",
             "prompt variables catalog GET/OPTIONS gateway exception",
-            "gateway-routed provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS gateway exceptions, model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and model-preset validation POST and settings assignment PATCH gateway exception registration",
+            "gateway-routed provider credential list/detail/create/delete/official-validation, prompt variables/templates/blocks/schemes GET/POST/PATCH/DELETE/OPTIONS method-gated exceptions, render-preview POST/OPTIONS gateway exception, model-preset/settings-model GET/POST/PATCH/DELETE/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, and model-preset CRUD/validation plus settings assignment PATCH gateway exception registration",
             "public providers/prompts/prompt-schemes/model-presets/settings-models",
             "broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         )
@@ -1001,9 +1101,9 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             readme_all,
             "The provider/model/prompt F-B contract truth audit is **not** public",
             "provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover",
-            "`/api/v1/prompts` route-family cutover beyond variables/template GET/OPTIONS reads plus default scaffolding side effects",
-            "`/api/v1/prompt-schemes` write cutover beyond GET/OPTIONS reads plus default scheme scaffolding side effects",
-            "`/api/v1/model-presets` or `/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception",
+            "`/api/v1/prompts` route-family cutover beyond variables/template/block/scheme method-gated exceptions, render-preview POST/OPTIONS, plus default scaffolding side effects",
+            "`/api/v1/prompt-schemes` route-family cutover beyond method-gated list/create/detail/update/delete and bound-character exceptions plus default scheme scaffolding side effects",
+            "`/api/v1/model-presets` or `/api/v1/settings/models` full cutover beyond public model-preset CRUD/validation, model/settings GET/OPTIONS reads, and settings assignment PATCH exception",
             "**not** broad public `/api` cutover",
             "**not** storage/artifact ownership handoff",
             "**not** Python retirement",
@@ -1016,14 +1116,14 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "rust/crates/api-shell/src/public_api/prompts.rs",
             "rust/crates/api-shell/src/public_api/providers.rs",
             "prompt variables catalog GET/OPTIONS gateway exception",
-            "gateway-routed provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS gateway exceptions, model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and model-preset validation POST and settings assignment PATCH gateway exception registration",
+            "gateway-routed provider credential list/detail/create/delete/official-validation, prompt variables/templates/blocks/schemes GET/POST/PATCH/DELETE/OPTIONS method-gated exceptions, render-preview POST/OPTIONS gateway exception, model-preset/settings-model GET/POST/PATCH/DELETE/OPTIONS plus model-preset validation POST and settings assignment PATCH gateway exceptions, and model-preset CRUD/validation plus settings assignment PATCH gateway exception registration",
             "custom base_url validation is scoped to public model-preset validation and keeps HTTPS-only guards",
             "custom base_url validation blocks localhost/private-network targets",
             "custom base_url validation rejects embedded credentials",
             "does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover",
-            "does **not** prove public `/api/v1/prompts` route-family cutover beyond variables/template GET/OPTIONS reads plus default scaffolding side effects",
-            "does **not** prove public `/api/v1/prompt-schemes` write cutover beyond GET/OPTIONS reads plus default scheme scaffolding side effects",
-            "does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception",
+            "does **not** prove public `/api/v1/prompts` route-family cutover beyond variables/template/block/scheme method-gated exceptions, render-preview POST/OPTIONS, plus default scaffolding side effects",
+            "does **not** prove public `/api/v1/prompt-schemes` route-family cutover beyond method-gated list/create/detail/update/delete and bound-character exceptions plus default scheme scaffolding side effects",
+            "does **not** prove public `/api/v1/model-presets` or `/api/v1/settings/models` full cutover beyond public model-preset CRUD/validation, model/settings GET/OPTIONS reads, and settings assignment PATCH exception",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Python retirement",
@@ -1175,9 +1275,9 @@ def build_summary(
         conclusion = (
             "Provider/model/prompt F-B contract truth is explicit and executable: "
             "Rust exposes internal helper/read/error contracts plus gateway-routed "
-            "provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS and model-preset/settings-model GET/OPTIONS plus model-preset validation POST and settings assignment PATCH exceptions, render-preview POST sidecar, prompt template/block/scheme write sidecar registration, and model-preset validation POST and settings assignment PATCH gateway exception registration for providers, prompts, prompt schemes, "
-            "model presets, and settings-model validation while Python "
-            "continues to own residual F-B public gateway traffic for model-preset CRUD writes, prompt/model residual writes and settings writes outside the model-preset validation and PATCH exceptions, prompt template CRUD write ownership, prompt-scheme write ownership, production preview/token truth, and DB writes outside the provider credential, prompt default scaffolding GET side effects, and settings assignment PATCH exceptions through the broad "
+            "provider credential list/detail/create/delete/official-validation, prompt variables plus prompt template/block/scheme method-gated exceptions and model-preset/settings-model GET/POST/PATCH/DELETE/OPTIONS plus model-preset CRUD/validation and settings assignment PATCH exceptions, render-preview POST/OPTIONS gateway exception, prompt template/block/scheme write gateway exceptions, and model-preset validation POST and settings assignment PATCH gateway exception registration for providers, prompts, prompt schemes, "
+            "model presets, and settings-model validation while render-preview preview/token-estimate responses now land on Rust and Python "
+            "continues to own residual F-B public gateway traffic for settings writes outside the model-preset CRUD/validation and PATCH exceptions, while prompt rollback/non-matching methods remain on Python and DB writes outside the provider credential, prompt default scaffolding GET side effects, render-preview read-only responses, prompt template/block/scheme write exceptions, public model-preset create/update/delete writes, and settings assignment PATCH exceptions stay outside Rust ownership through the broad "
             "DEFAULT_API_UPSTREAM lane. Provider credential validation uses stored credentials with base_url=None; custom base_url validation is scoped to public model-preset validation and remains "
             "public HTTPS-only, blocks localhost/private-network targets, rejects "
             "embedded credentials, and does not widen trusted success semantics. This "

@@ -24,6 +24,7 @@ def _load_module():
 
 def _summary(module, **overrides):
     payload = {
+        "main_py": (REPO_ROOT / "backend/app/main.py").read_text(),
         "router": (REPO_ROOT / "backend/app/routers/error_reports.py").read_text(),
         "schema": (REPO_ROOT / "backend/app/schemas/error_log.py").read_text(),
         "service": (REPO_ROOT / "backend/app/services/error_log.py").read_text(),
@@ -49,15 +50,15 @@ def test_error_report_contract_truth_audit_is_ready_and_nonclaim():
     summary = _summary(module)
 
     assert summary["stop_line"] == {
-        "python_frontend_create_reference_ready": True,
+        "python_frontend_create_reference_not_mounted_ready": True,
         "rust_error_report_contract_ready": True,
         "route_family_boundary_ready": True,
         "docs_index_ready": True,
         "error_report_contract_truth_ready": True,
     }
     assert "not broad public /api cutover" in summary["non_claims"]
-    assert "existing exact-match /api/v1/error-reports" in summary["conclusion"]
-    assert "reference comparison for create-shape parity only" in summary["conclusion"]
+    assert "Rust-owned exact-match /api/v1/error-reports" in summary["conclusion"]
+    assert "no mounted Python error-report rollback target" in summary["conclusion"]
     assert summary["error_report_current"] == {
         "error_report_current_ready": False,
         "exact_create_exception_ready": False,
@@ -92,13 +93,15 @@ def _error_report_summary(
         or {
             "error_report_contract_truth_ready": True,
             "broad_api_default_unchanged": True,
-            "python_cleanup_boundary_preserved": True,
+            "maintenance_cleanup_boundary_preserved": True,
         },
         "non_claims": non_claims
         or [
-            "It does not prove long-tail CRUD cutover.",
-            "It does not prove admin/error-log cleanup worker ownership transfer.",
+            "It does not prove long-tail admin error-log CRUD cutover.",
+            "It does not prove broad admin/runtime transfer beyond maintenance cleanup.",
             "It does not prove broad public /api cutover.",
+            "It does not prove runtime/scheduler handoff outside maintenance cleanup.",
+            "It does not prove approval/review closure.",
             "It does not prove Python retirement.",
         ],
     }
@@ -117,7 +120,7 @@ def test_error_report_summary_can_satisfy_exact_create_exception_only():
         "error_report_nonclaims_preserved": True,
     }
     assert summary["stop_line"]["error_report_contract_truth_ready"] is True
-    assert "cleanup ownership as a boundary marker" in summary["conclusion"]
+    assert "maintenance cleanup" in summary["conclusion"]
 
 
 def test_error_report_summary_rejects_missing_cleanup_boundary_evidence():
@@ -142,7 +145,7 @@ def test_error_report_summary_rejects_missing_broad_api_dependency():
             stop_line={
                 "error_report_contract_truth_ready": True,
                 "broad_api_default_unchanged": False,
-                "python_cleanup_boundary_preserved": True,
+                "maintenance_cleanup_boundary_preserved": True,
             },
         ),
     )
@@ -208,7 +211,6 @@ def test_error_report_contract_truth_rejects_approval_or_scheduler_handoff_claim
         if row["route_family"] == "/api/v1/error-reports":
             row["readiness_mode"] = "rust_owner"
             row["route_owner_approval"] = "approved"
-            row["job_semantics_approval"] = "approved"
             row["shadow_review_approval"] = "approved"
             row["scheduler_owner"] = "Rust"
             break
@@ -243,10 +245,11 @@ def test_error_report_contract_truth_requires_docs_nonclaim_index():
     assert summary["stop_line"]["docs_index_ready"] is False
 
 
-def test_error_report_contract_truth_keeps_cleanup_out_of_readiness_conclusion():
+def test_error_report_contract_truth_keeps_cleanup_narrow_in_readiness_conclusion():
     module = _load_module()
     summary = _summary(module)
 
     assert "cleanup" not in summary["stop_line"]
-    assert "cleanup ownership as a boundary marker" in summary["conclusion"]
+    assert "maintenance cleanup" in summary["conclusion"]
+    assert "runtime/scheduler handoff outside maintenance cleanup" in summary["conclusion"]
     assert "cleanup ownership transfer" not in summary["conclusion"]

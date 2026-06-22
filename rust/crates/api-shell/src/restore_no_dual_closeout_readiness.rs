@@ -141,6 +141,10 @@ fn all_restore_upload_effect_paths_ready(values: &[String]) -> bool {
         .all(|value| has_material_evidence(value) && restore_upload_effect_path_shape_ready(value))
 }
 
+fn all_material_evidence(values: &[String]) -> bool {
+    values.iter().all(|value| has_material_evidence(value))
+}
+
 fn nonclaims_preserved(non_claims: &[String]) -> bool {
     RESTORE_NO_DUAL_CLOSEOUT_NON_CLAIMS
         .iter()
@@ -171,8 +175,10 @@ fn observation_field_shape_ready(observation: Option<&RestoreNoDualCloseoutObser
         && observation.old_owner_domain_depth == 0
         && observation.rust_ready_queue_depth == 0
         && observation.rust_processing_queue_depth == 0
+        && has_material_evidence(&observation.same_effects_visibility_packet_ref)
         && restore_artifact_summary_ref_shape_ready(&observation.same_effects_visibility_packet_ref)
         && !observation.python_visible_upload_paths.is_empty()
+        && all_material_evidence(&observation.python_visible_upload_paths)
         && all_restore_upload_effect_paths_ready(&observation.python_visible_upload_paths)
         && observation.async_job_closeout_writer == "rust"
         && observation.async_job_closeout_count == 1
@@ -187,13 +193,18 @@ pub fn materialize_restore_no_dual_closeout_readiness_summary(
     let observation_present = request.observation.is_some();
     let observation_field_shape_ready = observation_field_shape_ready(request.observation.as_ref());
     let observation_nonclaims_preserved = nonclaims_preserved(&non_claims);
+    let queue_ref_has_material_evidence =
+        has_material_evidence(&request.queue_drain_no_dual_consumer_observation_ref);
     let queue_drain_no_dual_consumer_observation_ready = restore_artifact_summary_ref_shape_ready(
         &request.queue_drain_no_dual_consumer_observation_ref,
-    ) && observation_nonclaims_preserved;
+    ) && queue_ref_has_material_evidence
+        && observation_nonclaims_preserved;
     let restore_executor_live_handoff_ready = queue_drain_no_dual_consumer_observation_ready
-        && restore_artifact_summary_ref_shape_ready(&request.restore_executor_live_handoff_ref);
+        && restore_artifact_summary_ref_shape_ready(&request.restore_executor_live_handoff_ref)
+        && has_material_evidence(&request.restore_executor_live_handoff_ref);
     let same_effects_python_rollback_visibility_ready = restore_executor_live_handoff_ready
-        && restore_artifact_summary_ref_shape_ready(&request.same_effects_visibility_packet_ref);
+        && restore_artifact_summary_ref_shape_ready(&request.same_effects_visibility_packet_ref)
+        && has_material_evidence(&request.same_effects_visibility_packet_ref);
     let no_dual_consumer_or_duplicate_closeout_after_rollback_ready =
         same_effects_python_rollback_visibility_ready
             && observation_field_shape_ready

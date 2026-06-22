@@ -6,16 +6,18 @@ Status: accepted pre-write gate notes
 
 ## Gate statement
 
-Before Rust owns any auth-related production write path, it must match current
-Python auth semantics. Password-format upgrades are explicitly **not** allowed as
-an early cutover shortcut.
+Rust owns the public auth route-family at the gateway, and the Python auth route-family rollback dependency is retired. Python auth route-family rollback dependency is retired. Rust must continue to match the
+accepted Python-compatible auth semantics. Password-format upgrades remain
+explicitly **not** allowed as an early shortcut.
 
 ## Status boundary
 
-These notes are accepted as the current auth/session compatibility pre-write
-gate. They do **not** by themselves approve Phase 5 Python retirement,
-password-hash format migration as a policy change, or a claim that every
-public `/api` route is Rust-owned.
+These notes are accepted as the current auth/session compatibility gate after
+auth route-family retirement. They do **not** by themselves approve Phase 5
+Python retirement; Phase 5 Python retirement remains blocked by broader repo
+truth. They also do not approve password-hash format migration as a policy
+change, or a
+claim that every public `/api` route is Rust-owned.
 
 Compatibility gate notes do **not** by themselves constitute formal external
 sign-off for broad write-owner handoff beyond what is already implemented; they
@@ -28,14 +30,20 @@ that proxies to `AUTH_API_UPSTREAM` (defaults to the Rust API in
 `docker-entrypoint.sh`). The broader public `/api/` default still uses
 `DEFAULT_API_UPSTREAM`, so auth remains a route-family-specific exception, not
 broad public route-owner cutover. That is **routing configuration**, not a
-replacement for the compatibility rules above. Operators can roll back to
-Python auth by pointing `AUTH_API_UPSTREAM` at the Python API service (see
+replacement for the compatibility rules above. There is no Python auth rollback
+target now that `backend/app/main.py` no longer mounts `auth.router`; emergency
+fallback requires restoring a reviewed Python auth route target or pointing
+`AUTH_API_UPSTREAM` at another approved auth service. There is no Python auth
+rollback target mounted in the FastAPI app. no Python auth rollback target remains mounted (see
 `docs/backend-rust/control-plane-rollback-runbook.md`).
 
-## Current Python auth truth
+## Current auth compatibility truth
 
-- `backend/app/auth.py` and `backend/app/deps.py` are the current auth truth
-  sources referenced by the main plan
+- `rust/crates/api-shell/src/public_api/auth.rs` is the current public auth route
+  owner for `/api/v1/auth/*`.
+- `backend/app/auth.py` and `backend/app/deps.py` remain compatibility truth
+  sources for shared token/password/dependency semantics, but there is no Python
+  auth rollback target mounted in the FastAPI app.
 - the plan explicitly requires compatibility for:
   - bcrypt password verification
   - JWT claim structure

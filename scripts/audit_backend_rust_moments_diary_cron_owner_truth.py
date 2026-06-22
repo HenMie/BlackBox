@@ -38,6 +38,14 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 MOMENTS_DIARY_CRON_OWNER_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/moments-diary-cron-owner-current/summary.json"
 )
+DOCKERFILE = REPO_ROOT / "Dockerfile"
+DOCKER_COMPOSE = REPO_ROOT / "docker-compose.yml"
+DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint-rust.sh"
+MAKEFILE = REPO_ROOT / "Makefile"
+ENV_EXAMPLE = REPO_ROOT / ".env.example"
+ENV_DEV_EXAMPLE = REPO_ROOT / ".env.dev.example"
+CI_WORKFLOW = REPO_ROOT / ".github/workflows/ci.yml"
+RELEASE_WORKFLOW = REPO_ROOT / ".github/workflows/release.yml"
 
 
 def now_utc_compact() -> str:
@@ -204,15 +212,15 @@ def audit_diary_service(content: str) -> dict[str, bool]:
 
 def audit_backend_config(content: str) -> dict[str, bool]:
     return {
-        "backend_config_exposes_default_on_moments_diary_cron_gates": _has_all(
+        "backend_config_exposes_default_off_moments_diary_cron_gates": _has_all(
             content,
-            "PYTHON_MOMENTS_CRON_ENABLED: bool = True",
-            "PYTHON_DIARY_CRON_ENABLED: bool = True",
+            "PYTHON_MOMENTS_CRON_ENABLED: bool = False",
+            "PYTHON_DIARY_CRON_ENABLED: bool = False",
         ),
-        "backend_config_exposes_default_on_moments_diary_worker_gates": _has_all(
+        "backend_config_exposes_default_off_moments_diary_worker_gates": _has_all(
             content,
-            "PYTHON_MOMENTS_WORKER_ENABLED: bool = True",
-            "PYTHON_DIARY_WORKER_ENABLED: bool = True",
+            "PYTHON_MOMENTS_WORKER_ENABLED: bool = False",
+            "PYTHON_DIARY_WORKER_ENABLED: bool = False",
         ),
     }
 
@@ -353,17 +361,38 @@ def audit_moments_diary_cron_scheduler_preview_source(
             "\npub const MOMENTS_DIARY_WORKER_CLAIM_ONCE_STOP_LINE: &str =",
         )
     )
-    enqueue_once_source = _normalize(
+    enqueue_once_gate_source = _normalize(
         _source_between(
             candidate_write_rs,
             "fn moments_diary_cron_scheduler_enqueue_once_skip_reason(",
-            "\nasync fn build_moments_diary_cron_dispatch_plans(",
+            "\nfn moments_diary_cron_scheduler_duplicate_probe_skip_reason(",
         )
         + _source_between(
             candidate_write_rs,
             "pub async fn run_moments_diary_cron_scheduler_enqueue_once(",
-            "\npub async fn run_memory_writeback_worker(",
+            "\nfn skipped_moments_diary_cron_scheduler_runtime_summary(",
         )
+    )
+    runtime_gate_source = _normalize(
+        _source_between(
+            candidate_write_rs,
+            "fn moments_diary_cron_scheduler_runtime_skip_reason(",
+            "\nfn skipped_moments_diary_cron_duplicate_probe_domain_summary(",
+        )
+        + _source_between(
+            candidate_write_rs,
+            "pub async fn run_moments_diary_cron_scheduler(",
+            "\nfn moments_diary_worker_claim_once_skip_reason(",
+        )
+    )
+    enqueue_once_source = _normalize(
+        enqueue_once_gate_source
+        + _source_between(
+            candidate_write_rs,
+            "fn skipped_moments_diary_cron_enqueue_domain_summary(",
+            "\npub async fn run_moments_diary_cron_scheduler_preview(",
+        )
+        + runtime_gate_source
         + main_rs
     )
     duplicate_probe_source = _normalize(
@@ -469,6 +498,24 @@ def audit_moments_diary_cron_scheduler_preview_source(
             "pub struct MomentsDiaryCronSchedulerEnqueueOnceSummary",
             "pub async fn run_moments_diary_cron_scheduler_enqueue_once(",
             "fn moments_diary_cron_scheduler_enqueue_once_skip_reason(",
+            "pub const MOMENTS_DIARY_CRON_SCHEDULER_RUNTIME_STOP_LINE: &str =",
+            "pub struct MomentsDiaryCronSchedulerRuntimeSummary",
+            "pub async fn run_moments_diary_cron_scheduler(",
+            "fn moments_diary_cron_scheduler_runtime_skip_reason(",
+        )
+        and _has_all(
+            enqueue_once_gate_source,
+            "PYTHON_MOMENTS_CRON_ENABLED",
+            "PYTHON_DIARY_CRON_ENABLED",
+            "RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED",
+            "rust_moments_diary_cron_enqueue_not_enabled",
+        )
+        and _has_all(
+            runtime_gate_source,
+            "RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED",
+            "RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED",
+            "rust_moments_diary_cron_scheduler_not_enabled",
+            "rust_moments_diary_cron_enqueue_not_enabled",
         )
         and _has_all(
             enqueue_once_stop_line_source,
@@ -494,6 +541,13 @@ def audit_moments_diary_cron_scheduler_preview_source(
             'Some("moments-diary-cron-scheduler-enqueue-once")',
             "run_moments_diary_cron_scheduler_enqueue_once(&candidate_config)",
             "moments/diary cron scheduler enqueue-once should run once",
+            "RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED",
+            "RUST_MOMENTS_DIARY_CRON_SCHEDULER_INTERVAL_MS",
+            "RUST_MOMENTS_DIARY_CRON_SCHEDULER_MAX_ITERATIONS",
+            "rust_moments_diary_cron_scheduler_not_enabled",
+            'Some("moments-diary-cron-scheduler")',
+            "run_moments_diary_cron_scheduler(&candidate_config)",
+            "moments/diary cron scheduler runtime should run",
         ),
         "enqueue_once_uses_reliable_queue_enqueue_only_after_gate": _has_all(
             enqueue_once_source,
@@ -553,6 +607,265 @@ def audit_moments_diary_cron_scheduler_preview_source(
             "retiring Python",
         ),
     }
+
+
+def audit_moments_diary_cron_deploy_units(
+    *,
+    dockerfile: str,
+    docker_compose: str,
+    docker_entrypoint: str,
+    makefile: str,
+    env_example: str,
+    env_dev_example: str,
+    ci_workflow: str,
+    release_workflow: str,
+) -> dict[str, bool]:
+    envs = env_example + "\n" + env_dev_example
+    checks = {
+        "dockerfile_exposes_scheduler_prep_and_persistent_runtime_targets": _has_all(
+            dockerfile,
+            "FROM rust-runtime-base AS rust-moments-diary-cron-scheduler-preview-runtime",
+            'LABEL io.blackbox.runtime-unit="rust-moments-diary-cron-scheduler-preview"',
+            "ENV BLACKBOX_RUNTIME_ROLE=rust-moments-diary-cron-scheduler-preview",
+            "FROM rust-runtime-base AS rust-moments-diary-cron-scheduler-enqueue-once-runtime",
+            'LABEL io.blackbox.runtime-unit="rust-moments-diary-cron-scheduler-enqueue-once"',
+            "ENV BLACKBOX_RUNTIME_ROLE=rust-moments-diary-cron-scheduler-enqueue-once",
+            "FROM rust-runtime-base AS rust-moments-diary-cron-scheduler-duplicate-probe-runtime",
+            'LABEL io.blackbox.runtime-unit="rust-moments-diary-cron-scheduler-duplicate-probe"',
+            "ENV BLACKBOX_RUNTIME_ROLE=rust-moments-diary-cron-scheduler-duplicate-probe",
+            "FROM rust-runtime-base AS rust-moments-diary-cron-scheduler-runtime",
+            'LABEL io.blackbox.runtime-unit="rust-moments-diary-cron-scheduler"',
+            "ENV BLACKBOX_RUNTIME_ROLE=rust-moments-diary-cron-scheduler",
+        ),
+        "dockerfile_exposes_worker_drill_runtime_targets": _has_all(
+            dockerfile,
+            "FROM rust-runtime-base AS rust-moments-diary-worker-claim-once-runtime",
+            'LABEL io.blackbox.runtime-unit="rust-moments-diary-worker-claim-once"',
+            "ENV BLACKBOX_RUNTIME_ROLE=rust-moments-diary-worker-claim-once",
+            "FROM rust-runtime-base AS rust-moments-diary-worker-dispose-once-runtime",
+            'LABEL io.blackbox.runtime-unit="rust-moments-diary-worker-dispose-once"',
+            "ENV BLACKBOX_RUNTIME_ROLE=rust-moments-diary-worker-dispose-once",
+        ),
+        "dockerfile_exposes_worker_execution_foundation_runtime_target": _has_all(
+            dockerfile,
+            "FROM rust-runtime-base AS rust-moments-diary-worker-runtime",
+            'LABEL io.blackbox.runtime-unit="rust-moments-diary-worker"',
+            "ENV BLACKBOX_RUNTIME_ROLE=rust-moments-diary-worker",
+        ),
+        "compose_exposes_scheduler_prep_and_persistent_services_with_cron_gates": _has_all(
+            docker_compose,
+            "blackbox-rust-moments-diary-cron-scheduler-preview:",
+            "target: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_BUILD_TARGET:-rust-moments-diary-cron-scheduler-preview-runtime}",
+            "image: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_IMAGE:-chouann/blackbox-rust-moments-diary-cron-scheduler-preview:${BLACKBOX_VERSION:-latest}}",
+            "BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler-preview",
+            "blackbox-rust-moments-diary-cron-scheduler-enqueue-once:",
+            "target: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_BUILD_TARGET:-rust-moments-diary-cron-scheduler-enqueue-once-runtime}",
+            "image: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_IMAGE:-chouann/blackbox-rust-moments-diary-cron-scheduler-enqueue-once:${BLACKBOX_VERSION:-latest}}",
+            "BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler-enqueue-once",
+            "RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED: \"true\"",
+            "blackbox-rust-moments-diary-cron-scheduler-duplicate-probe:",
+            "target: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_BUILD_TARGET:-rust-moments-diary-cron-scheduler-duplicate-probe-runtime}",
+            "image: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_IMAGE:-chouann/blackbox-rust-moments-diary-cron-scheduler-duplicate-probe:${BLACKBOX_VERSION:-latest}}",
+            "BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler-duplicate-probe",
+            "RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED: \"true\"",
+            "blackbox-rust-moments-diary-cron-scheduler:",
+            "target: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_BUILD_TARGET:-rust-moments-diary-cron-scheduler-runtime}",
+            "image: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_IMAGE:-chouann/blackbox-rust-moments-diary-cron-scheduler:${BLACKBOX_VERSION:-latest}}",
+            "BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler",
+            "RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED:",
+            "RUST_MOMENTS_DIARY_CRON_SCHEDULER_INTERVAL_MS:",
+            "RUST_MOMENTS_DIARY_CRON_SCHEDULER_MAX_ITERATIONS:",
+        )
+        and docker_compose.count('restart: "no"') >= 4
+        and docker_compose.count('PYTHON_MOMENTS_CRON_ENABLED: "false"') >= 4
+        and docker_compose.count('PYTHON_DIARY_CRON_ENABLED: "false"') >= 4,
+        "compose_exposes_worker_drill_services_with_worker_gates": _has_all(
+            docker_compose,
+            "blackbox-rust-moments-diary-worker-claim-once:",
+            "target: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_BUILD_TARGET:-rust-moments-diary-worker-claim-once-runtime}",
+            "image: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_IMAGE:-chouann/blackbox-rust-moments-diary-worker-claim-once:${BLACKBOX_VERSION:-latest}}",
+            "BLACKBOX_RUNTIME_ROLE: rust-moments-diary-worker-claim-once",
+            'PYTHON_MOMENTS_WORKER_ENABLED: "false"',
+            'PYTHON_DIARY_WORKER_ENABLED: "false"',
+            'RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED: "true"',
+            "RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES: ${RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES:-1}",
+            "blackbox-rust-moments-diary-worker-dispose-once:",
+            "target: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_BUILD_TARGET:-rust-moments-diary-worker-dispose-once-runtime}",
+            "image: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_IMAGE:-chouann/blackbox-rust-moments-diary-worker-dispose-once:${BLACKBOX_VERSION:-latest}}",
+            "BLACKBOX_RUNTIME_ROLE: rust-moments-diary-worker-dispose-once",
+            'RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED: "true"',
+        )
+        and docker_compose.count('PYTHON_MOMENTS_WORKER_ENABLED: "false"') >= 2
+        and docker_compose.count('PYTHON_DIARY_WORKER_ENABLED: "false"') >= 2
+        and docker_compose.count('restart: "no"') >= 6,
+        "compose_exposes_worker_execution_foundation_service_with_worker_gates": _has_all(
+            docker_compose,
+            "blackbox-rust-moments-diary-worker:",
+            "target: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_BUILD_TARGET:-rust-moments-diary-worker-runtime}",
+            "image: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_IMAGE:-chouann/blackbox-rust-moments-diary-worker:${BLACKBOX_VERSION:-latest}}",
+            "BLACKBOX_RUNTIME_ROLE: rust-moments-diary-worker",
+            'PYTHON_MOMENTS_WORKER_ENABLED: "false"',
+            'PYTHON_DIARY_WORKER_ENABLED: "false"',
+            "RUST_MOMENTS_DIARY_WORKER_ENABLED: ${RUST_MOMENTS_DIARY_WORKER_ENABLED:-true}",
+            "RUST_MOMENTS_DIARY_WORKER_INTERVAL_MS: ${RUST_MOMENTS_DIARY_WORKER_INTERVAL_MS:-60000}",
+            "RUST_MOMENTS_DIARY_WORKER_MAX_ITERATIONS: ${RUST_MOMENTS_DIARY_WORKER_MAX_ITERATIONS:-}",
+            "RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES: ${RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES:-1}",
+        ),
+        "entrypoint_maps_runtime_roles_to_guarded_rust_roles": _has_all(
+            docker_entrypoint,
+            "run_rust_role()",
+            'export BLACKBOX_RUST_ROLE="$rust_role"',
+            "rust-moments-diary-cron-scheduler-preview)",
+            'run_rust_role "moments-diary-cron-scheduler-preview"',
+            "rust-moments-diary-cron-scheduler-enqueue-once)",
+            'run_rust_role "moments-diary-cron-scheduler-enqueue-once"',
+            "rust-moments-diary-cron-scheduler-duplicate-probe)",
+            'run_rust_role "moments-diary-cron-scheduler-duplicate-probe"',
+            "rust-moments-diary-cron-scheduler)",
+            'run_rust_role "moments-diary-cron-scheduler"',
+        ),
+        "entrypoint_maps_worker_drill_runtime_roles_to_guarded_rust_roles": _has_all(
+            docker_entrypoint,
+            "run_rust_role()",
+            'export BLACKBOX_RUST_ROLE="$rust_role"',
+            "rust-moments-diary-worker-claim-once)",
+            'run_rust_role "moments-diary-worker-claim-once"',
+            "rust-moments-diary-worker-dispose-once)",
+            'run_rust_role "moments-diary-worker-dispose-once"',
+        ),
+        "entrypoint_maps_worker_execution_foundation_runtime_role_to_guarded_rust_role": _has_all(
+            docker_entrypoint,
+            "run_rust_role()",
+            'export BLACKBOX_RUST_ROLE="$rust_role"',
+            "rust-moments-diary-worker)",
+            'run_rust_role "moments-diary-worker"',
+        ),
+        "makefile_exposes_local_one_shot_run_targets": _has_all(
+            makefile,
+            "dev-rust-moments-diary-cron-scheduler-preview",
+            'BLACKBOX_RUST_ROLE="moments-diary-cron-scheduler-preview"',
+            "dev-rust-moments-diary-cron-scheduler-enqueue-once",
+            'BLACKBOX_RUST_ROLE="moments-diary-cron-scheduler-enqueue-once"',
+            'RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED="true"',
+            "dev-rust-moments-diary-cron-scheduler-duplicate-probe",
+            'BLACKBOX_RUST_ROLE="moments-diary-cron-scheduler-duplicate-probe"',
+            'RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED="true"',
+            "dev-rust-moments-diary-cron-scheduler",
+            'BLACKBOX_RUST_ROLE="moments-diary-cron-scheduler"',
+            'RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED="$${RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED:-true}"',
+            'RUST_MOMENTS_DIARY_CRON_SCHEDULER_MAX_ITERATIONS="$${RUST_MOMENTS_DIARY_CRON_SCHEDULER_MAX_ITERATIONS:-1}"',
+        ),
+        "makefile_exposes_local_worker_drill_run_targets": _has_all(
+            makefile,
+            "dev-rust-moments-diary-worker-claim-once",
+            'BLACKBOX_RUST_ROLE="moments-diary-worker-claim-once"',
+            'PYTHON_MOMENTS_WORKER_ENABLED="false"',
+            'PYTHON_DIARY_WORKER_ENABLED="false"',
+            'RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED="true"',
+            "dev-rust-moments-diary-worker-dispose-once",
+            'BLACKBOX_RUST_ROLE="moments-diary-worker-dispose-once"',
+            'RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED="true"',
+            'RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES="$${RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES:-1}"',
+        ),
+        "makefile_exposes_local_worker_execution_foundation_run_target": _has_all(
+            makefile,
+            "dev-rust-moments-diary-worker",
+            'BLACKBOX_RUST_ROLE="moments-diary-worker"',
+            'PYTHON_MOMENTS_WORKER_ENABLED="false"',
+            'PYTHON_DIARY_WORKER_ENABLED="false"',
+            'RUST_MOMENTS_DIARY_WORKER_ENABLED="$${RUST_MOMENTS_DIARY_WORKER_ENABLED:-true}"',
+            'RUST_MOMENTS_DIARY_WORKER_MAX_ITERATIONS="$${RUST_MOMENTS_DIARY_WORKER_MAX_ITERATIONS:-1}"',
+        ),
+        "env_examples_expose_build_image_and_explicit_gate_variables": _has_all(
+            envs,
+            "BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_BUILD_TARGET=rust-moments-diary-cron-scheduler-preview-runtime",
+            "BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_BUILD_TARGET=rust-moments-diary-cron-scheduler-enqueue-once-runtime",
+            "BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_BUILD_TARGET=rust-moments-diary-cron-scheduler-duplicate-probe-runtime",
+            "BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_BUILD_TARGET=rust-moments-diary-cron-scheduler-runtime",
+            "BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_IMAGE=chouann/blackbox-rust-moments-diary-cron-scheduler-preview:latest",
+            "BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_IMAGE=chouann/blackbox-rust-moments-diary-cron-scheduler-enqueue-once:latest",
+            "BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_IMAGE=chouann/blackbox-rust-moments-diary-cron-scheduler-duplicate-probe:latest",
+            "BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_IMAGE=chouann/blackbox-rust-moments-diary-cron-scheduler:latest",
+            "RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED=true",
+            "RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED=false",
+            "RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED=true",
+            "RUST_MOMENTS_DIARY_CRON_SCHEDULER_INTERVAL_MS=60000",
+            "RUST_MOMENTS_DIARY_CRON_SCHEDULER_MAX_ITERATIONS=",
+            "PYTHON_MOMENTS_CRON_ENABLED=false",
+            "PYTHON_DIARY_CRON_ENABLED=false",
+        ),
+        "env_examples_expose_worker_drill_build_image_and_explicit_gate_variables": _has_all(
+            envs,
+            "BLACKBOX_RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_BUILD_TARGET=rust-moments-diary-worker-claim-once-runtime",
+            "BLACKBOX_RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_BUILD_TARGET=rust-moments-diary-worker-dispose-once-runtime",
+            "BLACKBOX_RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_IMAGE=chouann/blackbox-rust-moments-diary-worker-claim-once:latest",
+            "BLACKBOX_RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_IMAGE=chouann/blackbox-rust-moments-diary-worker-dispose-once:latest",
+            "RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED=false",
+            "RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED=false",
+            "RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES=1",
+            "PYTHON_MOMENTS_WORKER_ENABLED=false",
+            "PYTHON_DIARY_WORKER_ENABLED=false",
+        ),
+        "env_examples_expose_worker_execution_foundation_build_image_and_explicit_gate_variables": _has_all(
+            envs,
+            "BLACKBOX_RUST_MOMENTS_DIARY_WORKER_BUILD_TARGET=rust-moments-diary-worker-runtime",
+            "BLACKBOX_RUST_MOMENTS_DIARY_WORKER_IMAGE=chouann/blackbox-rust-moments-diary-worker:latest",
+            "RUST_MOMENTS_DIARY_WORKER_ENABLED=true",
+            "RUST_MOMENTS_DIARY_WORKER_INTERVAL_MS=60000",
+            "RUST_MOMENTS_DIARY_WORKER_MAX_ITERATIONS=",
+            "RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES=1",
+            "PYTHON_MOMENTS_WORKER_ENABLED=false",
+            "PYTHON_DIARY_WORKER_ENABLED=false",
+        ),
+        "ci_and_release_publish_each_scheduler_prep_unit": _has_all(
+            ci_workflow,
+            "- rust-moments-diary-cron-scheduler-preview-runtime",
+            "- rust-moments-diary-cron-scheduler-enqueue-once-runtime",
+            "- rust-moments-diary-cron-scheduler-duplicate-probe-runtime",
+            "- rust-moments-diary-cron-scheduler-runtime",
+        )
+        and _has_all(
+            release_workflow,
+            "runtime_target: rust-moments-diary-cron-scheduler-preview-runtime",
+            "image_suffix: rust-moments-diary-cron-scheduler-preview",
+            "runtime_target: rust-moments-diary-cron-scheduler-enqueue-once-runtime",
+            "image_suffix: rust-moments-diary-cron-scheduler-enqueue-once",
+            "runtime_target: rust-moments-diary-cron-scheduler-duplicate-probe-runtime",
+            "image_suffix: rust-moments-diary-cron-scheduler-duplicate-probe",
+            "runtime_target: rust-moments-diary-cron-scheduler-runtime",
+            "image_suffix: rust-moments-diary-cron-scheduler",
+        ),
+        "ci_and_release_publish_each_worker_drill_unit": _has_all(
+            ci_workflow,
+            "- rust-moments-diary-worker-claim-once-runtime",
+            "- rust-moments-diary-worker-dispose-once-runtime",
+        )
+        and _has_all(
+            release_workflow,
+            "runtime_target: rust-moments-diary-worker-claim-once-runtime",
+            "image_suffix: rust-moments-diary-worker-claim-once",
+            "runtime_target: rust-moments-diary-worker-dispose-once-runtime",
+            "image_suffix: rust-moments-diary-worker-dispose-once",
+        ),
+        "ci_and_release_publish_worker_execution_foundation_unit": _has_all(
+            ci_workflow,
+            "- rust-moments-diary-worker-runtime",
+        )
+        and _has_all(
+            release_workflow,
+            "runtime_target: rust-moments-diary-worker-runtime",
+            "image_suffix: rust-moments-diary-worker",
+        ),
+    }
+    # Compatibility aliases keep older negative-control tests meaningful while
+    # the canonical keys now name both one-shot prep and persistent runtime units.
+    checks["dockerfile_exposes_three_one_shot_runtime_targets"] = checks[
+        "dockerfile_exposes_scheduler_prep_and_persistent_runtime_targets"
+    ]
+    checks["compose_exposes_three_one_shot_services_with_cron_gates"] = checks[
+        "compose_exposes_scheduler_prep_and_persistent_services_with_cron_gates"
+    ]
+    return checks
 
 
 def audit_scheduler_owner_flip_guard(
@@ -646,16 +959,26 @@ def audit_public_handler_prep(
             "pub async fn get_diary_by_date(",
             "pub async fn list_diary_entries(",
             "pub async fn list_diary_dates(",
+            "pub async fn generate_diary(",
+            "DiaryGenerateRequest",
             "diary_entry_by_date_query",
             "diary_entries_range_query",
             "diary_dates_query",
+            "diary_exists_query",
+            "diary_interactions_query",
+            "insert_diary_entry_query",
+            "execute_main_chat_text_runtime",
+            "best_effort_vectorize_diary",
+            "AT TIME ZONE COALESCE(NULLIF($4, ''), 'UTC')",
             "diary_public_handler_prep_serializes_python_entry_shape",
             "diary_public_handler_prep_keeps_python_range_error",
             "diary_public_handler_prep_calculates_month_end_like_python_monthrange",
-            "diary_public_handler_prep_is_read_only_query_shape",
+            "diary_public_handler_prep_keeps_read_and_generation_query_shapes",
+            "diary_public_generation_uses_database_timezone_day_bounds_for_interaction_probe",
             "get_diary_by_date_valid_request_reaches_db_pool_boundary",
             "list_diary_entries_valid_request_reaches_db_pool_boundary",
             "list_diary_dates_valid_request_reaches_db_pool_boundary",
+            "generate_diary_valid_request_reaches_db_pool_boundary",
         )
         and _has_all(
             public_api_mod_rs,
@@ -663,24 +986,26 @@ def audit_public_handler_prep(
             '.route("/api/v1/diary", get(diary::get_diary_by_date))',
             '.route("/api/v1/diary/list", get(diary::list_diary_entries))',
             '.route("/api/v1/diary/dates", get(diary::list_diary_dates))',
+            '.route("/api/v1/diary/generate", post(diary::generate_diary))',
         )
-        and "post(diary::" not in public_api_mod_rs
+        and public_api_mod_rs.count("post(diary::") == 1
+        and "post(diary::generate_diary)" in public_api_mod_rs
         and "patch(diary::" not in public_api_mod_rs
         and "delete(diary::" not in public_api_mod_rs
-        and '"/api/v1/diary/generate"' not in public_api_mod_rs
         and _has_all(
             nginx_conf,
             "location = /api/v1/diary {",
             "location = /api/v1/diary/list {",
             "location = /api/v1/diary/dates {",
+            "location = /api/v1/diary/generate {",
             "error_page 418 = @default_api_upstream;",
             "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "if ($request_method !~ ^(POST|OPTIONS)$) {",
             "return 418;",
             "proxy_pass http://${RUST_API_UPSTREAM};",
             "location @default_api_upstream {",
             "proxy_pass http://${DEFAULT_API_UPSTREAM};",
-        )
-        and "location = /api/v1/diary/generate" not in nginx_conf,
+        ),
         "python_moments_router_remains_public_owner": _has_all(
             normalized_moments_router,
             'router = APIRouter(prefix="/api/v1/moments", tags=["moments"])',
@@ -692,56 +1017,83 @@ def audit_public_handler_prep(
             "moment_ai_reply_task.kiq(",
             "publish_moment(",
         ),
-        "rust_moments_read_sidecar_is_registered_and_guarded": _has_all(
+        "rust_moments_read_and_like_comment_sidecar_is_registered_and_guarded": _has_all(
             moments_public_api_rs,
             "pub async fn get_moments_feed(",
             "pub async fn list_interactions(",
+            "pub async fn like_moment(",
+            "pub async fn comment_on_moment(",
+            "pub async fn generate_moment(",
+            "MomentGenerateRequest",
             "owned_moment_query",
             "moment_interactions_query",
+            "user_like_query",
+            "delete_like_query",
+            "insert_like_query",
+            "insert_comment_query",
+            "insert_moment_query",
+            "validate_comment_content",
+            "validate_moment_trigger_type",
+            "execute_main_chat_text_runtime",
+            "best_effort_vectorize_moment",
             "enrich_moment_rows",
             "moments_public_handler_prep_enriches_feed_like_python",
             "moments_public_handler_prep_rejects_invalid_cursor_like_python",
-            "moments_public_handler_prep_is_read_only_query_shape",
+            "moments_public_handler_prep_keeps_read_and_write_query_shapes_scoped",
+            "moments_public_generation_keeps_owned_write_runtime_query_shapes",
+            "moments_public_generation_validates_trigger_type_like_python_pattern",
             "get_moments_feed_valid_request_reaches_db_pool_boundary",
             "list_interactions_valid_request_reaches_db_pool_boundary",
+            "like_moment_valid_request_reaches_db_pool_boundary",
+            "comment_on_moment_valid_request_reaches_db_pool_boundary",
+            "generate_moment_valid_request_reaches_db_pool_boundary",
         )
         and _has_all(
             public_api_mod_rs,
             "pub mod moments;",
             '.route("/api/v1/moments/feed", get(moments::get_moments_feed))',
+            '.route("/api/v1/moments/generate", post(moments::generate_moment))',
+            '"/api/v1/moments/{moment_id}/like"',
+            "post(moments::like_moment)",
+            '"/api/v1/moments/{moment_id}/comment"',
+            "post(moments::comment_on_moment)",
             '"/api/v1/moments/{moment_id}/interactions"',
             "get(moments::list_interactions)",
         )
-        and "post(moments::" not in public_api_mod_rs
+        and public_api_mod_rs.count("post(moments::") == 3
+        and "post(moments::generate_moment)" in public_api_mod_rs
+        and "post(moments::like_moment)" in public_api_mod_rs
+        and "post(moments::comment_on_moment)" in public_api_mod_rs
         and "patch(moments::" not in public_api_mod_rs
         and "delete(moments::" not in public_api_mod_rs
-        and '"/api/v1/moments/generate"' not in public_api_mod_rs
-        and '"/api/v1/moments/{moment_id}/like"' not in public_api_mod_rs
         and '"/api/v1/moments/{moment_id}/comments"' not in public_api_mod_rs
         and _has_all(
             nginx_conf,
             "location = /api/v1/moments/feed {",
+            "location = /api/v1/moments/generate {",
+            "location ~ \"^/api/v1/moments/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/like$\" {",
+            "location ~ \"^/api/v1/moments/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/comment$\" {",
             "location ~ \"^/api/v1/moments/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/interactions$\" {",
             "error_page 418 = @default_api_upstream;",
             "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "if ($request_method !~ ^(POST|OPTIONS)$) {",
             "return 418;",
             "proxy_pass http://${RUST_API_UPSTREAM};",
             "location @default_api_upstream {",
             "proxy_pass http://${DEFAULT_API_UPSTREAM};",
         )
-        and "location = /api/v1/moments/generate" not in nginx_conf
-        and "/api/v1/moments/{moment_id}/like" not in nginx_conf
-        and "/api/v1/moments/{moment_id}/comment" not in nginx_conf,
     }
 
 
 def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "route_owner_manifest_keeps_moments_diary_and_cron_python_owned": _has_all(
+        "route_owner_manifest_keeps_moments_diary_generation_worker_and_cron_python_owned": _has_all(
             normalized,
-            "| `/api/v1/moments` social moments API + tasks | hybrid (gateway exact/regex GET/OPTIONS → Rust for feed/interactions reads) | production read-only moments exception | Python for like/comment/generate writes; Rust read-only feed/interactions responses | Python for manual/cron generation | Python TaskIQ scheduler | n/a | Python |",
-            "| `/api/v1/diary` diary API + tasks | hybrid (gateway exact GET/OPTIONS → Rust for diary reads) | production read-only diary exception | Python for diary generation writes; Rust read-only diary responses | Python for manual/cron generation | Python TaskIQ scheduler | n/a | Python |",
+            "| `/api/v1/moments` social moments API + tasks | Rust-owned public HTTP route-family (gateway exact/regex GET/POST/OPTIONS → Rust; no mounted Python diary/moments rollback target) | production moments public HTTP route-family retirement with cron/TaskIQ/AI-reply residuals | Rust public feed/interactions responses, manual `AIMoment` generation writes, and like/comment `AIMomentInteraction` writes; Python services retain cron generation, TaskIQ moment publish/AI-reply worker execution, and residual runtime ownership | Rust public HTTP manual generation handler; Python services for cron/TaskIQ emitters and AI-reply worker until worker handoff proof | Python TaskIQ scheduler | n/a | n/a |",
+            "| `/api/v1/diary` diary API + tasks | Rust-owned public HTTP route-family (gateway exact GET/POST/OPTIONS → Rust; no mounted Python diary/moments rollback target) | production diary public HTTP route-family retirement with cron/TaskIQ residuals | Rust public diary read responses and manual `AIDiaryEntry` generation writes; Python services retain cron generation, TaskIQ diary worker execution, and residual runtime ownership | Rust public HTTP manual generation handler; Python services for cron/TaskIQ emitters until worker handoff proof | Python TaskIQ scheduler | n/a | n/a |",
+            "`backend/app/main.py` no longer imports or mounts `moments.router`",
+            "`backend/app/main.py` no longer imports or mounts `diary.router`",
             "| full cron runtime | blocked on job semantics ADR and scheduler uniqueness proof |",
             "| moments / diary cron domains | cron and auto-post semantics still Python-owned |",
         ),
@@ -757,19 +1109,20 @@ def audit_public_route_family_contract(fixture_json: str) -> dict[str, bool]:
     )
     row_context = json.dumps(row, sort_keys=True)
     return {
-        "moments_diary_row_keeps_read_only_shadow_noncutover_contract": (
+        "moments_diary_row_keeps_hybrid_candidate_write_noncutover_contract": (
             row["phase_f_batch"]
-            == "F-F moments/diary read-only exception; generation/cron writes stay Python"
+            == "F-F moments/diary public HTTP route-family rollback target retired; cron/worker execution stays Python"
             and _has_all(
                 row["phase_gate"],
-                "Phase 2 runtime/scheduler gate required before any job or scheduler owner change",
-                "Phase 2 scheduler/runtime gate before moments/diary write or cron ownership",
-                "Phase 6 observability/security gate before cutover_ready may become true",
+                "G039 public HTTP route-family rollback-target retirement gate",
+                "Phase 2 scheduler/runtime gate remains required before cron generation, TaskIQ moments/diary worker execution, AI-reply worker closeout, or scheduler ownership",
+                "Phase 5/Python retirement remains blocked by broad /api, scheduler/runtime, storage/artifact, and remaining Python service ownership",
             )
-            and row["readiness_mode"] == "shadow"
+            and row["readiness_mode"]
+            == "public_http_route_family_retired_python_rollback"
             and row["cutover_ready"] is False
             and row["route_owner_approval"]
-            == "pending_external_approval_no_owner_movement"
+            == "pending_external_approval_no_broad_owner_movement"
             and row["job_semantics_approval"]
             == "pending_external_approval_no_owner_movement"
             and row["storage_migration_approval"] == "not_applicable_no_storage_surface"
@@ -778,20 +1131,22 @@ def audit_public_route_family_contract(fixture_json: str) -> dict[str, bool]:
         ),
         "moments_diary_row_keeps_python_runtime_scheduler_and_rollback": _has_all(
             row_context,
-            "gateway-routed Rust GET/OPTIONS /api/v1/diary, /api/v1/diary/list, /api/v1/diary/dates, /api/v1/moments/feed, and /api/v1/moments/{moment_id}/interactions read handlers",
-            "no Rust diary generation, moments like/comment, or moments generation route owner",
-            "diary generate, moments generate/like/comment, cron, and broad location /api/ remain DEFAULT_API_UPSTREAM",
-            "Python for manual/cron generation",
+            "gateway-routed Rust GET/OPTIONS /api/v1/diary, /api/v1/diary/list, /api/v1/diary/dates, POST/OPTIONS /api/v1/diary/generate, /api/v1/moments/feed, GET/OPTIONS /api/v1/moments/{moment_id}/interactions, POST/OPTIONS /api/v1/moments/generate, and POST/OPTIONS /api/v1/moments/{moment_id}/like/comment handlers",
+            "no Rust cron generation, TaskIQ worker execution, AI-reply worker closeout, scheduler ownership, or broad route owner",
+            "cron auto-generation, TaskIQ worker execution, moment AI-reply worker closeout, and broad location /api/ remain DEFAULT_API_UPSTREAM",
+            "Rust public HTTP handlers for manual moments/diary generation; Python services for cron generation",
             '"scheduler_owner": "Python TaskIQ scheduler"',
-            "Python via removing the diary/moments read nginx exceptions",
-            "diary generation, moments like/comment/generate, cron/scheduler remain Python",
+            "No Python diary/moments route rollback target",
+            "gateway-routed Rust diary/moments public HTTP route-family is Rust-owned with no mounted Python diary/moments rollback target",
         ),
         "moments_diary_row_keeps_scheduler_stop_line": _has_all(
             row["stop_line"],
-            "Diary/moments read-only hybrid is not diary generation ownership",
-            "not moments like/comment/generate ownership",
+            "Diary/moments public HTTP route-family Python rollback dependency is retired",
+            "not cron generation ownership",
+            "not TaskIQ moments/diary worker execution",
+            "not moments AI-reply worker ownership",
             "not scheduler transfer",
-            "not Rust scheduler/cron duplicate-suppression proof",
+            "not Rust scheduler/cron duplicate-suppression production proof",
             "not broad /api cutover",
             "not Python retirement",
         ),
@@ -838,7 +1193,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json`",
             "`route-owner-manifest-v0.md`",
             "`phase3-prereq-execution-plan.md`",
-            "`/api/v1/moments + /api/v1/diary` public route-family row stays `shadow` and `cutover_ready=false`",
+            "`/api/v1/moments + /api/v1/diary` public route-family row stays `public_http_route_family_retired_python_rollback` and `cutover_ready=false`",
             "pending route-owner, job-semantics, and shadow-review approvals",
             "so moments/diary cron stays grounded as Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation truth",
             "`PYTHON_MOMENTS_CRON_ENABLED` and `PYTHON_DIARY_CRON_ENABLED` gates providing explicit future old-emitter stop-writing control surfaces",
@@ -854,11 +1209,11 @@ def audit_readme(content: str) -> dict[str, bool]:
         and _has_all(
             normalized,
             "`rust/crates/api-shell/src/public_api/diary.rs`",
-            "diary read-only hybrid",
-            "diary generation, scheduler/cron ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
+            "diary public HTTP route-family retirement",
+            "manual diary generation now lands on Rust while cron/TaskIQ diary worker ownership, scheduler/cron ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
             "`rust/crates/api-shell/src/public_api/moments.rs`",
-            "moments feed/interactions read-only hybrid",
-            "like/comment writes, manual/cron moment generation, scheduler/cron ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
+            "moments public HTTP route-family retirement",
+            "manual moment generation now lands on Rust while cron moment generation, AI-reply worker ownership, scheduler/cron ownership, broad public `/api`, and Python retirement remain Python-owned or blocked",
         ),
         "readme_keeps_moments_diary_cron_nonclaims_explicit": _has_all(
             normalized,
@@ -893,7 +1248,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json",
             "route-owner-manifest-v0.md",
             "phase3-prereq-execution-plan.md",
-            "`/api/v1/moments + /api/v1/diary` row remains `readiness_mode=shadow` and `cutover_ready=false`",
+            "`/api/v1/moments + /api/v1/diary` row remains `readiness_mode=public_http_route_family_retired_python_rollback` and `cutover_ready=false`",
             "pending route-owner, job-semantics, and shadow-review approvals",
             "Rust moments/diary cron schedule plan is Phase 2 prep only",
             "only allows candidate dispatch after an acquired scheduler lease decision",
@@ -909,15 +1264,15 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         ),
         "verification_keeps_moments_diary_cron_stop_line": _has_all(
             section,
-            "it records gateway-routed Rust diary GET/OPTIONS read-only traffic; it is not diary generation ownership",
-            "it records gateway-routed Rust moments feed/interactions GET/OPTIONS read-only traffic; it is not moments like/comment/generate ownership",
+            "it records gateway-routed Rust diary GET/OPTIONS read traffic and POST/OPTIONS manual generation traffic; it is not cron generation or TaskIQ diary worker ownership",
+            "it records gateway-routed Rust moments feed/interactions GET/OPTIONS, POST/OPTIONS manual generation, and like/comment POST/OPTIONS traffic; it is not cron generation, TaskIQ moment worker execution, or AI-reply worker ownership",
             "does **not** prove moments cron runtime migration to Rust",
             "it records Rust worker-message, worker-envelope, reliable-queue message, and reliable-queue enqueue command-shape previews only; it does **not** prove worker enqueue or execution",
             "it records gated Rust reliable-queue enqueue-once for moments/diary cron; it does **not** prove worker execution, LLM calls, AIMoment/AIDiaryEntry row writes, Python worker or scheduler shutdown, no-dual-consumer/no-dual-scheduler production state, scheduler/runtime ownership transfer, broad `/api`, or Python retirement",
             "it records gated Rust duplicate-probe for moments/diary cron scheduler locks; it does **not** prove Python TaskIQ scheduler shutdown, no-dual-scheduler production state, scheduler/runtime ownership transfer, broad `/api`, or Python retirement",
             "does **not** prove diary cron runtime migration to Rust",
-            "does **not** prove diary generation handoff",
-            "does **not** prove moments like/comment/generate ownership transfer",
+            "does **not** prove diary cron generation or TaskIQ diary worker handoff",
+            "does **not** prove moments cron generation, TaskIQ moment worker execution, or AI-reply worker ownership transfer",
             "does **not** prove scheduler owner transfer",
             "does **not** prove old-emitter shutdown",
             "does **not** prove moments/diary Python worker shutdown",
@@ -1034,6 +1389,14 @@ def build_summary(
     verification_evidence: str,
     public_route_family_fixture: str | None = None,
     moments_diary_cron_summary: dict[str, Any] | None = None,
+    dockerfile: str | None = None,
+    docker_compose: str | None = None,
+    docker_entrypoint: str | None = None,
+    makefile: str | None = None,
+    env_example: str | None = None,
+    env_dev_example: str | None = None,
+    ci_workflow: str | None = None,
+    release_workflow: str | None = None,
 ) -> dict[str, Any]:
     moments_checks = audit_moments_service(moments_service)
     diary_checks = audit_diary_service(diary_service)
@@ -1044,6 +1407,16 @@ def build_summary(
     )
     moments_diary_cron_scheduler_preview_checks = (
         audit_moments_diary_cron_scheduler_preview_source(candidate_write_rs, main_rs)
+    )
+    deploy_unit_checks = audit_moments_diary_cron_deploy_units(
+        dockerfile=dockerfile or _read(DOCKERFILE),
+        docker_compose=docker_compose or _read(DOCKER_COMPOSE),
+        docker_entrypoint=docker_entrypoint or _read(DOCKER_ENTRYPOINT),
+        makefile=makefile or _read(MAKEFILE),
+        env_example=env_example or _read(ENV_EXAMPLE),
+        env_dev_example=env_dev_example or _read(ENV_DEV_EXAMPLE),
+        ci_workflow=ci_workflow or _read(CI_WORKFLOW),
+        release_workflow=release_workflow or _read(RELEASE_WORKFLOW),
     )
     scheduler_owner_flip_guard_checks = audit_scheduler_owner_flip_guard(
         scheduler_owner_flip_guard, scheduler_domains_rs
@@ -1081,6 +1454,7 @@ def build_summary(
         "moments_diary_cron_scheduler_preview_traceability_ready": moments_diary_cron_scheduler_preview_checks[
             "preview_role_keeps_schedule_key_traceability"
         ],
+        "moments_diary_cron_deploy_units_ready": all(deploy_unit_checks.values()),
         "scheduler_owner_flip_guard_ready": all(
             scheduler_owner_flip_guard_checks.values()
         ),
@@ -1102,10 +1476,10 @@ def build_summary(
         conclusion = (
             "Moments/diary cron owner-boundary truth is explicit and executable "
             "across the Python cron tasks, TaskIQ scheduler wiring, gateway-routed Rust "
-            "diary/moments read-only registration, Rust moments/diary cron schedule "
+            "diary/moments read and moments like/comment registration, Rust moments/diary cron schedule "
             "prep plan, candidate scheduler preview, enqueue-once, and duplicate-probe roles, scheduler owner-flip guard, public route-family matrix row, route-owner manifest, Phase 3 "
             "stop-line, README index, and verification map. The repo keeps public "
-            "diary/moments generation/write traffic, cron evaluation, "
+            "manual HTTP generation is Rust-routed while cron generation, TaskIQ worker execution, AI-reply worker traffic, cron evaluation, "
             "auto-post/auto-generation semantics, and scheduler ownership on Python "
             "while default-on Python moments/diary cron gates provide future "
             "old-emitter stop-writing control surfaces, and "
@@ -1139,12 +1513,24 @@ def build_summary(
             "job-semantics approval, live scheduler uniqueness proof, "
             "old-emitter shutdown proof, no-dual-scheduler evidence, rollback "
             "behavior, in-flight duplicate policy, and Python rollback target "
-            "verification before any serial scheduler owner flip; any Rust cron-runtime handoff remains out "
+            "verification before any serial scheduler owner flip; any production scheduler owner flip remains out "
             "of scope. "
             "The Rust moments/diary cron scheduler-preview summary now "
             "also carries explicit moments/diary schedule-key traceability so the "
             "lease keys are visible in emitted evidence instead of only being "
-            "implicit in helper reconstruction."
+            "implicit in helper reconstruction. The three one-shot moments/diary cron scheduler "
+            "roles now also have independently buildable/deployable one-shot Rust "
+            "runtime units, compose services, entrypoint cases, Make run targets, "
+            "env build/image variables, and CI/release publication targets. The persistent "
+            "moments-diary-cron-scheduler runtime unit now also has a Rust runtime target, "
+            "compose service, entrypoint case, Make target, env build/image variables, "
+            "explicit RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED gate, interval control, "
+            "and max-iteration control while repeatedly invoking enqueue-once only after "
+            "candidate_write mode and explicit Python cron disablement. These deploy units "
+            "are runtime-unit readiness evidence only and do not prove old-emitter "
+            "shutdown, no-dual-scheduler production state, scheduler/runtime "
+            "handoff, worker execution handoff, storage/artifact handoff, Phase 5 decommission, or Python "
+            "retirement."
         )
     else:
         conclusion = (
@@ -1187,6 +1573,7 @@ def build_summary(
             "taskiq_scheduler": scheduler_checks,
             "moments_diary_cron_schedule_rs": moments_diary_cron_schedule_checks,
             "moments_diary_cron_scheduler_preview": moments_diary_cron_scheduler_preview_checks,
+            "moments_diary_cron_deploy_units": deploy_unit_checks,
             "scheduler_owner_flip_guard": scheduler_owner_flip_guard_checks,
             "public_handler_prep": public_handler_checks,
             "public_route_family_contract": fixture_checks,

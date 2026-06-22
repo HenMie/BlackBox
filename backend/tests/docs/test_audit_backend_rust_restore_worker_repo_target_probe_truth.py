@@ -167,7 +167,7 @@ def test_missing_dockerfile_restore_target_fails_runtime_shape():
     summary = _summary(
         module,
         dockerfile=dockerfile.replace(
-            "FROM runtime-base AS rust-restore-worker-runtime",
+            "FROM rust-runtime-base AS rust-restore-worker-runtime",
             "FROM runtime-base AS restore-worker-runtime-removed",
         ),
     )

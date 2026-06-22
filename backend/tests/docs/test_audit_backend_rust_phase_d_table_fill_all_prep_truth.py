@@ -34,7 +34,7 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md"
         ).read_text(),
-        "phase_d_plan": module.PHASE_D_PLAN.read_text(),
+        "phase_d_plan": module._read(module.PHASE_D_PLAN),
         "memory_router": (REPO_ROOT / "backend/app/routers/memory.py").read_text(),
         "memory_rebuild_service": (
             REPO_ROOT / "backend/app/services/memory_rebuild.py"
@@ -68,7 +68,7 @@ def test_repo_phase_d_table_fill_all_prep_truth_audit_is_ready():
         "async_job_active_contracts_ready": True,
         "phase_d_table_fill_all_prep_truth_ready": True,
     }
-    assert "phase d table_fill/all prep truth is now explicit and executable" in summary[
+    assert "phase d table_fill/all truth is now explicit and executable" in summary[
         "conclusion"
     ].lower()
     assert summary["phase_d_table_fill_all_current"] == {
@@ -111,15 +111,16 @@ def _table_fill_summary(
             "phase_d_table_fill_all_prep_truth_ready": True,
             "memory_rebuild_phase_c_truth_ready": True,
             "runtime_scheduler_handoff_ready": False,
-            "table_fill_all_runtime_handoff_ready": False,
+            "table_fill_all_runtime_handoff_ready": True,
             "broad_public_memory_cutover_ready": False,
             "python_retirement_ready": False,
         },
         "non_claims": non_claims
         or [
-            "not Rust `table_fill` runtime ownership",
-            "not Rust `all` runtime ownership",
             "not broad public `/api/v1/memory` cutover",
+            "not auto_fill_if_due broad orchestration",
+            "not runtime/scheduler handoff",
+            "not storage/artifact handoff",
             "not Phase 5 decommission",
             "not Python retirement",
         ],
@@ -169,7 +170,7 @@ def test_table_fill_summary_rejects_runtime_handoff_overclaim():
                 "phase_d_table_fill_all_prep_truth_ready": True,
                 "memory_rebuild_phase_c_truth_ready": True,
                 "runtime_scheduler_handoff_ready": False,
-                "table_fill_all_runtime_handoff_ready": True,
+                "table_fill_all_runtime_handoff_ready": False,
                 "broad_public_memory_cutover_ready": False,
                 "python_retirement_ready": False,
             },
@@ -191,9 +192,10 @@ def test_table_fill_summary_rejects_current_overclaim():
         module,
         table_fill_summary=_table_fill_summary(
             non_claims=[
-                "Rust `table_fill` runtime ownership complete",
-                "not Rust `all` runtime ownership",
                 "not broad public `/api/v1/memory` cutover",
+                "auto_fill_if_due broad orchestration complete",
+                "not runtime/scheduler handoff",
+                "not storage/artifact handoff",
                 "not Phase 5 decommission",
                 "not Python retirement",
             ],
@@ -230,7 +232,7 @@ def test_prep_doc_missing_missing_primitives_fails_audit():
 
 def test_phase_d_plan_missing_token_usage_gap_fails_audit():
     module = _load_module()
-    plan = module.PHASE_D_PLAN.read_text()
+    plan = module._read(module.PHASE_D_PLAN)
     summary = _summary(
         module,
         phase_d_plan=plan.replace(
@@ -282,8 +284,8 @@ def test_writeback_missing_python_finalize_boundary_fails_audit():
     summary = _summary(
         module,
         writeback_service=writeback.replace(
-            "Python-owned follow-up after Rust consumer execution.",
-            "Rust-owned follow-up after Rust consumer execution.",
+            "Opt-in rollback compatibility after Rust consumer execution.",
+            "Default production follow-up after Rust consumer execution.",
             1,
         ),
     )

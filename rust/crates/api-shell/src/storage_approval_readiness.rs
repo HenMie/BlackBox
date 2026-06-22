@@ -83,6 +83,10 @@ fn has_material_evidence(value: &str) -> bool {
     has_evidence(value) && has_identity_material(value)
 }
 
+fn storage_approval_dependency_ref_shape_ready(reference: &str) -> bool {
+    has_evidence(reference) && restore_artifact_summary_ref_shape_ready(reference)
+}
+
 fn required_approved_artifact_classes() -> Vec<String> {
     REQUIRED_APPROVED_ARTIFACT_CLASSES
         .iter()
@@ -132,10 +136,11 @@ fn storage_approval_verdict_field_shape_ready(
         && verdict.verdict == "approved"
         && has_material_evidence(&verdict.verdict_date)
         && missing_classes.is_empty()
-        && has_material_evidence(&verdict.cleanup_handoff_summary_ref)
-        && has_material_evidence(&verdict.route_owner_manifest_storage_flip_ref)
-        && restore_artifact_summary_ref_shape_ready(&verdict.route_owner_manifest_storage_flip_ref)
-        && has_material_evidence(&verdict.storage_migration_adr_approval_ref)
+        && storage_approval_dependency_ref_shape_ready(&verdict.cleanup_handoff_summary_ref)
+        && storage_approval_dependency_ref_shape_ready(
+            &verdict.route_owner_manifest_storage_flip_ref,
+        )
+        && storage_approval_dependency_ref_shape_ready(&verdict.storage_migration_adr_approval_ref)
         && verdict.remaining_preconditions.is_empty()
         && !verdict.owner_handoff_claimed
 }
@@ -203,11 +208,12 @@ mod tests {
                 "restore_artifact".to_string(),
                 "upload_media_generated_image".to_string(),
             ],
-            cleanup_handoff_summary_ref: "cleanup-handoff/summary.json".to_string(),
+            cleanup_handoff_summary_ref: ".omx/artifacts/cleanup-handoff-current/summary.json"
+                .to_string(),
             route_owner_manifest_storage_flip_ref:
                 ".omx/artifacts/restore-manifest-storage-flip-current/summary.json".to_string(),
             storage_migration_adr_approval_ref:
-                "docs/backend-rust/storage-migration-adr-template.md".to_string(),
+                ".omx/artifacts/storage-migration-adr-approval-current/summary.json".to_string(),
             remaining_preconditions: vec![],
             owner_handoff_claimed: false,
         }
@@ -374,6 +380,60 @@ mod tests {
         );
         assert!(!summary.stop_line.storage_approval_verdict_ready);
         assert!(!summary.stop_line.route_owner_manifest_storage_flip_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn storage_approval_verdict_rejects_placeholder_cleanup_handoff_ref() {
+        let mut verdict = complete_verdict();
+        verdict.cleanup_handoff_summary_ref = "cleanup-handoff/summary.json".to_string();
+
+        let summary = materialize_storage_approval_readiness_summary(
+            StorageApprovalReadinessMaterializeRequest {
+                storage_approval_verdict: Some(verdict),
+            },
+        );
+
+        assert!(
+            !summary
+                .storage_approval_current_verdict
+                .storage_approval_verdict_field_shape_ready
+        );
+        assert!(
+            !summary
+                .storage_approval_current_verdict
+                .storage_approval_verdict_ready
+        );
+        assert!(!summary.stop_line.storage_approval_verdict_ready);
+        assert!(!summary.stop_line.cleanup_handoff_evidence_summary_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn storage_approval_verdict_rejects_docs_path_storage_migration_adr_ref() {
+        let mut verdict = complete_verdict();
+        verdict.storage_migration_adr_approval_ref =
+            "docs/backend-rust/storage-migration-adr-template.md".to_string();
+
+        let summary = materialize_storage_approval_readiness_summary(
+            StorageApprovalReadinessMaterializeRequest {
+                storage_approval_verdict: Some(verdict),
+            },
+        );
+
+        assert!(
+            !summary
+                .storage_approval_current_verdict
+                .storage_approval_verdict_field_shape_ready
+        );
+        assert!(
+            !summary
+                .storage_approval_current_verdict
+                .storage_approval_verdict_ready
+        );
+        assert!(!summary.stop_line.storage_approval_verdict_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }

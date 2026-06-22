@@ -38,11 +38,11 @@ def test_sticker_contracts_lock_python_constraints():
     }
 
 
-def test_sticker_contracts_remain_parity_prep_not_route_ownership():
+def test_sticker_contracts_track_rust_owned_route_family_without_broad_claims():
     stop_line = STICKER_CONTRACTS["stop_line"]
-    assert "rollback-scoped /api/v1/stickers CRUD/search/match hybrid" in stop_line
-    assert "gateway exact/regex routing migrates pack/sticker/search/match handlers to Rust" in stop_line
-    assert "MediaAsset storage ownership" in stop_line
-    assert "auto-tag Vision generation" in stop_line
+    assert "Rust-owned /api/v1/stickers route-family" in stop_line
+    assert "pack/sticker/search/match handlers and POST/OPTIONS auto-tag Vision generation to Rust" in stop_line
+    assert "broad MediaAsset storage/artifact ownership transfer" in stop_line
+    assert "generated-image media runtime" in stop_line
     assert "broad /api cutover" in stop_line
     assert "Python retirement" in stop_line

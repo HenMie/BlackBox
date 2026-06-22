@@ -193,7 +193,7 @@ mod tests {
                 .generated_image_rollback_visibility_prepare_ready
         );
         assert!(!summary.stop_line.generated_image_runtime_owner_ready);
-        assert!(!summary.stop_line.public_media_route_owner_ready);
+        assert!(summary.stop_line.public_media_route_owner_ready);
         assert!(
             !summary
                 .stop_line
@@ -240,7 +240,7 @@ mod tests {
             value["stop_line"]["generated_image_runtime_owner_ready"],
             false
         );
-        assert_eq!(value["stop_line"]["public_media_route_owner_ready"], false);
+        assert_eq!(value["stop_line"]["public_media_route_owner_ready"], true);
         assert_eq!(value["stop_line"]["cleanup_handoff_ready"], false);
         assert_eq!(value["stop_line"]["storage_artifact_handoff_ready"], false);
         assert_eq!(value["stop_line"]["python_retirement_ready"], false);

@@ -17,8 +17,8 @@ pub const MEMORY_TABLE_FILL_SCHEME_BLOCK_REORDER_PREFLIGHT_ROUTE: &str =
 pub const MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL: &str =
     "SELECT is_default FROM table_fill_schemes WHERE id = $1 AND user_id = $2";
 pub const MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL: &str = "SELECT s.is_default FROM table_fill_scheme_blocks b JOIN table_fill_schemes s ON s.id = b.scheme_id WHERE b.id = $1 AND s.user_id = $2";
-pub const MEMORY_TABLE_FILL_SCHEME_PREFLIGHT_STOP_LINE: &str = "Memory table-fill scheme preflight is non-mutating internal prep only: it validates table-fill scheme create/update field boundaries and the owned non-default update gate before Python scheme CRUD, but it does not insert or update table_fill_schemes, does not insert/update/delete table_fill_scheme_blocks, does not create or patch default schemes, does not add gateway POST/PATCH/DELETE exceptions, does not migrate table_fill/all runtime ownership, does not cut over broad /api, and does not retire Python.";
-pub const MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE: &str = "Memory table-fill scheme block preflight is non-mutating internal prep only: it validates table-fill block create/update/delete/reorder field boundaries and the owned non-default scheme gate before Python block CRUD, but it does not insert/update/delete table_fill_scheme_blocks, does not mutate block order_no, does not create or patch default schemes, does not add gateway block POST/PATCH/DELETE/reorder exceptions, does not migrate table_fill/all runtime ownership, does not cut over broad /api, and does not retire Python.";
+pub const MEMORY_TABLE_FILL_SCHEME_PREFLIGHT_STOP_LINE: &str = "Memory table-fill scheme preflight is non-mutating internal prep only: it validates table-fill scheme create/update field boundaries and the owned non-default update gate for rollback/direct-service fallback, but it does not insert or update table_fill_schemes, does not insert/update/delete table_fill_scheme_blocks, does not create or patch default schemes, does not itself own gateway routing, does not migrate table_fill/all runtime ownership, does not cut over broad /api, and does not retire Python.";
+pub const MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE: &str = "Memory table-fill scheme block preflight is non-mutating internal prep only: it validates table-fill block create/update/delete/reorder field boundaries and the owned non-default scheme gate for rollback/direct-service fallback, but it does not insert/update/delete table_fill_scheme_blocks, does not mutate block order_no, does not create or patch default schemes, does not itself own gateway routing, does not migrate table_fill/all runtime ownership, does not cut over broad /api, and does not retire Python.";
 
 const ALLOWED_BLOCK_ROLES: [&str; 3] = ["system", "user", "assistant"];
 
@@ -354,7 +354,7 @@ pub fn preflight_memory_table_fill_scheme_create(
         temperature: request.temperature,
         block_count,
         allowed_block_roles: ALLOWED_BLOCK_ROLES.to_vec(),
-        create_contract: "Python remains owner of TableFillScheme insert, default-block fallback creation, optional block inserts, db.flush/commit/refresh, and response materialization after this preflight.",
+        create_contract: "Gateway-routed Rust handlers own TableFillScheme insert; this preflight remains a non-mutating rollback/direct-service parity boundary.",
         stop_line: MEMORY_TABLE_FILL_SCHEME_PREFLIGHT_STOP_LINE,
     })
 }
@@ -390,7 +390,7 @@ pub async fn preflight_memory_table_fill_scheme_update(
         non_mutating: true,
         update_fields: request.update_fields.clone(),
         permission_gate_sql: MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL,
-        update_contract: "Python remains owner of default-scheme immutability enforcement, setattr, db.commit, db.refresh, and response materialization after this preflight.",
+        update_contract: "Gateway-routed Rust handlers own custom scheme updates; this preflight remains a non-mutating rollback/direct-service parity boundary.",
         stop_line: MEMORY_TABLE_FILL_SCHEME_PREFLIGHT_STOP_LINE,
     })
 }
@@ -428,7 +428,7 @@ pub async fn preflight_memory_table_fill_scheme_block_create(
         order_no: request.order_no,
         allowed_block_roles: ALLOWED_BLOCK_ROLES.to_vec(),
         permission_gate_sql: MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL,
-        create_contract: "Python remains owner of TableFillSchemeBlock insert, db.add, db.commit, db.refresh, and response materialization after this preflight.",
+        create_contract: "Gateway-routed Rust handlers own TableFillSchemeBlock insert; this preflight remains a non-mutating rollback/direct-service parity boundary.",
         stop_line: MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE,
     })
 }
@@ -460,7 +460,7 @@ pub async fn preflight_memory_table_fill_scheme_block_update(
         non_mutating: true,
         update_fields: request.update_fields.clone(),
         permission_gate_sql: MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL,
-        update_contract: "Python remains owner of TableFillSchemeBlock setattr, db.commit, db.refresh, and response materialization after this preflight.",
+        update_contract: "Gateway-routed Rust handlers own TableFillSchemeBlock updates; this preflight remains a non-mutating rollback/direct-service parity boundary.",
         stop_line: MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE,
     })
 }
@@ -490,7 +490,7 @@ pub async fn preflight_memory_table_fill_scheme_block_delete(
         delete_allowed: true,
         non_mutating: true,
         permission_gate_sql: MEMORY_TABLE_FILL_SCHEME_BLOCK_SELECT_SQL,
-        delete_contract: "Python remains owner of TableFillSchemeBlock delete, db.delete, db.commit, and no-content response materialization after this preflight.",
+        delete_contract: "Gateway-routed Rust handlers own TableFillSchemeBlock delete; this preflight remains a non-mutating rollback/direct-service parity boundary.",
         stop_line: MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE,
     })
 }
@@ -522,7 +522,7 @@ pub async fn preflight_memory_table_fill_scheme_block_reorder(
         block_count: request.block_ids.len(),
         block_ids: request.block_ids.clone(),
         permission_gate_sql: MEMORY_TABLE_FILL_SCHEME_UPDATE_SELECT_SQL,
-        reorder_contract: "Python remains owner of block inventory matching, order_no mutation, db.commit, and reorder response materialization after this preflight.",
+        reorder_contract: "Gateway-routed Rust handlers own block inventory matching and order_no mutation; this preflight remains a non-mutating rollback/direct-service parity boundary.",
         stop_line: MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE,
     })
 }
@@ -571,7 +571,7 @@ mod tests {
         assert!(
             response
                 .create_contract
-                .contains("Python remains owner of TableFillScheme insert")
+                .contains("Gateway-routed Rust handlers own TableFillScheme insert")
         );
         assert!(
             response
@@ -580,7 +580,7 @@ mod tests {
         );
         assert!(
             MEMORY_TABLE_FILL_SCHEME_PREFLIGHT_STOP_LINE
-                .contains("does not add gateway POST/PATCH/DELETE exceptions")
+                .contains("does not itself own gateway routing")
         );
     }
 
@@ -669,7 +669,7 @@ mod tests {
         );
         assert!(
             MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE
-                .contains("does not add gateway block POST/PATCH/DELETE/reorder exceptions")
+                .contains("does not itself own gateway routing")
         );
         assert!(
             MEMORY_TABLE_FILL_SCHEME_BLOCK_PREFLIGHT_STOP_LINE

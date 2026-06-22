@@ -203,8 +203,8 @@ def test_restore_python_guard_missing_mode_flag_fails_audit():
     summary = _summary(
         module,
         config=config.replace(
-            "RUST_RESTORE_EXECUTOR_ENABLED: bool = False",
             "RUST_RESTORE_EXECUTOR_ENABLED: bool = True",
+            "RUST_RESTORE_EXECUTOR_ENABLED: bool = False",
             1,
         ),
     )
@@ -247,7 +247,7 @@ def test_python_restore_worker_disabled_guard_after_database_fails_audit():
     )
 
     assert summary["checks"]["python_guard"][
-        "python_restore_worker_disabled_gate_is_default_on_and_before_db"
+        "python_restore_worker_disabled_gate_is_default_off_and_before_db"
     ] is False
     assert summary["stop_line"]["py_guard_ready"] is False
     assert summary["stop_line"]["restore_no_dual_consumer_truth_ready"] is False
@@ -281,7 +281,7 @@ def test_runtime_contract_dual_completion_language_missing_fails_audit():
     summary = _summary(
         module,
         runtime_job_queue_contracts=runtime_contracts.replace(
-            "forbidden: Rust restore executor and Python restore_user_task must not run in parallel for the same restore AsyncJob/filename",
+            "forbidden: Rust restore-worker and Python restore_user_task must not run in parallel for the same restore AsyncJob/job_id/filename",
             "parallel restore workers may run",
             1,
         ),
@@ -297,8 +297,8 @@ def test_storage_handoff_missing_restore_required_gates_fails_audit():
     summary = _summary(
         module,
         storage_artifact_handoff_contracts=handoff.replace(
-            '"restore_executor_live_handoff_evidence"',
-            '"other_restore_evidence"',
+            'required_missing_gates: vec!["restore_executor_live_handoff_evidence".to_string(),',
+            'required_missing_gates: vec!["other_restore_evidence".to_string(),',
             1,
         ),
     )
@@ -313,7 +313,7 @@ def test_readme_missing_nonclaim_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "restore no-dual-consumer truth audit is **not** restore runtime ownership handoff",
+            "no-dual-consumer truth audit records Rust restore-worker default runtime only",
             "restore no-dual-consumer audit is not",
             1,
         ),

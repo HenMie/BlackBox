@@ -9,75 +9,92 @@ CONTRACTS = json.loads((FIXTURES_DIR / "character_conversation_contracts.json").
 def test_character_conversation_contracts_keep_f_c_surfaces_owner_scoped():
     assert [surface["route_family"] for surface in CONTRACTS["surfaces"]] == [
         "/api/v1/characters memory-toggle writes",
-        "/api/v1/characters list/detail + exact DELETE + create/update residual except memory toggles",
+        "/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles",
         "/api/v1/conversations + chat import",
     ]
 
     for surface in CONTRACTS["surfaces"]:
-        assert surface["phase_f_batch"].startswith("F-C ")
+        if surface["route_family"].startswith("/api/v1/characters"):
+            assert surface["phase_f_batch"].startswith("G031 ")
+        else:
+            assert surface["phase_f_batch"].startswith(("F-C ", "G033 "))
         assert surface["cutover_ready"] is False
         assert surface["rust_internal_helpers"]
 
     memory_toggle_surface = CONTRACTS["surfaces"][0]
     assert memory_toggle_surface["traffic_owner"] == (
-        "hybrid (memory-toggle path regex exception -> Rust; Python router still mounted)"
+        "Rust-owned route-family (memory-toggle path regex exception -> Rust; no mounted Python characters rollback target)"
     )
     assert memory_toggle_surface["rollback_target"] == (
-        "Python via removing the character memory-toggle regex exception"
+        "No Python characters rollback target; restore reviewed Python characters route target or approved service before rollback"
     )
     assert memory_toggle_surface["rust_public_router"] == (
         "PATCH /api/v1/characters/{character_id}/memory-toggles "
-        "in rust/crates/api-shell/src/public_api/mod.rs"
+        "in rust/crates/api-shell/src/public_api/mod.rs; Python characters router is not mounted"
     )
     assert memory_toggle_surface["gateway_surface"] == (
         "PATCH path family /api/v1/characters/{character_id}/memory-toggles -> "
-        "RUST_API_UPSTREAM; broad location /api/ remains DEFAULT_API_UPSTREAM"
+        "RUST_API_UPSTREAM; GET/POST/OPTIONS /api/v1/characters and "
+        "GET/PATCH/DELETE/OPTIONS /api/v1/characters/{character_id} use their own "
+        "RUST_API_UPSTREAM CRUD exceptions; broad location /api/ remains DEFAULT_API_UPSTREAM; "
+        "Python app has no mounted characters rollback target"
     )
 
     character_surface = CONTRACTS["surfaces"][1]
     assert character_surface["traffic_owner"] == (
-        "hybrid (character list/detail GET/OPTIONS plus exact DELETE -> Rust; "
-        "Python router remains rollback/create-update owner)"
+        "Rust-owned route-family (character list/detail GET/OPTIONS plus POST create, PATCH update, "
+        "and exact DELETE -> Rust; no mounted Python characters rollback target)"
     )
     assert character_surface["rollback_target"] == (
-        "Python via removing the character list/detail GET/OPTIONS plus exact DELETE nginx "
-        "exceptions or routing them to DEFAULT_API_UPSTREAM"
+        "No Python characters rollback target; restore reviewed Python characters route target or approved service before rollback"
     )
     assert character_surface["rust_public_router"] == (
-        "GET /api/v1/characters plus GET/DELETE "
+        "GET/POST /api/v1/characters plus GET/PATCH/DELETE "
         "/api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; "
-        "exact DELETE is gateway-routed to Rust"
+        "create/update/exact DELETE are gateway-routed to Rust; Python characters router is not mounted"
     )
     assert character_surface["gateway_surface"] == (
-        "GET/OPTIONS /api/v1/characters and GET/DELETE/OPTIONS "
-        "/api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex "
-        "exceptions with non-allowed-method fallback to DEFAULT_API_UPSTREAM; "
-        "only exact character DELETE is Rust-owned among character writes"
+        "GET/POST/OPTIONS /api/v1/characters and GET/PATCH/DELETE/OPTIONS "
+        "/api/v1/characters/{character_id} -> RUST_API_UPSTREAM exact/regex exceptions "
+        "with non-allowed-method fallback to DEFAULT_API_UPSTREAM; character create/update/exact DELETE "
+        "are Rust-owned among character writes; Python app has no mounted characters rollback target"
     )
 
     conversation_surface = CONTRACTS["surfaces"][2]
     assert conversation_surface["traffic_owner"] == (
-        "hybrid (conversation read GET/OPTIONS exceptions -> Rust; Python router remains chat import/SSE/write/regeneration and rollback owner)"
+        "Rust-owned route-family (conversation list/create/detail/update/delete, message read/send, "
+        "branch read/switch, message edit/delete/delete-from, message-regenerate, and chat-import "
+        "routes -> Rust; no mounted Python conversation/chat-import rollback target)"
     )
     assert conversation_surface["rollback_target"] == (
-        "Python via removing the conversation read nginx exceptions"
+        "No Python conversation/chat-import rollback target; restore reviewed Python conversation/chat-import "
+        "route target or approved service before rollback"
     )
     assert conversation_surface["rust_public_router"] == (
-        "GET/OPTIONS /api/v1/conversations, "
-        "GET/OPTIONS /api/v1/conversations/{conversation_id}, "
-        "GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and "
-        "GET/OPTIONS /api/v1/conversations/{conversation_id}/branches "
-        "in rust/crates/api-shell/src/public_api/mod.rs"
+        "GET/POST/OPTIONS /api/v1/conversations, "
+        "GET/PATCH/DELETE/OPTIONS /api/v1/conversations/{conversation_id}, "
+        "GET/POST/OPTIONS /api/v1/conversations/{conversation_id}/messages, "
+        "GET/OPTIONS /api/v1/conversations/{conversation_id}/branches, "
+        "POST/OPTIONS /api/v1/conversations/{conversation_id}/branches/switch, "
+        "PATCH/DELETE/OPTIONS /api/v1/conversations/messages/{message_id}, "
+        "POST/OPTIONS /api/v1/conversations/messages/{message_id}/regenerate, "
+        "POST/OPTIONS /api/v1/conversations/{conversation_id}/messages/delete-from, and "
+        "POST/OPTIONS /api/v1/conversations/{conversation_id}/import "
+        "in rust/crates/api-shell/src/public_api/mod.rs; Python conversations/chat_import routers are not mounted"
     )
     assert conversation_surface["gateway_surface"] == (
-        "GET/OPTIONS /api/v1/conversations, "
-        "GET/OPTIONS /api/v1/conversations/{conversation_id}, "
-        "GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and "
-        "GET/OPTIONS /api/v1/conversations/{conversation_id}/branches -> "
-        "RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback "
-        "to DEFAULT_API_UPSTREAM; POST/PATCH/DELETE conversation routes, chat import, "
-        "SSE/message writes, regeneration, branch switching, and broad location /api/ "
-        "remain DEFAULT_API_UPSTREAM"
+        "GET/POST/OPTIONS /api/v1/conversations, "
+        "GET/PATCH/DELETE/OPTIONS /api/v1/conversations/{conversation_id}, "
+        "GET/POST/OPTIONS /api/v1/conversations/{conversation_id}/messages, "
+        "GET/OPTIONS /api/v1/conversations/{conversation_id}/branches, "
+        "POST/OPTIONS /api/v1/conversations/{conversation_id}/branches/switch, "
+        "PATCH/DELETE/OPTIONS /api/v1/conversations/messages/{message_id}, "
+        "POST/OPTIONS /api/v1/conversations/messages/{message_id}/regenerate, "
+        "POST/OPTIONS /api/v1/conversations/{conversation_id}/messages/delete-from, and "
+        "POST/OPTIONS /api/v1/conversations/{conversation_id}/import -> "
+        "RUST_API_UPSTREAM exact/regex exceptions with non-allowed-method fallback "
+        "to DEFAULT_API_UPSTREAM; broad location /api/ remains DEFAULT_API_UPSTREAM; "
+        "Python app has no mounted conversation/chat-import rollback target"
     )
 
 
@@ -86,29 +103,29 @@ def test_character_conversation_contracts_preserve_character_stop_lines():
     character_surface = CONTRACTS["surfaces"][1]
 
     assert memory_toggle_surface["route_family"] == "/api/v1/characters memory-toggle writes"
-    assert memory_toggle_surface["python_routers"] == ["backend/app/routers/characters.py"]
+    assert memory_toggle_surface["python_routers"] == ["backend/app/routers/characters.py (compatibility/reference only; not mounted)"]
     assert "/_internal/character-memory/toggles/apply" in memory_toggle_surface[
         "rust_internal_helpers"
     ]
-    assert "direct Rust public PATCH route registration" in memory_toggle_surface[
+    assert "memory-toggle write exception is Rust-owned" in memory_toggle_surface[
         "parity_status"
     ]
-    assert "gateway regex exception" in memory_toggle_surface["parity_status"]
-    assert "character CRUD create/update writes beyond memory toggles" in memory_toggle_surface[
+    assert "character list/detail/create/update/exact DELETE is Rust-owned in the paired CRUD row" in memory_toggle_surface[
+        "parity_status"
+    ]
+    assert "character CRUD is Rust-owned in the paired row with no mounted Python rollback target" in memory_toggle_surface[
         "stop_line"
     ]
-    assert "character list/detail reads are tracked" in memory_toggle_surface["stop_line"]
 
-    assert character_surface["route_family"] == "/api/v1/characters list/detail + exact DELETE + create/update residual except memory toggles"
-    assert character_surface["python_routers"] == ["backend/app/routers/characters.py"]
+    assert character_surface["route_family"] == "/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles"
+    assert character_surface["python_routers"] == ["backend/app/routers/characters.py (compatibility/reference only; not mounted)"]
     assert "/_internal/characters/read-contracts" in character_surface["rust_internal_helpers"]
     assert "/_internal/character-memory/toggles/apply" not in character_surface[
         "rust_internal_helpers"
     ]
-    assert "Character GET/OPTIONS plus exact DELETE hybrid" in character_surface["stop_line"]
-    assert "exact DELETE" in character_surface["stop_line"]
-    assert "character create/update writes" in character_surface["stop_line"]
-    assert "memory write side effects" in character_surface["stop_line"]
+    assert "Characters route-family Python rollback dependency is retired" in character_surface["stop_line"]
+    assert "list/detail/create/update/delete" in character_surface["stop_line"]
+    assert "memory-write side effects" in character_surface["stop_line"]
 
 
 def test_character_conversation_contracts_lock_character_delete_boundary():
@@ -174,8 +191,8 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
 
     assert conversation_surface["route_family"] == "/api/v1/conversations + chat import"
     assert conversation_surface["python_routers"] == [
-        "backend/app/routers/conversations.py",
-        "backend/app/routers/chat_import.py",
+        "backend/app/routers/conversations.py (compatibility/reference only; not mounted)",
+        "backend/app/routers/chat_import.py (compatibility/reference only; not mounted)",
     ]
     assert "/_internal/conversations/message-history/read-contracts" in conversation_surface[
         "rust_internal_helpers"
@@ -213,18 +230,22 @@ def test_character_conversation_contracts_preserve_conversation_sse_stop_lines()
     assert "/_internal/candidate-write/message-start" in conversation_surface[
         "rust_internal_helpers"
     ]
-    assert "gateway-routed Rust GET/OPTIONS conversation list/detail/messages/branches read exceptions" in conversation_surface[
+    assert "Rust-owned conversation/chat-import route-family with gateway-routed Rust GET/POST/OPTIONS conversation list/create, GET/PATCH/DELETE/OPTIONS detail/update/delete, GET/POST/OPTIONS messages, GET/OPTIONS branches, POST/OPTIONS branch-switch, PATCH/DELETE/OPTIONS message edit/delete, POST/OPTIONS message send/regenerate, POST/OPTIONS delete-from, and POST/OPTIONS chat-import handlers" in conversation_surface[
         "parity_status"
     ]
-    assert "internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/CHAT-IMPORT-PREFLIGHT/MESSAGE-REGENERATE preflights" in conversation_surface[
+    assert "Rust-owned conversation/chat-import route-family" in conversation_surface[
         "parity_status"
     ]
     assert conversation_surface["db_write_owner"] == (
-        "Python for conversation/message writes, chat import, branch-switch mutations, regeneration, and SSE; Rust read-only handlers plus internal non-mutating conversation CREATE/DELETE/UPDATE/BRANCH-SWITCH/MESSAGE-DELETE/MESSAGE-BATCH-DELETE/MESSAGE-EDIT/MESSAGE-SEND/CHAT-IMPORT-PREFLIGHT/MESSAGE-REGENERATE preflights only"
+        "Rust public conversation/chat-import handlers own conversation create/update/delete row writes, "
+        "conversation-delete cleanup parity, branch-switch, message edit/delete/delete-from cleanup parity, "
+        "chat import parser/merge writes, streaming message send/regeneration SSE, token usage events, "
+        "and writeback enqueue where applicable; Python conversations/chat_import routers not mounted; "
+        "memory table_fill/all and writeback finalize/result shaping remain outside this route-family retirement slice"
     )
-    assert "SSE event ownership" in conversation_surface["stop_line"]
-    assert "message send/write/regeneration ownership" in conversation_surface["stop_line"]
-    assert "cleanup ownership transfer" in conversation_surface["stop_line"]
+    assert "Conversation/chat-import route-family Python rollback dependency is retired" in conversation_surface["stop_line"]
+    assert "not table_fill/all or writeback runtime ownership" in conversation_surface["stop_line"]
+    assert "not broad /api cutover" in conversation_surface["stop_line"]
 
 
 def test_character_conversation_contracts_lock_conversation_create_boundary():
@@ -249,10 +270,10 @@ def test_character_conversation_contracts_lock_conversation_create_boundary():
     assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
     assert "required character_id boundary" in boundary["rust_preflight_stop_line"]
     assert "must not validate character ownership" in boundary["rust_preflight_stop_line"]
-    assert "not gateway-routed to Rust" in boundary["gateway_surface"]
-    assert "falls back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
-    assert "Python remains owner of user-profile resolution" in boundary["create_contract"]
-    assert "not gateway-routed POST ownership" in boundary["stop_line"]
+    assert "gateway-routed to Rust" in boundary["gateway_surface"]
+    assert "fall back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
+    assert "Rust public create_conversation owns user-profile resolution" in boundary["create_contract"]
+    assert "gateway-routed Rust POST ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
@@ -283,11 +304,12 @@ def test_character_conversation_contracts_lock_conversation_delete_boundary():
     assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
     assert "collect message IDs" in boundary["rust_preflight_stop_line"]
     assert "delete vectors" in boundary["rust_preflight_stop_line"]
-    assert "not gateway-routed to Rust" in boundary["gateway_surface"]
-    assert "falls back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
-    assert "Python remains owner of message-id inventory" in boundary["cleanup_contract"]
-    assert "not gateway-routed DELETE ownership" in boundary["stop_line"]
-    assert "not message send/write/regeneration or SSE ownership" in boundary["stop_line"]
+    assert "is gateway-routed to Rust" in boundary["gateway_surface"]
+    assert "GET/PATCH/DELETE/OPTIONS" in boundary["gateway_surface"]
+    assert "fall back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
+    assert "Rust public delete_conversation owns message-id inventory" in boundary["cleanup_contract"]
+    assert "gateway-routed Rust DELETE ownership" in boundary["stop_line"]
+    assert "not table_fill/all runtime ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
@@ -323,11 +345,11 @@ def test_character_conversation_contracts_lock_conversation_update_boundary():
     assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
     assert "must not execute UPDATE" in boundary["rust_preflight_stop_line"]
     assert "validate user_profile_id ownership" in boundary["rust_preflight_stop_line"]
-    assert "not gateway-routed to Rust" in boundary["gateway_surface"]
-    assert "falls back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
-    assert "Python remains owner of user_profile_id null rejection" in boundary["update_contract"]
-    assert "not gateway-routed PATCH ownership" in boundary["stop_line"]
-    assert "not chat import/SSE/message send/write/regeneration ownership" in boundary["stop_line"]
+    assert "gateway-routed to Rust" in boundary["gateway_surface"]
+    assert "fall back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
+    assert "Rust public update_conversation owns user_profile_id null rejection" in boundary["update_contract"]
+    assert "gateway-routed Rust PATCH ownership" in boundary["stop_line"]
+    assert "not table_fill/all runtime ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
@@ -360,10 +382,12 @@ def test_character_conversation_contracts_lock_conversation_branch_switch_bounda
     )
     assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
     assert "must not deactivate siblings" in boundary["rust_preflight_stop_line"]
-    assert "not gateway-routed to Rust" in boundary["gateway_surface"]
-    assert "falls back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
-    assert "Python remains owner of _get_owned_conversation_or_404" in boundary["switch_contract"]
-    assert "not gateway-routed branch-switch POST ownership" in boundary["stop_line"]
+    assert "gateway-routed to Rust" in boundary["gateway_surface"]
+    assert "fall back to DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
+    assert "Rust public switch_branch owns _get_owned_conversation_or_404 parity" in boundary["switch_contract"]
+    assert "Python route code is compatibility/reference only" in boundary["switch_contract"]
+    assert "rollback requires restoring a reviewed Python route target" in boundary["switch_contract"]
+    assert "gateway-routed Rust POST ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
@@ -392,9 +416,12 @@ def test_character_conversation_contracts_lock_conversation_message_delete_bound
     )
     assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
     assert "must not set is_deleted" in boundary["rust_preflight_stop_line"]
+    assert "gateway-routed to Rust" in boundary["gateway_surface"]
     assert "DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
-    assert "Python remains owner of _get_user_message" in boundary["delete_contract"]
-    assert "not gateway-routed message DELETE ownership" in boundary["stop_line"]
+    assert "Rust public delete_message owns _get_user_message parity" in boundary["delete_contract"]
+    assert "Python route code is compatibility/reference only" in boundary["delete_contract"]
+    assert "rollback requires restoring a reviewed Python route target" in boundary["delete_contract"]
+    assert "gateway-routed Rust DELETE ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
@@ -429,13 +456,14 @@ def test_character_conversation_contracts_lock_conversation_message_batch_delete
     assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
     assert "must not collect message ids" in boundary["rust_preflight_stop_line"]
     assert "update is_deleted" in boundary["rust_preflight_stop_line"]
+    assert "gateway-routed to Rust" in boundary["gateway_surface"]
     assert "DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
-    assert "Python remains owner of _get_owned_conversation_or_404" in boundary[
+    assert "Rust public delete_messages_from owns _get_owned_conversation_or_404 parity" in boundary[
         "delete_from_contract"
     ]
     assert "UPDATE messages SET is_deleted" in boundary["delete_from_contract"]
     assert "BatchDeleteResult materialization" in boundary["delete_from_contract"]
-    assert "not gateway-routed delete-from ownership" in boundary["stop_line"]
+    assert "gateway-routed Rust delete-from ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
@@ -464,9 +492,12 @@ def test_character_conversation_contracts_lock_conversation_message_edit_boundar
     )
     assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
     assert "must not update message content" in boundary["rust_preflight_stop_line"]
+    assert "gateway-routed to Rust" in boundary["gateway_surface"]
     assert "DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
-    assert "Python remains owner of _get_user_message" in boundary["edit_contract"]
-    assert "not gateway-routed message PATCH ownership" in boundary["stop_line"]
+    assert "Rust public edit_message owns _get_user_message parity" in boundary["edit_contract"]
+    assert "Python route code is compatibility/reference only" in boundary["edit_contract"]
+    assert "rollback requires restoring a reviewed Python route target" in boundary["edit_contract"]
+    assert "gateway-routed Rust PATCH ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
@@ -500,16 +531,16 @@ def test_character_conversation_contracts_lock_conversation_message_send_boundar
     assert "AS parent_exists" in boundary["rust_preflight_query"]
     assert "AS sticker_exists" in boundary["rust_preflight_query"]
     assert "AS media_assets_owned" in boundary["rust_preflight_query"]
-    assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
+    assert "non-mutating validation shared by the Rust public send handler and Python compatibility/reference path" in boundary["rust_preflight_stop_line"]
     assert "must not insert Message rows" in boundary["rust_preflight_stop_line"]
     assert "MessageMedia rows" in boundary["rust_preflight_stop_line"]
+    assert "gateway-routed to Rust" in boundary["gateway_surface"]
     assert "DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
-    assert "Python remains owner of _get_owned_conversation_or_404" in boundary["send_contract"]
+    assert "Rust public send_message owns owned-conversation gating via preflight" in boundary["send_contract"]
     assert "MessageMedia attachment" in boundary["send_contract"]
-    assert "stream_chat_response" in boundary["send_contract"]
+    assert "materialize_chat_sse_response" in boundary["send_contract"]
     assert "SSE emission" in boundary["send_contract"]
-    assert "not gateway-routed message send ownership" in boundary["stop_line"]
-    assert "not chat import/SSE/message send/write ownership" in boundary["stop_line"]
+    assert "not table_fill/all runtime ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
@@ -537,20 +568,21 @@ def test_character_conversation_contracts_lock_conversation_chat_import_boundary
         "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) "
         "AS owned_conversation_exists"
     )
-    assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
+    assert "non-mutating validation shared by the Rust public import handler and Python compatibility/reference path" in boundary["rust_preflight_stop_line"]
     assert "allowed import format" in boundary["rust_preflight_stop_line"]
     assert "file size boundary" in boundary["rust_preflight_stop_line"]
     assert "must not parse uploaded content" in boundary["rust_preflight_stop_line"]
     assert "call merge_into_conversation" in boundary["rust_preflight_stop_line"]
     assert "insert or update Message rows" in boundary["rust_preflight_stop_line"]
+    assert "gateway-routed to Rust" in boundary["gateway_surface"]
     assert "DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
-    assert "Python remains owner of UploadFile streaming" in boundary["import_contract"]
+    assert "Rust public import handler owns multipart streaming" in boundary["import_contract"]
     assert "parse_sillytavern/parse_lobehub" in boundary["import_contract"]
     assert "merge_into_conversation" in boundary["import_contract"]
     assert "ChatImportResponse materialization" in boundary["import_contract"]
-    assert "not gateway-routed chat import ownership" in boundary["stop_line"]
-    assert "not chat import runtime ownership" in boundary["stop_line"]
-    assert "not message write ownership" in boundary["stop_line"]
+    assert "parser parity" in boundary["stop_line"]
+    assert "merge_into_conversation message insert/update" in boundary["stop_line"]
+    assert "not table_fill/all runtime ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
@@ -581,37 +613,28 @@ def test_character_conversation_contracts_lock_conversation_message_regenerate_b
     assert "AS assistant_message_exists" in boundary["rust_preflight_query"]
     assert "AS parent_pointer_exists" in boundary["rust_preflight_query"]
     assert "AS parent_message_exists" in boundary["rust_preflight_query"]
-    assert "non-mutating internal prep only" in boundary["rust_preflight_stop_line"]
+    assert "non-mutating validation shared by the Rust public regenerate handler and Python compatibility/reference path" in boundary["rust_preflight_stop_line"]
     assert "owned assistant message" in boundary["rust_preflight_stop_line"]
     assert "parent-message gate" in boundary["rust_preflight_stop_line"]
     assert "must not assign regen_group_id" in boundary["rust_preflight_stop_line"]
-    assert "call stream_chat_response" in boundary["rust_preflight_stop_line"]
+    assert "call materialize_chat_sse_response" in boundary["rust_preflight_stop_line"]
+    assert "gateway-routed to Rust" in boundary["gateway_surface"]
     assert "DEFAULT_API_UPSTREAM" in boundary["gateway_surface"]
-    assert "Python remains owner of _get_user_message" in boundary["regenerate_contract"]
-    assert "stream_chat_response" in boundary["regenerate_contract"]
+    assert "Rust public regenerate_message owns owned assistant lookup via preflight" in boundary["regenerate_contract"]
+    assert "materialize_chat_sse_response" in boundary["regenerate_contract"]
     assert "SSE emission" in boundary["regenerate_contract"]
-    assert "not gateway-routed message regenerate ownership" in boundary["stop_line"]
-    assert "not chat import/SSE/message send/write ownership" in boundary["stop_line"]
+    assert "not table_fill/all runtime ownership" in boundary["stop_line"]
     assert "not broad /api cutover" in boundary["stop_line"]
 
 
 def test_character_conversation_contracts_remain_prep_not_public_cutover():
     assert CONTRACTS["non_claims"] == [
-        "not full public /api/v1/characters cutover",
-        "not character create/update ownership transfer beyond memory toggles and exact DELETE",
-        "not memory-write ownership transfer beyond memory toggles",
-        "not full public /api/v1/conversations cutover",
-        "not gateway-routed chat import ownership transfer",
-        "not chat import parser/merge runtime ownership transfer",
-        "not gateway-routed conversation PATCH ownership transfer",
-        "not gateway-routed conversation DELETE ownership transfer",
-        "not gateway-routed message send ownership transfer",
-        "not gateway-routed message PATCH ownership transfer",
-        "not gateway-routed message DELETE ownership transfer",
-        "not gateway-routed message delete-from ownership transfer",
-        "not gateway-routed message regenerate ownership transfer",
-        "not conversation/message send/write/regeneration or SSE ownership transfer",
+        "not memory-write side-effect ownership beyond character row/default auto-fill config setup",
+        "not table_fill/all runtime ownership",
+        "not model-preset CRUD ownership",
+        "not generated-image/media Vision side-effect ownership",
+        "not schedulers/workers ownership",
+        "not storage/artifact handoff",
         "not broad public /api cutover",
-        "not storage/artifact ownership handoff",
         "not Python retirement",
     ]

@@ -124,9 +124,9 @@ pub fn storage_artifact_handoff_contracts() -> StorageArtifactHandoffContracts {
             StorageArtifactHandoffContract {
                 domain: "restore_artifact".to_string(),
                 artifact_class: "restore/import/uploads extraction".to_string(),
-                current_owner: "Rust exact-match restore trigger plus flag-gated Rust restore-worker candidate; Python remains default restore runtime until live handoff proof".to_string(),
-                rust_landed_scope: "restore-start job-emitter, archive preflight, closeout-plan, readability/import/profile/normalization/preflight/stage prep, flag-gated Rust restore-worker candidate, Python no-dual-consumer skip guard, Python old-consumer shutdown guard, and restore handoff evidence proof-gate".to_string(),
-                python_owned_stop_line: "default restore_user_task, restore_from_backup, import_user_data, archive/import closeout, uploads extraction, and storage/artifact rollback remain Python-owned until RUST_RESTORE_EXECUTOR_ENABLED plus live drain/no-dual-consumer/rollback evidence closes the handoff gate".to_string(),
+                current_owner: "Rust exact-match restore trigger plus Rust restore-worker default runtime; Python restore_user_task is opt-in rollback compatibility and storage/artifact owner transfer remains below handoff".to_string(),
+                rust_landed_scope: "restore-start job-emitter, Rust restore-worker default runtime, archive preflight, closeout-plan, readability/import/profile/normalization/preflight/stage prep, Python restore_user_task default-disabled no-dual/old-consumer shutdown guard, and restore handoff evidence proof-gate".to_string(),
+                python_owned_stop_line: "Python restore_user_task, restore_from_backup, and import_user_data remain rollback/reference paths only; uploads extraction and storage/artifact rollback remain below storage handoff until live drain/no-dual-consumer/rollback evidence, external sign-off, and manifest flip close the handoff gate".to_string(),
                 required_missing_gates: vec!["restore_executor_live_handoff_evidence".to_string(), "python_old_restore_consumer_shutdown_proof".to_string(), "queue_drain_no_dual_consumer_observation".to_string(), "stage_and_swap_parity".to_string(), "import_restore_closeout_handoff".to_string(), "uploads_extraction_owner_transfer".to_string(), "rollback_after_rust_restore_effects".to_string(), "external_storage_signoff_verdict".to_string(), "route_owner_manifest_storage_flip".to_string()],
                 narrow_acceptance_closed: false,
                 handoff_ready: false,
@@ -134,10 +134,10 @@ pub fn storage_artifact_handoff_contracts() -> StorageArtifactHandoffContracts {
             StorageArtifactHandoffContract {
                 domain: "upload_media_generated_image".to_string(),
                 artifact_class: "uploads/media/generated images".to_string(),
-                current_owner: "Python-mounted /api/v1/media route and generated-image runtime; Rust candidate_write helpers remain below route-family ownership".to_string(),
-                rust_landed_scope: "storage-path materializer, file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite, lookup-gated serve/delete, generated-image link-failure rollback prep, and generated-image rollback visibility prepare evidence".to_string(),
-                python_owned_stop_line: "Python still owns public upload/list/serve/delete fallback, MIME/dangerous-extension gate, generated-image storage, MediaAsset/MessageMedia route-family ownership, and rollback target".to_string(),
-                required_missing_gates: vec!["public_media_route_owner_flip".to_string(), "byte_level_mime_detection_handoff".to_string(), "media_asset_message_media_owner_transfer".to_string(), "generated_image_storage_handoff".to_string(), "rollback_visibility_after_media_handoff".to_string(), "external_storage_signoff_verdict".to_string(), "route_owner_manifest_storage_flip".to_string()],
+                current_owner: "Rust-owned /api/v1/media list/upload/file-serving/delete route family plus generated-image write/link prep; generated-image runtime and broad storage/artifact owner transfer remain below handoff".to_string(),
+                rust_landed_scope: "Rust public media route ownership for list/upload/file-serving/delete, storage-path materializer, file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite, lookup-gated serve/delete, generated-image link-failure rollback prep, and generated-image rollback visibility prepare evidence".to_string(),
+                python_owned_stop_line: "Python generated-image runtime/storage side effects remain rollback/reference paths only; generated-image storage handoff, cleanup handoff, external sign-off, and route-owner manifest storage flip remain below storage/artifact handoff".to_string(),
+                required_missing_gates: vec!["generated_image_runtime_owner_transfer".to_string(), "generated_image_storage_handoff".to_string(), "rollback_visibility_after_media_handoff".to_string(), "external_storage_signoff_verdict".to_string(), "route_owner_manifest_storage_flip".to_string()],
                 narrow_acceptance_closed: false,
                 handoff_ready: false,
             },
@@ -275,7 +275,10 @@ pub fn materialize_storage_artifact_handoff_current_summary(
                     && !contract.narrow_acceptance_closed
                     && contract
                         .required_missing_gates
-                        .contains(&"public_media_route_owner_flip".to_string())
+                        .contains(&"generated_image_runtime_owner_transfer".to_string())
+                    && contract
+                        .required_missing_gates
+                        .contains(&"generated_image_storage_handoff".to_string())
                     && contract
                         .required_missing_gates
                         .contains(&"rollback_visibility_after_media_handoff".to_string())
@@ -335,7 +338,7 @@ pub fn materialize_storage_artifact_handoff_current_summary(
         },
         non_claims,
         current_binding_ready,
-        conclusion: "Storage/artifact handoff current evidence is contract-bound as a blocked current state: every tracked storage/artifact domain remains below handoff, cleanup authority missing primitives stay explicit, restore/media rollback evidence remains incomplete, route-owner manifest storage flip remains absent, and external storage sign-off is not recorded. This artifact is a blocker binding, not a handoff authorization.".to_string(),
+        conclusion: "Storage/artifact handoff current evidence is contract-bound as a blocked current state: every tracked storage/artifact domain remains below handoff, cleanup authority missing primitives stay explicit, restore/media rollback evidence remains incomplete, route-owner manifest storage flip remains unaccepted even when candidate packet shape evidence is bound, and external storage sign-off is not recorded. This artifact is a blocker binding, not a handoff authorization.".to_string(),
         materializer_stop_line: STORAGE_ARTIFACT_HANDOFF_CURRENT_SUMMARY_STOP_LINE.to_string(),
     })
 }
@@ -395,7 +398,7 @@ mod tests {
         assert!(
             media
                 .current_owner
-                .contains("Python-mounted /api/v1/media route")
+                .contains("Rust-owned /api/v1/media list/upload/file-serving/delete")
         );
         assert!(
             media
@@ -415,7 +418,7 @@ mod tests {
         assert!(
             media
                 .python_owned_stop_line
-                .contains("MediaAsset/MessageMedia route-family ownership")
+                .contains("generated-image runtime/storage side effects")
         );
         assert!(!media.handoff_ready);
 

@@ -165,6 +165,17 @@ def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
     return json.loads(path.read_text())
 
 
+def _normalize_cleanup_authority_summary(
+    cleanup_authority_summary: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not isinstance(cleanup_authority_summary, dict):
+        return None
+    nested = cleanup_authority_summary.get("cleanup_authority_current_summary")
+    if isinstance(nested, dict):
+        return nested
+    return cleanup_authority_summary
+
+
 def _normalize(text: str) -> str:
     return " ".join(text.split())
 
@@ -298,29 +309,21 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     return {
         "route_owner_manifest_keeps_storage_artifact_owner_python_until_cleanup_handoff": _has_all(
             normalized,
-            "| `/api/v1/data` export trigger + download (`POST /export`, "
-            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
-            "production | hybrid (Rust public trigger/download handlers; Python router "
-            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust public "
-            "trigger handler; Python router still mounted for rollback) | Rust | "
-            "Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust "
-            "restore-start AsyncJob creation; Python restore worker still owns "
-            "running/completed/failed closeout) | Rust | Python | Python | "
-            "Python | Gateway:",
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | Python | production | Python | Python | "
-            "Python | Python | Python |",
-            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match "
-            "GET/OPTIONS → Rust) | production metadata-list exception with candidate_write "
-            "internal helpers | hybrid (Rust metadata-list read plus direct upload/delete "
-            "sidecars and candidate_write MediaAsset upload/delete helpers and list/lookup truth; Python production public "
-            "writes/file-serving/generated-image runtime) | Python | n/a | Python "
-            "(Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; no storage "
-            "handoff) | Python | Gateway:",
+            "`/api/v1/data` export trigger + download",
+            "Rust-owned route-family (exact POST /export and download GET -> Rust; no mounted Python export public ingress rollback target)",
+            "Python storage/archive residuals remain below ingress",
+            "archive discoverability and storage owner chain remain Python-owned until later handoff",
+            "`/api/v1/data` backup trigger (`POST /backup`)",
+            "Rust-owned exact backup trigger public ingress; retention/cleanup/storage owner chain remains pending below the ingress boundary",
+            "`/api/v1/data` restore trigger (`POST /restore`)",
+            "Rust-owned exact restore trigger ingress; restore executor and import closeout remain Python-owned below ingress",
+            "`/api/v1/data` import trigger (`POST /import`)",
+            "Python for broad backup/export/restore artifacts and cleanup authority",
+            "Rust owns only the exact import upload temp archive consumption/staging side effects for this route",
+            "`/api/v1/data` restore/import runtime closeout residuals",
+            "storage/artifact cleanup remain unmigrated below exact Rust public ingress exceptions",
+            "`/api/v1/media` media/image pipeline",
+            "Rust route-scoped user media only; broad storage/artifact ownership handoff remains Python/pending",
             "storage/artifact ownership remains Python until storage ADR approval",
         )
     }
@@ -337,11 +340,14 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "phase5_blockers_keep_storage_python_owned": _has_all(
             storage_row["Current ownership truth"],
-            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep, generated-image rollback visibility prepare evidence as prep-only delete-request materialization, direct Rust public upload sidecar common image/pdf/video/audio byte-signature resolution before the DB boundary, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, the generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool, and the Rust upload-composite dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 guard, paired PNG/JPEG/GIF/WebP dimension metadata consistency guard, common image/pdf/video/audio byte-signature mismatch guard, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+            "Generated images, backups, exports, restore side effects, cleanup authority, and broad storage/artifact ownership are still Python-owned/pending",
+            "route-scoped user media upload/delete file effects now land on Rust",
+            "generated-image runtime, media auto-tag/Vision side effects, rollback discoverability, archive layout, restore safety, and cleanup authority remain Python-owned/pending",
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],
-            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts",
+            "Python still owns discoverability, archive layout, restore safety, cleanup, generated-image runtime/storage side effects, and broad storage/artifact authority for storage-backed artifacts",
+            "exact import trigger routing plus Rust public media list/upload/file-serving/delete routing are route-scoped Rust exceptions only, not broad storage/runtime handoff",
         )
         and _has_all(
             truthful_statement,
@@ -350,6 +356,11 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "the current Python storage-visible services",
             "plus current Rust services",
             "all sharing the same `/app/backend/storage` bind mount source in `docker inspect`",
+            "The optional Rust cleanup-owner candidate scaffold remains preparation-only context rather than live docker inspect evidence or owner-switch proof",
+            "optional resolved compose storage visibility remains scaffold-only compose shape rather than live docker inspect evidence or owner-switch proof",
+            "plus Rust dangerous-extension / allowed MIME-prefix rechecks plus checksum/content SHA-256 guard plus paired PNG/JPEG/GIF/WebP dimension metadata consistency guard plus common image/pdf/video/audio byte-signature mismatch guard",
+            "generated-image rollback visibility prepare evidence as prep-only delete-request materialization",
+            "No truthful live cleanup-handoff proof runner can be claimed yet.",
         ),
     }
 
@@ -1979,7 +1990,7 @@ def build_summary(
     )
     media_current_summary = media_current_summary_gates(media_summary)
     cleanup_authority_current_summary = cleanup_authority_current_summary_gates(
-        cleanup_authority_summary
+        _normalize_cleanup_authority_summary(cleanup_authority_summary)
     )
     ready_now_next_steps = build_ready_now_next_steps()
     proof_runner_supported = cleanup_handoff_current_summary[
@@ -2199,8 +2210,8 @@ def main() -> int:
         ),
         restore_handoff_summary=_read_json_if_exists(RESTORE_HANDOFF_CURRENT_SUMMARY),
         media_summary=_read_json_if_exists(MEDIA_CURRENT_SUMMARY),
-        cleanup_authority_summary=_read_json_if_exists(
-            CLEANUP_AUTHORITY_CURRENT_SUMMARY
+        cleanup_authority_summary=_normalize_cleanup_authority_summary(
+            _read_json_if_exists(CLEANUP_AUTHORITY_CURRENT_SUMMARY)
         ),
     )
     summary_path = artifact_dir / "summary.json"

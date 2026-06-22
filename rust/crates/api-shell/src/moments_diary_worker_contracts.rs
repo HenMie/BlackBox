@@ -18,11 +18,9 @@ pub const DIARY_GENERATION_WORKER_DOMAIN: &str = "diary_generation";
 pub const MOMENT_PUBLISH_EXECUTE_TASK_NAME: &str = "rust.moments.publish.execute";
 pub const MOMENT_AI_REPLY_EXECUTE_TASK_NAME: &str = "rust.moments.ai_reply.execute";
 pub const DIARY_GENERATION_EXECUTE_TASK_NAME: &str = "rust.diary.generate.execute";
-pub const MOMENT_PUBLISH_STATUS_CLOSEOUT_OWNER: &str =
-    "future Rust AIMoment publish closeout; current Python moment_publish_task remains owner";
-pub const MOMENT_AI_REPLY_STATUS_CLOSEOUT_OWNER: &str = "future Rust AIMomentInteraction reply closeout; current Python moment_ai_reply_task remains owner";
-pub const DIARY_GENERATION_STATUS_CLOSEOUT_OWNER: &str =
-    "future Rust AIDiaryEntry closeout; current Python diary_generation_task remains owner";
+pub const MOMENT_PUBLISH_STATUS_CLOSEOUT_OWNER: &str = "Rust source-bound AIMoment publish closeout; Python moment_publish_task remains rollback/current until old-consumer shutdown and no-dual proof";
+pub const MOMENT_AI_REPLY_STATUS_CLOSEOUT_OWNER: &str = "Rust source-bound AIMomentInteraction reply closeout; Python moment_ai_reply_task remains rollback/current until old-consumer shutdown and no-dual proof";
+pub const DIARY_GENERATION_STATUS_CLOSEOUT_OWNER: &str = "Rust source-bound AIDiaryEntry closeout; Python diary_generation_task remains rollback/current until old-consumer shutdown and no-dual proof";
 pub const MOMENTS_WORKER_QUEUE_NAME: &str = "rust-moments-worker";
 pub const MOMENTS_WORKER_DEAD_LETTER_QUEUE_NAME: &str = "rust-moments-worker-dead-letter";
 pub const DIARY_WORKER_QUEUE_NAME: &str = "rust-diary-worker";
@@ -161,6 +159,170 @@ pub struct MomentsDiaryWorkerClaimCycleInspection {
 pub enum MomentsDiaryWorkerFailureDisposition {
     Retry(MomentsDiaryWorkerTaskEnvelope),
     DeadLetter(MomentsDiaryWorkerTaskEnvelope),
+}
+
+pub const MOMENTS_DIARY_WORKER_CLOSEOUT_READINESS_STOP_LINE: &str = "Moments/diary worker closeout readiness is source-bound closeout evidence only: it binds executable Rust moments, AI-reply, and diary LLM generation, DB write, token usage, vector/idempotency primitives, and success-ack boundaries, but it does not stop Python workers, prove no-dual-consumer production observation, transfer scheduler/runtime ownership, or retire Python.";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MomentsDiaryWorkerCloseoutPrimitiveBinding {
+    pub primitive: &'static str,
+    pub rust_source_ref: &'static str,
+    pub bound_effect: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MomentsDiaryWorkerCloseoutGap {
+    pub gap: &'static str,
+    pub blocker_ref: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MomentsDiaryWorkerCloseoutReadiness {
+    pub domain: &'static str,
+    pub task_name: &'static str,
+    pub status_closeout_owner: &'static str,
+    pub existing_rust_primitives: Vec<MomentsDiaryWorkerCloseoutPrimitiveBinding>,
+    pub missing_worker_closeout_primitives: Vec<MomentsDiaryWorkerCloseoutGap>,
+    pub source_binding_ready: bool,
+    pub production_closeout_ready: bool,
+    pub success_ack_allowed: bool,
+    pub stop_line: &'static str,
+}
+
+pub fn materialize_moment_publish_worker_closeout_readiness() -> MomentsDiaryWorkerCloseoutReadiness
+{
+    MomentsDiaryWorkerCloseoutReadiness {
+        domain: MOMENTS_WORKER_DOMAIN,
+        task_name: MOMENT_PUBLISH_EXECUTE_TASK_NAME,
+        status_closeout_owner: MOMENT_PUBLISH_STATUS_CLOSEOUT_OWNER,
+        existing_rust_primitives: vec![
+            MomentsDiaryWorkerCloseoutPrimitiveBinding {
+                primitive: "manual_moment_llm_generation",
+                rust_source_ref: "rust/crates/api-shell/src/public_api/moments.rs::generate_moment",
+                bound_effect: "resolves main_chat text runtime, builds the moment prompt, records token usage, and returns MomentResponse",
+            },
+            MomentsDiaryWorkerCloseoutPrimitiveBinding {
+                primitive: "aimoment_insert",
+                rust_source_ref: "rust/crates/api-shell/src/public_api/moments.rs::insert_moment_query",
+                bound_effect: "writes ai_moments(id,user_id,character_id,content,trigger_type) and returns published_at/created_at",
+            },
+            MomentsDiaryWorkerCloseoutPrimitiveBinding {
+                primitive: "moment_vector_best_effort",
+                rust_source_ref: "rust/crates/api-shell/src/public_api/moments.rs::best_effort_vectorize_moment",
+                bound_effect: "splits generated moment content, executes embedding runtime, stores chat_memory_vectors source_type='moment', and records embedding token usage best-effort",
+            },
+            MomentsDiaryWorkerCloseoutPrimitiveBinding {
+                primitive: "worker_moment_publish_closeout_execution",
+                rust_source_ref: "rust/crates/api-shell/src/candidate_write.rs::execute_moments_diary_worker_closeout",
+                bound_effect: "maps a claimed MomentPublish envelope into generate_moment_closeout and allows worker success ack only after the Rust closeout result is returned",
+            },
+        ],
+        missing_worker_closeout_primitives: vec![MomentsDiaryWorkerCloseoutGap {
+            gap: "python_moment_publish_old_consumer_shutdown_and_no_dual_proof",
+            blocker_ref: "Python moment_publish_task remains current production closeout owner until shutdown and no-dual-consumer production observation are proven",
+        }],
+        source_binding_ready: true,
+        production_closeout_ready: false,
+        success_ack_allowed: true,
+        stop_line: MOMENTS_DIARY_WORKER_CLOSEOUT_READINESS_STOP_LINE,
+    }
+}
+
+pub fn materialize_moment_ai_reply_worker_closeout_readiness() -> MomentsDiaryWorkerCloseoutReadiness
+{
+    MomentsDiaryWorkerCloseoutReadiness {
+        domain: MOMENTS_WORKER_DOMAIN,
+        task_name: MOMENT_AI_REPLY_EXECUTE_TASK_NAME,
+        status_closeout_owner: MOMENT_AI_REPLY_STATUS_CLOSEOUT_OWNER,
+        existing_rust_primitives: vec![
+            MomentsDiaryWorkerCloseoutPrimitiveBinding {
+                primitive: "user_comment_interaction_write",
+                rust_source_ref: "rust/crates/api-shell/src/public_api/moments.rs::comment_on_moment",
+                bound_effect: "writes user AIMomentInteraction comments through insert_comment_query; this is source evidence for interaction shape only, not AI reply closeout",
+            },
+            MomentsDiaryWorkerCloseoutPrimitiveBinding {
+                primitive: "moment_interaction_response_shape",
+                rust_source_ref: "rust/crates/api-shell/src/public_api/moments.rs::MomentInteractionResponse",
+                bound_effect: "binds interaction response fields id/moment_id/user_id/interaction_type/content/actor_type/created_at used by current public interactions",
+            },
+            MomentsDiaryWorkerCloseoutPrimitiveBinding {
+                primitive: "moment_ai_reply_llm_closeout",
+                rust_source_ref: "rust/crates/api-shell/src/public_api/moments.rs::generate_moment_ai_reply_closeout",
+                bound_effect: "validates owned character/moment/source user comment, builds the AI reply prompt, resolves the main_chat text runtime, records token usage best-effort, and returns the AI interaction response",
+            },
+            MomentsDiaryWorkerCloseoutPrimitiveBinding {
+                primitive: "ai_actor_aimomentinteraction_insert",
+                rust_source_ref: "rust/crates/api-shell/src/public_api/moments.rs::insert_ai_reply_query",
+                bound_effect: "writes ai_moment_interactions with interaction_type='comment', actor_type='ai', deterministic reply id, and source-bound moment/comment identity",
+            },
+            MomentsDiaryWorkerCloseoutPrimitiveBinding {
+                primitive: "deterministic_ai_reply_idempotency",
+                rust_source_ref: "rust/crates/api-shell/src/public_api/moments.rs::deterministic_ai_reply_id",
+                bound_effect: "derives a stable reply id from the source interaction_id so repeated closeout attempts converge on the same AIMomentInteraction identity",
+            },
+            MomentsDiaryWorkerCloseoutPrimitiveBinding {
+                primitive: "worker_moment_ai_reply_closeout_execution",
+                rust_source_ref: "rust/crates/api-shell/src/candidate_write.rs::execute_moments_diary_worker_closeout",
+                bound_effect: "maps a claimed MomentAiReply envelope into generate_moment_ai_reply_closeout and allows worker success ack only after the deterministic AI reply insert returns",
+            },
+        ],
+        missing_worker_closeout_primitives: vec![MomentsDiaryWorkerCloseoutGap {
+            gap: "python_moment_ai_reply_old_consumer_shutdown_and_no_dual_proof",
+            blocker_ref: "Python moment_ai_reply_task remains current production closeout owner until shutdown and no-dual-consumer production observation are proven",
+        }],
+        source_binding_ready: true,
+        production_closeout_ready: false,
+        success_ack_allowed: true,
+        stop_line: MOMENTS_DIARY_WORKER_CLOSEOUT_READINESS_STOP_LINE,
+    }
+}
+
+pub fn materialize_diary_generation_worker_closeout_readiness()
+-> MomentsDiaryWorkerCloseoutReadiness {
+    MomentsDiaryWorkerCloseoutReadiness {
+        domain: DIARY_GENERATION_WORKER_DOMAIN,
+        task_name: DIARY_GENERATION_EXECUTE_TASK_NAME,
+        status_closeout_owner: DIARY_GENERATION_STATUS_CLOSEOUT_OWNER,
+        existing_rust_primitives: vec![
+            MomentsDiaryWorkerCloseoutPrimitiveBinding {
+                primitive: "manual_diary_llm_generation",
+                rust_source_ref: "rust/crates/api-shell/src/public_api/diary.rs::generate_diary",
+                bound_effect: "checks owned character/date/interactions, resolves main_chat text runtime, records token usage, and returns DiaryEntryResponse",
+            },
+            MomentsDiaryWorkerCloseoutPrimitiveBinding {
+                primitive: "aidiaryentry_insert",
+                rust_source_ref: "rust/crates/api-shell/src/public_api/diary.rs::insert_diary_entry_query",
+                bound_effect: "writes ai_diary_entries(id,user_id,character_id,entry_date,content,scope='diary') with unique-date conflict semantics",
+            },
+            MomentsDiaryWorkerCloseoutPrimitiveBinding {
+                primitive: "diary_vector_best_effort",
+                rust_source_ref: "rust/crates/api-shell/src/public_api/diary.rs::best_effort_vectorize_diary",
+                bound_effect: "splits generated diary content, executes embedding runtime, stores chat_memory_vectors source_type='diary', and records embedding token usage best-effort",
+            },
+            MomentsDiaryWorkerCloseoutPrimitiveBinding {
+                primitive: "worker_diary_generation_closeout_execution",
+                rust_source_ref: "rust/crates/api-shell/src/candidate_write.rs::execute_moments_diary_worker_closeout",
+                bound_effect: "maps a claimed DiaryGenerate envelope into generate_diary_closeout and allows worker success ack only after Rust diary/vector closeout returns",
+            },
+        ],
+        missing_worker_closeout_primitives: vec![MomentsDiaryWorkerCloseoutGap {
+            gap: "python_diary_old_consumer_shutdown_and_no_dual_proof",
+            blocker_ref: "Python diary_generation_task remains current production closeout owner until shutdown and no-dual-consumer production observation are proven",
+        }],
+        source_binding_ready: true,
+        production_closeout_ready: false,
+        success_ack_allowed: true,
+        stop_line: MOMENTS_DIARY_WORKER_CLOSEOUT_READINESS_STOP_LINE,
+    }
+}
+
+pub fn materialize_moments_diary_worker_closeout_readiness()
+-> Vec<MomentsDiaryWorkerCloseoutReadiness> {
+    vec![
+        materialize_moment_publish_worker_closeout_readiness(),
+        materialize_moment_ai_reply_worker_closeout_readiness(),
+        materialize_diary_generation_worker_closeout_readiness(),
+    ]
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1024,6 +1186,8 @@ mod tests {
         build_moments_diary_worker_task_envelope, inspect_moments_diary_reliable_queue_claim,
         inspect_moments_diary_reliable_queue_claim_cycle,
         inspect_moments_diary_reliable_queue_claim_cycle_for_domain,
+        materialize_moment_ai_reply_worker_closeout_readiness,
+        materialize_moments_diary_worker_closeout_readiness,
         materialize_moments_diary_worker_failure_disposition,
         parse_moments_diary_worker_task_envelope,
     };
@@ -1039,6 +1203,143 @@ mod tests {
     const CHARACTER_ID: uuid::Uuid = uuid!("00000000-0000-0000-0000-000000000002");
     const MOMENT_ID: uuid::Uuid = uuid!("00000000-0000-0000-0000-000000000003");
     const INTERACTION_ID: uuid::Uuid = uuid!("00000000-0000-0000-0000-000000000004");
+
+    #[test]
+    fn closeout_readiness_binds_worker_closeout_primitives_with_source_bound_success_ack() {
+        let readiness = materialize_moments_diary_worker_closeout_readiness();
+        assert_eq!(readiness.len(), 3);
+
+        let moment_publish = readiness
+            .iter()
+            .find(|row| row.task_name == MOMENT_PUBLISH_EXECUTE_TASK_NAME)
+            .expect("moment publish readiness should be present");
+        assert_eq!(moment_publish.domain, MOMENTS_WORKER_DOMAIN);
+        assert!(moment_publish.source_binding_ready);
+        assert!(!moment_publish.production_closeout_ready);
+        assert!(moment_publish.success_ack_allowed);
+        assert!(
+            moment_publish
+                .existing_rust_primitives
+                .iter()
+                .any(|primitive| primitive.rust_source_ref
+                    == "rust/crates/api-shell/src/public_api/moments.rs::generate_moment")
+        );
+        assert!(
+            moment_publish
+                .existing_rust_primitives
+                .iter()
+                .any(|primitive| primitive.rust_source_ref
+                    == "rust/crates/api-shell/src/public_api/moments.rs::insert_moment_query")
+        );
+        assert!(
+            moment_publish
+                .existing_rust_primitives
+                .iter()
+                .any(|primitive| primitive.rust_source_ref
+                    == "rust/crates/api-shell/src/public_api/moments.rs::best_effort_vectorize_moment")
+        );
+        assert!(
+            moment_publish
+                .missing_worker_closeout_primitives
+                .iter()
+                .any(|gap| gap.gap
+                    == "python_moment_publish_old_consumer_shutdown_and_no_dual_proof")
+        );
+        assert!(
+            moment_publish
+                .existing_rust_primitives
+                .iter()
+                .any(|primitive| primitive.primitive == "worker_moment_publish_closeout_execution")
+        );
+
+        let diary = readiness
+            .iter()
+            .find(|row| row.task_name == DIARY_GENERATION_EXECUTE_TASK_NAME)
+            .expect("diary generation readiness should be present");
+        assert_eq!(diary.domain, DIARY_GENERATION_WORKER_DOMAIN);
+        assert!(diary.source_binding_ready);
+        assert!(!diary.production_closeout_ready);
+        assert!(diary.success_ack_allowed);
+        assert!(
+            diary
+                .existing_rust_primitives
+                .iter()
+                .any(|primitive| primitive.rust_source_ref
+                    == "rust/crates/api-shell/src/public_api/diary.rs::generate_diary")
+        );
+        assert!(
+            diary
+                .existing_rust_primitives
+                .iter()
+                .any(|primitive| primitive.rust_source_ref
+                    == "rust/crates/api-shell/src/public_api/diary.rs::insert_diary_entry_query")
+        );
+        assert!(
+            diary
+                .existing_rust_primitives
+                .iter()
+                .any(|primitive| primitive.rust_source_ref
+                    == "rust/crates/api-shell/src/public_api/diary.rs::best_effort_vectorize_diary")
+        );
+        assert!(
+            diary
+                .missing_worker_closeout_primitives
+                .iter()
+                .any(|gap| gap.gap == "python_diary_old_consumer_shutdown_and_no_dual_proof")
+        );
+        assert!(
+            diary.existing_rust_primitives.iter().any(
+                |primitive| primitive.primitive == "worker_diary_generation_closeout_execution"
+            )
+        );
+    }
+
+    #[test]
+    fn closeout_readiness_binds_ai_reply_closeout_and_keeps_nonclaims_explicit() {
+        let readiness = materialize_moment_ai_reply_worker_closeout_readiness();
+
+        assert_eq!(readiness.domain, MOMENTS_WORKER_DOMAIN);
+        assert_eq!(readiness.task_name, MOMENT_AI_REPLY_EXECUTE_TASK_NAME);
+        assert!(readiness.source_binding_ready);
+        assert!(!readiness.production_closeout_ready);
+        assert!(readiness.success_ack_allowed);
+        assert!(
+            readiness
+                .existing_rust_primitives
+                .iter()
+                .any(|primitive| primitive.rust_source_ref
+                    == "rust/crates/api-shell/src/public_api/moments.rs::comment_on_moment")
+        );
+        assert!(
+            readiness
+                .existing_rust_primitives
+                .iter()
+                .any(|primitive| primitive.rust_source_ref
+                    == "rust/crates/api-shell/src/public_api/moments.rs::generate_moment_ai_reply_closeout")
+        );
+        assert!(
+            readiness
+                .existing_rust_primitives
+                .iter()
+                .any(|primitive| primitive.rust_source_ref
+                    == "rust/crates/api-shell/src/public_api/moments.rs::insert_ai_reply_query")
+        );
+        assert!(
+            readiness
+                .missing_worker_closeout_primitives
+                .iter()
+                .any(|gap| gap.gap
+                    == "python_moment_ai_reply_old_consumer_shutdown_and_no_dual_proof")
+        );
+        assert!(
+            readiness
+                .stop_line
+                .contains("source-bound closeout evidence only")
+        );
+        assert!(readiness.stop_line.contains("success-ack boundaries"));
+        assert!(readiness.stop_line.contains("stop Python workers"));
+        assert!(readiness.stop_line.contains("retire Python"));
+    }
 
     #[test]
     fn moment_publish_contract_materializes_queue_policy_and_idempotency() {
@@ -1064,7 +1365,7 @@ mod tests {
         assert_eq!(plan.max_attempts, MOMENTS_DIARY_WORKER_MAX_ATTEMPTS);
         assert!(
             plan.status_closeout_owner
-                .contains("current Python moment_publish_task")
+                .contains("Python moment_publish_task remains rollback/current")
         );
         assert_eq!(plan.stop_line, MOMENTS_DIARY_WORKER_CONTRACT_STOP_LINE);
     }
@@ -1112,7 +1413,7 @@ mod tests {
         );
         assert!(
             plan.status_closeout_owner
-                .contains("current Python moment_ai_reply_task")
+                .contains("Python moment_ai_reply_task remains rollback/current")
         );
         assert!(matches!(
             plan.payload,
@@ -1131,7 +1432,7 @@ mod tests {
         assert!(plan.idempotency_key.contains("diary_generation:2026-05-22"));
         assert!(
             plan.status_closeout_owner
-                .contains("current Python diary_generation_task")
+                .contains("Python diary_generation_task remains rollback/current")
         );
         assert!(plan.stop_line.contains("do not call LLMs"));
         assert!(plan.stop_line.contains("do not"));
@@ -1149,8 +1450,7 @@ mod tests {
             "user comment",
         )
         .expect("ai reply plan");
-        plan.status_closeout_owner =
-            "future Rust AIDiaryEntry closeout; current Python diary_generation_task remains owner";
+        plan.status_closeout_owner = "Rust source-bound AIDiaryEntry closeout; Python diary_generation_task remains rollback/current until old-consumer shutdown and no-dual proof";
 
         assert_eq!(
             build_moments_diary_worker_task_envelope(&plan).unwrap_err(),
@@ -1363,7 +1663,7 @@ mod tests {
         assert_eq!(inspection.max_attempts, MOMENTS_DIARY_WORKER_MAX_ATTEMPTS);
         assert_eq!(
             inspection.status_closeout_owner,
-            "future Rust AIMoment publish closeout; current Python moment_publish_task remains owner"
+            "Rust source-bound AIMoment publish closeout; Python moment_publish_task remains rollback/current until old-consumer shutdown and no-dual proof"
         );
         assert_eq!(inspection.envelope.task_id, lease.message.id);
         assert_eq!(

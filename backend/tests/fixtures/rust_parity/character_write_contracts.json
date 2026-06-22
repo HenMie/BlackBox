@@ -63,8 +63,8 @@
         "/_internal/characters/create-boundary/preflight",
         "/_internal/character-memory/recall/response-payload"
       ],
-      "rust_public_router": null,
-      "gateway_surface": "POST /api/v1/characters remains DEFAULT_API_UPSTREAM; no nginx exception and no Rust public POST route owner",
+      "rust_public_router": "POST /api/v1/characters in rust/crates/api-shell/src/public_api/mod.rs",
+      "gateway_surface": "POST/OPTIONS /api/v1/characters -> RUST_API_UPSTREAM exact exception with non-matching methods falling back to DEFAULT_API_UPSTREAM",
       "request_shape": [
         "CharacterCreate.model_dump() includes create defaults before router-side default repair",
         "name is required and bounded to 1..100 characters",
@@ -79,27 +79,24 @@
         "diary_enabled, moment_enabled, festivals_enabled default true"
       ],
       "python_side_effects": [
-        "ensure_default_prompt_templates(db, user.id)",
-        "ensure_default_prompt_schemes(db, user.id)",
-        "preflight_candidate_character_create(user.id, create_fields=list(create_data.keys())) before Python fill_default_scheme_ids/validation/insert",
-        "fill_default_scheme_ids(db, user.id, create_data)",
-        "validate_template_bindings(db, user.id, create_data)",
-        "validate_scheme_bindings(db, user.id, create_data)",
-        "AICharacter row insert plus db.commit() and db.refresh(character)",
-        "ensure_default_fill_scheme, ensure_default_scheme, and upsert_auto_fill_config after create"
+        "Python compatibility/reference route contains ensure_default_prompt_templates(db, user.id)",
+        "Rust public create handler calls ensure_default_prompt_schemes(pool, user.id), which ensures default templates before schemes",
+        "Rust public create handler runs preflight_character_create before fill_default_scheme_ids/validation/insert",
+        "Rust public create handler fills default scheme ids, validates template bindings, validates scheme bindings, and inserts AICharacter",
+        "Rust public create handler performs best-effort ensure_default_fill_scheme, ensure_default_table_scheme, and upsert_auto_fill_config after create"
       ],
       "candidate_helpers": [
-        "build_candidate_character_write_create_defaults_payload(request_payload=...) only patches diary_auto_rule and moment_auto_rule defaults",
-        "build_candidate_character_memory_recall_create_payload(memory_recall_config=...) only normalizes memory_recall_config",
-        "preflight_candidate_character_create(user_id=..., create_fields=list(create_data.keys())) validates create-field allowlist and required name boundary only",
-        "build_candidate_character_memory_recall_response_payload(stored_memory_recall_config=...) only materializes response shape"
+        "build_character_create_write_defaults_payload(...) patches diary_auto_rule and moment_auto_rule defaults for the Rust public create handler",
+        "build_character_create_memory_recall_payload(...) normalizes memory_recall_config before insert",
+        "preflight_character_create(user_id=..., create_fields=...) validates create-field allowlist and required name boundary before Rust insert",
+        "build_character_response_memory_recall_payload(...) materializes AICharacter response shape"
       ],
-      "traffic_owner": "Python",
-      "db_write_owner": "Python",
-      "job_emitter_owner": "Python where write side effects exist",
-      "rollback_target": "Python",
+      "traffic_owner": "Rust-owned route-family (POST/OPTIONS /api/v1/characters -> Rust; no mounted Python characters rollback target)",
+      "db_write_owner": "Rust public create handler inserts AICharacter and best-effort auto-fill config defaults; Python characters router not mounted",
+      "job_emitter_owner": "n/a",
+      "rollback_target": "No Python characters rollback target; restore reviewed Python characters route target or approved service before rollback",
       "cutover_ready": false,
-      "stop_line": "Create request contract prep freezes Python request/default/side-effect shape plus candidate_write Rust preflight invocation only; Python still executes default scheme fill, template/scheme validation, AICharacter insert, db.commit, db.refresh, and auto-fill config side effects; it is not a Rust POST handler, not gateway ownership, not prompt/default-scheme or auto-fill side-effect ownership, not broad /api cutover, and not Python retirement."
+      "stop_line": "Create now lands on Rust through a Rust-owned route-family with no mounted Python characters rollback target; Rust public handler owns defaults, binding validation, AICharacter insert, response materialization, and best-effort auto-fill config default setup. This is not memory-write side-effect ownership beyond character row/default auto-fill config setup, not conversations/chat/SSE, not model-preset CRUD, not generated-image/media Vision side effects, not runtime/scheduler handoff, not storage/artifact handoff, not broad /api cutover, and not Python retirement."
     },
     {
       "operation": "PATCH /api/v1/characters/{character_id} update",
@@ -112,8 +109,8 @@
         "/_internal/characters/update-boundary/preflight",
         "/_internal/character-memory/recall/response-payload"
       ],
-      "rust_public_router": null,
-      "gateway_surface": "PATCH /api/v1/characters/{character_id} remains DEFAULT_API_UPSTREAM; no nginx exception and no Rust public PATCH route owner except /memory-toggles",
+      "rust_public_router": "PATCH /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs",
+      "gateway_surface": "PATCH/OPTIONS /api/v1/characters/{character_id} -> RUST_API_UPSTREAM UUID regex exception with non-matching methods falling back to DEFAULT_API_UPSTREAM",
       "request_shape": [
         "CharacterUpdate.model_dump(exclude_unset=True) preserves sparse update semantics",
         "omitted fields leave existing character columns unchanged",
@@ -128,33 +125,33 @@
         "memory_recall_config explicit null -> full MEMORY_RECALL_CONFIG_DEFAULTS or Rust update-payload helper equivalent"
       ],
       "python_side_effects": [
-        "_load_owned_character_or_404(db, character_id, user.id)",
-        "preflight_candidate_character_update(user.id, character_id, update_fields=list(update_data.keys())) before Python validation/setattr/commit",
-        "validate_template_bindings(db, user.id, update_data)",
-        "validate_scheme_bindings(db, user.id, update_data)",
-        "for key, value in update_data.items(): setattr(character, key, value)",
-        "db.commit() and db.refresh(character)"
+        "Python compatibility/reference route contains _load_owned_character_or_404(db, character_id, user.id)",
+        "Rust public update handler runs preflight_character_update before validation/update",
+        "Rust public update handler validates template bindings and scheme bindings for supplied non-null UUIDs",
+        "Rust public update handler preserves sparse semantics, explicit null resets for diary_auto_rule/moment_auto_rule/memory_recall_config, and RETURNING response materialization"
       ],
       "candidate_helpers": [
-        "build_candidate_character_write_update_defaults_payload(request_payload=...) only patches explicit diary_auto_rule and moment_auto_rule nulls",
-        "build_candidate_character_memory_recall_update_payload(request_payload=body.model_dump(exclude_unset=True)) only normalizes memory_recall_config",
-        "preflight_candidate_character_update(user_id=..., character_id=..., update_fields=list(update_data.keys())) validates owned-character and sparse-field boundary only",
-        "build_candidate_character_memory_recall_response_payload(stored_memory_recall_config=...) only materializes response shape"
+        "Rust public update handler applies explicit diary_auto_rule and moment_auto_rule null defaults inline",
+        "build_character_update_memory_recall_payload(...) normalizes sparse memory_recall_config update semantics",
+        "preflight_character_update(user_id=..., character_id=..., update_fields=...) validates owned-character and sparse-field boundary before Rust update",
+        "build_character_response_memory_recall_payload(...) materializes AICharacter response shape"
       ],
-      "traffic_owner": "Python",
-      "db_write_owner": "Python",
-      "job_emitter_owner": "Python where write side effects exist",
-      "rollback_target": "Python",
+      "traffic_owner": "Rust-owned route-family (PATCH/OPTIONS /api/v1/characters/{character_id} -> Rust; no mounted Python characters rollback target)",
+      "db_write_owner": "Rust public update handler updates AICharacter sparse row fields; Python characters router not mounted",
+      "job_emitter_owner": "n/a",
+      "rollback_target": "No Python characters rollback target; restore reviewed Python characters route target or approved service before rollback",
       "cutover_ready": false,
-      "stop_line": "Update request contract prep freezes Python sparse/null/default and validation behavior plus candidate_write Rust preflight invocation only; Python still executes template/scheme validation, setattr, db.commit, db.refresh, and response materialization; it is not a Rust PATCH handler beyond /memory-toggles, not gateway ownership, not memory-write side-effect ownership, not broad /api cutover, and not Python retirement."
+      "stop_line": "Update now lands on Rust through a Rust-owned route-family with no mounted Python characters rollback target; Rust public handler owns owned-character preflight, template/scheme validation, sparse AICharacter row update, null/default normalization, and response materialization. This is not memory-write side-effect ownership beyond character row fields, not conversations/chat/SSE, not model-preset CRUD, not generated-image/media Vision side effects, not runtime/scheduler handoff, not storage/artifact handoff, not broad /api cutover, and not Python retirement."
     }
   ],
   "non_claims": [
-    "not character create/update Rust public route ownership",
-    "not gateway-routed character POST/PATCH ownership",
-    "not prompt default-template/default-scheme scaffolding ownership",
-    "not auto-fill config side-effect ownership",
-    "not memory-write side-effect ownership",
+    "not Python characters rollback target remains; no mounted Python characters rollback target",
+    "not memory-write side-effect ownership beyond character row/default auto-fill config setup",
+    "not conversations/chat/SSE ownership",
+    "not model-preset CRUD ownership",
+    "not generated-image/media Vision side-effect ownership",
+    "not schedulers/workers ownership",
+    "not storage/artifact handoff",
     "not broad public /api cutover",
     "not Python retirement"
   ]

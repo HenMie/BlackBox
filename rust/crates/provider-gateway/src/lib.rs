@@ -15,9 +15,10 @@ pub use model_policy::{
     resolve_adapter_kind,
 };
 pub use text_runtime::{
-    ExecutedTextRuntime, ResolvedTextRuntime, SqlxTextRuntimeResolver, TextRuntimePricing,
-    TextRuntimeRequest, TextRuntimeResolver, TextRuntimeResponse, TextRuntimeServiceError,
-    execute_text_runtime, resolve_text_runtime_request,
+    ExecutedTextRuntime, ResolvedTextRuntime, SqlxTextRuntimeResolver, TextRuntimeImage,
+    TextRuntimePricing, TextRuntimeRequest, TextRuntimeResolver, TextRuntimeResponse,
+    TextRuntimeServiceError, execute_text_runtime, execute_text_runtime_with_images,
+    resolve_text_runtime_request,
 };
 pub use validation::{
     ValidationError, ValidationProbe, official_validation_candidates,

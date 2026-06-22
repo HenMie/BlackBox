@@ -23,6 +23,28 @@ def _load_module():
     return module
 
 
+def _remove_location_block(nginx_conf: str, location_line: str) -> str:
+    lines = nginx_conf.splitlines(keepends=True)
+    output: list[str] = []
+    idx = 0
+    while idx < len(lines):
+        if lines[idx].strip() != location_line:
+            output.append(lines[idx])
+            idx += 1
+            continue
+
+        depth = lines[idx].count("{") - lines[idx].count("}")
+        idx += 1
+        while idx < len(lines) and depth > 0:
+            depth += lines[idx].count("{") - lines[idx].count("}")
+            idx += 1
+        while idx < len(lines) and lines[idx].strip() == "":
+            idx += 1
+        continue
+
+    return "".join(output)
+
+
 def _summary(module, **overrides):
     payload = {
         "moments_service": (REPO_ROOT / "backend/app/services/moments.py").read_text(),
@@ -81,6 +103,7 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
         "moments_diary_cron_schedule_ready": True,
         "moments_diary_cron_scheduler_preview_ready": True,
         "moments_diary_cron_scheduler_preview_traceability_ready": True,
+        "moments_diary_cron_deploy_units_ready": True,
         "scheduler_owner_flip_guard_ready": True,
         "public_handler_prep_ready": True,
         "public_route_family_contract_ready": True,
@@ -97,7 +120,7 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
         "rust_diary_read_sidecar_is_registered_and_guarded"
     ] is True
     assert summary["checks"]["public_handler_prep"][
-        "rust_moments_read_sidecar_is_registered_and_guarded"
+        "rust_moments_read_and_like_comment_sidecar_is_registered_and_guarded"
     ] is True
     assert summary["files"]["moments_diary_cron_schedule_rs"] == (
         "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
@@ -111,6 +134,23 @@ def test_repo_moments_diary_cron_owner_truth_audit_is_ready():
     )
     assert summary["checks"]["moments_diary_cron_scheduler_preview"][
         "preview_stop_line_keeps_nonclaims_explicit"
+    ] is True
+
+    assert all(summary["checks"]["moments_diary_cron_deploy_units"].values())
+    assert summary["checks"]["moments_diary_cron_deploy_units"][
+        "dockerfile_exposes_three_one_shot_runtime_targets"
+    ] is True
+    assert summary["checks"]["moments_diary_cron_deploy_units"][
+        "compose_exposes_three_one_shot_services_with_cron_gates"
+    ] is True
+    assert summary["checks"]["moments_diary_cron_deploy_units"][
+        "dockerfile_exposes_worker_drill_runtime_targets"
+    ] is True
+    assert summary["checks"]["moments_diary_cron_deploy_units"][
+        "compose_exposes_worker_drill_services_with_worker_gates"
+    ] is True
+    assert summary["checks"]["moments_diary_cron_deploy_units"][
+        "ci_and_release_publish_each_worker_drill_unit"
     ] is True
     assert summary["moments_diary_cron_current"] == {
         "moments_diary_cron_current_ready": False,
@@ -364,6 +404,63 @@ def test_moments_diary_cron_scheduler_enqueue_once_missing_rust_gate_fails_audit
     ] is False
 
 
+def test_moments_diary_cron_deploy_units_missing_compose_service_fails_audit():
+    module = _load_module()
+    compose = (REPO_ROOT / "docker-compose.yml").read_text()
+    summary = _summary(
+        module,
+        docker_compose=compose.replace(
+            "RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED: \"true\"",
+            "RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED: \"false\"",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["moments_diary_cron_deploy_units"][
+        "compose_exposes_three_one_shot_services_with_cron_gates"
+    ] is False
+    assert summary["stop_line"]["moments_diary_cron_deploy_units_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
+def test_moments_diary_worker_drill_deploy_units_missing_worker_gate_fails_audit():
+    module = _load_module()
+    compose = (REPO_ROOT / "docker-compose.yml").read_text()
+    summary = _summary(
+        module,
+        docker_compose=compose.replace(
+            'RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED: "true"',
+            'RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED: "false"',
+            1,
+        ),
+    )
+
+    assert summary["checks"]["moments_diary_cron_deploy_units"][
+        "compose_exposes_worker_drill_services_with_worker_gates"
+    ] is False
+    assert summary["stop_line"]["moments_diary_cron_deploy_units_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
+def test_moments_diary_worker_execution_foundation_deploy_unit_missing_gate_fails_audit():
+    module = _load_module()
+    compose = (REPO_ROOT / "docker-compose.yml").read_text()
+    summary = _summary(
+        module,
+        docker_compose=compose.replace(
+            "RUST_MOMENTS_DIARY_WORKER_ENABLED: ${RUST_MOMENTS_DIARY_WORKER_ENABLED:-true}",
+            "RUST_MOMENTS_DIARY_WORKER_ENABLED: ${RUST_MOMENTS_DIARY_WORKER_ENABLED:-false}",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["moments_diary_cron_deploy_units"][
+        "compose_exposes_worker_execution_foundation_service_with_worker_gates"
+    ] is False
+    assert summary["stop_line"]["moments_diary_cron_deploy_units_ready"] is False
+    assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
+
+
 def test_public_route_family_fixture_promoting_moments_diary_cutover_fails_audit():
     module = _load_module()
     fixture = json.loads(
@@ -426,8 +523,8 @@ def test_backend_config_missing_moments_diary_cron_gates_fails_audit():
     summary = _summary(
         module,
         backend_config=config.replace(
-            "PYTHON_MOMENTS_CRON_ENABLED: bool = True",
             "PYTHON_MOMENTS_CRON_ENABLED: bool = False",
+            "PYTHON_MOMENTS_CRON_ENABLED: bool = True",
             1,
         ),
     )
@@ -442,8 +539,8 @@ def test_backend_config_missing_moments_diary_worker_gates_fails_audit():
     summary = _summary(
         module,
         backend_config=config.replace(
-            "PYTHON_DIARY_WORKER_ENABLED: bool = True",
             "PYTHON_DIARY_WORKER_ENABLED: bool = False",
+            "PYTHON_DIARY_WORKER_ENABLED: bool = True",
             1,
         ),
     )
@@ -673,12 +770,14 @@ def test_route_owner_manifest_missing_cron_exclusion_fails_audit():
     assert summary["stop_line"]["moments_diary_cron_owner_truth_ready"] is False
 
 
-def test_diary_public_hybrid_rejects_generation_nginx_route_exception():
+def test_diary_public_hybrid_requires_generation_nginx_route_exception():
     module = _load_module()
     summary = _summary(
         module,
-        nginx_conf=(REPO_ROOT / "nginx.conf").read_text()
-        + "\nlocation = /api/v1/diary/generate { }\n",
+        nginx_conf=_remove_location_block(
+            (REPO_ROOT / "nginx.conf").read_text(),
+            "location = /api/v1/diary/generate {",
+        ),
     )
 
     assert summary["checks"]["public_handler_prep"][
@@ -695,7 +794,7 @@ def test_diary_public_handler_prep_missing_query_guard_fails_audit():
     summary = _summary(
         module,
         diary_public_api_rs=diary_public_api_rs.replace(
-            "diary_public_handler_prep_is_read_only_query_shape",
+            "diary_public_handler_prep_keeps_read_and_generation_query_shapes",
             "diary_public_handler_prep_query_shape_removed",
             1,
         ),
@@ -707,16 +806,18 @@ def test_diary_public_handler_prep_missing_query_guard_fails_audit():
     assert summary["stop_line"]["public_handler_prep_ready"] is False
 
 
-def test_moments_public_hybrid_rejects_generation_nginx_route_exception():
+def test_moments_public_hybrid_requires_generation_nginx_route_exception():
     module = _load_module()
     summary = _summary(
         module,
-        nginx_conf=(REPO_ROOT / "nginx.conf").read_text()
-        + "\nlocation = /api/v1/moments/generate { }\n",
+        nginx_conf=_remove_location_block(
+            (REPO_ROOT / "nginx.conf").read_text(),
+            "location = /api/v1/moments/generate {",
+        ),
     )
 
     assert summary["checks"]["public_handler_prep"][
-        "rust_moments_read_sidecar_is_registered_and_guarded"
+        "rust_moments_read_and_like_comment_sidecar_is_registered_and_guarded"
     ] is False
     assert summary["stop_line"]["public_handler_prep_ready"] is False
 
@@ -729,14 +830,14 @@ def test_moments_public_handler_prep_missing_interaction_query_guard_fails_audit
     summary = _summary(
         module,
         moments_public_api_rs=moments_public_api_rs.replace(
-            "moments_public_handler_prep_is_read_only_query_shape",
-            "moments_public_handler_prep_query_shape_removed",
+            "moments_public_handler_prep_keeps_read_and_write_query_shapes_scoped",
+            "moments_public_handler_prep_read_write_query_shape_removed",
             1,
         ),
     )
 
     assert summary["checks"]["public_handler_prep"][
-        "rust_moments_read_sidecar_is_registered_and_guarded"
+        "rust_moments_read_and_like_comment_sidecar_is_registered_and_guarded"
     ] is False
     assert summary["stop_line"]["public_handler_prep_ready"] is False
 
@@ -750,6 +851,7 @@ def test_diary_public_handler_prep_missing_db_boundary_guard_fails_audit():
         "get_diary_by_date_valid_request_reaches_db_pool_boundary",
         "list_diary_entries_valid_request_reaches_db_pool_boundary",
         "list_diary_dates_valid_request_reaches_db_pool_boundary",
+        "generate_diary_valid_request_reaches_db_pool_boundary",
     ):
         summary = _summary(
             module,
@@ -774,6 +876,7 @@ def test_moments_public_handler_prep_missing_db_boundary_guard_fails_audit():
     for sentinel in (
         "get_moments_feed_valid_request_reaches_db_pool_boundary",
         "list_interactions_valid_request_reaches_db_pool_boundary",
+        "generate_moment_valid_request_reaches_db_pool_boundary",
     ):
         summary = _summary(
             module,
@@ -785,7 +888,7 @@ def test_moments_public_handler_prep_missing_db_boundary_guard_fails_audit():
         )
 
         assert summary["checks"]["public_handler_prep"][
-            "rust_moments_read_sidecar_is_registered_and_guarded"
+            "rust_moments_read_and_like_comment_sidecar_is_registered_and_guarded"
         ] is False
         assert summary["stop_line"]["public_handler_prep_ready"] is False
 

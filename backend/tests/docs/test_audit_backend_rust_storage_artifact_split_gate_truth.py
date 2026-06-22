@@ -447,8 +447,8 @@ def test_restore_audit_losing_no_dual_boundary_fails_split_gate_audit():
     summary = _summary(
         module,
         restore_no_dual_consumer_audit=restore_audit.replace(
-            "queue drain/no-dual-consumer observation",
-            "queue drain observation",
+            "does **not** prove live queue-drain/no-dual observation",
+            "does **not** prove live queue-drain observation",
             1,
         ),
     )
@@ -483,7 +483,7 @@ def test_fixture_removing_restore_old_consumer_guard_fails_split_gate_audit():
     summary = _summary(
         module,
         storage_handoff_fixture=fixture.replace(
-            "Python old-consumer shutdown guard, ",
+            "default-disabled no-dual/old-consumer shutdown guard",
             "",
             1,
         ),
@@ -502,7 +502,7 @@ def test_manifest_claiming_media_storage_owner_rust_fails_split_gate_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; no storage handoff)",
+            "Rust route-scoped user media only; broad storage/artifact ownership handoff remains Python/pending",
             "Rust storage owner",
             1,
         ),

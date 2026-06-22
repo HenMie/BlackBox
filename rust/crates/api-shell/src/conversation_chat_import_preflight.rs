@@ -7,7 +7,7 @@ pub const CONVERSATION_CHAT_IMPORT_PREFLIGHT_ROUTE: &str =
 pub const CONVERSATION_CHAT_IMPORT_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) AS owned_conversation_exists";
 pub const CONVERSATION_CHAT_IMPORT_MAX_SIZE_BYTES: i64 = 50 * 1024 * 1024;
 pub const CONVERSATION_CHAT_IMPORT_ALLOWED_FORMATS: [&str; 2] = ["sillytavern", "lobehub"];
-pub const CONVERSATION_CHAT_IMPORT_PREFLIGHT_STOP_LINE: &str = "Conversation chat-import preflight is non-mutating internal prep only: it validates owned conversation, allowed import format, filename extension, and file size boundary before Python import parsing/merge, but it does not parse uploaded content, does not call parse_sillytavern or parse_lobehub, does not call merge_into_conversation, does not insert or update Message rows, does not rebuild parent chains or regen sibling parents, does not commit or refresh, does not add a gateway chat-import POST exception, does not cut over broad /api, and does not retire Python.";
+pub const CONVERSATION_CHAT_IMPORT_PREFLIGHT_STOP_LINE: &str = "Conversation chat-import preflight is non-mutating validation shared by the Rust public import handler and Python compatibility/reference path: it validates owned conversation, allowed import format, filename extension, and file size boundary, but it does not parse uploaded content, does not call parse_sillytavern or parse_lobehub, does not call merge_into_conversation, does not insert or update Message rows, does not rebuild parent chains or regen sibling parents, does not commit or refresh, does not transfer SSE/message send/regeneration ownership, does not cut over broad /api, and does not retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConversationChatImportPreflightRequest {
@@ -152,7 +152,7 @@ fn materialize_conversation_chat_import_preflight_response(
         non_mutating: true,
         allowed_formats: CONVERSATION_CHAT_IMPORT_ALLOWED_FORMATS.to_vec(),
         permission_gate_sql: CONVERSATION_CHAT_IMPORT_PREFLIGHT_SELECT_SQL,
-        import_contract: "Python remains owner of UploadFile streaming, parse_sillytavern/parse_lobehub, merge_into_conversation, Message construction/update, parent-chain and regen-sibling parent repair, db.add/commit/refresh, and ChatImportResponse materialization after this preflight.",
+        import_contract: "Rust public import handler owns UploadFile multipart streaming, parse_sillytavern/parse_lobehub-compatible parsing, merge_into_conversation-compatible Message insert/update, parent-chain and regen-sibling parent repair, transaction commit, and ChatImportResponse materialization after this preflight; Python chat_import route code is compatibility/reference only; no mounted rollback target remains; SSE/message send/regeneration are Rust-owned only for the gateway-routed exceptions.",
         stop_line: CONVERSATION_CHAT_IMPORT_PREFLIGHT_STOP_LINE,
     })
 }
@@ -216,7 +216,7 @@ mod tests {
         );
         assert!(
             CONVERSATION_CHAT_IMPORT_PREFLIGHT_STOP_LINE
-                .contains("does not add a gateway chat-import POST exception")
+                .contains("does not transfer SSE/message send/regeneration ownership")
         );
         assert!(CONVERSATION_CHAT_IMPORT_PREFLIGHT_STOP_LINE.contains("does not retire Python"));
     }
@@ -239,11 +239,15 @@ mod tests {
             response.max_import_size_bytes,
             CONVERSATION_CHAT_IMPORT_MAX_SIZE_BYTES
         );
-        assert!(response.import_contract.contains("Python remains owner"));
+        assert!(
+            response
+                .import_contract
+                .contains("Rust public import handler owns")
+        );
         assert!(
             response
                 .stop_line
-                .contains("non-mutating internal prep only")
+                .contains("non-mutating validation shared")
         );
         assert!(
             response

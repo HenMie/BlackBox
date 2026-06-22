@@ -52,7 +52,7 @@
       "domain": "memory_rebuild_runtime",
       "surface": "job_runtime",
       "owner": "rust",
-      "notes": "vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all plus memory public rebuild/status routes and all public writes except exact vector-clear DELETE remain Python-owned; memory GET/OPTIONS plus exact vector-clear DELETE gateway exceptions do not change table_fill/all runtime ownership"
+      "notes": "public memory rebuild estimate/start/active/status/cancel control-plane routes and vectors-mode rebuild enqueue/cancel run through Rust; table_fill/all worker runtime/orchestration, auto_fill_if_due, writeback finalize/result shaping, scheduler/worker handoff, and residual public memory writes outside exact vector-clear DELETE, table-scheme CRUD, table-fill generate/apply, table-fill scheme/block writes, auto-fill config GET/PUT row read/upsert, memory rebuild control-plane, writeback status polling and writeback-progress SSE routes, health/audit/visibility support routes, and memory record CRUD/search/AI-update remain Python-owned/nonclaims; memory GET/OPTIONS plus exact vector-clear DELETE, table-scheme CRUD, table-fill generate/apply, table-fill scheme/block write, auto-fill config GET/PUT, memory rebuild control-plane, writeback status polling and writeback-progress SSE routes, health/audit/visibility support routes, and memory record CRUD/search/AI-update gateway exceptions do not change table_fill/all runtime ownership"
     }
   ]
 }

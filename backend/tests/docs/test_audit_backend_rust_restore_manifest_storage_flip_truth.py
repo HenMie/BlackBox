@@ -480,8 +480,8 @@ def test_manifest_restore_trigger_storage_owner_flip_fails_current_truth_gate():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust restore-start AsyncJob creation; Python restore worker still owns running/completed/failed closeout) | Rust | Python | Python | Python |",
-            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust restore-start AsyncJob creation) | Rust | Rust | Python | Python |",
+            "| `/api/v1/data` restore trigger (`POST /restore`) | Rust-owned route-family (exact restore trigger exception -> Rust; no mounted Python restore public ingress rollback target) | production | Rust for restore-start AsyncJob creation at public ingress; Python owns restore runtime/import closeout below ingress | Rust emits Python restore_user_task | Python | Python | No mounted Python POST /api/v1/data/restore rollback target; restore reviewed Python route mount or approved restore ingress service before rollback; restore_user_task remains residual runtime service |",
+            "| `/api/v1/data` restore trigger (`POST /restore`) | Rust-owned route-family (exact restore trigger exception -> Rust; no mounted Python restore public ingress rollback target) | production | Rust for restore-start AsyncJob creation at public ingress | Rust emits Python restore_user_task | Python | Rust | No mounted Python POST /api/v1/data/restore rollback target; restore reviewed Python route mount or approved restore ingress service before rollback; restore_user_task remains residual runtime service |",
         ),
     )
 
@@ -632,6 +632,33 @@ def test_readiness_source_must_require_material_manifest_evidence():
         restore_manifest_storage_flip_readiness_rs=readiness.replace(
             "has_material_evidence(&row.evidence_ref)",
             "has_evidence(&row.evidence_ref)",
+            1,
+        ),
+    )
+
+    assert summary["checks"]["restore_manifest_storage_flip_readiness"][
+        "packet_validation_ready"
+    ] is False
+    assert summary["restore_manifest_storage_flip_readiness"][
+        "restore_manifest_storage_flip_readiness_ready"
+    ] is False
+    assert summary["stop_line"][
+        "restore_manifest_storage_flip_readiness_ready"
+    ] is False
+    assert summary["stop_line"]["restore_manifest_storage_flip_truth_ready"] is False
+
+
+def test_readiness_source_must_shape_check_rollback_after_effects_ref():
+    module = _load_module()
+    readiness = (
+        REPO_ROOT
+        / "rust/crates/api-shell/src/restore_manifest_storage_flip_readiness.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        restore_manifest_storage_flip_readiness_rs=readiness.replace(
+            "restore_artifact_summary_ref_shape_ready(rollback_after_rust_restore_effects_ref)",
+            "has_material_evidence(rollback_after_rust_restore_effects_ref)",
             1,
         ),
     )

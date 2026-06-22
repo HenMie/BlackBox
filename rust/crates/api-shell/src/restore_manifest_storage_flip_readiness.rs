@@ -12,6 +12,7 @@ const REQUIRED_DEPENDENCY_ROWS: [&str; 4] = [
     "same_effects_python_rollback_visibility",
     "no_dual_consumer_or_duplicate_closeout_after_rollback",
 ];
+pub const ROLLBACK_AFTER_RUST_RESTORE_EFFECTS_ROW_ID: &str = "rollback_after_rust_restore_effects";
 
 const REQUIRED_ACCEPTED_EVIDENCE_TERMS: [&str; 4] = [
     "rust_restore_execution_effects_packet",
@@ -112,6 +113,8 @@ pub struct RestoreManifestStorageFlipPacketChecks {
     pub manifest_flip_packet_present: bool,
     pub manifest_flip_field_shape_ready: bool,
     pub manifest_flip_nonclaims_preserved: bool,
+    pub candidate_packet_accepted: bool,
+    pub candidate_packet_not_accepted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -210,6 +213,41 @@ pub fn current_restore_manifest_storage_flip_dependency_rows()
     ]
 }
 
+pub fn restore_manifest_storage_flip_rollback_after_effects_dependency_row(
+    rollback_after_rust_restore_effects_ref: &str,
+) -> Option<RestoreManifestStorageFlipDependencyRow> {
+    if !has_evidence(rollback_after_rust_restore_effects_ref) {
+        return None;
+    }
+
+    let ready = has_material_evidence(rollback_after_rust_restore_effects_ref)
+        && restore_artifact_summary_ref_shape_ready(rollback_after_rust_restore_effects_ref);
+    Some(RestoreManifestStorageFlipDependencyRow {
+        id: ROLLBACK_AFTER_RUST_RESTORE_EFFECTS_ROW_ID.to_string(),
+        ready,
+        ready_key: "rollback_after_rust_restore_effects_ready".to_string(),
+        evidence_ref: rollback_after_rust_restore_effects_ref.to_string(),
+        evidence_scope:
+            "current restore-after-effects rollback packet only; not external sign-off, manifest flip, restore runtime handoff, storage/artifact handoff, or Python retirement"
+                .to_string(),
+    })
+}
+
+fn rows_with_rollback_after_effects_dependency(
+    mut rows: Vec<RestoreManifestStorageFlipDependencyRow>,
+    rollback_after_rust_restore_effects_ref: &str,
+) -> Vec<RestoreManifestStorageFlipDependencyRow> {
+    let Some(row) = restore_manifest_storage_flip_rollback_after_effects_dependency_row(
+        rollback_after_rust_restore_effects_ref,
+    ) else {
+        return rows;
+    };
+
+    rows.retain(|existing| existing.id != ROLLBACK_AFTER_RUST_RESTORE_EFFECTS_ROW_ID);
+    rows.push(row);
+    rows
+}
+
 fn has_evidence(value: &str) -> bool {
     !value.trim().is_empty()
 }
@@ -235,6 +273,9 @@ fn required_row_ready_key(row_id: &str) -> Option<&'static str> {
         }
         "no_dual_consumer_or_duplicate_closeout_after_rollback" => {
             Some("no_dual_consumer_or_duplicate_closeout_after_rollback_ready")
+        }
+        ROLLBACK_AFTER_RUST_RESTORE_EFFECTS_ROW_ID => {
+            Some("rollback_after_rust_restore_effects_ready")
         }
         _ => None,
     }
@@ -292,7 +333,26 @@ fn accepted_evidence_refs_contain_required_terms(refs: &[String]) -> bool {
     let haystack = refs.join(" ");
     REQUIRED_ACCEPTED_EVIDENCE_TERMS
         .iter()
-        .all(|term| haystack.contains(term))
+        .all(|term| accepted_evidence_ref_term_or_alias_present(&haystack, term))
+}
+
+fn accepted_evidence_ref_term_or_alias_present(haystack: &str, term: &str) -> bool {
+    haystack.contains(term)
+        || match term {
+            "rust_restore_execution_effects_packet" => {
+                haystack.contains("restore-execution-effects-live-packet-current")
+            }
+            "same_effects_python_rollback_visibility" => {
+                haystack.contains("restore-same-effects-python-rollback-visibility-current")
+            }
+            "no_dual_consumer_or_duplicate_closeout_after_rollback" => {
+                haystack.contains("restore-no-dual-closeout-after-rollback-current")
+            }
+            "external_storage_signoff_for_restore_transfer" => {
+                haystack.contains("restore-external-storage-signoff-current")
+            }
+            _ => false,
+        }
 }
 
 fn manifest_flip_packet_field_shape_ready(
@@ -337,19 +397,20 @@ pub fn materialize_restore_manifest_storage_flip_readiness_summary(
     request: RestoreManifestStorageFlipReadinessMaterializeRequest,
 ) -> RestoreManifestStorageFlipReadinessSummary {
     let non_claims = restore_manifest_storage_flip_non_claims();
-    let missing_dependency_rows = missing_dependency_rows(&request.dependency_rows);
+    let dependency_rows = rows_with_rollback_after_effects_dependency(
+        request.dependency_rows,
+        &request.rollback_after_rust_restore_effects_ref,
+    );
+    let missing_dependency_rows = missing_dependency_rows(&dependency_rows);
     let required_dependency_rows_present = missing_dependency_rows.is_empty();
-    let dependency_rows_ready = dependency_rows_ready(&request.dependency_rows);
+    let dependency_rows_ready = dependency_rows_ready(&dependency_rows);
     let external_storage_signoff_for_restore_transfer_ready =
         has_material_evidence(&request.external_storage_signoff_for_restore_transfer_ref)
             && restore_artifact_summary_ref_shape_ready(
                 &request.external_storage_signoff_for_restore_transfer_ref,
             );
     let rollback_after_rust_restore_effects_ready =
-        has_material_evidence(&request.rollback_after_rust_restore_effects_ref)
-            && restore_artifact_summary_ref_shape_ready(
-                &request.rollback_after_rust_restore_effects_ref,
-            );
+        dependency_row_is_ready(&dependency_rows, ROLLBACK_AFTER_RUST_RESTORE_EFFECTS_ROW_ID);
     let manifest_flip_dependency_acceptance_ready = dependency_rows_ready
         && external_storage_signoff_for_restore_transfer_ready
         && rollback_after_rust_restore_effects_ready;
@@ -360,20 +421,14 @@ pub fn materialize_restore_manifest_storage_flip_readiness_summary(
     let route_owner_manifest_restore_storage_flip_ready = manifest_flip_dependency_acceptance_ready
         && manifest_flip_field_shape_ready
         && manifest_flip_nonclaims_preserved;
-    let official_restore_worker_image_proof_ready = row_ready(
-        &request.dependency_rows,
-        "official_restore_worker_image_proof",
-    );
-    let rust_restore_execution_effects_packet_ready = row_ready(
-        &request.dependency_rows,
-        "rust_restore_execution_effects_packet",
-    );
-    let same_effects_python_rollback_visibility_ready = row_ready(
-        &request.dependency_rows,
-        "same_effects_python_rollback_visibility",
-    );
+    let official_restore_worker_image_proof_ready =
+        row_ready(&dependency_rows, "official_restore_worker_image_proof");
+    let rust_restore_execution_effects_packet_ready =
+        row_ready(&dependency_rows, "rust_restore_execution_effects_packet");
+    let same_effects_python_rollback_visibility_ready =
+        row_ready(&dependency_rows, "same_effects_python_rollback_visibility");
     let no_dual_consumer_or_duplicate_closeout_after_rollback_ready = row_ready(
-        &request.dependency_rows,
+        &dependency_rows,
         "no_dual_consumer_or_duplicate_closeout_after_rollback",
     );
 
@@ -387,7 +442,7 @@ pub fn materialize_restore_manifest_storage_flip_readiness_summary(
 
     RestoreManifestStorageFlipReadinessSummary {
         summary_kind: "restore_manifest_storage_flip_readiness".to_string(),
-        dependency_rows: request.dependency_rows,
+        dependency_rows,
         required_dependency_rows: restore_manifest_storage_flip_required_dependency_rows(),
         missing_dependency_rows,
         dependency_checks: RestoreManifestStorageFlipDependencyChecks {
@@ -402,6 +457,10 @@ pub fn materialize_restore_manifest_storage_flip_readiness_summary(
             manifest_flip_packet_present,
             manifest_flip_field_shape_ready,
             manifest_flip_nonclaims_preserved,
+            candidate_packet_accepted: route_owner_manifest_restore_storage_flip_ready,
+            candidate_packet_not_accepted: manifest_flip_packet_present
+                && manifest_flip_field_shape_ready
+                && !route_owner_manifest_restore_storage_flip_ready,
         },
         required_manifest_flip_fields: restore_manifest_storage_flip_required_fields(),
         non_claims,
@@ -446,12 +505,15 @@ mod tests {
             storage_artifact_owner: "Rust".to_string(),
             rollback_target: "Python".to_string(),
             accepted_evidence_refs: vec![
-                ".omx/artifacts/rust_restore_execution_effects_packet-current/summary.json".to_string(),
-                ".omx/artifacts/same_effects_python_rollback_visibility-current/summary.json"
+                ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json"
                     .to_string(),
-                ".omx/artifacts/no_dual_consumer_or_duplicate_closeout_after_rollback-current/summary.json"
+                ".omx/artifacts/restore-same-effects-python-rollback-visibility-current/summary.json"
                     .to_string(),
-                ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
+                ".omx/artifacts/restore-no-dual-closeout-after-rollback-current/summary.json"
+                    .to_string(),
+                ".omx/artifacts/restore-external-storage-signoff-current/summary.json"
+                    .to_string(),
+                ".omx/artifacts/restore-after-effects-rollback-current/summary.json"
                     .to_string(),
             ],
             restore_execution_effects_packet_ref:
@@ -463,12 +525,11 @@ mod tests {
             no_dual_closeout_observation_ref:
                 ".omx/artifacts/restore-no-dual-closeout-after-rollback-current/summary.json"
                     .to_string(),
-            accepted_upload_effect_paths: vec!["uploads/restore/sample.png".to_string()],
+            accepted_upload_effect_paths: vec!["uploads/live-restore-upload.txt".to_string()],
             fallback_reextraction_observed: false,
             orphan_upload_paths_observed: false,
-            approval_ref:
-                ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
-                    .to_string(),
+            approval_ref: ".omx/artifacts/restore-external-storage-signoff-current/summary.json"
+                .to_string(),
             audit_command:
                 "python3 scripts/audit_backend_rust_restore_manifest_storage_flip_truth.py"
                     .to_string(),
@@ -550,6 +611,16 @@ mod tests {
             summary
                 .manifest_flip_packet_checks
                 .manifest_flip_field_shape_ready
+        );
+        assert!(
+            !summary
+                .manifest_flip_packet_checks
+                .candidate_packet_accepted
+        );
+        assert!(
+            summary
+                .manifest_flip_packet_checks
+                .candidate_packet_not_accepted
         );
         assert!(
             !summary
@@ -636,6 +707,16 @@ mod tests {
             summary
                 .manifest_flip_packet_checks
                 .manifest_flip_field_shape_ready
+        );
+        assert!(
+            summary
+                .manifest_flip_packet_checks
+                .candidate_packet_accepted
+        );
+        assert!(
+            !summary
+                .manifest_flip_packet_checks
+                .candidate_packet_not_accepted
         );
         assert!(
             summary
@@ -767,6 +848,48 @@ mod tests {
                 .dependency_checks
                 .rollback_after_rust_restore_effects_ready
         );
+        assert!(
+            !summary
+                .dependency_checks
+                .manifest_flip_dependency_acceptance_ready
+        );
+        assert!(
+            !summary
+                .stop_line
+                .route_owner_manifest_restore_storage_flip_ready
+        );
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn explicit_rollback_after_effects_ref_emits_dependency_row_without_handoff_claims() {
+        let mut request = request_with_current_rows();
+        request.rollback_after_rust_restore_effects_ref =
+            ".omx/artifacts/restore-after-effects-rollback-current/summary.json".to_string();
+
+        let summary = materialize_restore_manifest_storage_flip_readiness_summary(request);
+        let rollback_row = summary
+            .dependency_rows
+            .iter()
+            .find(|row| row.id == "rollback_after_rust_restore_effects")
+            .expect("rollback-after-effects row should be emitted");
+
+        assert!(rollback_row.ready);
+        assert_eq!(
+            rollback_row.ready_key,
+            "rollback_after_rust_restore_effects_ready"
+        );
+        assert_eq!(
+            rollback_row.evidence_ref,
+            ".omx/artifacts/restore-after-effects-rollback-current/summary.json"
+        );
+        assert!(
+            summary
+                .dependency_checks
+                .rollback_after_rust_restore_effects_ready
+        );
+        assert!(summary.stop_line.rollback_after_rust_restore_effects_ready);
         assert!(
             !summary
                 .dependency_checks

@@ -178,7 +178,7 @@ def test_phase5_blocker_missing_auth_retirement_top_level_statement_fails_audit(
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "The auth retirement blocker now also points back to executable\n  `scripts/audit_backend_rust_auth_retirement_blocker_truth.py` blocker\n  truth only: it keeps the route-family-specific auth hybrid, Python\n  rollback dependency, reviewer-facing auth packet/blocker evidence, README\n  index, and verification map synchronized as auth retirement blocked by\n  current repo truth rather than drifting into broad public `/api` cutover,\n  live approver sign-off, Phase 5 decommission, or Python retirement.",
+            "The auth retirement audit now also points back to executable\n  `scripts/audit_backend_rust_auth_retirement_blocker_truth.py` truth only: it\n  keeps the Rust-owned auth route-family, retired Python auth rollback target,\n  reviewer-facing auth packet/blocker evidence, README index, and verification\n  map synchronized while broad public `/api`, non-auth Python routers,\n  runtime/scheduler ownership, storage/artifact ownership, approval/review\n  closure, and Python retirement remain blocked by current repo truth.",
             "auth retirement status is handled elsewhere.",
             1,
         ),
@@ -188,13 +188,13 @@ def test_phase5_blocker_missing_auth_retirement_top_level_statement_fails_audit(
     assert summary["stop_line"]["auth_retirement_blocker_truth_ready"] is False
 
 
-def test_auth_hybrid_truth_missing_auth_retirement_nonclaim_fails_audit():
+def test_auth_hybrid_truth_missing_non_auth_python_nonclaim_fails_audit():
     module = _load_module()
     audit = (REPO_ROOT / "scripts/audit_backend_rust_auth_hybrid_truth.py").read_text()
     summary = _summary(
         module,
         auth_hybrid_truth_audit=audit.replace(
-            "does **not** prove auth retirement",
+            "does **not** prove non-auth Python router retirement",
             "does **not** prove route retirement",
             1,
         ),
@@ -204,7 +204,7 @@ def test_auth_hybrid_truth_missing_auth_retirement_nonclaim_fails_audit():
     assert summary["stop_line"]["auth_retirement_blocker_truth_ready"] is False
 
 
-def test_auth_review_evidence_missing_auth_retirement_nonclaim_fails_audit():
+def test_auth_review_evidence_missing_approval_closure_nonclaim_fails_audit():
     module = _load_module()
     audit = (
         REPO_ROOT / "scripts/audit_backend_rust_auth_review_evidence.py"
@@ -212,8 +212,8 @@ def test_auth_review_evidence_missing_auth_retirement_nonclaim_fails_audit():
     summary = _summary(
         module,
         auth_review_evidence_audit=audit.replace(
-            "it does **not** prove auth retirement",
-            "it does **not** prove route retirement",
+            "it does **not** prove approval/review closure",
+            "it does **not** prove review completion",
             1,
         ),
     )
@@ -244,8 +244,8 @@ def test_readme_missing_auth_retirement_nonclaim_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "The auth-retirement blocker truth audit is **not** broad public `/api`\n  cutover, **not** auth retirement, **not** live approver sign-off, **not**\n  Phase 5 decommission, and **not** Python retirement.",
-            "The auth-retirement blocker truth audit is review-only.",
+            "`audit_backend_rust_auth_retirement_blocker_truth.py` remains the\n  compatibility-named auth-retirement audit",
+            "`audit_backend_rust_auth_retirement_blocker_truth.py` remains a\n  compatibility-named audit",
             1,
         ),
     )
@@ -280,9 +280,8 @@ def test_verification_missing_phase5_blocker_closure_nonclaim_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "This verification maps auth-retirement blocker truth only:\n\n- it does **not** prove broad public `/api` cutover\n- it does **not** prove auth retirement\n- it does **not** prove live approver sign-off\n- it does **not** prove Phase 5 decommission\n- it does **not** prove Python retirement\n- it does **not** prove Phase 5 blocker closure",
-            "This verification maps auth-retirement blocker truth only:\n\n- it does **not** prove broad public `/api` cutover\n- it does **not** prove auth retirement\n- it does **not** prove live approver sign-off\n- it does **not** prove Phase 5 decommission\n- it does **not** prove Python retirement\n- it does **not** prove later blocker handling",
-            1,
+            "does **not** prove Phase 5 blocker closure",
+            "does **not** prove later blocker handling",
         ),
     )
 

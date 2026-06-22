@@ -32,6 +32,9 @@ def _summary(module, **overrides):
         "writeback_service": (
             REPO_ROOT / "backend/app/services/rag/writeback.py"
         ).read_text(),
+        "candidate_write_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+        ).read_text(),
         "table_fill_test": (
             REPO_ROOT / "backend/tests/unit/services/test_table_fill_autofill.py"
         ).read_text(),
@@ -73,6 +76,7 @@ def test_repo_table_fill_auto_fill_owner_truth_audit_is_ready():
     assert summary["stop_line"] == {
         "table_fill_service_ready": True,
         "writeback_service_ready": True,
+        "rust_due_auto_fill_foundation_ready": True,
         "unit_tests_ready": True,
         "route_owner_manifest_ready": True,
         "memory_rebuild_phase_c_blockers_ready": True,
@@ -88,6 +92,7 @@ def test_repo_table_fill_auto_fill_owner_truth_audit_is_ready():
     )
     assert summary["table_fill_auto_fill_current"] == {
         "table_fill_auto_fill_current_ready": False,
+        "rust_due_auto_fill_foundation_current_ready": False,
         "rust_text_generate_current_ready": False,
         "python_apply_owner_current_ready": False,
         "python_auto_fill_followup_current_ready": False,
@@ -101,6 +106,7 @@ def _table_fill_summary(
     rust_text_generate: dict | None = None,
     python_apply_owner: dict | None = None,
     python_auto_fill_followup: dict | None = None,
+    rust_due_auto_fill_foundation: dict | None = None,
     stop_line: dict | None = None,
     non_claims: list[str] | None = None,
 ):
@@ -110,20 +116,23 @@ def _table_fill_summary(
     }
     return {
         "rust_text_generate": rust_text_generate or dict(evidence),
+        "rust_due_auto_fill_foundation": rust_due_auto_fill_foundation or dict(evidence),
         "python_apply_owner": python_apply_owner or dict(evidence),
         "python_auto_fill_followup": python_auto_fill_followup or dict(evidence),
         "stop_line": stop_line
         or {
             "table_fill_auto_fill_owner_truth_ready": True,
+            "rust_due_auto_fill_foundation_ready": True,
             "route_owner_manifest_ready": True,
             "memory_rebuild_phase_c_blockers_ready": True,
             "phase5_blockers_ready": True,
         },
         "non_claims": non_claims
         or [
-            "It does not prove Rust table-fill application migration.",
-            "It does not prove full/default table-fill token usage ownership or full/default auto-fill orchestration migration.",
-            "It does not prove public table-fill / auto-fill route cutover.",
+            "It does not prove broad Rust table-fill application migration outside the Rust memory-writeback due-case finalize path.",
+            "It does not prove broad memory_rebuild table_fill/all runtime migration beyond the already Rust-owned explicit rebuild lane.",
+            "It does not prove full/default table-fill token usage ownership or full/default auto_fill_if_due orchestration migration outside the Rust memory-writeback due-case finalize path.",
+            "It does not prove public auto_fill_if_due route cutover or broad table-fill orchestration cutover.",
             "It does not prove scheduler, schema, or storage owner handoff.",
             "It does not prove Phase 5 decommission.",
             "It does not prove Python retirement.",
@@ -140,6 +149,7 @@ def test_table_fill_summary_can_satisfy_text_generate_boundary_only():
 
     assert summary["table_fill_auto_fill_current"] == {
         "table_fill_auto_fill_current_ready": True,
+        "rust_due_auto_fill_foundation_current_ready": True,
         "rust_text_generate_current_ready": True,
         "python_apply_owner_current_ready": True,
         "python_auto_fill_followup_current_ready": True,
@@ -176,6 +186,7 @@ def test_table_fill_summary_rejects_missing_phase5_dependency():
         table_fill_summary=_table_fill_summary(
             stop_line={
                 "table_fill_auto_fill_owner_truth_ready": True,
+                "rust_due_auto_fill_foundation_ready": True,
                 "route_owner_manifest_ready": True,
                 "memory_rebuild_phase_c_blockers_ready": True,
                 "phase5_blockers_ready": False,
@@ -235,12 +246,30 @@ def test_writeback_service_missing_python_auto_fill_followup_fails_audit():
         module,
         writeback_service=_replace_last(
             writeback_service,
-            "Python-owned follow-up after Rust consumer execution.",
-            "Rust-owned follow-up after Rust consumer execution.",
+            "Opt-in rollback compatibility after Rust consumer execution.",
+            "Default production follow-up after Rust consumer execution.",
         ),
     )
 
     assert summary["stop_line"]["writeback_service_ready"] is False
+    assert summary["stop_line"]["table_fill_auto_fill_owner_truth_ready"] is False
+
+
+def test_candidate_write_missing_due_auto_fill_foundation_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        candidate_write_rs=candidate_write.replace(
+            "pub async fn execute_memory_writeback_due_auto_fill_foundation(",
+            "pub async fn execute_memory_writeback_due_auto_fill_removed(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_due_auto_fill_foundation_ready"] is False
     assert summary["stop_line"]["table_fill_auto_fill_owner_truth_ready"] is False
 
 
@@ -250,7 +279,7 @@ def test_route_owner_manifest_missing_python_owned_row_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| table-fill application / auto-fill orchestration | not part of post-chat memory-writeback producer / consumer primitives; remains Python-owned outside current Phase 3 allowed-domain scope |",
+            "| table-fill application / auto-fill orchestration | Rust owns public table-fill generate/apply, explicit `memory_rebuild table_fill/all` rebuild lanes, and the memory-writeback due-case finalize path; broad `auto_fill_if_due` orchestration and scheduler/storage handoff remain outside current scope |",
             "| table-fill application / auto-fill orchestration | ready for Rust |",
             1,
         ),
@@ -268,7 +297,7 @@ def test_phase3_execution_plan_missing_python_owned_conclusion_fails_audit():
     summary = _summary(
         module,
         phase3_execution_plan=execution_plan.replace(
-            "no Rust auto-fill orchestration migration",
+            "no broad Rust auto-fill orchestration migration outside memory-writeback due cases",
             "Rust auto-fill orchestration migrated",
             1,
         ),
@@ -302,7 +331,7 @@ def test_verification_missing_storage_nonclaim_fails_audit():
         module,
         verification_evidence=_replace_last(
             verification,
-            "does **not** prove full/default table-fill token usage ownership or full/default auto-fill orchestration migration",
+            "does **not** prove full/default table-fill token usage ownership or full/default auto_fill_if_due orchestration migration outside the Rust memory-writeback due-case finalize path",
             "does **not** prove owner state",
         ),
     )

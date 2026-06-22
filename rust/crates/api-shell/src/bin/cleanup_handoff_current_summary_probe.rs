@@ -237,6 +237,27 @@ mod tests {
     fn probe_marks_evidence_ready_only_when_all_refs_are_present() {
         let mut options = default_options();
         options.rollback_discoverability_after_real_handoff_ref =
+            ".omx/artifacts/cleanup-rollback-discoverability-current/summary.json".to_string();
+        options.external_storage_signoff_verdict_ref =
+            ".omx/artifacts/external-storage-signoff-current/summary.json".to_string();
+        options.route_owner_manifest_storage_flip_ref =
+            ".omx/artifacts/restore-manifest-storage-flip-current/summary.json".to_string();
+        options.storage_migration_adr_approval_ref =
+            ".omx/artifacts/storage-migration-adr-approval-current/summary.json".to_string();
+
+        let summary = materialize_probe_summary(&options).expect("summary should materialize");
+
+        assert!(summary.stop_line.cleanup_handoff_evidence_ready);
+        assert!(!summary.stop_line.live_cleanup_handoff_ready);
+        assert!(!summary.stop_line.storage_artifact_handoff_ready);
+        assert!(!summary.stop_line.broad_api_cutover_ready);
+        assert!(!summary.stop_line.python_retirement_ready);
+    }
+
+    #[test]
+    fn probe_rejects_placeholder_dependency_refs() {
+        let mut options = default_options();
+        options.rollback_discoverability_after_real_handoff_ref =
             "post-handoff rollback discoverability packet".to_string();
         options.external_storage_signoff_verdict_ref =
             "approved external storage signoff verdict".to_string();
@@ -246,10 +267,16 @@ mod tests {
 
         let summary = materialize_probe_summary(&options).expect("summary should materialize");
 
-        assert!(summary.stop_line.cleanup_handoff_evidence_ready);
-        assert!(!summary.stop_line.live_cleanup_handoff_ready);
+        assert!(
+            !summary
+                .stop_line
+                .rollback_discoverability_after_real_handoff_ready
+        );
+        assert!(!summary.stop_line.external_storage_signoff_verdict_ready);
+        assert!(summary.stop_line.route_owner_manifest_storage_flip_ready);
+        assert!(!summary.stop_line.storage_migration_adr_approval_ready);
+        assert!(!summary.stop_line.cleanup_handoff_evidence_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
-        assert!(!summary.stop_line.broad_api_cutover_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }
 

@@ -10,7 +10,9 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CURRENT_SUMMARY_PATH = REPO_ROOT / ".omx/artifacts/cleanup-authority-current/summary.json"
+DEFAULT_CURRENT_SUMMARY_PATH = (
+    REPO_ROOT / ".omx/artifacts/cleanup-authority-current-materialized/summary.json"
+)
 RUST_BIN = "cleanup_retention_safety_field_evidence"
 
 NON_CLAIMS = [

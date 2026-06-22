@@ -112,46 +112,47 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     runtime_row = next(
         row
         for row in matrix_rows
-        if row["Blocker"]
-        == "Job runtime and scheduler ownership still remain partly Python"
+        if row["Blocker"] == "Runtime/scheduler ownership is source-bound Rust default"
     )
     return {
         "indexes_runtime_scheduler_blocker_subaudits": _has_all(
             runtime_row["Exact repo evidence"],
-            "backend/app/taskiq_broker.py",
-            "backend/app/taskiq_scheduler.py",
-            "backend/app/routers/memory.py",
-            "backend/app/services/memory_rebuild.py",
-            "rust/crates/api-shell/src/candidate_write.rs",
-            "docs/backend-rust/job-semantics-adr-template.md",
-            "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md",
-            "scripts/audit_backend_rust_memory_rebuild_phase_c_truth.py",
-            "scripts/audit_backend_rust_backup_creation_cron_owner_truth.py",
-            "scripts/audit_backend_rust_moments_diary_cron_owner_truth.py",
-            "scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py",
-            "scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py",
+            "docker-compose.yml",
+            ".env.example",
+            ".env.dev.example",
+            "docker-entrypoint.sh",
+            "backend/app/config.py",
+            "scripts/materialize_backend_rust_scheduler_handoff_current.py",
+            "scripts/materialize_backend_rust_worker_handoff_current.py",
+            "scripts/materialize_backend_rust_runtime_scheduler_handoff_current.py",
+            ".omx/artifacts/scheduler-handoff-current/summary.json",
+            ".omx/artifacts/worker-handoff-current/summary.json",
+            ".omx/artifacts/runtime-scheduler-handoff-current/summary.json",
         ),
         "keeps_runtime_scheduler_blocker_pending_only": _has_all(
             runtime_row["Current ownership truth"],
-            "TaskIQ broker discovery, scheduler execution, and multiple worker task domains still run through Python",
-            "Phase C now records that `memory_rebuild_runtime` now has a Rust-owned vectors lane plus Rust internal read/control-plane parity for provider/model/prompt/conversation domains",
-            "backup creation / cron",
-            "moments/diary scheduled execution",
-            "`table_fill` / `all`",
-            "scheduler ownership",
-            "broad public memory route ownership still remain Python-owned",
+            "Python TaskIQ worker and scheduler services are rollback-profile-only",
+            "Python cron/worker/emitter gates default off",
+            "persistent Rust scheduler/worker services default on",
+            "memory rebuild, backup creation, backup/export/restore artifact execution",
+            "scheduler_owner, and worker_owner to Rust default evidence",
         )
         and _has_all(
             runtime_row["Why Phase 5 is still blocked"],
-            "Python still owns real queue/runtime semantics for non-migrated domains, so removing it would orphan active job domains",
-            "landed Phase C read/control-plane slices do not change public runtime ownership",
-            "backup creation / cron, moments/diary scheduled execution, `table_fill` / auto-fill orchestration, scheduler ownership, and broader job-runtime/scheduler ownership remain on Python",
+            "Runtime/scheduler handoff no longer blocks Phase 5 readiness",
+            "does not prove storage/artifact handoff",
+            "approval/review closure",
+            "Rust-only production verification",
+            "completed Python retirement",
+            "Python TaskIQ files remain rollback/reference and historical evidence",
         )
         and _has_all(
             truthful_statement,
-            "The job-runtime/scheduler blocker now points back to executable Phase C memory-runtime / internal-read parity truth plus backup creation / cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits instead of a single prose-only runtime blocker summary.",
-            "The job-runtime/scheduler blocker now also points back to executable `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency audit only: it keeps the landed Phase C memory-runtime / internal-read parity, backup creation / cron, moments/diary cron, and table-fill / auto-fill blocker wording synchronized across the blocker matrix, sub-audits, README, and verification map, and does not by itself directly prove live runtime ownership in broker, scheduler, or worker implementation files.",
-            "The landed Phase C slices still stay boundary-limited; backup creation runtime, moments/diary scheduled execution, table-fill / auto-fill orchestration, and broader scheduler/runtime ownership remain Python-owned.",
+            "The runtime/scheduler handoff now points back to executable G100 current packets for scheduler_owner and worker_owner source-bound Rust defaults instead of a prose-only runtime blocker summary.",
+            "The runtime/scheduler handoff now also points back to executable `scripts/materialize_backend_rust_runtime_scheduler_handoff_current.py` truth",
+            "runtime/scheduler handoff is now a completed source-bound readiness dependency for the runtime/scheduler lane only",
+            "**not** storage/artifact handoff",
+            "**not** completed Python retirement",
         )
         and _has_all(
             normalized,
@@ -175,12 +176,13 @@ def audit_memory_rebuild_phase_c_audit(content: str) -> dict[str, bool]:
 
 def audit_backup_creation_cron_audit(content: str) -> dict[str, bool]:
     return {
-        "keeps_backup_creation_cron_lane_python_owned": _has_all(
+        "keeps_backup_cron_runtime_unit_below_owner_transfer": _has_all(
             content,
             '"Backup creation / cron owner-boundary truth is explicit and executable "',
             '"exact-match public backup trigger plus candidate_write cron producer "',
             '"delegation can land on Rust, backup_cron_schedule.rs can materialize "',
             '"scheduler owner-flip guard, guarded backup-cron scheduler-once role, "',
+            '"gated persistent backup-cron scheduler runtime unit, "',
             '"the lease-gated dispatch helper only allows candidate dispatch after "',
             '"an acquired scheduler lease decision, the cron branch validates Rust "',
             '"start response identity before reporting success, the default-on "',
@@ -188,7 +190,12 @@ def audit_backup_creation_cron_audit(content: str) -> dict[str, bool]:
             '"stop-writing control surface, the Rust backup-cron scheduler-once role "',
             '"runs only when candidate_write is active and PYTHON_BACKUP_CRON_ENABLED "',
             '"is explicitly disabled, acquires a Rust scheduler lease before "',
-            '"dispatching candidate backup starts, the scheduler owner-flip guard requires "',
+            '"dispatching candidate backup starts, the persistent Rust backup-cron "',
+            '"scheduler runtime unit runs only when candidate_write is active, "',
+            '"PYTHON_BACKUP_CRON_ENABLED=false, and "',
+            '"RUST_BACKUP_CRON_SCHEDULER_ENABLED=true, repeatedly invokes that "',
+            '"lease-gated scheduler-once path with explicit interval and "',
+            '"max-iteration controls, the scheduler owner-flip guard requires "',
             '"job-semantics approval, live scheduler uniqueness proof, "',
             '"old-emitter shutdown proof, no-dual-scheduler evidence, rollback "',
             '"behavior, in-flight duplicate policy, and Python rollback target "',
@@ -196,6 +203,10 @@ def audit_backup_creation_cron_audit(content: str) -> dict[str, bool]:
             '"creation/cleanup/storage ownership, "',
             '"production scheduler integration, and Python retirement remain out of "',
             '"scope until a later handoff."',
+            '"pub const BACKUP_CRON_SCHEDULER_RUNTIME_STOP_LINE: &str ="',
+            "pub struct BackupCronSchedulerRuntimePlan",
+            "pub struct BackupCronSchedulerRuntimeSummary",
+            '"RUST_BACKUP_CRON_SCHEDULER_ENABLED"',
             '"The backup creation / cron owner-boundary truth audit is **not** backup runtime migration to Rust"',
             '"**not** backup artifact ownership handoff"',
             '"**not** scheduler owner transfer"',
@@ -211,7 +222,7 @@ def audit_moments_diary_cron_audit(content: str) -> dict[str, bool]:
             '"Moments/diary cron owner-boundary truth is explicit and executable "',
             '"prep plan, candidate scheduler preview, enqueue-once, and duplicate-probe roles, scheduler owner-flip guard, public route-family matrix row, route-owner manifest, Phase 3 "',
             '"stop-line, README index, and verification map. The repo keeps public "',
-            '"diary/moments generation/write traffic, cron evaluation, "',
+            '"manual HTTP generation is Rust-routed while cron generation, TaskIQ worker execution, AI-reply worker traffic, cron evaluation, "',
             '"auto-post/auto-generation semantics, and scheduler ownership on Python "',
             '"while default-on Python moments/diary cron gates provide future "',
             '"old-emitter stop-writing control surfaces, and "',
@@ -245,14 +256,31 @@ def audit_moments_diary_cron_audit(content: str) -> dict[str, bool]:
             '"job-semantics approval, live scheduler uniqueness proof, "',
             '"old-emitter shutdown proof, no-dual-scheduler evidence, rollback "',
             '"behavior, in-flight duplicate policy, and Python rollback target "',
-            '"verification before any serial scheduler owner flip; any Rust cron-runtime handoff remains out "',
+            '"verification before any serial scheduler owner flip; any production scheduler owner flip remains out "',
             '"of scope. "',
+            '"The Rust moments/diary cron scheduler-preview summary now "',
+            '"also carries explicit moments/diary schedule-key traceability so the "',
+            '"lease keys are visible in emitted evidence instead of only being "',
+            '"implicit in helper reconstruction. The three one-shot moments/diary cron scheduler "',
+            '"roles now also have independently buildable/deployable one-shot Rust "',
+            '"runtime units, compose services, entrypoint cases, Make run targets, "',
+            '"env build/image variables, and CI/release publication targets. The persistent "',
+            '"moments-diary-cron-scheduler runtime unit now also has a Rust runtime target, "',
+            '"compose service, entrypoint case, Make target, env build/image variables, "',
+            '"explicit RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED gate, interval control, "',
+            '"and max-iteration control while repeatedly invoking enqueue-once only after "',
+            '"candidate_write mode and explicit Python cron disablement. These deploy units "',
+            '"are runtime-unit readiness evidence only and do not prove old-emitter "',
+            '"shutdown, no-dual-scheduler production state, scheduler/runtime "',
+            '"handoff, worker execution handoff, storage/artifact handoff, Phase 5 decommission, or Python "',
+            '"retirement."',
             '"The moments/diary cron owner-boundary truth audit is **not** moments cron runtime migration to Rust"',
             '"**not** auto-post or auto-generation handoff"',
             '"does **not** prove old-emitter shutdown"',
             '"pub const MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_STOP_LINE: &str ="',
             '"pub const MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_STOP_LINE: &str ="',
             '"pub const MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_STOP_LINE: &str ="',
+            '"pub const MOMENTS_DIARY_CRON_SCHEDULER_RUNTIME_STOP_LINE: &str ="',
             '"preview_role_declares_candidate_write_and_python_cron_guards"',
             '"preview_role_reads_candidates_and_acquires_leases_without_worker_enqueue"',
             '"preview_role_materializes_worker_envelope_and_queue_previews_without_enqueue"',
@@ -260,19 +288,25 @@ def audit_moments_diary_cron_audit(content: str) -> dict[str, bool]:
             '"enqueue_once_role_is_explicitly_gated_and_nonclaiming"',
             '"enqueue_once_uses_reliable_queue_enqueue_only_after_gate"',
             '"duplicate_probe_role_is_explicitly_gated_and_nonclaiming"',
+            '"RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED"',
+            '"are runtime-unit readiness evidence only and do not prove old-emitter "',
         )
     }
 
 
 def audit_table_fill_auto_fill_audit(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
     return {
         "keeps_table_fill_auto_fill_lane_python_owned": _has_all(
-            content,
+            normalized,
             '"Table-fill / auto-fill orchestration owner-boundary truth is explicit "',
-            '"verification map. The repo keeps table-fill application, auto-fill "',
-            '"orchestration, and finalize follow-up on Python while Rust still owns "',
-            '"only the approved generate-adjacent/text-execute primitives."',
-            '"The table-fill / auto-fill orchestration owner-boundary truth audit is **not** Rust table-fill application migration"',
+            '"Python finalize rollback compatibility task, the Rust memory-writeback "',
+            '"due auto-fill runtime closeout, the current unit-test truth sources, the "',
+            '"verification map. The repo keeps broad table-fill application, "',
+            '"broad auto-fill orchestration, and memory_rebuild table_fill/all runtime "',
+            '"outside this slice while Rust owns memory-writeback due-case finalize "',
+            '"closeout and Python finalize remains opt-in rollback compatibility."',
+            '"The table-fill / auto-fill orchestration owner-boundary truth audit is **not** broad Rust table-fill application migration outside the Rust memory-writeback due-case finalize path"',
             '"**not** scheduler, schema, or storage owner handoff"',
         )
     }
@@ -297,7 +331,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "The runtime/scheduler blocker truth audit is **not** full runtime/scheduler handoff",
             "**not** backup runtime migration to Rust",
             "**not** moments/diary cron runtime migration to Rust",
-            "**not** Rust table-fill / auto-fill orchestration migration",
+            "**not** broad Rust auto_fill_if_due orchestration migration",
             "**not** direct live broker/scheduler/worker ownership proof",
             "**not** Phase 5 decommission",
             "**not** Python retirement",
@@ -326,7 +360,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         ),
         "keeps_runtime_scheduler_blocker_verification_nonclaims_explicit": _has_all(
             section,
-            "does **not** prove full runtime/scheduler handoff",
+            "runtime/scheduler handoff is source-bound ready for the runtime lane only",
             "does **not** prove backup runtime migration to Rust",
             "does **not** prove moments/diary cron runtime migration to Rust",
             "does **not** prove Rust table-fill / auto-fill orchestration migration",

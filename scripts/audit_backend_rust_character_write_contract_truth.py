@@ -38,11 +38,13 @@ EXPECTED_OPERATIONS = [
     "PATCH /api/v1/characters/{character_id} update",
 ]
 EXPECTED_NON_CLAIMS = [
-    "not character create/update Rust public route ownership",
-    "not gateway-routed character POST/PATCH ownership",
-    "not prompt default-template/default-scheme scaffolding ownership",
-    "not auto-fill config side-effect ownership",
-    "not memory-write side-effect ownership",
+    "not Python characters rollback target remains; no mounted Python characters rollback target",
+    "not memory-write side-effect ownership beyond character row/default auto-fill config setup",
+    "not conversations/chat/SSE ownership",
+    "not model-preset CRUD ownership",
+    "not generated-image/media Vision side-effect ownership",
+    "not schedulers/workers ownership",
+    "not storage/artifact handoff",
     "not broad public /api cutover",
     "not Python retirement",
 ]
@@ -191,12 +193,13 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "diary_auto_rule: optional object; router replaces None with DEFAULT_DIARY_AUTO_RULE",
             "moment_auto_rule: optional sparse object; explicit null resets to DEFAULT_MOMENT_AUTO_RULE",
         ),
-        "fixture_keeps_operations_python_owned_and_not_ready": all(
-            operation.get("traffic_owner") == "Python"
-            and operation.get("db_write_owner") == "Python"
-            and operation.get("rust_public_router") is None
+        "fixture_records_operations_gateway_routed_to_rust_and_not_full_cutover": all(
+            operation.get("traffic_owner", "").startswith("Rust-owned route-family")
+            and "Python characters router not mounted" in operation.get("db_write_owner", "")
+            and operation.get("rust_public_router") is not None
             and operation.get("cutover_ready") is False
-            and "DEFAULT_API_UPSTREAM" in operation.get("gateway_surface", "")
+            and "RUST_API_UPSTREAM" in operation.get("gateway_surface", "")
+            and operation.get("rollback_target", "").startswith("No Python characters rollback target")
             for operation in operations
         ),
         "fixture_records_create_side_effects_and_nonclaims": _has_all(
@@ -207,22 +210,24 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             ),
             CHARACTER_CREATE_PREFLIGHT_ROUTE,
             "ensure_default_prompt_templates(db, user.id)",
-            "ensure_default_prompt_schemes(db, user.id)",
-            "preflight_candidate_character_create(user.id, create_fields=list(create_data.keys())) before Python fill_default_scheme_ids/validation/insert",
-            "preflight_candidate_character_create(user_id=..., create_fields=list(create_data.keys())) validates create-field allowlist and required name boundary only",
-            "fill_default_scheme_ids(db, user.id, create_data)",
-            "validate_template_bindings(db, user.id, create_data)",
-            "validate_scheme_bindings(db, user.id, create_data)",
-            "ensure_default_fill_scheme",
-            "ensure_default_scheme",
-            "upsert_auto_fill_config after create",
+            "ensure_default_prompt_schemes(pool, user.id)",
+            "Rust public create handler calls ensure_default_prompt_schemes",
+            "Rust public create handler runs preflight_character_create before fill_default_scheme_ids/validation/insert",
+            "Rust public create handler fills default scheme ids, validates template bindings, validates scheme bindings, and inserts AICharacter",
+            "Rust public create handler performs best-effort ensure_default_fill_scheme, ensure_default_table_scheme, and upsert_auto_fill_config after create",
+            "build_character_create_write_defaults_payload(...) patches diary_auto_rule and moment_auto_rule defaults",
+            "build_character_create_memory_recall_payload(...) normalizes memory_recall_config before insert",
+            "preflight_character_create(user_id=..., create_fields=...) validates create-field allowlist and required name boundary before Rust insert",
+            "build_character_response_memory_recall_payload(...) materializes AICharacter response shape",
         )
         and _has_all(
             create.get("stop_line", ""),
-            "candidate_write Rust preflight invocation only",
-            "Python still executes default scheme fill, template/scheme validation, AICharacter insert, db.commit, db.refresh, and auto-fill config side effects",
-            "not a Rust POST handler",
-            "not prompt/default-scheme or auto-fill side-effect ownership",
+            "Create now lands on Rust",
+            "Rust public handler owns defaults, binding validation, AICharacter insert, response materialization, and best-effort auto-fill config default setup",
+            "no mounted Python characters rollback target",
+            "not memory-write side-effect ownership beyond character row/default auto-fill config setup",
+            "not conversations/chat/SSE",
+            "not model-preset CRUD",
             "not broad /api cutover",
             "not Python retirement",
         ),
@@ -240,15 +245,21 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "memory_recall_config omitted -> no update_data field",
             "memory_recall_config explicit null -> full MEMORY_RECALL_CONFIG_DEFAULTS or Rust update-payload helper equivalent",
             CHARACTER_UPDATE_PREFLIGHT_ROUTE,
-            "preflight_candidate_character_update(user.id, character_id, update_fields=list(update_data.keys())) before Python validation/setattr/commit",
-            "preflight_candidate_character_update(user_id=..., character_id=..., update_fields=list(update_data.keys())) validates owned-character and sparse-field boundary only",
+            "Rust public update handler runs preflight_character_update before validation/update",
+            "Rust public update handler validates template bindings and scheme bindings for supplied non-null UUIDs",
+            "Rust public update handler preserves sparse semantics, explicit null resets for diary_auto_rule/moment_auto_rule/memory_recall_config, and RETURNING response materialization",
+            "build_character_update_memory_recall_payload(...) normalizes sparse memory_recall_config update semantics",
+            "preflight_character_update(user_id=..., character_id=..., update_fields=...) validates owned-character and sparse-field boundary before Rust update",
+            "build_character_response_memory_recall_payload(...) materializes AICharacter response shape",
         )
         and _has_all(
             update.get("stop_line", ""),
-            "candidate_write Rust preflight invocation only",
-            "Python still executes template/scheme validation, setattr, db.commit, db.refresh, and response materialization",
-            "not a Rust PATCH handler beyond /memory-toggles",
-            "not memory-write side-effect ownership",
+            "Update now lands on Rust",
+            "Rust public handler owns owned-character preflight, template/scheme validation, sparse AICharacter row update, null/default normalization, and response materialization",
+            "no mounted Python characters rollback target",
+            "not memory-write side-effect ownership beyond character row fields",
+            "not conversations/chat/SSE",
+            "not model-preset CRUD",
             "not broad /api cutover",
             "not Python retirement",
         ),
@@ -272,20 +283,20 @@ def audit_rust_contract_surface(
             "pub struct CharacterWriteContracts",
             "pub fn character_write_contracts() -> CharacterWriteContracts",
             "character_write_contracts_match_shared_truth_source",
-            "character_write_contracts_keep_create_update_below_public_cutover",
+            "character_write_contracts_record_gateway_routed_rust_create_update",
             "character_write_contracts_anchor_memory_recall_helper_truth",
             "build_character_create_write_defaults_payload",
             "build_character_update_write_defaults_payload",
             CHARACTER_CREATE_PREFLIGHT_ROUTE,
-            "preflight_candidate_character_create(user_id=..., create_fields=list(create_data.keys())) validates create-field allowlist and required name boundary only",
+            "preflight_character_create(user_id=..., create_fields=...) validates create-field allowlist and required name boundary before Rust insert",
             CHARACTER_UPDATE_PREFLIGHT_ROUTE,
-            "preflight_candidate_character_update(user_id=..., character_id=..., update_fields=list(update_data.keys())) validates owned-character and sparse-field boundary only",
+            "preflight_character_update(user_id=..., character_id=..., update_fields=...) validates owned-character and sparse-field boundary before Rust update",
             "character_write_create_defaults_payload_patches_missing_and_null_rules",
             "character_write_update_defaults_payload_preserves_sparse_semantics",
             "POST /api/v1/characters create",
             "PATCH /api/v1/characters/{character_id} update",
-            "not character create/update Rust public route ownership",
-            "not gateway-routed character POST/PATCH ownership",
+            "not memory-write side-effect ownership beyond character row/default auto-fill config setup",
+            "not conversations/chat/SSE ownership",
         ),
         "rust_parity_payload_and_endpoint_expose_write_contracts": _has_all(
             app_rs,
@@ -341,13 +352,13 @@ def audit_rust_contract_surface(
             "rust_preflight_scope: CHARACTER_CREATE_RUST_PREFLIGHT_SCOPE.to_vec()",
             "python_side_effects_remaining: CHARACTER_CREATE_PYTHON_SIDE_EFFECTS_REMAINING.to_vec()",
             "ensure_default_prompt_templates(db, user.id)",
-            "ensure_default_prompt_schemes(db, user.id)",
+            "ensure_default_prompt_schemes(pool, user.id)",
             "fill_default_scheme_ids(db, user.id, create_data)",
             "validate_template_bindings(db, user.id, create_data)",
             "validate_scheme_bindings(db, user.id, create_data)",
             "AICharacter insert plus db.commit() and db.refresh(character)",
             "ensure_default_fill_scheme, ensure_default_scheme, and upsert_auto_fill_config after create",
-            "Python keeps default prompt templates/schemes, fill_default_scheme_ids, validate_template_bindings, validate_scheme_bindings, AICharacter insert, db.commit, db.refresh, and auto-fill config side effects after this preflight.",
+            "Rust public create keeps default prompt templates/schemes, fill_default_scheme_ids, validate_template_bindings, validate_scheme_bindings, AICharacter insert, response materialization, and best-effort auto-fill config setup after this preflight.",
             "character_write_create_preflight_uses_non_mutating_create_field_allowlist",
             "character_write_create_preflight_response_keeps_stop_line_below_cutover",
             "character_write_create_preflight_rejects_fields_outside_character_create",
@@ -470,29 +481,36 @@ def audit_python_router_schema_truth(*, schema: str, router: str, candidate_writ
 
 def audit_gateway_and_public_route_boundary(*, rust_public_api_mod: str, characters_public_api_rs: str, nginx_conf: str, entrypoint: str) -> dict[str, bool]:
     normalized_nginx = _normalize(nginx_conf)
+    list_block = _location_block(nginx_conf, "location = /api/v1/characters {")
     detail_block = _location_block(nginx_conf, CHARACTER_DETAIL_LOCATION)
     return {
-        "rust_public_api_has_no_character_create_update_route_owner": _has_all(
-            rust_public_api_mod,
-            '.route("/api/v1/characters", get(characters::list_characters))',
+        "rust_public_api_has_character_create_update_route_owner": _has_all(
+            _normalize(rust_public_api_mod),
+            '.route( "/api/v1/characters", get(characters::list_characters).post(characters::create_character), )',
             '"/api/v1/characters/{character_id}"',
             "get(characters::get_character)",
+            "patch(characters::update_character)",
             "delete(characters::delete_character)",
             '"/api/v1/characters/{character_id}/memory-toggles"',
             "patch(characters::update_memory_toggles)",
-        )
-        and "post(characters::" not in rust_public_api_mod
-        and rust_public_api_mod.count("patch(characters::") == 1,
-        "rust_character_public_handler_has_no_create_update_handler": _has_all(
+        ),
+        "rust_character_public_handler_has_create_update_handlers": _has_all(
             characters_public_api_rs,
             "pub async fn list_characters(",
+            "pub async fn create_character(",
             "pub async fn get_character(",
+            "pub async fn update_character(",
             "pub async fn delete_character(",
             "pub async fn update_memory_toggles(",
-        )
-        and "pub async fn create_character(" not in characters_public_api_rs
-        and "pub async fn update_character(" not in characters_public_api_rs,
-        "nginx_keeps_character_post_patch_on_default_lane_and_delete_exact_rust": _has_all(
+            "INSERT INTO ai_characters",
+            "UPDATE ai_characters SET",
+            "build_character_create_memory_recall_payload",
+            "build_character_update_memory_recall_payload",
+            "build_character_response_memory_recall_payload",
+            "ensure_default_prompt_schemes(pool, user.id)",
+            "upsert_auto_fill_config",
+        ),
+        "nginx_routes_character_post_patch_to_rust_with_default_fallback": _has_all(
             normalized_nginx,
             "location /api/ {",
             "proxy_pass http://${DEFAULT_API_UPSTREAM};",
@@ -500,14 +518,21 @@ def audit_gateway_and_public_route_boundary(*, rust_public_api_mod: str, charact
             CHARACTER_DETAIL_LOCATION,
         )
         and _has_all(
+            list_block,
+            "error_page 418 = @default_api_upstream;",
+            "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        )
+        and _has_all(
             detail_block,
             "error_page 418 = @default_api_upstream;",
-            "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {",
+            "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {",
             "return 418;",
             "proxy_pass http://${RUST_API_UPSTREAM};",
         )
         and "location ^~ /api/v1/characters" not in nginx_conf,
-        "entrypoint_has_no_character_write_upstream_split": _has_all(
+        "entrypoint_keeps_default_and_rust_upstreams_without_extra_split": _has_all(
             entrypoint,
             'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
             'export RUST_API_UPSTREAM="${RUST_API_UPSTREAM:-$rust_api_upstream}"',
@@ -517,45 +542,58 @@ def audit_gateway_and_public_route_boundary(*, rust_public_api_mod: str, charact
 
 
 def audit_route_matrix_and_docs(*, public_route_family_fixture: dict[str, Any], route_owner_manifest: str, backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
-    remaining_row = _route_family_row(public_route_family_fixture, "/api/v1/characters create/update residual except memory toggles")
-    read_row = _route_family_row(public_route_family_fixture, "/api/v1/characters list/detail + exact DELETE")
+    character_row = _route_family_row(
+        public_route_family_fixture,
+        "/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles",
+    )
     rows = _table_rows(route_owner_manifest, "## Domain manifest v0")
-    long_tail_manifest = next(
+    character_manifest = next(
         row
         for row in rows
-        if "/api/v1/characters` create/update residual except memory toggles" in row["Route prefix / domain"]
+        if "/api/v1/characters` list/detail + exact DELETE + create/update writes except memory toggles" in row["Route prefix / domain"]
     )
     readme_addendum = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
     evidence_section = _normalize(_section(verification_evidence, "## Character write contract truth audit"))
     command = "audit_backend_rust_character_write_contract_truth.py"
     return {
-        "route_matrix_keeps_character_write_owner_python": remaining_row.get("traffic_owner") == "Python"
-        and remaining_row.get("db_write_owner") == "Python"
-        and remaining_row.get("cutover_ready") is False
-        and "character create/update writes" in remaining_row.get("stop_line", "")
-        and "no Rust character create/update gateway route owner" in read_row.get("rust_public_surface", ""),
-        "manifest_keeps_character_write_owner_python": long_tail_manifest["Traffic owner"] == "Python"
-        and long_tail_manifest["DB write owner"] == "Python"
-        and "no character create/update gateway owner" in long_tail_manifest["Evidence"],
-        "readme_indexes_character_write_contract_nonclaim": _has_all(
+        "route_matrix_records_character_write_owner_rust_no_python_rollback": character_row.get("traffic_owner", "").startswith("Rust-owned route-family")
+        and "no mounted Python characters rollback target" in character_row.get("traffic_owner", "")
+        and "Python characters router not mounted" in character_row.get("db_write_owner", "")
+        and character_row.get("rollback_target", "").startswith("No Python characters rollback target")
+        and character_row.get("readiness_mode") == "route_family_retired_python_rollback"
+        and character_row.get("cutover_ready") is False
+        and "GET/POST/OPTIONS /api/v1/characters" in character_row.get("gateway_surface", "")
+        and "GET/PATCH/DELETE/OPTIONS /api/v1/characters/{character_id}" in character_row.get("gateway_surface", "")
+        and "character create/update/exact DELETE are Rust-owned among character writes" in character_row.get("gateway_surface", "")
+        and "memory-write side-effect ownership beyond character row/default auto-fill config setup" in character_row.get("stop_line", ""),
+        "manifest_records_character_write_owner_rust_no_python_rollback": character_manifest["Traffic owner"].startswith("Rust-owned route-family")
+        and "no mounted Python characters rollback target" in character_manifest["Traffic owner"]
+        and "Python characters router not mounted" in character_manifest["DB write owner"]
+        and character_manifest["Rollback target"] == "n/a"
+        and "`backend/app/main.py` no longer imports or mounts `characters.router`" in character_manifest["Evidence"]
+        and "GET/POST/OPTIONS /api/v1/characters" in character_manifest["Evidence"]
+        and "GET/PATCH/DELETE/OPTIONS /api/v1/characters/{character_id}" in character_manifest["Evidence"]
+        and "character create/update/exact DELETE" in character_manifest["Evidence"],
+        "readme_indexes_character_write_contract_claim_and_nonclaims": _has_all(
             readme_addendum,
             "`character_write_contracts.rs`",
             "`character_write_contracts.json`",
             f"`{command}`",
-            "Character create/update request/default contract prep",
+            "Character create/update request/default contract transfer",
             "POST/PATCH public Rust route owner",
-            "prompt default-template/default-scheme scaffolding or auto-fill side-effect ownership",
+            "memory-write side-effect ownership beyond character row/default auto-fill config setup",
             "broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
         ),
-        "verification_evidence_indexes_character_write_contract_nonclaim": _has_all(
+        "verification_evidence_indexes_character_write_contract_claim_and_nonclaims": _has_all(
             evidence_section,
             f"python3 scripts/{command} --artifacts-dir .omx/artifacts/character-write-contract-truth-audit",
             "character_write_contracts.json",
             "character_write_contracts.rs",
             "POST `/api/v1/characters` create",
             "PATCH `/api/v1/characters/{character_id}` update",
-            "does **not** prove character create/update Rust public route ownership",
-            "does **not** prove gateway-routed character POST/PATCH ownership",
+            "proves character create/update Rust public route ownership",
+            "proves gateway-routed character POST/PATCH ownership",
+            "does **not** prove memory-write side-effect ownership beyond character row/default auto-fill config setup",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove Python retirement",
         ),
@@ -607,16 +645,7 @@ def character_write_current_summary_gates(
     )
 
     non_claims = " ".join(character_write_summary.get("non_claims", []))
-    nonclaims_preserved = (
-        "not character create/update Rust public route ownership" in non_claims
-        and "not gateway-routed character POST/PATCH ownership" in non_claims
-        and "not prompt default-template/default-scheme scaffolding ownership"
-        in non_claims
-        and "not auto-fill config side-effect ownership" in non_claims
-        and "not memory-write side-effect ownership" in non_claims
-        and "not broad public /api cutover" in non_claims
-        and "not Python retirement" in non_claims
-    )
+    nonclaims_preserved = all(claim in non_claims for claim in EXPECTED_NON_CLAIMS)
     current_ready = (
         create_preflight_ready
         and update_preflight_ready
@@ -701,12 +730,14 @@ def build_summary(
     ]
     if stop_line["character_write_contract_truth_ready"]:
         conclusion = (
-            "Character write contract truth is executable as request/default prep only: "
-            "Rust exposes an internal /_internal/characters/write-contracts catalog plus existing "
-            "write-default patch helpers, memory-recall normalization helpers, and internal non-mutating create/update-boundary preflights, while Python keeps POST/PATCH public route traffic, "
-            "template/scheme default scaffolding, validation, AICharacter create/update writes, and auto-fill side effects. "
-            "This is not character create/update Rust public route ownership, not gateway-routed POST/PATCH ownership, "
-            "not broad /api cutover, and not Python retirement."
+            "Character write contract truth is executable as Rust-owned create/update routing: "
+            "Rust exposes /_internal/characters/write-contracts plus write-default patch helpers, "
+            "memory-recall normalization helpers, and create/update-boundary preflights, and production "
+            "POST /api/v1/characters plus PATCH /api/v1/characters/{character_id} now route to Rust public handlers. "
+            "The Rust handlers preserve Python-compatible defaults, prompt template/scheme binding validation, "
+            "memory_recall_config normalization, AICharacter response materialization, and default auto-fill config setup. "
+            "This is not memory-write side-effect ownership beyond character row/default auto-fill config setup, "
+            "not conversations/chat/SSE ownership, not model-preset CRUD ownership, not broad /api cutover, and not Python retirement."
         )
     else:
         conclusion = "Character write contract truth still drifts: " + ", ".join(failing_checks) + "."
@@ -752,8 +783,8 @@ def build_summary(
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Audit whether character create/update write contract prep stays executable, "
-            "Python-owned, and non-overclaiming."
+            "Audit whether character create/update write contract truth stays executable, "
+            "Rust-owned at the gateway, and non-overclaiming."
         )
     )
     parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")

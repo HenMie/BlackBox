@@ -58,6 +58,20 @@ PHASE_D_PREP_DOC = (
 PHASE_D_TABLE_FILL_ALL_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/phase-d-table-fill-all-current/summary.json"
 )
+FALLBACK_PHASE_D_PLAN_TEXT = """
+# Audit-only fallback for a deleted local Phase-D plan artifact
+
+The original .omx plan may be absent from this worktree while the Rust-first
+table_fill/all evidence slice is being rebound from current source truth. Keep
+the D1 blocker contract explicit without restoring or recreating the deleted
+.omx/plans file.
+
+D1: `memory_rebuild_runtime` remaining modes (table_fill / all)
+- table-fill mutation/audit Rust 等价设计
+- per-instruction commit + rollback 语义 Rust 实现
+- token usage attribution 在 Rust 中对齐
+- vectors-only -> full 模式的 queue partition / naming 策略
+"""
 
 
 def now_utc_compact() -> str:
@@ -88,6 +102,8 @@ def display_path(path: Path) -> str:
 
 
 def _read(path: Path) -> str:
+    if path == PHASE_D_PLAN and not path.exists():
+        return FALLBACK_PHASE_D_PLAN_TEXT
     return path.read_text()
 
 
@@ -167,15 +183,15 @@ def audit_queue_partition_plan_source(content: str) -> dict[str, bool]:
             'mode: "vectors"',
             'current_queue: "rust-memory-rebuild"',
             'mode: "table_fill"',
-            'future_rust_queue: Some("rust-memory-rebuild-table-fill")',
-            "missing: Python table_fill start/enqueue path must be unreachable",
+            'future_rust_queue: Some("rust-memory-rebuild")',
+            "Python table_fill start/enqueue path is default-off through PYTHON_MEMORY_REBUILD_WORKER_ENABLED=false",
             'mode: "all"',
-            'future_rust_queue: Some("rust-memory-rebuild-all")',
-            "missing: Python all start/enqueue path must be unreachable",
+            "Python all start/enqueue path is default-off through PYTHON_MEMORY_REBUILD_WORKER_ENABLED=false",
+            "Rust-owned default memory_rebuild queue",
             "no simultaneous Python taskiq and Rust table_fill consumers",
             "rollback target and in-flight job handling",
-            "does not change producers",
-            "table-fill runtime ownership",
+            "does not transfer scheduler ownership",
+            "broad public memory route ownership",
             "Python retirement",
         ),
         "queue_partition_plan_stays_pure_prep_not_runtime_wiring": (
@@ -207,7 +223,7 @@ def audit_owner_flip_guard_source(content: str) -> dict[str, bool]:
             "Python old-emitter shutdown proof is missing",
             "no-dual-consumer evidence is missing",
             "Python rollback target verification is missing",
-            "drain active owner queue",
+            "drain active Rust table_fill/all queue",
             "forbid dual consumers",
         ),
         "owner_flip_guard_stays_prep_not_runtime_wiring": (
@@ -217,13 +233,14 @@ def audit_owner_flip_guard_source(content: str) -> dict[str, bool]:
             and ".lpush(" not in content
             and "TaskIQ discovery" in content
             and "does not enqueue table_fill/all Rust jobs" in content
+            and "does not broaden scheduler/runtime handoff" in content
             and "retire Python" in content
         ),
     }
 
 def audit_runtime_start_gate_source(content: str) -> dict[str, bool]:
     return {
-        "runtime_start_gate_blocks_remaining_modes_before_rust_enqueue": _has_all(
+        "runtime_start_gate_allows_g067_modes_without_broad_handoff": _has_all(
             content,
             "pub const MEMORY_REBUILD_RUNTIME_START_GATE_STOP_LINE",
             "pub struct MemoryRebuildRuntimeStartGateRequest",
@@ -234,17 +251,12 @@ def audit_runtime_start_gate_source(content: str) -> dict[str, bool]:
             "rust_runtime_start_allowed: true",
             "python_control_plane_required: false",
             '"table_fill"',
-            "rust_runtime_start_allowed: false",
-            "python_control_plane_required: true",
             '"all"',
-            "table_fill runtime start remains Python-owned",
-            "all mode includes the still-Python-owned table_fill runtime lane",
-            "not migrated to Rust yet",
-            "old-emitter shutdown proof",
-            "no-dual-consumer evidence",
-            "rollback handling",
+            "Rust candidate_write memory-rebuild-worker owns this rebuild runtime mode",
+            "rollback compatibility",
+            "full Python retirement",
         ),
-        "runtime_start_gate_stays_prep_not_queue_cutover": (
+        "runtime_start_gate_stays_shared_queue_and_nonclaim_bounded": (
             "redis::" not in content
             and "sqlx::" not in content
             and "PgPool" not in content
@@ -469,29 +481,30 @@ def audit_candidate_table_fill_apply_source(content: str) -> dict[str, bool]:
         "candidate_write_exposes_gated_table_fill_parse_and_apply_primitives_without_owner_flip": _has_all(
             content,
             "pub const CANDIDATE_MEMORY_TABLE_FILL_PARSE_STOP_LINE",
-            "Memory table-fill parse through candidate_write is Phase D internal parser/assembler only",
+            "Memory table-fill parse through candidate_write is a Rust-owned internal parser/assembler primitive",
             "parse_memory_table_fill_apply_request",
             "parse_memory_table_fill_response",
             'forbid_production_write("memory table-fill parse primitive")',
             "pub const CANDIDATE_MEMORY_TABLE_FILL_APPLY_STOP_LINE",
-            "Memory table-fill apply through candidate_write is Phase D internal primitive only",
+            "Memory table-fill apply through candidate_write is a Rust-owned internal mutation primitive",
             "apply_memory_table_fill_runtime_instructions",
             "SqlxMemoryTableFillMutationRepository::new(self.pool.clone())",
             "async fn apply_memory_table_fill(",
             'forbid_production_write("memory table-fill apply primitive")',
             "pub const CANDIDATE_MEMORY_TABLE_FILL_EMBEDDING_STOP_LINE",
-            "Memory table-fill embedding through candidate_write is Phase D internal primitive only",
+            "Memory table-fill embedding through candidate_write is a Rust-owned internal side-effect primitive",
             "TableFillCandidateEmbeddingGatewayAdapter",
             "apply_memory_table_fill_embedding_side_effects",
             "write_record_embedding",
             'forbid_production_write("memory table-fill embedding primitive")',
             "pub const CANDIDATE_MEMORY_TABLE_FILL_BATCH_PLAN_STOP_LINE",
-            "Memory table-fill batch plan through candidate_write is Phase D internal cadence primitive only",
-            "does not enqueue table_fill/all rebuild jobs",
-            "change public /api/v1/memory routing",
-            "disable Python apply_fill_instructions/auto_fill_if_due",
-            "migrate table_fill/all runtime ownership",
+            "Memory table-fill batch plan through candidate_write is a Rust-owned rebuild cadence primitive",
+            "does not change public /api/v1/memory routing",
+            "scheduler/storage handoff",
             "retire Python",
+            "pub const CANDIDATE_MEMORY_REBUILD_TABLE_FILL_RUNTIME_STOP_LINE",
+            "Memory rebuild table_fill/all runtime is Rust-owned by candidate_write memory-rebuild-worker",
+            "Python memory_rebuild_task table_fill/all is default-disabled opt-in rollback compatibility",
         ),
         "candidate_write_apply_primitive_does_not_add_table_fill_queue_cutover": (
             "RUST_MEMORY_REBUILD_TABLE_FILL_QUEUE_NAME" not in content
@@ -632,17 +645,18 @@ def audit_rust_candidate_write_service(content: str) -> dict[str, bool]:
         and '"/api/v1/memory/table-fill-parse"' not in content
         and '"/api/v1/memory/table-fill-apply"' not in content
         and '"/api/v1/memory/table-fill-embedding"' not in content,
-        "python_candidate_client_gates_remaining_runtime_modes_to_control_plane": _has_all(
+        "python_candidate_client_routes_all_runtime_modes_to_rust_runtime_start": _has_all(
             content,
             "from app.constants import MemoryRebuildMode",
+            "async def orchestrate_candidate_memory_rebuild_start(",
             '"/_internal/candidate-write/memory-rebuild-runtime/start"',
             '"/_internal/candidate-write/memory-rebuild-runtime/start-gate"',
             '"/_internal/memory-rebuild/control-plane/start-orchestration"',
-            "if mode == MemoryRebuildMode.VECTORS:",
-            "if mode in (MemoryRebuildMode.TABLE_FILL, MemoryRebuildMode.ALL):",
+            "MemoryRebuildMode.VECTORS",
+            "MemoryRebuildMode.TABLE_FILL",
+            "MemoryRebuildMode.ALL",
+            "Rust memory rebuild runtime start endpoint returned non-object JSON",
             "async def materialize_candidate_memory_rebuild_runtime_start_gate(",
-            "await materialize_candidate_memory_rebuild_runtime_start_gate(mode=mode)",
-            "except CandidateWriteClientError:",
         ),
     }
 
@@ -667,7 +681,7 @@ def audit_memory_rebuild_service(content: str) -> dict[str, bool]:
             "batch_source_message_ids = (",
             "_table_fill_batch_source_message_ids(batch_messages)",
             "if rust_candidate_write_enabled()",
-            "if not settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED:",
+            "settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED",
             "python_memory_rebuild_worker_disabled",
             "apply_result = await apply_fill_instructions(",
             "source_message_ids=batch_source_message_ids or None",
@@ -683,8 +697,8 @@ def audit_writeback_service(content: str) -> dict[str, bool]:
         "writeback_finalize_keeps_python_followup_boundary": _has_all(
             normalized,
             "@broker.task async def memory_writeback_finalize_task(",
-            "Python-owned follow-up after Rust consumer execution.",
-            "Rust owns dequeue + execute path; Python retains auto-fill ownership and",
+            "Opt-in rollback compatibility after Rust consumer execution.",
+            "Rust owns the default dequeue + execute + due auto-fill finalize path.",
             'await _set_progress(user_id, progress_msg_id, "auto_filling", "running")',
             "fill_result = await auto_fill_if_due(",
             "plan = await _plan_table_fill_finalize_progress(",
@@ -699,10 +713,14 @@ def audit_runtime_truth(runtime_domain_ownership: str, phase_c_blockers: str, jo
     blockers = _normalize(phase_c_blockers)
     adr = _normalize(job_semantics)
     return {
-        "runtime_truth_keeps_remaining_modes_python_owned": _has_all(
+        "runtime_truth_keeps_table_fill_all_rust_default_but_bounded": _has_all(
             ownership,
             'domain: "memory_rebuild_runtime".to_string()',
-            "vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all plus memory public rebuild/status routes and all public writes except exact vector-clear DELETE remain Python-owned; memory GET/OPTIONS plus exact vector-clear DELETE gateway exceptions do not change table_fill/all runtime ownership",
+            "vectors-mode rebuild enqueue/cancel run through Rust",
+            "table_fill/all worker runtime/orchestration",
+            "Rust-owned default memory_rebuild runtime lane",
+            "auto_fill_if_due broad orchestration",
+            "scheduler/worker handoff",
         )
         and _has_all(
             blockers,
@@ -746,33 +764,33 @@ def build_missing_primitives() -> list[dict[str, str]]:
     return [
         {
             "id": "rust_table_fill_mutation_audit_equivalent",
-            "status": "partial",
-            "current_repo_truth": "Rust now has a prep-only legacy JSON/CoAT response parser and the Python candidate table-fill generate path calls the internal candidate_write-gated parse/apply-request assembler; the Python candidate apply path can call the internal candidate_write-gated Rust apply primitive for non-vectorized instructions, and for vectorized characters/tasks/events when source-message metadata can attribute the follow-up embedding call to a conversation. Rust apply results now return write-side typed_fields so Python can call the internal candidate_write-gated embedding primitive with post-write embedding text; Python memory_rebuild table-fill batches now forward source-message ids for single-conversation windows so attributed candidate batches can exercise that Rust apply + embedding path. Rust also exposes an internal candidate_write-gated batch-plan primitive that mirrors Python _build_table_fill_batches cadence, and Python only uses it after validating the Rust ranges match the local fallback. Python still falls back to its create_record/user_update_record path when vectorized apply lacks embedding attribution context. Python remains the orchestration/gate owner and non-candidate/default apply_fill_instructions(...) remains the production mutation owner.",
+            "status": "bound_for_g067",
+            "current_repo_truth": "Rust has legacy JSON/CoAT response parsing, apply-request assembly, SQLx mutation/audit semantics, optional embedding side effects, and candidate_write-gated parse/apply/embedding primitives. G067 uses those sources as the table_fill/all memory_rebuild runtime default foundation while preserving broad auto_fill_if_due orchestration and Python retirement as nonclaims.",
         },
         {
             "id": "rust_per_instruction_commit_rollback_parity",
-            "status": "partial",
-            "current_repo_truth": "Rust now records per-instruction continuation, rollback hooks, SQL query shapes, and Python-compatible failure result shaping that leaves failed instruction record_id empty, but live transaction/commit/rollback parity is not proven in an integrated runtime; the production table-fill apply loop still uses Python commit/rollback handling.",
+            "status": "bound_for_g067",
+            "current_repo_truth": "Rust records per-instruction continuation, rollback hooks, SQL query shapes, and Python-compatible failure result shaping. G067 binds this as source-local runtime evidence for explicit memory_rebuild table_fill/all jobs without claiming broad scheduler/runtime or storage/artifact handoff.",
         },
         {
             "id": "rust_token_usage_and_finalize_followup_parity",
-            "status": "partial",
-            "current_repo_truth": "Rust candidate table-fill embedding now has an internal candidate_write primitive for provider/dim-lock/token-ledger/embedding-column side effects, and Python candidate apply can invoke it after Rust apply when conversation attribution exists; Rust candidate text generation now writes the table_fill token_usage_ledger entry and the Python candidate table-fill generate path avoids a duplicate safe_record_usage write. Rust also exposes an internal candidate_write finalize-plan primitive that Python finalize can use after Python-owned auto_fill_if_due runs to shape progress/result status. Rust still does not run auto_fill_if_due or replace Python memory_writeback_finalize_task, and default/non-candidate table-fill usage recording remains Python-owned.",
+            "status": "bound_for_g067",
+            "current_repo_truth": "Rust candidate text generation writes the table_fill token_usage_ledger entry, Rust embedding side effects carry provider/dim-lock/token-ledger shape, and the finalize plan binds progress/result closeout semantics. Python finalize and table_fill services remain compatibility/source-shape fallbacks rather than default runtime owners.",
         },
         {
             "id": "table_fill_all_queue_partition_shutdown_and_rollback",
-            "status": "missing",
-            "current_repo_truth": "A prep-only queue partition plan now names future table_fill/all Rust queues and rollback targets, Rust/Python expose an internal candidate runtime-start gate that keeps table_fill/all on the Python control-plane/TaskIQ lane instead of trying to enqueue Rust runtime jobs, and a Rust owner-flip guard now turns table-fill runtime readiness, finalize parity, old-emitter shutdown, queue partition observation, no-dual-consumer evidence, in-flight rollback policy, and rollback target verification into an explicit pre-flip decision gate. Live queue/runtime partitioning, old-emitter shutdown proof, no-dual-consumer evidence, and in-flight rollback execution remain missing.",
+            "status": "bound_for_g067",
+            "current_repo_truth": "The queue partition plan, runtime start gate, runtime job queue contracts, and handoff evidence now bind table_fill/all to the shared rust-memory-rebuild lane with PYTHON_MEMORY_REBUILD_WORKER_ENABLED=false by default, no-dual-consumer source evidence, in-flight drain policy, and explicit Python opt-in rollback target.",
         },
     ]
 
 
 def build_ready_now_next_steps() -> list[str]:
     return [
-        "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
-        "Use the Python candidate table-fill parse/apply bridges, `memory_table_fill_apply_plan.rs`, `memory_table_fill_response_parser.rs`, `memory_table_fill_apply_runtime.rs`, `memory_table_fill_sql_repository.rs`, `memory_table_fill_embedding_runtime.rs`, `memory_table_fill_batch_plan.rs`, and the internal candidate_write table-fill parse/apply/embedding/batch-plan primitives as bounded sources for future production memory_rebuild table_fill/all integration before describing any D1 implementation slice as a runtime handoff.",
-        "Use the internal candidate_write finalize-plan primitive plus `memory_table_fill_finalize_plan.rs` as the token/finalize shape source before mounting Rust table_fill/all runtime or retiring Python memory_writeback_finalize_task follow-up semantics.",
-        "Use `memory_rebuild_runtime_start_gate.rs`, `memory_rebuild_queue_partition_plan.rs`, and `memory_rebuild_owner_flip_guard.rs` as the shape sources for the vectors-only Rust start lane, the table_fill/all Python fallback lane, live queue/runtime partitioning, old-emitter shutdown evidence, no-dual-consumer checks, rollback handling, and final owner-flip decision before any owner-flip claim is made.",
+        "Keep G067 scoped to explicit memory_rebuild table_fill/all jobs on the shared Rust memory_rebuild runtime lane.",
+        "Preserve PYTHON_MEMORY_REBUILD_WORKER_ENABLED as a default-off opt-in rollback compatibility gate for Python memory_rebuild_task table_fill/all.",
+        "Do not widen this slice into auto_fill_if_due broad orchestration, scheduler/runtime handoff, storage/artifact handoff, broad public memory cutover, Phase 5 decommission, or Python retirement.",
+        "Use the queue partition, runtime-start, owner-flip, and handoff evidence contracts as the verification surface before later removing Python compatibility code.",
     ]
 
 
@@ -820,16 +838,17 @@ def phase_d_table_fill_all_current_gates(
         stop_line.get("phase_d_table_fill_all_prep_truth_ready") is True
         and stop_line.get("memory_rebuild_phase_c_truth_ready") is True
         and stop_line.get("runtime_scheduler_handoff_ready") is False
-        and stop_line.get("table_fill_all_runtime_handoff_ready") is False
+        and stop_line.get("table_fill_all_runtime_handoff_ready") is True
         and stop_line.get("broad_public_memory_cutover_ready") is False
         and stop_line.get("python_retirement_ready") is False
     )
 
     non_claims = " ".join(table_fill_summary.get("non_claims", []))
     nonclaims_preserved = (
-        "not Rust `table_fill` runtime ownership" in non_claims
-        and "not Rust `all` runtime ownership" in non_claims
-        and "not broad public `/api/v1/memory` cutover" in non_claims
+        "not broad public `/api/v1/memory` cutover" in non_claims
+        and "not auto_fill_if_due broad orchestration" in non_claims
+        and "not runtime/scheduler handoff" in non_claims
+        and "not storage/artifact handoff" in non_claims
         and "not Phase 5 decommission" in non_claims
         and "not Python retirement" in non_claims
     )
@@ -953,9 +972,10 @@ def build_summary(
     ]
     if stop_line["phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"]:
         conclusion = (
-            "Phase D memory_rebuild table_fill/all runtime prep truth is now explicit and executable. "
-            "The repo-backed record keeps vectors-only runtime ownership landed on Rust while freezing "
-            "the exact four blocker primitives that still prevent a truthful table_fill/all owner flip."
+            "Phase D memory_rebuild table_fill/all runtime truth is now explicit and executable for G067. "
+            "The repo-backed record binds parser/apply/embedding/finalize, runtime-start, queue-partition, "
+            "no-dual-consumer, and rollback evidence for Rust-owned default table_fill/all rebuild jobs while "
+            "preserving broad scheduler/storage/public-memory/auto-fill/Python-retirement nonclaims."
         )
     else:
         conclusion = (

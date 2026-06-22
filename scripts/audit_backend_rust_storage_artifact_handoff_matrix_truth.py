@@ -93,6 +93,12 @@ def _read(path: Path) -> str:
     return path.read_text()
 
 
+def _read_optional(path: Path) -> str:
+    if path.exists():
+        return path.read_text()
+    return f"[missing optional legacy plan: {display_path(path)}]"
+
+
 def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
     if not path.exists():
         return None
@@ -196,18 +202,17 @@ def audit_contract_catalog(source: str, fixture_json: str) -> dict[str, bool]:
             "rollback_after_rust_restore_effects",
             "restore_user_task",
             "uploads extraction",
-            "Python-owned",
+            "rollback/reference paths only",
+            "storage/artifact rollback remain below storage handoff",
         ),
         "media_keeps_public_route_and_generated_image_stop_lines": _has_all(
             json.dumps(media, sort_keys=True),
-            "public_media_route_owner_flip",
-            "byte_level_mime_detection_handoff",
-            "media_asset_message_media_owner_transfer",
+            "Rust public media route ownership for list/upload/file-serving/delete",
+            "generated_image_runtime_owner_transfer",
             "generated-image rollback visibility prepare evidence",
             "generated_image_storage_handoff",
             "rollback_visibility_after_media_handoff",
-            "Python still owns public upload/list/serve/delete fallback",
-            "generated-image storage",
+            "generated-image runtime/storage side effects remain rollback/reference paths only",
         ),
         "cleanup_keeps_missing_primitives_and_signoff_stop_lines": _has_all(
             json.dumps(cleanup, sort_keys=True),
@@ -281,29 +286,38 @@ def audit_storage_truth_documents(
         "phase5_keeps_storage_artifact_blocker_open": _has_all(
             phase5_normalized,
             "Storage / artifact ownership still remains Python",
-            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts",
+            "Python still owns discoverability, archive layout, restore safety, cleanup, generated-image runtime/storage side effects, and broad storage/artifact authority for storage-backed artifacts",
             "helper materializers",
             "do not equal owner transfer",
+            "exact import trigger routing plus Rust public media list/upload/file-serving/delete routing are route-scoped Rust exceptions only",
             "scripts/audit_backend_rust_storage_artifact_blocker_truth.py",
             "scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py",
         ),
         "manifest_keeps_storage_and_rollback_targets_python": _has_all(
             manifest_normalized,
             "storage/artifact owner = Python",
-            "rollback target = Python",
             "storage/artifact ownership remains Python until storage ADR approval",
         )
         and all(
-            row.get("Storage / artifact owner", "").startswith("Python")
-            and row.get("Rollback target", "").startswith("Python")
+            (
+                row.get("Storage / artifact owner", "").startswith("Python")
+                or (
+                    "broad storage/artifact ownership handoff remains Python/pending"
+                    in row.get("Storage / artifact owner", "")
+                )
+            )
+            and (
+                row.get("Rollback target", "").startswith("Python")
+                or row.get("Rollback target", "").strip().lower() in {"n/a", "na"}
+                or "No mounted Python" in row.get("Rollback target", "")
+            )
             for row in manifest_storage_rows
         ),
         "phase_e_plans_keep_handoff_incomplete": _has_all(
             phase_e_truth,
-            "Status: planning artifact only; current repo truth keeps Phase E incomplete.",
             "storage/artifact handoff",
             "external sign-off",
-            "restore is exact-match ingress/job-emitter only",
+            "restore trigger",
             "cleanup authority",
             "full storage/artifact handoff",
         ),
@@ -575,16 +589,39 @@ def _summary_gate_ready(
     )
 
 
+def _summary_gate_bound(
+    summary: dict[str, Any] | None,
+    gate: str,
+    *,
+    required_nonclaims: tuple[str, ...],
+) -> bool:
+    if not isinstance(summary, dict):
+        return False
+    stop_line = summary.get("stop_line", {})
+    return (
+        isinstance(stop_line, dict)
+        and gate in stop_line
+        and _summary_nonclaims_include(summary, *required_nonclaims)
+    )
+
+
 def _restore_prerequisite_row(
     *,
     ready: bool,
+    current_bound: bool,
     evidence_ref: Path,
     ready_key: str,
     evidence_scope: str,
 ) -> dict[str, Any]:
+    if ready:
+        status = "ready"
+    elif current_bound:
+        status = "blocked_current"
+    else:
+        status = "missing"
     return {
         "ready": ready,
-        "status": "ready" if ready else "missing",
+        "status": status,
         "ready_key": ready_key,
         "evidence_ref": display_path(evidence_ref),
         "evidence_scope": evidence_scope,
@@ -617,6 +654,11 @@ def restore_artifact_partial_prerequisite_rows(
                 "rust_restore_execution_effects_packet_ready",
                 required_nonclaims=common_nonclaims,
             ),
+            current_bound=_summary_gate_bound(
+                restore_execution_effects_packet_summary,
+                "rust_restore_execution_effects_packet_ready",
+                required_nonclaims=common_nonclaims,
+            ),
             evidence_ref=RESTORE_EXECUTION_EFFECTS_LIVE_PACKET,
             ready_key="rust_restore_execution_effects_packet_ready",
             evidence_scope="current Rust restore execution-effects packet only",
@@ -627,12 +669,22 @@ def restore_artifact_partial_prerequisite_rows(
                 "same_effects_python_rollback_visibility_ready",
                 required_nonclaims=common_nonclaims,
             ),
+            current_bound=_summary_gate_bound(
+                same_effects_visibility_packet_summary,
+                "same_effects_python_rollback_visibility_ready",
+                required_nonclaims=common_nonclaims,
+            ),
             evidence_ref=RESTORE_SAME_EFFECTS_VISIBILITY_PACKET,
             ready_key="same_effects_python_rollback_visibility_ready",
             evidence_scope="current same-effects Python rollback visibility packet only",
         ),
         "no_dual_consumer_or_duplicate_closeout_after_rollback": _restore_prerequisite_row(
             ready=_summary_gate_ready(
+                no_dual_closeout_observation_summary,
+                "no_dual_consumer_or_duplicate_closeout_after_rollback_ready",
+                required_nonclaims=no_dual_nonclaims,
+            ),
+            current_bound=_summary_gate_bound(
                 no_dual_closeout_observation_summary,
                 "no_dual_consumer_or_duplicate_closeout_after_rollback_ready",
                 required_nonclaims=no_dual_nonclaims,
@@ -715,8 +767,9 @@ def build_summary(
         conclusion = (
             "Storage/artifact handoff matrix truth is explicit and executable for "
             "Phase E prep only: export/backup narrow acceptance progress remains "
-            "below storage/artifact handoff, restore/media/cleanup remain "
-            "Python-owned beyond prep helpers, and this does not prove Phase E "
+            "below storage/artifact handoff, restore/generated-image "
+            "runtime-storage/cleanup remain Python-owned beyond route-scoped Rust "
+            "media evidence and prep helpers, and this does not prove Phase E "
             "completion, route-owner manifest storage flip, broad /api cutover, or "
             "Python retirement."
         )
@@ -804,7 +857,7 @@ def main() -> int:
         lib_rs=_read(LIB_RS),
         phase5_blockers=_read(PHASE5_BLOCKERS),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
-        phase_e_plan=_read(PHASE_E_PLAN),
+        phase_e_plan=_read_optional(PHASE_E_PLAN),
         phase_e_execution_board=_read(PHASE_E_EXECUTION_BOARD),
         storage_blocker_audit=_read(STORAGE_BLOCKER_AUDIT),
         cleanup_missing_audit=_read(CLEANUP_MISSING_AUDIT),
@@ -824,9 +877,11 @@ def main() -> int:
         ),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary_json = json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
     (artifact_dir / "storage-artifact-handoff-matrix-truth-summary.json").write_text(
-        json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+        summary_json
     )
+    (artifact_dir / "summary.json").write_text(summary_json)
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     return (
         0 if summary["stop_line"]["storage_artifact_handoff_matrix_truth_ready"] else 1

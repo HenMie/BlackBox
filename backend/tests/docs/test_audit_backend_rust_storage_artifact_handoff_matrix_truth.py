@@ -48,9 +48,9 @@ def _summary(module, **overrides):
         "route_owner_manifest": (
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
-        "phase_e_plan": (
+        "phase_e_plan": module._read_optional(
             REPO_ROOT / ".omx/plans/phase-e-storage-artifact-handoff-20260411.md"
-        ).read_text(),
+        ),
         "phase_e_execution_board": (
             REPO_ROOT
             / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
@@ -216,6 +216,25 @@ def test_current_restore_packet_without_nonclaims_stays_missing():
 
     partial = summary["restore_artifact_partial_prerequisites"]
     assert partial["rows"]["rust_restore_execution_effects_packet"]["status"] == "missing"
+    assert partial["restore_artifact_partial_prerequisites_ready"] is False
+
+
+def test_current_restore_packet_with_false_gate_is_blocked_current_not_missing():
+    module = _load_module()
+    execution_summary = _execution_effects_summary()
+    execution_summary["stop_line"]["rust_restore_execution_effects_packet_ready"] = False
+
+    summary = _summary(
+        module,
+        restore_execution_effects_packet_summary=execution_summary,
+    )
+
+    partial = summary["restore_artifact_partial_prerequisites"]
+    assert (
+        partial["rows"]["rust_restore_execution_effects_packet"]["status"]
+        == "blocked_current"
+    )
+    assert partial["rows"]["rust_restore_execution_effects_packet"]["ready"] is False
     assert partial["restore_artifact_partial_prerequisites_ready"] is False
 
 
@@ -506,7 +525,7 @@ def test_manifest_claiming_media_storage_owner_rust_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; no storage handoff)",
+            "Rust route-scoped user media only; broad storage/artifact ownership handoff remains Python/pending",
             "Rust storage owner",
             1,
         ),

@@ -99,9 +99,9 @@ pub fn error_report_contracts() -> ErrorReportContracts {
             method: None,
             status_code: None,
             user_id_source: "authenticated user".to_string(),
-            cleanup_owner: "Python cleanup_error_logs_task worker remains separate".to_string(),
+            cleanup_owner: "Rust maintenance-worker cleanup runtime owns cleanup; Python cleanup_error_logs_task remains compatibility/reference only and is not a mounted public error-report rollback route target".to_string(),
         },
-        stop_line: "Error-report contracts document the existing exact-match frontend create exception only: they do not migrate long-tail CRUD, broad /api cutover, or Python retirement. The separate Python cleanup task remains a boundary marker.".to_string(),
+        stop_line: "Error-report contracts document the Rust-owned exact frontend create route-family only: they do not migrate long-tail admin error-log CRUD, broad /api cutover, runtime/scheduler handoff outside maintenance cleanup, or Python retirement. Python cleanup_error_logs_task remains compatibility/reference only; it is not a mounted public error-report rollback route target.".to_string(),
     }
 }
 

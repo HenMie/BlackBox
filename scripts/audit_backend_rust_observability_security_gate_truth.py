@@ -195,11 +195,11 @@ def audit_request_id_error_logging(
         ).get("request_id_header")
         == "x-request-id"
         and error_report_fixture.get("persistence", {}).get("cleanup_owner")
-        == "Python cleanup_error_logs_task worker remains separate"
+        == "Rust maintenance-worker cleanup runtime owns cleanup; Python cleanup_error_logs_task rollback fallback remains separate"
         and _has_all(
             normalized_contracts,
             "request_id_header: \"x-request-id\".to_string()",
-            "cleanup_owner: \"Python cleanup_error_logs_task worker remains separate\".to_string()",
+            "cleanup_owner: \"Rust maintenance-worker cleanup runtime owns cleanup; Python cleanup_error_logs_task rollback fallback remains separate\".to_string()",
             "error_report_contracts_match_shared_truth_source",
             "existing exact-match frontend create exception only",
         )
@@ -256,7 +256,7 @@ def audit_admin_error_log_surfaces(
             "error-log delete",
             "cleanup trigger",
             "not broad admin user/model/settings write ownership",
-            "not error-log cleanup worker/runtime",
+            "not non-maintenance worker/runtime transfer",
             "not broad /api cutover",
             "not Python retirement",
         ),
@@ -476,7 +476,7 @@ def audit_route_owner_observability_security_boundaries(
         and _has_all(
             selected["/api/v1/admin*"].get("stop_line", ""),
             "not broad admin audit-write transfer",
-            "not error-log cleanup worker/runtime",
+            "not non-maintenance worker/runtime transfer",
             "not broad /api cutover",
             "not Python retirement",
         ),
@@ -502,7 +502,7 @@ def audit_existing_audit_chain(
         "error_report_audit_keeps_request_id_and_cleanup_boundary": _has_all(
             _normalize(error_report_audit_script),
             "\"request_id_header\": \"x-request-id\"",
-            "Python cleanup_error_logs_task worker remains separate",
+            "Rust maintenance-worker cleanup runtime owns cleanup; Python cleanup_error_logs_task rollback fallback remains separate",
             "long-tail CRUD cutover",
             "Python retirement",
         ),

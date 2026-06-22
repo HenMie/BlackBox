@@ -53,7 +53,7 @@ class TestGetRebuildEstimate:
 
 class TestMemoryRebuildTaskMissingJob:
     @pytest.mark.asyncio
-    async def test_worker_disabled_skips_without_database(self):
+    async def test_vectors_worker_disabled_skips_without_database(self):
         mock_async_session = MagicMock(
             side_effect=AssertionError("async_session should not run")
         )
@@ -64,7 +64,10 @@ class TestMemoryRebuildTaskMissingJob:
         with (
             patch(
                 "app.services.memory_rebuild.get_settings",
-                return_value=MagicMock(PYTHON_MEMORY_REBUILD_WORKER_ENABLED=False),
+                return_value=MagicMock(
+                    PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED=False,
+                    PYTHON_MEMORY_REBUILD_WORKER_ENABLED=True,
+                ),
             ),
             patch("app.services.memory_rebuild.async_session", mock_async_session),
             patch("app.services.memory_rebuild.rebuild_vectors", mock_rebuild_vectors),
@@ -78,10 +81,47 @@ class TestMemoryRebuildTaskMissingJob:
 
         assert result == {
             "status": "skipped",
-            "reason": "python_memory_rebuild_worker_disabled",
+            "reason": "python_memory_rebuild_vectors_worker_disabled",
         }
         mock_async_session.assert_not_called()
         mock_rebuild_vectors.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_table_fill_worker_disabled_skips_without_database(self):
+        mock_async_session = MagicMock(
+            side_effect=AssertionError("async_session should not run")
+        )
+        mock_rebuild_table_fill = AsyncMock(
+            side_effect=AssertionError("rebuild_table_fill should not run")
+        )
+
+        with (
+            patch(
+                "app.services.memory_rebuild.get_settings",
+                return_value=MagicMock(
+                    PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED=False,
+                    PYTHON_MEMORY_REBUILD_WORKER_ENABLED=False,
+                ),
+            ),
+            patch("app.services.memory_rebuild.async_session", mock_async_session),
+            patch(
+                "app.services.memory_rebuild.rebuild_table_fill",
+                mock_rebuild_table_fill,
+            ),
+        ):
+            result = await memory_rebuild_task(
+                str(USER_ID),
+                str(CHAR_ID),
+                str(uuid.uuid4()),
+                "table_fill",
+            )
+
+        assert result == {
+            "status": "skipped",
+            "reason": "python_memory_rebuild_worker_disabled",
+        }
+        mock_async_session.assert_not_called()
+        mock_rebuild_table_fill.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_returns_public_not_found_error_when_job_missing(self):
@@ -98,12 +138,19 @@ class TestMemoryRebuildTaskMissingJob:
             mock_async_session.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_async_session.return_value.__aexit__ = AsyncMock(return_value=False)
 
-            result = await memory_rebuild_task(
-                str(USER_ID),
-                str(CHAR_ID),
-                str(uuid.uuid4()),
-                "vectors",
-            )
+            with patch(
+                "app.services.memory_rebuild.get_settings",
+                return_value=MagicMock(
+                    PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED=True,
+                    PYTHON_MEMORY_REBUILD_WORKER_ENABLED=True,
+                ),
+            ):
+                result = await memory_rebuild_task(
+                    str(USER_ID),
+                    str(CHAR_ID),
+                    str(uuid.uuid4()),
+                    "vectors",
+                )
 
         assert result == {"status": "error", "error": "Job not found"}
         mock_session.commit.assert_not_awaited()
@@ -775,6 +822,13 @@ class TestBatchedRebuildTableFill:
                 "app.services.memory_rebuild.delete_all_character_memory",
                 new_callable=AsyncMock,
             ) as mock_delete_mem,
+            patch(
+                "app.services.memory_rebuild.get_settings",
+                return_value=MagicMock(
+                    PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED=True,
+                    PYTHON_MEMORY_REBUILD_WORKER_ENABLED=True,
+                ),
+            ),
         ):
             # Setup async context manager
             mock_async_session.return_value.__aenter__ = AsyncMock(return_value=mock_session)

@@ -280,7 +280,6 @@ def audit_repo_truth_sources(
             "app.include_router(backup.router)",
             "app.include_router(conversations.router)",
             "app.include_router(memory.router)",
-            "app.include_router(media.router)",
             "app.include_router(error_reports.router)",
         )
         and _has_all(

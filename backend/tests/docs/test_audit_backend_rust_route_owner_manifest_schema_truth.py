@@ -231,6 +231,25 @@ def test_fixture_owner_alias_drift_fails_audit():
     assert summary["stop_line"]["route_owner_manifest_schema_truth_ready"] is False
 
 
+def test_g047_data_owner_alias_split_requires_g047_ingress_evidence():
+    module = _load_module()
+    fixture = _fixture()
+    import_row = next(
+        row
+        for row in fixture["contracts"]
+        if row["route_family"] == "/api/v1/data import trigger"
+    )
+    import_row["phase_f_batch"] = "legacy import split without current evidence"
+
+    summary = _summary(module, public_route_family_fixture=json.dumps(fixture))
+
+    assert summary["details"]["contract_schema"][
+        "owner_aliases_match_existing_columns"
+    ] is False
+    assert summary["stop_line"]["contract_schema_ready"] is False
+    assert summary["stop_line"]["route_owner_manifest_schema_truth_ready"] is False
+
+
 def test_fixture_missing_repo_local_audit_command_fails_audit():
     module = _load_module()
     fixture = _fixture()

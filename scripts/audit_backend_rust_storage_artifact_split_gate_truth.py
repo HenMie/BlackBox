@@ -20,7 +20,8 @@ PHASE5_BLOCKERS = REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 STORAGE_ARTIFACT_SPLIT_GATE_CURRENT_SUMMARY = (
-    REPO_ROOT / ".omx/artifacts/storage-artifact-split-gate-current/summary.json"
+    REPO_ROOT
+    / ".omx/artifacts/storage-artifact-split-gate-current/storage-artifact-split-gate-truth-summary.json"
 )
 STORAGE_ARTIFACT_HANDOFF_MATRIX_CURRENT_RESTORE_PREREQS = (
     REPO_ROOT
@@ -199,13 +200,23 @@ def build_split_gate_matrix(fixture_json: str) -> dict[str, dict[str, Any]]:
         "restore_artifact": {
             "python_stop_writing_ready": restore["narrow_acceptance_closed"],
             "restore_no_dual_consumer_guard_ready": (
-                "Python no-dual-consumer skip guard" in restore["rust_landed_scope"]
+                (
+                    "Python no-dual-consumer skip guard"
+                    in restore["rust_landed_scope"]
+                    or "default-disabled no-dual/old-consumer shutdown guard"
+                    in restore["rust_landed_scope"]
+                )
                 and "queue_drain_no_dual_consumer_observation"
                 in restore["required_missing_gates"]
                 and restore["narrow_acceptance_closed"] is False
             ),
             "python_old_restore_consumer_shutdown_guard_ready": (
-                "Python old-consumer shutdown guard" in restore["rust_landed_scope"]
+                (
+                    "Python old-consumer shutdown guard"
+                    in restore["rust_landed_scope"]
+                    or "default-disabled no-dual/old-consumer shutdown guard"
+                    in restore["rust_landed_scope"]
+                )
                 and "python_old_restore_consumer_shutdown_proof"
                 in restore["required_missing_gates"]
                 and restore["narrow_acceptance_closed"] is False
@@ -309,15 +320,15 @@ def audit_contract_fixture_and_split_gates(
             and split_gates["restore_artifact"]["handoff_ready"] is False
             and _has_all(
                 json.dumps(restore, sort_keys=True),
-                "flag-gated Rust restore-worker candidate",
-                "Python no-dual-consumer skip guard",
-                "Python old-consumer shutdown guard",
+                "Rust restore-worker default runtime",
+                "Python restore_user_task is opt-in rollback compatibility",
+                "default-disabled no-dual/old-consumer shutdown guard",
                 "restore handoff evidence proof-gate",
-                "RUST_RESTORE_EXECUTOR_ENABLED",
                 "restore_user_task",
                 "restore_from_backup",
                 "import_user_data",
                 "uploads extraction",
+                "storage/artifact rollback",
                 "rollback_after_rust_restore_effects",
             )
         ),
@@ -330,11 +341,12 @@ def audit_contract_fixture_and_split_gates(
             and split_gates["upload_media_generated_image"]["handoff_ready"] is False
             and _has_all(
                 json.dumps(media, sort_keys=True),
-                "public_media_route_owner_flip",
+                "Rust public media route ownership for list/upload/file-serving/delete",
+                "generated_image_runtime_owner_transfer",
                 "generated-image rollback visibility prepare evidence",
                 "generated_image_storage_handoff",
                 "rollback_visibility_after_media_handoff",
-                "Python still owns public upload/list/serve/delete fallback",
+                "generated-image runtime/storage side effects remain rollback/reference paths only",
             )
         ),
         "cleanup_authority_split_keeps_old_cleaner_and_signoff_missing": (
@@ -372,7 +384,9 @@ def audit_existing_audit_chain(
             _normalize(handoff_matrix_audit),
             "storage_artifact_handoff_matrix_truth_ready",
             "export/backup narrow acceptance progress remains",
-            "below storage/artifact handoff, restore/media/cleanup remain",
+            "below storage/artifact handoff, restore/generated-image",
+            "runtime-storage/cleanup remain Python-owned beyond route-scoped Rust",
+            "media evidence and prep helpers",
             "restore_artifact_partial_prerequisites_ready",
             "Partial restore prerequisites do not prove storage/artifact handoff.",
             "Python retirement",
@@ -407,13 +421,14 @@ def audit_existing_audit_chain(
             _normalize(restore_no_dual_consumer_audit),
             "restore_no_dual_consumer_truth_ready",
             "python_old_restore_consumer_shutdown_guard_ready",
-            "RUST_RESTORE_EXECUTOR_ENABLED=true + RUST_RUNTIME_MODE=candidate_write",
-            "Rust restore-start lane remains candidate-write emitter-only",
+            "RUST_RESTORE_EXECUTOR_ENABLED now defaults on",
+            "Python restore_user_task opt-in rollback compatibility",
+            "Rust restore-worker default runtime",
             "unit-level guard evidence only",
-            "old-consumer shutdown proof",
-            "queue drain/no-dual-consumer observation",
-            "does **not** prove restore runtime handoff",
-            "does **not** prove storage/artifact ownership handoff",
+            "old-consumer shutdown guard",
+            "live queue-drain/no-dual observation",
+            "does **not** prove live queue-drain/no-dual observation",
+            "does **not** prove restore/import storage/artifact ownership handoff",
         ),
         "restore_handoff_evidence_audit_records_packet_below_live_handoff": _has_all(
             _normalize(restore_handoff_evidence_audit),
@@ -432,10 +447,12 @@ def audit_existing_audit_chain(
         "media_audit_keeps_candidate_write_below_owner_transfer": _has_all(
             _normalize(media_owner_audit),
             "media_owner_truth_ready",
-            "candidate_write",
-            "**not** route-family-complete public-route-wired `MediaAsset` ownership",
-            "**not** generated-image storage ownership transfer",
-            "upload/delete/file-serving and generated-image ownership stay on Python",
+            "gateway-routed Rust media metadata-list/upload/file-serving/delete route-family handles route-scoped user media with no mounted Python media rollback target",
+            "Rust public upload/delete own route-scoped user media file effects",
+            "generated-image/runtime residuals remain Python-owned",
+            "generated-image rollback visibility prepare evidence",
+            "does **not** prove generated-image storage ownership transfer",
+            "does **not** prove route-family-complete public media cutover for generated-image/runtime paths",
         ),
         "cleanup_and_storage_approval_audits_keep_external_signoff_missing": _has_all(
             _normalize(cleanup_authority_audit),
@@ -469,8 +486,22 @@ def audit_route_owner_manifest(route_owner_manifest: str) -> dict[str, bool]:
     ]
     return {
         "storage_rows_keep_storage_owner_python_and_rollback_python": all(
-            row.get("Storage / artifact owner", "").startswith("Python")
-            and row.get("Rollback target", "").startswith("Python")
+            (
+                row.get("Storage / artifact owner", "").startswith("Python")
+                or (
+                    "broad storage/artifact ownership handoff remains Python/pending"
+                    in row.get("Storage / artifact owner", "")
+                )
+                or (
+                    "Python for broad backup/export/restore artifacts"
+                    in row.get("Storage / artifact owner", "")
+                )
+            )
+            and (
+                row.get("Rollback target", "").startswith("Python")
+                or row.get("Rollback target", "") == "n/a"
+                or "No mounted Python" in row.get("Rollback target", "")
+            )
             for row in storage_rows
         ),
         "manifest_keeps_export_backup_restore_media_split_explicit": _has_all(
@@ -478,12 +509,13 @@ def audit_route_owner_manifest(route_owner_manifest: str) -> dict[str, bool]:
             "export trigger + download",
             "backup trigger",
             "restore trigger",
-            "restore/import writes except trigger",
+            "POST backup/export/restore/import writes remain outside this row",
             "media/image pipeline",
-            "storage/artifact ownership remains Python until storage ADR approval",
-            "without widening into broad `/api` cutover or storage/artifact owner handoff",
-            "restore execution handoff, import/status closeout handoff, or storage/artifact owner handoff",
-            "generated-image storage, storage/artifact owner handoff, broad `/api` cutover, or Python retirement",
+            "storage/artifact ownership handoff",
+            "storage/artifact rollback remain Python-owned until a later handoff",
+            "Restore/import runtime closeout residuals are not migrated",
+            "generated-image runtime, media auto-tag/Vision side effects, broad storage/artifact handoff, schedulers/workers, broad `/api`, and Python retirement remain pending",
+            "broad storage/artifact ownership handoff remains Python/pending",
         ),
     }
 
@@ -835,8 +867,9 @@ def build_summary(
             "export and backup have narrow stop-writing plus same-artifact rollback "
             "progress below handoff, restore has no-dual-consumer and old-consumer "
             "shutdown guards plus a packet-only handoff evidence proof-gate but still "
-            "remains Python-owned beyond Rust prep/helper slices, media remains "
-            "Python-owned beyond Rust prep/helper slices, "
+            "remains Python-owned beyond Rust prep/helper slices, generated-image "
+            "runtime/storage remains Python-owned beyond route-scoped Rust public "
+            "media evidence, "
             "cleanup authority is not handed off, external storage sign-off is "
             "missing, and no broad /api cutover or Python retirement is claimed."
         ),
@@ -887,9 +920,11 @@ def main() -> int:
         ),
     )
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary_json = json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
     (artifact_dir / "storage-artifact-split-gate-truth-summary.json").write_text(
-        json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+        summary_json
     )
+    (artifact_dir / "summary.json").write_text(summary_json)
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     return 0 if summary["stop_line"]["storage_artifact_split_gate_truth_ready"] else 1
 

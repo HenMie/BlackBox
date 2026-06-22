@@ -91,7 +91,7 @@ fn main() -> Result<(), String> {
     let scoped_retained = scope.directory.join("2026-04-02.tar.gz");
     let ignored_non_archive = scope.directory.join("ignore.txt");
     let outside_dir = storage_root.join("outside-scope");
-    let outside_scope_candidate = outside_dir.join("2026-04-00.tar.gz");
+    let outside_scope_candidate = outside_dir.join("2026-04-04.tar.gz");
     let other_user_candidate = other_scope.directory.join("2026-04-01.tar.gz");
     let unscoped_dir = storage_root.join("unscoped-backups");
     let unscoped_candidate = unscoped_dir.join("2026-04-03.tar.gz");
@@ -106,7 +106,7 @@ fn main() -> Result<(), String> {
     let mut plan = plan_cleanup_candidates_for_scope(&scope, 1)
         .map_err(|err| format!("plan scoped cleanup candidates: {err}"))?;
     plan.removal_candidates.push(CleanupCandidateFile {
-        filename: "2026-04-00.tar.gz".to_string(),
+        filename: "2026-04-04.tar.gz".to_string(),
         path: outside_scope_candidate.clone(),
     });
     let report: CleanupExecutionReport = execute_cleanup_candidate_plan(plan)

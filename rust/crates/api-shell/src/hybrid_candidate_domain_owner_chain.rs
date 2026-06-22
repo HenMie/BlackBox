@@ -21,21 +21,21 @@ pub fn hybrid_candidate_domain_owner_chain_contracts() -> HybridCandidateDomainO
         candidate_domains: vec![
             HybridCandidateDomainOwnerChainRow {
                 domain: "chat_message_stream".to_string(),
-                traffic_owner: "python".to_string(),
+                traffic_owner: "rust public conversation/chat-import route-family".to_string(),
                 db_write_owner: "rust".to_string(),
-                job_emitter_owner: "n/a".to_string(),
+                job_emitter_owner: "rust route emits".to_string(),
                 scheduler_owner: "n/a".to_string(),
-                rollback_target: "python".to_string(),
-                notes: "user-facing /api/v1/conversations traffic still lands on Python; only the write-producing internals delegate to Rust".to_string(),
+                rollback_target: "n/a".to_string(),
+                notes: "user-facing /api/v1/conversations plus chat-import traffic now lands on Rust with no mounted Python conversation/chat-import rollback target; table_fill/all, writeback finalize/result shaping, broad /api, storage/artifact, scheduler/runtime handoff, and Python retirement remain nonclaims".to_string(),
             },
             HybridCandidateDomainOwnerChainRow {
                 domain: "token_usage_ledger".to_string(),
-                traffic_owner: "python".to_string(),
+                traffic_owner: "rust public conversation/chat-import route-family".to_string(),
                 db_write_owner: "rust".to_string(),
                 job_emitter_owner: "n/a".to_string(),
                 scheduler_owner: "n/a".to_string(),
-                rollback_target: "python".to_string(),
-                notes: "token ledger write is delegated through /_internal/candidate-write/token-usage; read API remains Python".to_string(),
+                rollback_target: "n/a".to_string(),
+                notes: "gateway-routed Rust conversation/message chat generation now writes token_usage_ledger directly through candidate_write.generate_text; public /api/v1/usage/tokens read/manual aggregate routes are a separate Rust-owned route-family, and rollback for chat-linked ledger writes requires restoring a reviewed Python conversation/chat-import route target rather than relying on a mounted Python token-usage rollback lane".to_string(),
             },
             HybridCandidateDomainOwnerChainRow {
                 domain: "memory_writeback".to_string(),
@@ -43,7 +43,7 @@ pub fn hybrid_candidate_domain_owner_chain_contracts() -> HybridCandidateDomainO
                 db_write_owner: "rust".to_string(),
                 job_emitter_owner: "rust".to_string(),
                 scheduler_owner: "n/a".to_string(),
-                rollback_target: "python".to_string(),
+                rollback_target: "rust".to_string(),
                 notes: "Rust owns enqueue plus dedicated dequeue/execute core and now closes terminal skipped/error statuses directly; Python retains only the out-of-scope auto-fill/result-shaping follow-up for statuses that still need table-fill semantics, and broader table-fill/auto-fill orchestration stays outside current approved Phase 3 scope".to_string(),
             },
             HybridCandidateDomainOwnerChainRow {

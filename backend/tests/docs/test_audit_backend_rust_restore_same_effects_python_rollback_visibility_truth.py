@@ -74,7 +74,7 @@ def test_same_effects_python_rollback_visibility_shape_ready_but_live_gate_false
     assert summary["stop_line"] == {
         "python_same_upload_visibility_helper_shape_ready": True,
         "restore_route_specific_rollback_shape_ready": True,
-        "owner_contract_keeps_same_effects_visibility_missing": True,
+        "owner_contract_keeps_same_effects_visibility_below_handoff": True,
         "restore_execution_effects_packet_dependency_ready": True,
         "after_effects_acceptance_links_same_effects_visibility_ready": True,
         "restore_same_effects_visibility_readiness_ready": True,
@@ -319,9 +319,9 @@ def test_missing_storage_contract_rollback_gate_fails_owner_contract_gate():
     )
 
     assert summary["checks"]["owner_contract"][
-        "restore_storage_contract_requires_rollback_after_rust_effects_before_handoff"
+        "restore_storage_contract_keeps_same_effects_visibility_below_handoff"
     ] is False
-    assert summary["stop_line"]["owner_contract_keeps_same_effects_visibility_missing"] is False
+    assert summary["stop_line"]["owner_contract_keeps_same_effects_visibility_below_handoff"] is False
 
 
 def test_missing_execution_packet_dependency_fails_dependency_gate():
@@ -380,7 +380,7 @@ def test_docs_missing_false_live_gate_fails_docs_index():
     )
 
     assert summary["checks"]["docs"][
-        "verification_indexes_same_effects_visibility_command_and_false_live_gates"
+        "verification_indexes_same_effects_visibility_command_and_current_packet"
     ] is False
     assert summary["stop_line"]["docs_index_ready"] is False
 

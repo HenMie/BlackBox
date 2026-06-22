@@ -21,7 +21,7 @@ It does **not** approve:
 - approved route-owner / rollback-owner sign-off
 - Phase 5 Python retirement
 
-At the time of this drill the public `/api/v1/usage/tokens` read surface remained Python-owned. Current route-owner truth now tracks `/api/v1/usage/tokens/*` as a rollback-scoped Rust hybrid exception via `TOKEN_USAGE_API_UPSTREAM`; this drill still proves only the narrow token-usage rollback lane, not broad `/api` cutover or Python retirement.
+At the time of this drill the public `/api/v1/usage/tokens` read surface remained Python-owned. Current route-owner truth now tracks `/api/v1/usage/tokens/*` as a Rust-owned public read/manual aggregate route-family with no mounted Python rollback target, while chat-linked `token_usage_ledger` writes also happen in the gateway-routed Rust conversation/message generation path. This drill still proves only the narrow token-usage rollback lane, not broad `/api` cutover or Python retirement.
 
 ## Baseline
 

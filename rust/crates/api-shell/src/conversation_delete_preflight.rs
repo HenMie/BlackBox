@@ -7,7 +7,7 @@ pub const CONVERSATION_DELETE_PREFLIGHT_ROUTE: &str =
 pub const CONVERSATION_DELETE_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) AS owned_conversation_exists";
 pub const CONVERSATION_DELETE_MUTATION_SQL_SHAPE: &str =
     "DELETE FROM conversations WHERE id = $1 AND user_id = $2";
-pub const CONVERSATION_DELETE_PREFLIGHT_STOP_LINE: &str = "Conversation DELETE preflight is non-mutating internal prep only: it validates the owned-conversation permission gate and records the bounded delete/cleanup contract, but it does not execute DELETE, does not collect message IDs, does not mark memory health stale, does not delete vectors or table memory, does not add a gateway DELETE exception, does not cut over broad /api, and does not retire Python.";
+pub const CONVERSATION_DELETE_PREFLIGHT_STOP_LINE: &str = "Conversation DELETE preflight is non-mutating internal prep only: it validates the owned-conversation permission gate and records the bounded delete/cleanup contract, but the preflight itself does not execute DELETE, does not collect message IDs, does not mark memory health stale, does not delete vectors or table memory, does not cut over broad /api, and does not retire Python; production gateway DELETE ownership lives in public_api::conversations::delete_conversation.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConversationDeletePreflightRequest {
@@ -71,7 +71,7 @@ fn materialize_conversation_delete_preflight_response(
         non_mutating: true,
         permission_gate_sql: CONVERSATION_DELETE_PREFLIGHT_SELECT_SQL,
         delete_sql_shape: CONVERSATION_DELETE_MUTATION_SQL_SHAPE,
-        cleanup_contract: "Python remains owner of message-id inventory, db.delete/commit, best-effort mark_memory_health_stale, delete_vectors_by_message_ids, and cleanup_table_memory_by_message_ids after successful commit.",
+        cleanup_contract: "Rust public delete_conversation owns message-id inventory, scoped conversation DELETE, and best-effort mark_memory_health_stale, delete_vectors_by_message_ids, and cleanup_table_memory_by_message_ids parity for the gateway-routed DELETE path; Python route code is compatibility/reference only; rollback requires restoring a reviewed Python route target.",
         stop_line: CONVERSATION_DELETE_PREFLIGHT_STOP_LINE,
     }
 }
@@ -135,7 +135,11 @@ mod tests {
             response.delete_sql_shape,
             CONVERSATION_DELETE_MUTATION_SQL_SHAPE
         );
-        assert!(response.cleanup_contract.contains("Python remains owner"));
+        assert!(
+            response
+                .cleanup_contract
+                .contains("Rust public delete_conversation owns")
+        );
         assert!(
             response
                 .stop_line
@@ -146,7 +150,7 @@ mod tests {
         assert!(
             response
                 .stop_line
-                .contains("does not add a gateway DELETE exception")
+                .contains("production gateway DELETE ownership lives")
         );
         assert!(CONVERSATION_DELETE_PREFLIGHT_STOP_LINE.contains("does not retire Python"));
     }

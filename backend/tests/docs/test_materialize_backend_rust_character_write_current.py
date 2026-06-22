@@ -54,8 +54,8 @@ def test_character_write_current_materializes_preflight_boundary_only():
         "route_owner_manifest_schema_truth_ready": True,
         "broad_api_default_unchanged": True,
     }
-    assert "not gateway-routed character POST/PATCH ownership" in summary["non_claims"]
-    assert "internal non-mutating create/update preflights" in summary["conclusion"]
+    assert "not memory-write side-effect ownership beyond character row/default auto-fill config setup" in summary["non_claims"]
+    assert "gateway-routed Rust public POST/PATCH handlers" in summary["conclusion"]
 
 
 def test_character_write_current_rejects_missing_create_preflight_boundary():

@@ -17,6 +17,7 @@ LIB_RS = REPO_ROOT / "rust/crates/api-shell/src/lib.rs"
 RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
 MEMORY_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/memory.rs"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
+PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
 MEMORY_ROUTER = REPO_ROOT / "backend/app/routers/memory.py"
 MEMORY_RETRIEVE_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/memory_retrieve_contracts.json"
@@ -135,15 +136,13 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             surface.get("route_family") for surface in surfaces
         ]
         == ["/api/v1/memory"],
-        "fixture_keeps_memory_hybrid_below_full_cutover": all(
-            surface.get("phase_f_batch", "").startswith("F-D ")
-            and surface.get("rust_public_router") == "GET/DELETE /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs"
-            and surface.get("gateway_surface")
-            == "GET/DELETE/OPTIONS /api/v1/memory/vectors/{character_id}, GET/OPTIONS /api/v1/memory/vectors/{character_id}/page, GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}, GET/OPTIONS /api/v1/memory/table-schemes, and GET/OPTIONS /api/v1/memory/table-fill/schemes -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; only vector-clear DELETE is Rust-owned among memory writes; memory CRUD/table-scheme/table-fill/rebuild/status/runtime and broad location /api/ remain DEFAULT_API_UPSTREAM"
-            and surface.get("traffic_owner")
-            == "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads plus exact vector-clear DELETE -> Rust; other memory writes/rebuild/status/runtime stay Python)"
-            and surface.get("rollback_target")
-            == "Python via removing the memory vector GET/DELETE/OPTIONS and read-only GET/OPTIONS nginx exceptions"
+        "fixture_keeps_memory_public_route_family_retired_without_python_mount": all(
+            "Python memory FastAPI mount retired" in surface.get("phase_f_batch", "")
+            and surface.get("rust_public_router") == "GET/DELETE /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET/POST /api/v1/memory/table-schemes, PATCH/DELETE /api/v1/memory/table-schemes/{scheme_id}, POST /api/v1/memory/table-schemes/{scheme_id}/duplicate, POST /api/v1/memory/table-fill/generate, POST /api/v1/memory/table-fill/apply, GET/POST /api/v1/memory/table-fill/schemes, PATCH/DELETE /api/v1/memory/table-fill/schemes/{scheme_id}, POST /api/v1/memory/table-fill/schemes/{scheme_id}/duplicate, POST /api/v1/memory/table-fill/schemes/{scheme_id}/blocks, PATCH/DELETE /api/v1/memory/table-fill/schemes/blocks/{block_id}, POST /api/v1/memory/table-fill/schemes/{scheme_id}/blocks/reorder, GET/PUT /api/v1/memory/table-fill/auto-config/{character_id}, GET /api/v1/memory/rebuild/{character_id}/estimate, POST /api/v1/memory/rebuild/{character_id}, GET /api/v1/memory/rebuild/{character_id}/active, GET /api/v1/memory/rebuild/{character_id}/status/{job_id}, POST /api/v1/memory/rebuild/{character_id}/cancel/{job_id}, GET /api/v1/memory/writeback-status/{message_id}, GET /api/v1/memory/writeback-progress/{message_id}, GET /api/v1/memory/{character_id}/writeback-status/{message_id}, GET /api/v1/memory/health/{character_id}, GET /api/v1/memory/audit-log/{character_id}, GET /api/v1/memory/visibility/{character_id}, PATCH /api/v1/memory/visibility/{character_id}/{table_name}, GET /api/v1/memory/{table_name}/{character_id}/search, GET/POST/PATCH/DELETE /api/v1/memory/{table_name}/{id}, and POST /api/v1/memory/{table_name}/{id}/ai-update in rust/crates/api-shell/src/public_api/mod.rs"
+            and "no mounted Python memory rollback target" in surface.get("gateway_surface", "")
+            and surface.get("traffic_owner", "").startswith("Rust-owned route-family")
+            and "no mounted Python memory rollback target" in surface.get("traffic_owner", "")
+            and surface.get("rollback_target", "").startswith("No mounted Python memory rollback target")
             and surface.get("cutover_ready") is False
             and surface.get("rust_contract_sources")
             and surface.get("rust_internal_helpers")
@@ -155,39 +154,39 @@ def audit_contract_fixture(fixture: dict[str, Any]) -> dict[str, bool]:
             "rust/crates/api-shell/src/public_api/mod.rs",
             "memory GET/OPTIONS gateway exceptions",
             "Rust public vector-clear DELETE handler",
-            "memory CRUD/table-scheme/table-fill writes, rebuild/status/runtime, and table_fill/all remain Python",
+            "Python memory.py is compatibility/service code only and is not mounted",
+            "auto_fill_if_due orchestration, table_fill/all worker runtime execution, writeback finalize/result shaping, scheduler/worker handoff, and Python retirement remain nonclaims",
         )
-        and memory.get("rust_public_router") == "GET/DELETE /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET /api/v1/memory/table-schemes, and GET /api/v1/memory/table-fill/schemes in rust/crates/api-shell/src/public_api/mod.rs"
-        and memory.get("gateway_surface") == "GET/DELETE/OPTIONS /api/v1/memory/vectors/{character_id}, GET/OPTIONS /api/v1/memory/vectors/{character_id}/page, GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}, GET/OPTIONS /api/v1/memory/table-schemes, and GET/OPTIONS /api/v1/memory/table-fill/schemes -> RUST_API_UPSTREAM exact/regex exceptions with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; only vector-clear DELETE is Rust-owned among memory writes; memory CRUD/table-scheme/table-fill/rebuild/status/runtime and broad location /api/ remain DEFAULT_API_UPSTREAM"
-        and memory.get("traffic_owner") == "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads plus exact vector-clear DELETE -> Rust; other memory writes/rebuild/status/runtime stay Python)",
+        and memory.get("rust_public_router") == "GET/DELETE /api/v1/memory/vectors/{character_id}, GET /api/v1/memory/vectors/{character_id}/page, GET /api/v1/memory/vectors/{character_id}/{vector_id}, GET/POST /api/v1/memory/table-schemes, PATCH/DELETE /api/v1/memory/table-schemes/{scheme_id}, POST /api/v1/memory/table-schemes/{scheme_id}/duplicate, POST /api/v1/memory/table-fill/generate, POST /api/v1/memory/table-fill/apply, GET/POST /api/v1/memory/table-fill/schemes, PATCH/DELETE /api/v1/memory/table-fill/schemes/{scheme_id}, POST /api/v1/memory/table-fill/schemes/{scheme_id}/duplicate, POST /api/v1/memory/table-fill/schemes/{scheme_id}/blocks, PATCH/DELETE /api/v1/memory/table-fill/schemes/blocks/{block_id}, POST /api/v1/memory/table-fill/schemes/{scheme_id}/blocks/reorder, GET/PUT /api/v1/memory/table-fill/auto-config/{character_id}, GET /api/v1/memory/rebuild/{character_id}/estimate, POST /api/v1/memory/rebuild/{character_id}, GET /api/v1/memory/rebuild/{character_id}/active, GET /api/v1/memory/rebuild/{character_id}/status/{job_id}, POST /api/v1/memory/rebuild/{character_id}/cancel/{job_id}, GET /api/v1/memory/writeback-status/{message_id}, GET /api/v1/memory/writeback-progress/{message_id}, GET /api/v1/memory/{character_id}/writeback-status/{message_id}, GET /api/v1/memory/health/{character_id}, GET /api/v1/memory/audit-log/{character_id}, GET /api/v1/memory/visibility/{character_id}, PATCH /api/v1/memory/visibility/{character_id}/{table_name}, GET /api/v1/memory/{table_name}/{character_id}/search, GET/POST/PATCH/DELETE /api/v1/memory/{table_name}/{id}, and POST /api/v1/memory/{table_name}/{id}/ai-update in rust/crates/api-shell/src/public_api/mod.rs"
+        and "no mounted Python memory rollback target" in memory.get("gateway_surface", "")
+        and memory.get("traffic_owner", "").startswith("Rust-owned route-family"),
         "fixture_preserves_memory_route_family_stop_line": _has_all(
             memory.get("stop_line", ""),
-            "Memory hybrid routes are limited to vector list/page/detail, table-scheme list, table-fill scheme list, and exact vector-clear DELETE",
+            "Memory public route-family Python rollback dependency is retired",
             "vector-clear ownership covers chat_memory_vectors delete",
             "memory audit log write only for DELETE",
-            "memory CRUD/table-scheme/table-fill write route ownership",
-            "table-scheme create/update/delete/duplicate ownership",
-            "default table-scheme ensure/create/demotion",
-            "auto-fill config PUT ownership",
+            "Rust-owned public memory routes remain limited",
+            "table-scheme list/create/update/delete/duplicate/default materialization",
             "auto_fill_if_due orchestration",
             "default table-fill scheme creation/legacy block patching",
-            "table_fill/all runtime",
-            "writeback status/SSE/result-shaping follow-up",
-            "scheduler ownership",
+            "table_fill/all worker runtime execution",
+            "writeback finalize/result shaping follow-up",
+            "scheduler/worker ownership",
             "broad /api",
+            "Rollback requires a reviewed memory route remount",
             "Python retirement",
         ),
         "fixture_keeps_non_claims_explicit": fixture.get("non_claims")
         == [
-            "not full public /api/v1/memory route-family cutover",
-            "not memory CRUD/table-scheme/table-fill public route ownership transfer beyond vector-clear DELETE",
-            "not table-scheme default materialization/demotion transfer",
+            "not auto_fill_if_due orchestration transfer",
+            "not table_fill/all memory rebuild worker/start compatibility migration",
             "not table-fill default scheme creation/legacy block patch transfer",
             "not table_fill/all memory rebuild runtime migration",
-            "not writeback status/SSE/result-shaping follow-up transfer",
-            "not scheduler ownership transfer",
+            "not writeback finalize/result shaping transfer",
+            "not scheduler/worker ownership transfer",
             "not broad public /api cutover",
             "not storage/artifact ownership handoff",
+            "not approval/review closure",
             "not Python retirement",
         ],
     }
@@ -201,7 +200,7 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "pub struct MemoryRouteFamilyContracts",
             "pub fn memory_route_family_contracts() -> MemoryRouteFamilyContracts",
             "memory_route_family_contracts_match_shared_truth_source",
-            "memory_route_family_contracts_keep_f_d_hybrid_below_full_cutover",
+            "memory_route_family_contracts_record_rust_owned_public_memory_without_python_mount",
             "memory_route_family_contracts_anchor_existing_memory_helper_truth",
             "rust/crates/api-shell/src/memory_table_fill_scheme_preflight.rs",
             "rust/crates/api-shell/src/memory_table_fill_auto_config_preflight.rs",
@@ -220,8 +219,7 @@ def audit_rust_contract_surface(*, contracts_rs: str, app_rs: str, lib_rs: str) 
             "not table_fill/all memory rebuild runtime migration",
             "rust/crates/api-shell/src/public_api/memory.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
-            "Memory hybrid routes are limited to vector list/page/detail, table-scheme list, table-fill scheme list, and exact vector-clear DELETE",
-            "auto-fill config PUT ownership",
+            "Memory public route-family Python rollback dependency is retired",
             "auto_fill_if_due orchestration",
             "not table-fill default scheme creation/legacy block patch transfer",
         ),
@@ -288,6 +286,33 @@ def audit_memory_public_hybrid_gateway(
     rust_public_api_mod: str,
     nginx_conf: str,
 ) -> dict[str, bool]:
+    allowed_memory_public_methods = (
+        rust_public_api_mod.count("post(memory::") == 12
+        and "post(memory::create_table_scheme)" in rust_public_api_mod
+        and "post(memory::duplicate_table_scheme)" in rust_public_api_mod
+        and "post(memory::generate_table_fill)" in rust_public_api_mod
+        and "post(memory::apply_table_fill)" in rust_public_api_mod
+        and "post(memory::create_table_fill_scheme)" in rust_public_api_mod
+        and "post(memory::duplicate_table_fill_scheme)" in rust_public_api_mod
+        and "post(memory::create_table_fill_scheme_block)" in rust_public_api_mod
+        and "post(memory::reorder_table_fill_scheme_blocks)" in rust_public_api_mod
+        and "post(memory::start_rebuild)" in rust_public_api_mod
+        and "post(memory::cancel_rebuild)" in rust_public_api_mod
+        and "post(memory::create_memory_record)" in rust_public_api_mod
+        and "post(memory::ai_update_memory_record)" in rust_public_api_mod
+        and rust_public_api_mod.count("patch(memory::") == 5
+        and "patch(memory::update_table_scheme)" in rust_public_api_mod
+        and "patch(memory::update_table_fill_scheme)" in rust_public_api_mod
+        and "patch(memory::update_table_fill_scheme_block)" in rust_public_api_mod
+        and "patch(memory::update_visibility_config)" in rust_public_api_mod
+        and "patch(memory::update_memory_record)" in rust_public_api_mod
+        and rust_public_api_mod.count("delete(memory::") == 5
+        and "delete(memory::clear_vectors)" in rust_public_api_mod
+        and "delete(memory::delete_table_scheme)" in rust_public_api_mod
+        and "delete(memory::delete_table_fill_scheme)" in rust_public_api_mod
+        and "delete(memory::delete_table_fill_scheme_block)" in rust_public_api_mod
+        and "delete(memory::delete_memory_record)" in rust_public_api_mod
+    )
     return {
         "rust_memory_vector_public_handlers_are_gateway_routed_and_guarded": _has_all(
             memory_public_api_rs,
@@ -319,10 +344,8 @@ def audit_memory_public_hybrid_gateway(
             '"/api/v1/memory/vectors/{character_id}/{vector_id}"',
             "get(memory::get_vector_detail)",
         )
-        and "post(memory::" not in rust_public_api_mod
-        and "patch(memory::" not in rust_public_api_mod
-        and rust_public_api_mod.count("delete(memory::") == 1
         and "delete(memory::clear_vectors)" in rust_public_api_mod
+        and allowed_memory_public_methods
         and _has_all(
             nginx_conf,
             "location ~ \"^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
@@ -334,78 +357,329 @@ def audit_memory_public_hybrid_gateway(
             "return 418;",
             "proxy_pass http://${RUST_API_UPSTREAM};",
         ),
-        "rust_memory_table_scheme_list_gateway_route_is_existing_rows_only_and_guarded": _has_all(
+        "rust_memory_table_scheme_crud_gateway_route_is_materializing_and_guarded": _has_all(
             memory_public_api_rs,
             "pub struct TableSchemeResponse",
             "pub async fn list_table_schemes(",
-            "table_schemes_query",
+            "pub async fn create_table_scheme(",
+            "pub async fn update_table_scheme(",
+            "pub async fn delete_table_scheme(",
+            "pub async fn duplicate_table_scheme(",
+            "ensure_default_table_scheme",
             "response_from_table_scheme_row",
             "table_scheme_public_handler_prep_matches_python_response_shape",
-            "table_scheme_public_handler_prep_is_existing_rows_read_only_query_shape",
+            "table_scheme_public_handler_covers_default_materialization_and_crud_query_shape",
             "list_table_schemes_valid_request_reaches_db_pool_boundary",
             "Failed to list table schemes",
+            "Cannot edit system table scheme",
+            "Cannot delete system table scheme",
+            "INSERT INTO table_schemes",
+            "UPDATE table_schemes SET is_system = FALSE",
+            "DELETE FROM table_schemes",
         )
-        and "ensure_default_scheme" not in memory_public_api_rs
-        and "INSERT INTO table_schemes" not in memory_public_api_rs
-        and "UPDATE table_schemes" not in memory_public_api_rs
         and _has_all(
             rust_public_api_mod,
             "pub mod memory;",
             '"/api/v1/memory/table-schemes"',
-            "get(memory::list_table_schemes)",
+            "get(memory::list_table_schemes).post(memory::create_table_scheme)",
+            '"/api/v1/memory/table-schemes/{scheme_id}"',
+            "patch(memory::update_table_scheme).delete(memory::delete_table_scheme)",
+            '"/api/v1/memory/table-schemes/{scheme_id}/duplicate"',
+            "post(memory::duplicate_table_scheme)",
         )
-        and "post(memory::" not in rust_public_api_mod
-        and "patch(memory::" not in rust_public_api_mod
-        and rust_public_api_mod.count("delete(memory::") == 1
-        and "delete(memory::clear_vectors)" in rust_public_api_mod
+        and allowed_memory_public_methods
         and _has_all(
             nginx_conf,
             "location = /api/v1/memory/table-schemes {",
+            "location ~ \"^/api/v1/memory/table-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+            "location ~ \"^/api/v1/memory/table-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/duplicate$\" {",
             "error_page 418 = @default_api_upstream;",
-            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
+            "if ($request_method !~ ^(PATCH|DELETE|OPTIONS)$) {",
+            "if ($request_method !~ ^(POST|OPTIONS)$) {",
             "return 418;",
             "proxy_pass http://${RUST_API_UPSTREAM};",
         ),
-        "rust_memory_table_fill_scheme_list_gateway_route_is_existing_rows_only_and_guarded": _has_all(
+        "rust_memory_table_fill_scheme_write_gateway_routes_are_custom_only_and_guarded": _has_all(
             memory_public_api_rs,
             "pub struct TableFillSchemeResponse",
             "pub struct TableFillSchemeBlockResponse",
             "pub async fn list_table_fill_schemes(",
+            "pub async fn create_table_fill_scheme(",
+            "pub async fn update_table_fill_scheme(",
+            "pub async fn delete_table_fill_scheme(",
+            "pub async fn duplicate_table_fill_scheme(",
+            "pub async fn create_table_fill_scheme_block(",
+            "pub async fn update_table_fill_scheme_block(",
+            "pub async fn delete_table_fill_scheme_block(",
+            "pub async fn reorder_table_fill_scheme_blocks(",
             "table_fill_schemes_query",
             "response_from_table_fill_scheme_row",
             "table_fill_scheme_public_handler_prep_matches_python_response_shape",
-            "table_fill_scheme_public_handler_prep_is_existing_rows_read_only_query_shape",
-            "list_table_fill_schemes_valid_request_reaches_db_pool_boundary",
-            "Failed to list table fill schemes",
+            "table_fill_scheme_public_write_queries_match_python_tables",
+            "table_fill_scheme_block_write_handlers_validate_then_reach_db_pool_boundary",
+            "Cannot modify default scheme",
+            "INSERT INTO table_fill_schemes",
+            "UPDATE table_fill_schemes SET",
+            "DELETE FROM table_fill_scheme_blocks",
         )
         and "ensure_default_fill_scheme" not in memory_public_api_rs
         and "_patch_legacy_default_scheme_blocks" not in memory_public_api_rs
         and "DEFAULT_TABLE_FILL_BLOCKS" not in memory_public_api_rs
-        and "INSERT INTO table_fill_schemes" not in memory_public_api_rs
-        and "UPDATE table_fill_schemes" not in memory_public_api_rs
-        and "DELETE FROM table_fill_scheme_blocks" not in memory_public_api_rs
         and _has_all(
             rust_public_api_mod,
             "pub mod memory;",
             '"/api/v1/memory/table-fill/schemes"',
-            "get(memory::list_table_fill_schemes)",
+            "get(memory::list_table_fill_schemes).post(memory::create_table_fill_scheme)",
+            '"/api/v1/memory/table-fill/schemes/{scheme_id}"',
+            "patch(memory::update_table_fill_scheme).delete(memory::delete_table_fill_scheme)",
+            '"/api/v1/memory/table-fill/schemes/{scheme_id}/duplicate"',
+            "post(memory::duplicate_table_fill_scheme)",
+            '"/api/v1/memory/table-fill/schemes/{scheme_id}/blocks"',
+            "post(memory::create_table_fill_scheme_block)",
+            '"/api/v1/memory/table-fill/schemes/blocks/{block_id}"',
+            "patch(memory::update_table_fill_scheme_block)",
+            "delete(memory::delete_table_fill_scheme_block)",
+            '"/api/v1/memory/table-fill/schemes/{scheme_id}/blocks/reorder"',
+            "post(memory::reorder_table_fill_scheme_blocks)",
         )
-        and "post(memory::" not in rust_public_api_mod
-        and "patch(memory::" not in rust_public_api_mod
-        and rust_public_api_mod.count("delete(memory::") == 1
-        and "delete(memory::clear_vectors)" in rust_public_api_mod
+        and allowed_memory_public_methods
         and _has_all(
             nginx_conf,
             "location = /api/v1/memory/table-fill/schemes {",
+            'location ~ "^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$" {',
+            'location ~ "^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/duplicate$" {',
+            'location ~ "^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks$" {',
+            'location ~ "^/api/v1/memory/table-fill/schemes/blocks/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$" {',
+            'location ~ "^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks/reorder$" {',
             "error_page 418 = @default_api_upstream;",
-            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
+            "if ($request_method !~ ^(PATCH|DELETE|OPTIONS)$) {",
+            "if ($request_method !~ ^(POST|OPTIONS)$) {",
             "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        ),
+        "rust_memory_table_fill_auto_config_get_put_is_gateway_routed_and_guarded": _has_all(
+            memory_public_api_rs,
+            "pub struct AutoFillConfigResponse",
+            "pub struct AutoFillConfigUpsertRequest",
+            "pub struct TableAutoFillConfig",
+            "pub async fn get_auto_fill_config(",
+            "pub async fn upsert_auto_fill_config(",
+            "auto_fill_config_query",
+            "auto_fill_config_upsert_query",
+            "ON CONFLICT ON CONSTRAINT uq_autofill_user_character",
+            "normalize_auto_fill_table_configs",
+            "validate_auto_fill_config_upsert",
+            "response_from_auto_fill_config_row",
+            "auto_fill_config_public_handler_prep_matches_python_response_shape",
+            "auto_fill_config_public_handler_normalizes_chat_summaries_like_python_service",
+            "auto_fill_config_public_handler_validates_python_bounds",
+            "auto_fill_config_public_handler_queries_match_python_upsert_contract",
+            "auto_fill_config_handlers_validate_then_reach_db_pool_boundary",
+        )
+        and _has_all(
+            rust_public_api_mod,
+            "pub mod memory;",
+            '"/api/v1/memory/table-fill/auto-config/{character_id}"',
+            "get(memory::get_auto_fill_config).put(memory::upsert_auto_fill_config)",
+        )
+        and allowed_memory_public_methods
+        and _has_all(
+            nginx_conf,
+            'location ~ "^/api/v1/memory/table-fill/auto-config/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$" {',
+            "if ($request_method !~ ^(GET|PUT|OPTIONS)$) {",
+            "auto_fill_if_due, writeback",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        ),
+        "rust_memory_rebuild_control_plane_gateway_routes_are_guarded": _has_all(
+            memory_public_api_rs,
+            "pub async fn get_rebuild_estimate(",
+            "pub async fn start_rebuild(",
+            "pub async fn get_active_rebuild_job(",
+            "pub async fn get_rebuild_status(",
+            "pub async fn cancel_rebuild(",
+            "MemoryRebuildEstimateContract",
+            "MemoryRebuildControlPlaneResponseContract",
+            "CandidateMemoryRebuildRuntimeStartResponse",
+            "CandidateMemoryRebuildRuntimeCancelResponse",
+            "ensure_character_owned(user.id, path.character_id)",
+            "start_memory_rebuild_runtime",
+            "cancel_memory_rebuild_runtime",
+        )
+        and _has_all(
+            rust_public_api_mod,
+            '"/api/v1/memory/rebuild/{character_id}/estimate"',
+            "get(memory::get_rebuild_estimate)",
+            '"/api/v1/memory/rebuild/{character_id}"',
+            "post(memory::start_rebuild)",
+            '"/api/v1/memory/rebuild/{character_id}/active"',
+            "get(memory::get_active_rebuild_job)",
+            '"/api/v1/memory/rebuild/{character_id}/status/{job_id}"',
+            "get(memory::get_rebuild_status)",
+            '"/api/v1/memory/rebuild/{character_id}/cancel/{job_id}"',
+            "post(memory::cancel_rebuild)",
+        )
+        and allowed_memory_public_methods
+        and _has_all(
+            nginx_conf,
+            'location ~ "^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/estimate$" {',
+            'location ~ "^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$" {',
+            'location ~ "^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/active$" {',
+            'location ~ "^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/status/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$" {',
+            'location ~ "^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/cancel/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$" {',
+            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "if ($request_method !~ ^(POST|OPTIONS)$) {",
+            "memory rebuild estimate control-plane is Rust-owned",
+            "memory rebuild start control-plane is Rust-owned",
+            "active memory rebuild lookup is Rust-owned",
+            "memory rebuild status control-plane is Rust-owned",
+            "memory rebuild cancel control-plane is Rust-owned",
+            "table_fill/all runtime migration",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        ),
+        "rust_memory_writeback_progress_sse_route_matches_python_shape": _has_all(
+            memory_public_api_rs,
+            "pub async fn stream_writeback_progress(",
+            "WRITEBACK_PROGRESS_EVENT_NAME",
+            '"writeback_progress"',
+            "WRITEBACK_PROGRESS_STREAM_TIMEOUT",
+            "Duration::from_secs(120)",
+            "WRITEBACK_PROGRESS_KEEPALIVE",
+            "Duration::from_secs(10)",
+            "writeback_progress_channel(user.id, &path.message_id)",
+            "format!(\"writeback_progress:{user_id}:{message_id}\")",
+            "read_writeback_progress_snapshot",
+            "writeback_status_key(user_id, message_id)",
+            "writeback_progress_sse_event",
+            ".event(WRITEBACK_PROGRESS_EVENT_NAME)",
+            "x-accel-buffering",
+            "writeback_progress_channel_matches_python_pubsub_shape",
+            "writeback_progress_event_data_preserves_python_json_shape",
+            "writeback_progress_done_snapshot_finishes_stream_like_python",
+        )
+        and _has_all(
+            rust_public_api_mod,
+            '"/api/v1/memory/writeback-progress/{message_id}"',
+            "get(memory::stream_writeback_progress)",
+        )
+        and _has_all(
+            nginx_conf,
+            'location ~ "^/api/v1/memory/writeback-progress/[^/]+$" {',
+            "GET/OPTIONS memory writeback-progress SSE is Rust-owned",
+            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "proxy_buffering off;",
+            "proxy_read_timeout 300s;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+            "writeback finalize/result shaping",
+            "Python retirement stay out of scope",
+        ),
+        "rust_memory_record_crud_search_ai_update_gateway_routes_are_guarded": _has_all(
+            memory_public_api_rs,
+            "pub struct MemoryRecordResponse",
+            "pub struct MemoryPaginatedResponse",
+            "pub async fn search_memory_records(",
+            "pub async fn list_memory_records(",
+            "pub async fn create_memory_record(",
+            "pub async fn update_memory_record(",
+            "pub async fn ai_update_memory_record(",
+            "pub async fn delete_memory_record(",
+            "MemoryRecordTable::from_route_name",
+            "validate_memory_record_table_name",
+            "memory_record_select_sql",
+            "memory_audit_insert_query",
+            "embedding = NULL",
+            "memory_record_public_handler_prep_matches_python_response_shape",
+            "memory_record_public_handler_validates_table_and_query_bounds",
+            "memory_record_public_handler_maps_builtin_and_custom_tables",
+            "memory_record_public_handler_queries_match_python_tables_and_audits",
+            "memory_record_public_handler_parses_python_compatible_payloads",
+            "memory_record_handlers_validate_then_reach_db_pool_boundary",
+        )
+        and _has_all(
+            rust_public_api_mod,
+            "pub mod memory;",
+            '"/api/v1/memory/{table_name}/{character_id}/search"',
+            "get(memory::search_memory_records)",
+            '"/api/v1/memory/{table_name}/{id}"',
+            "get(memory::list_memory_records)",
+            ".post(memory::create_memory_record)",
+            ".patch(memory::update_memory_record)",
+            ".delete(memory::delete_memory_record)",
+            '"/api/v1/memory/{table_name}/{id}/ai-update"',
+            "post(memory::ai_update_memory_record)",
+        )
+        and allowed_memory_public_methods
+        and _has_all(
+            nginx_conf,
+            'location ~ "^/api/v1/memory/[A-Za-z_][A-Za-z0-9_]{0,99}/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/search$" {',
+            'location ~ "^/api/v1/memory/[A-Za-z_][A-Za-z0-9_]{0,99}/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/ai-update$" {',
+            'location ~ "^/api/v1/memory/[A-Za-z_][A-Za-z0-9_]{0,99}/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$" {',
+            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "if ($request_method !~ ^(POST|OPTIONS)$) {",
+            "if ($request_method !~ ^(GET|POST|PATCH|DELETE|OPTIONS)$) {",
+            "memory record CRUD/search/AI-update",
+            "table-fill generate/apply",
+            "return 418;",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
+        ),
+        "rust_memory_support_health_audit_visibility_routes_are_guarded": _has_all(
+            memory_public_api_rs,
+            "pub struct MemoryHealthResponse",
+            "pub struct MemoryHealthTableStatus",
+            "pub struct AuditLogResponse",
+            "pub struct VisibilityConfigResponse",
+            "pub struct VisibilityConfigUpdateRequest",
+            "pub async fn get_memory_health(",
+            "pub async fn get_audit_log(",
+            "pub async fn get_visibility_config(",
+            "pub async fn update_visibility_config(",
+            "ensure_character_owned(pool, path.character_id, user.id).await?",
+            "memory_health_latest_events_query",
+            "memory_health_completed_rebuild_job_query",
+            "memory_health_clear_audit_insert_query",
+            "memory_rebuild_job_clears_stale_table_fill",
+            "emit_rebuild_clear_events_if_needed",
+            "MEMORY_HEALTH_STALE_SOURCE",
+            "MEMORY_HEALTH_REBUILD_CLEAR_SOURCE",
+            "memory_audit_log_list_base_query",
+            "memory_visibility_config_list_query",
+            "memory_visibility_config_insert_query",
+            "memory_visibility_config_update_query",
+            "memory_support_public_handler_prep_matches_python_response_shape",
+            "memory_support_public_handler_queries_match_python_health_audit_visibility",
+            "memory_support_handlers_validate_then_reach_db_pool_boundary",
+        )
+        and _has_all(
+            rust_public_api_mod,
+            '"/api/v1/memory/health/{character_id}"',
+            "get(memory::get_memory_health)",
+            '"/api/v1/memory/audit-log/{character_id}"',
+            "get(memory::get_audit_log)",
+            '"/api/v1/memory/visibility/{character_id}"',
+            "get(memory::get_visibility_config)",
+            '"/api/v1/memory/visibility/{character_id}/{table_name}"',
+            "patch(memory::update_visibility_config)",
+        )
+        and allowed_memory_public_methods
+        and _has_all(
+            nginx_conf,
+            'location ~ "^/api/v1/memory/health/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$" {',
+            'location ~ "^/api/v1/memory/audit-log/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$" {',
+            'location ~ "^/api/v1/memory/visibility/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$" {',
+            'location ~ "^/api/v1/memory/visibility/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/[A-Za-z_][A-Za-z0-9_]{0,99}$" {',
+            "if ($request_method !~ ^(GET|OPTIONS)$) {",
+            "if ($request_method !~ ^(PATCH|OPTIONS)$) {",
+            "memory health support reads are Rust-owned",
+            "memory audit-log support reads are Rust-owned",
+            "memory visibility config upsert is Rust-owned",
             "proxy_pass http://${RUST_API_UPSTREAM};",
         ),
     }
 
 
-def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], table_fill_fixture: dict[str, Any], public_route_family_fixture: dict[str, Any], runtime_domain_ownership: str, runtime_job_queue_contracts: str, memory_rebuild_contract_catalog: str, memory_rag: str, runtime_kernel_tests: str, memory_table_fill_scheme_preflight: str, memory_table_fill_auto_config_preflight: str, memory_table_scheme_preflight: str, memory_vector_clear_preflight: str, rust_candidate_write: str) -> dict[str, bool]:
+def audit_memory_truth(*, python_main: str, memory_router: str, retrieve_fixture: dict[str, Any], table_fill_fixture: dict[str, Any], public_route_family_fixture: dict[str, Any], runtime_domain_ownership: str, runtime_job_queue_contracts: str, memory_rebuild_contract_catalog: str, memory_rag: str, runtime_kernel_tests: str, memory_table_fill_scheme_preflight: str, memory_table_fill_auto_config_preflight: str, memory_table_scheme_preflight: str, memory_vector_clear_preflight: str, rust_candidate_write: str) -> dict[str, bool]:
     memory_surface = retrieve_fixture
     public_memory_row = next(
         row
@@ -413,20 +687,25 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
         if row["route_family"] == "/api/v1/memory"
     )
     normalized_router = _normalize(memory_router)
+    normalized_main = _normalize(python_main)
     normalized_runtime = _normalize(runtime_domain_ownership)
     normalized_queue = _normalize(runtime_job_queue_contracts)
     normalized_catalog = _normalize(memory_rebuild_contract_catalog)
     normalized_rag = _normalize(memory_rag)
     normalized_kernel_tests = _normalize(runtime_kernel_tests)
     return {
-        "memory_router_keeps_public_ingress_python_owned": _has_all(
+        "python_memory_public_fastapi_mount_is_retired": (
+            "app.include_router(" not in normalized_main
+            and "from app.routers import" not in normalized_main
+        ),
+        "memory_router_remains_compatibility_service_code": _has_all(
             normalized_router,
             'router = APIRouter(prefix="/api/v1/memory", tags=["memory"])',
-            'if rust_candidate_write_enabled() and body.mode == "vectors"',
+            'if rust_candidate_write_enabled():',
             'await db.execute(_text("SELECT pg_advisory_xact_lock(:key)")',
             'await memory_rebuild_task.kiq(',
             'mode=body.mode',
-            'body.mode == "vectors"',
+            'if not get_settings().PYTHON_MEMORY_REBUILD_EMITTER_ENABLED:',
         ),
         "memory_retrieve_and_error_contracts_remain_helper_truth": _has_all(
             json.dumps(memory_surface, sort_keys=True),
@@ -443,16 +722,18 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
         and _has_all(
             json.dumps(public_memory_row, sort_keys=True),
             '"/api/v1/memory"',
-            '"traffic_owner": "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads plus exact vector-clear DELETE -> Rust; other memory writes/rebuild/status/runtime stay Python)"',
+            '"traffic_owner": "Rust-owned route-family (RUST_API_UPSTREAM exact/regex memory exceptions; no mounted Python memory rollback target; auto_fill_if_due, table_fill/all worker runtime execution, writeback finalize/result shaping, scheduler/worker handoff, and broad /api stay Python-owned/nonclaims)"',
             '"cutover_ready": false',
+            '"readiness_mode": "route_family_retired_python_rollback"',
+            "No mounted Python memory rollback target",
             "table_fill/all",
             "memory GET/OPTIONS gateway exceptions",
             "auto-config upsert",
-            "table-scheme create/update/delete/duplicate preflights",
+            "table-scheme list/create/update/delete/duplicate/default materialization",
             "vector-clear preflight plus Rust public vector-clear DELETE handler",
             "default table-fill scheme creation/legacy block patching",
         ),
-        "table_fill_scheme_preflight_stays_internal_and_python_owned": _has_all(
+        "table_fill_scheme_preflight_stays_internal_rollback_boundary": _has_all(
             memory_table_fill_scheme_preflight,
             "MEMORY_TABLE_FILL_SCHEME_CREATE_PREFLIGHT_ROUTE",
             '"/_internal/memory/table-fill/schemes/create-boundary/preflight"',
@@ -473,8 +754,7 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
             "does not insert or update table_fill_schemes",
             "does not insert/update/delete table_fill_scheme_blocks",
             "does not mutate block order_no",
-            "does not add gateway POST/PATCH/DELETE exceptions",
-            "does not add gateway block POST/PATCH/DELETE/reorder exceptions",
+            "does not itself own gateway routing",
             "does not migrate table_fill/all runtime ownership",
             "does not retire Python",
         )
@@ -514,7 +794,7 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
             "async def preflight_candidate_memory_table_fill_scheme_block_reorder(",
             '"/_internal/memory/table-fill/schemes/blocks/reorder-boundary/preflight"',
         ),
-        "table_fill_auto_config_upsert_preflight_stays_internal_and_python_owned": _has_all(
+        "table_fill_auto_config_upsert_preflight_stays_internal_rollback_guard": _has_all(
             memory_table_fill_auto_config_preflight,
             "MEMORY_TABLE_FILL_AUTO_CONFIG_UPSERT_PREFLIGHT_ROUTE",
             '"/_internal/memory/table-fill/auto-config/upsert-boundary/preflight"',
@@ -522,11 +802,12 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
             "context_depth 1..=200",
             "update_frequency 1..=100",
             "preflight_memory_table_fill_auto_config_upsert",
-            "Python remains owner of _ensure_owned_character_exists",
+            "Rust public API owns production _ensure_owned_character_exists",
             "PostgreSQL ON CONFLICT upsert into auto_fill_configs",
+            "non-mutating rollback guard",
             "does not insert or update auto_fill_configs",
             "does not run auto_fill_if_due",
-            "does not add a gateway PUT exception",
+            "does not own the gateway route by itself",
             "does not migrate table_fill/all or auto-fill orchestration ownership",
             "does not retire Python",
         )
@@ -547,7 +828,7 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
             '"table_configs": _candidate_json_safe(table_configs)',
         ),
 
-        "table_scheme_create_update_preflight_stays_internal_and_python_owned": _has_all(
+        "table_scheme_legacy_preflight_still_exists_for_python_rollback": _has_all(
             memory_table_scheme_preflight,
             "MEMORY_TABLE_SCHEME_CREATE_PREFLIGHT_ROUTE",
             '"/_internal/memory/table-schemes/create-boundary/preflight"',
@@ -572,8 +853,6 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
             "Python remains owner of TableScheme source copy",
             "does not insert, update, or delete table_schemes",
             "does not ensure/create/demote default table schemes",
-            "does not add gateway POST/PATCH/DELETE/duplicate exceptions",
-            "does not migrate memory table-scheme write route ownership",
             "does not retire Python",
         )
         and "INSERT INTO table_schemes" not in memory_table_scheme_preflight
@@ -635,17 +914,17 @@ def audit_memory_truth(*, memory_router: str, retrieve_fixture: dict[str, Any], 
             "async def preflight_candidate_memory_vector_clear(",
             '"/_internal/memory/vectors/clear-boundary/preflight"',
         ),
-        "runtime_truth_keeps_table_fill_all_and_memory_writes_python_owned": _has_all(
+        "runtime_truth_keeps_table_fill_all_and_residual_memory_writes_python_owned": _has_all(
             normalized_runtime,
             'domain: "memory_rebuild_runtime".to_string()',
-            'vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all plus memory public rebuild/status routes and all public writes except exact vector-clear DELETE remain Python-owned; memory GET/OPTIONS plus exact vector-clear DELETE gateway exceptions do not change table_fill/all runtime ownership',
+            'public memory rebuild estimate/start/active/status/cancel control-plane routes and vectors-mode rebuild enqueue/cancel run through Rust; explicit table_fill/all worker runtime/orchestration runs through the Rust-owned default memory_rebuild runtime lane; Python memory_rebuild_task table_fill/all remains default-disabled opt-in rollback compatibility. auto_fill_if_due broad orchestration, writeback finalize/result shaping outside the explicit Rust due-case path, scheduler/worker handoff beyond the scoped memory_rebuild runtime lane, storage/artifact handoff, broad public /api cutover, and residual public memory writes outside exact vector-clear DELETE, table-scheme CRUD, table-fill generate/apply, table-fill scheme/block writes, auto-fill config GET/PUT row read/upsert, memory rebuild control-plane, writeback status polling and writeback-progress SSE routes, health/audit/visibility support routes, and memory record CRUD/search/AI-update remain Python-owned/nonclaims; memory GET/OPTIONS plus the exact gateway exceptions do not prove full Python retirement',
         )
         and _has_all(
             normalized_queue,
             'domain: "memory_rebuild_table_fill_all".to_string()',
-            'producer_owner: "python memory router and restore follow-up".to_string()',
-            'consumer_owner: "python TaskIQ worker".to_string()',
-            'stop_line: "Rust vectors-mode runtime does not migrate table_fill/all or auto-fill orchestration.".to_string()',
+            'producer_owner: "rust candidate_write memory_rebuild_runtime start".to_string()',
+            'consumer_owner: "rust memory-rebuild-worker table_fill/all runtime; Python memory_rebuild_task table_fill/all branch is default-disabled opt-in rollback compatibility through PYTHON_MEMORY_REBUILD_WORKER_ENABLED=false".to_string()',
+            'stop_line: "Rust memory-rebuild-worker owns table_fill/all default and Python memory_rebuild_task table_fill/all branch is default-disabled rollback compatibility only; this is not auto_fill_if_due broad orchestration, not full scheduler/runtime handoff, not storage/artifact handoff, not broad /api cutover, and not Python retirement.".to_string()',
         )
         and _has_all(
             normalized_catalog,
@@ -677,21 +956,37 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
     return {
         "route_owner_manifest_keeps_memory_read_hybrid_write_runtime_python_owned": _has_all(
             route_owner_manifest,
-            "| `/api/v1/memory` memory vectors/table-schemes + CRUD/rebuild/writeback residual | hybrid (gateway exact/regex GET/DELETE/OPTIONS vector-clear pilot + GET/OPTIONS reads → Rust) | production narrow vector-clear write pilot plus read-only memory exception | Rust owns exact `DELETE /api/v1/memory/vectors/{character_id}` vector-clear side effects; Python remains rollback/direct-service owner for `clear_character_vectors` and owner for all other memory writes; Rust read-only vector/table-scheme/table-fill-scheme responses plus approved memory writeback and vectors-only rebuild internals | Python for public rebuild/status/table_fill/all ingress; Rust for landed vectors-only internals | Python for rebuild-related cron remains global Python lane | Python | Python |",
+            "| `/api/v1/memory` memory public route-family | Rust-owned route-family (gateway exact/regex memory exceptions → Rust; no mounted Python memory rollback target)",
+            "production memory public route-family retirement with runtime residuals",
+            "Rust public memory handlers own exact `DELETE /api/v1/memory/vectors/{character_id}` vector-clear, table-scheme CRUD/default materialization, table-fill generate/apply, table-fill scheme/block writes, auto-fill config GET/PUT, memory rebuild control-plane, writeback status/progress, health/audit/visibility support, and memory record CRUD/search/AI-update",
+            "Python memory code is compatibility/service only and not a mounted route target",
             "GET/DELETE/OPTIONS /api/v1/memory/vectors/{character_id}",
-            "non-allowed-method fallback to `DEFAULT_API_UPSTREAM`",
-            "memory CRUD/table-scheme/table-fill/rebuild/status/runtime and broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "memory_table_fill_auto_config_preflight.rs",
-            "memory_table_scheme_preflight.rs",
-            "memory_vector_clear_preflight.rs",
-            "table-scheme create/update/delete/duplicate ownership",
+            "GET/POST/OPTIONS /api/v1/memory/table-schemes",
+            "PATCH/DELETE/OPTIONS /api/v1/memory/table-schemes/{scheme_id}",
+            "POST/OPTIONS /api/v1/memory/table-schemes/{scheme_id}/duplicate",
+            "GET/POST/OPTIONS /api/v1/memory/table-fill/schemes",
+            "PATCH/DELETE/OPTIONS /api/v1/memory/table-fill/schemes/{scheme_id}",
+            "POST/OPTIONS /api/v1/memory/table-fill/schemes/{scheme_id}/duplicate",
+            "POST/OPTIONS /api/v1/memory/table-fill/schemes/{scheme_id}/blocks",
+            "PATCH/DELETE/OPTIONS /api/v1/memory/table-fill/schemes/blocks/{block_id}",
+            "POST/OPTIONS /api/v1/memory/table-fill/schemes/{scheme_id}/blocks/reorder",
+            "GET/OPTIONS /api/v1/memory/{table_name}/{character_id}/search",
+            "GET/POST/PATCH/DELETE/OPTIONS /api/v1/memory/{table_name}/{id}",
+            "POST/OPTIONS /api/v1/memory/{table_name}/{id}/ai-update",
+            "GET/OPTIONS /api/v1/memory/writeback-progress/{message_id}",
+            "broader `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "`backend/app/main.py` no longer imports or mounts `memory.router`",
+            "Rollback: restore a reviewed Python memory route remount or approved memory service plus route target before rollback; do not use broad `/api` fallback",
+            "auto_fill_if_due/table_fill-all/writeback-finalize runtime residuals",
+            "table-scheme CRUD",
             "clear_vectors",
-            "vector-clear rollback/direct-service preflight",
-            "only vector-clear DELETE is Rust-owned among memory writes",
-            "embedding lock reset",
-            "default table-scheme ensure/create/demotion",
-            "auto-fill config PUT ownership",
-            "auto_fill_if_due orchestration",
+            "search_memory_records",
+            "list_memory_records",
+            "create_memory_record",
+            "update_memory_record",
+            "ai_update_memory_record",
+            "delete_memory_record",
+            "stream_writeback_progress",
         ),
         "readme_indexes_memory_route_family_contract_truth": _has_all(
             documents,
@@ -710,7 +1005,7 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
             "`route-owner-manifest-v0.md`",
             "`verification-evidence.md`",
             "`phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md`",
-            "Memory hybrid routes are limited to vector list/page/detail, table-scheme list, table-fill scheme list, and exact vector-clear DELETE",
+            "Memory public route-family retirement keeps vector list/page/detail, table-scheme list/create/update/delete/duplicate/default materialization, table-fill generate/apply prompt/context loading, parser/application response shaping, token ledger best effort, audit rows, and best-effort structured-memory embedding side effects Rust-owned with no mounted Python memory rollback target",
         ),
         "verification_evidence_indexes_memory_route_family_audit": _has_all(
             phase_d_section,
@@ -719,14 +1014,15 @@ def audit_docs(*, route_owner_manifest: str, backend_rust_readme: str, verificat
             "This verification maps memory route-family contract truth only",
             "rust/crates/api-shell/src/public_api/memory.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
-            "Memory hybrid routes are limited to vector list/page/detail, table-scheme list, table-fill scheme list, and exact vector-clear DELETE",
+            "Memory public route-family retirement keeps vector list/page/detail, table-scheme list/create/update/delete/duplicate/default materialization, table-fill generate/apply prompt/context loading, parser/application response shaping, token ledger best effort, audit rows, and best-effort structured-memory embedding side effects Rust-owned with no mounted Python memory rollback target",
         )
         and _has_all(
             verification_evidence,
             "This verification maps memory route-family contract truth only",
-            "does **not** prove full public /api/v1/memory route-family cutover",
+            "does **not** prove auto_fill_if_due orchestration",
             "does **not** prove table_fill/all memory rebuild runtime migration",
             "does **not** prove broad public /api cutover",
+            "does **not** prove approval/review closure",
             "does **not** prove Python retirement",
         ),
         "phase_d_runtime_prep_indexes_table_fill_owner_flip_primitives": _has_all(
@@ -789,14 +1085,15 @@ def memory_route_family_current_summary_gates(
 
     non_claims = " ".join(memory_route_family_summary.get("non_claims", []))
     nonclaims_preserved = (
-        "It does not prove full public /api/v1/memory route-family cutover."
+        "It does not prove auto_fill_if_due orchestration transfer."
         in non_claims
-        and "It does not prove memory CRUD/table-scheme/table-fill public route ownership transfer beyond vector-clear DELETE."
+        and "It does not prove table-fill default scheme creation/legacy block patch transfer."
         in non_claims
         and "It does not prove table_fill/all memory rebuild runtime migration."
         in non_claims
         and "It does not prove broad public /api cutover." in non_claims
         and "It does not prove storage/artifact ownership handoff." in non_claims
+        and "It does not prove approval/review closure." in non_claims
         and "It does not prove Python retirement." in non_claims
     )
     current_ready = (
@@ -826,6 +1123,7 @@ def build_summary(
     rust_public_api_mod: str,
     memory_public_api_rs: str,
     nginx_conf: str,
+    python_main: str,
     memory_router: str,
     retrieve_fixture: str,
     table_fill_fixture: str,
@@ -856,6 +1154,7 @@ def build_summary(
     )
     memory_checks = audit_memory_truth(
         memory_router=memory_router,
+        python_main=python_main,
         retrieve_fixture=json.loads(retrieve_fixture),
         table_fill_fixture=json.loads(table_fill_fixture),
         public_route_family_fixture=json.loads(public_route_family_fixture),
@@ -898,8 +1197,8 @@ def build_summary(
     if stop_line["memory_route_family_contract_truth_ready"]:
         conclusion = (
             "Memory route-family contract truth is now explicit and executable. "
-            "The repo-backed record keeps memory GET/OPTIONS reads plus exact vector-clear DELETE hybrid-routed to Rust while other memory CRUD/table-scheme/table-fill/rebuild/status/runtime stay Python-owned, keeps table_fill/all Python-owned, "
-            "records the memory GET/DELETE/OPTIONS gateway exception, and freezes the exact helper, runtime, and non-claim boundaries that still block broader owner transfer."
+            "The repo-backed record keeps memory GET/OPTIONS reads plus exact vector-clear DELETE, table-scheme CRUD, table-fill generate/apply, table-fill scheme/block writes, auto-fill config GET/PUT, memory rebuild estimate/start/active/status/cancel control-plane routes, writeback status polling and writeback-progress SSE routes, health/audit/visibility support routes, and memory record CRUD/search/AI-update Rust-owned with no mounted Python memory rollback target while auto_fill_if_due, table_fill/all worker runtime execution, writeback finalize/result shaping, and scheduler/worker handoff stay Python-owned/nonclaims, keeps table_fill/all Python-owned, "
+            "records the memory GET/DELETE/OPTIONS gateway exception, and freezes the exact helper, runtime, rollback-remount, and non-claim boundaries that still block broader owner transfer."
         )
     else:
         conclusion = (
@@ -916,6 +1215,7 @@ def build_summary(
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
             "memory_public_api_rs": display_path(MEMORY_PUBLIC_API_RS),
             "nginx_conf": display_path(NGINX_CONF),
+            "python_main": display_path(PYTHON_MAIN),
             "memory_router": display_path(MEMORY_ROUTER),
             "retrieve_fixture": display_path(MEMORY_RETRIEVE_FIXTURE),
             "table_fill_fixture": display_path(MEMORY_TABLE_FILL_HTTP_ERROR_FIXTURE),
@@ -950,15 +1250,15 @@ def build_summary(
         "memory_route_family_current": memory_route_family_current,
         "stop_line": stop_line,
         "non_claims": [
-            "not full public /api/v1/memory route-family cutover",
-            "not memory CRUD/table-scheme/table-fill public route ownership transfer beyond vector-clear DELETE",
-            "not table-scheme default materialization/demotion transfer",
+            "not auto_fill_if_due orchestration transfer",
+            "not table_fill/all memory rebuild worker/start compatibility migration",
             "not table-fill default scheme creation/legacy block patch transfer",
             "not table_fill/all memory rebuild runtime migration",
-            "not writeback status/SSE/result-shaping follow-up transfer",
-            "not scheduler ownership transfer",
+            "not writeback finalize/result shaping transfer",
+            "not scheduler/worker ownership transfer",
             "not broad public /api cutover",
             "not storage/artifact ownership handoff",
+            "not approval/review closure",
             "not Python retirement",
         ],
         "conclusion": conclusion,
@@ -978,6 +1278,7 @@ def main() -> None:
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
         memory_public_api_rs=_read(MEMORY_PUBLIC_API_RS),
         nginx_conf=_read(NGINX_CONF),
+        python_main=_read(PYTHON_MAIN),
         memory_router=_read(MEMORY_ROUTER),
         retrieve_fixture=_read(MEMORY_RETRIEVE_FIXTURE),
         table_fill_fixture=_read(MEMORY_TABLE_FILL_HTTP_ERROR_FIXTURE),

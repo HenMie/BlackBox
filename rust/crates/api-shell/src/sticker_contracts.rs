@@ -168,7 +168,7 @@ pub fn sticker_contracts() -> StickerContracts {
             tags_max_length: 1000,
             auto_tag_locale_pattern: "^(zh-CN|en)$".to_string(),
         },
-        stop_line: "Sticker contracts now support the rollback-scoped /api/v1/stickers CRUD/search/match hybrid: gateway exact/regex routing migrates pack/sticker/search/match handlers to Rust while auto-tag Vision generation, MediaAsset storage ownership, broad /api cutover, and Python retirement remain Python-owned or blocked.".to_string(),
+        stop_line: "Sticker contracts now support the Rust-owned /api/v1/stickers route-family: gateway exact/regex routing migrates pack/sticker/search/match handlers and POST/OPTIONS auto-tag Vision generation to Rust while generated-image media runtime, broad MediaAsset storage/artifact ownership transfer, broad /api cutover, runtime/scheduler handoff, approval/review closure, and Python retirement remain blocked.".to_string(),
     }
 }
 

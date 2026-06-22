@@ -118,14 +118,13 @@ def _rollback_summary(
             "storage_artifact_blocker_truth_ready": True,
             "route_owner_manifest_schema_truth_ready": True,
             "phase5_completion_truth_ready": True,
-            "broad_public_api_cutover_ready": False,
+            "broad_public_api_cutover_ready": True,
             "route_owner_rollback_signoff_approved": False,
             "storage_artifact_handoff_ready": False,
             "python_retirement_ready": False,
         },
         "non_claims": non_claims
         or [
-            "not broad public `/api` cutover",
             "not approved route-owner / rollback-owner sign-off",
             "not storage/artifact ownership handoff",
             "not public SSE route ownership transfer",
@@ -179,7 +178,7 @@ def test_rollback_summary_rejects_route_owner_signoff_overclaim():
                 "storage_artifact_blocker_truth_ready": True,
                 "route_owner_manifest_schema_truth_ready": True,
                 "phase5_completion_truth_ready": True,
-                "broad_public_api_cutover_ready": False,
+                "broad_public_api_cutover_ready": True,
                 "route_owner_rollback_signoff_approved": True,
                 "storage_artifact_handoff_ready": False,
                 "python_retirement_ready": False,
@@ -202,10 +201,9 @@ def test_rollback_summary_rejects_current_overclaim():
         module,
         rollback_summary=_rollback_summary(
             non_claims=[
-                "broad public `/api` cutover approved",
                 "not approved route-owner / rollback-owner sign-off",
                 "not storage/artifact ownership handoff",
-                "not public SSE route ownership transfer",
+                "public SSE route ownership transfer approved",
                 "not Phase 5 decommission",
                 "not Python retirement",
             ],

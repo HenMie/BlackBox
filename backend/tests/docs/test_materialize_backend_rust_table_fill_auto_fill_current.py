@@ -36,17 +36,29 @@ def test_table_fill_auto_fill_current_materializes_python_owner_boundary():
     assert summary["current_binding_ready"] is True
     assert all(summary["checks"].values())
     assert summary["rust_text_generate"]["ready"] is True
+    assert summary["rust_due_auto_fill_foundation"]["ready"] is True
     assert summary["python_apply_owner"]["ready"] is True
     assert summary["python_auto_fill_followup"]["ready"] is True
     assert summary["stop_line"] == {
         "table_fill_auto_fill_owner_truth_ready": True,
+        "rust_due_auto_fill_foundation_ready": True,
         "route_owner_manifest_ready": True,
         "memory_rebuild_phase_c_blockers_ready": True,
         "phase5_blockers_ready": True,
     }
-    assert "It does not prove Rust table-fill application migration." in summary["non_claims"]
+    assert (
+        "It does not prove broad Rust table-fill application migration outside the Rust memory-writeback due-case finalize path."
+        in summary["non_claims"]
+    )
+    assert (
+        "It does not prove broad memory_rebuild table_fill/all runtime migration beyond the already Rust-owned explicit rebuild lane."
+        in summary["non_claims"]
+    )
     assert "It does not prove Python retirement." in summary["non_claims"]
-    assert "Python still owns" in summary["conclusion"]
+    assert "Rust owns" in summary["conclusion"]
+    assert "Python memory_writeback_finalize_task is opt-in rollback compatibility" in summary[
+        "rust_due_auto_fill_foundation"
+    ]["evidence_scope"]
 
 
 def test_table_fill_auto_fill_current_rejects_missing_writeback_truth():
@@ -72,6 +84,19 @@ def test_table_fill_auto_fill_current_rejects_missing_phase5_boundary():
     assert summary["current_binding_ready"] is False
     assert summary["checks"]["phase5_blockers_ready"] is False
     assert summary["checks"]["table_fill_auto_fill_dependency_chain_ready"] is False
+
+
+def test_table_fill_auto_fill_current_rejects_missing_rust_foundation():
+    module = _load_module()
+    truth = copy.deepcopy(_truth_summary(module))
+    truth["stop_line"]["rust_due_auto_fill_foundation_ready"] = False
+
+    summary = module.build_summary(truth_summary=truth)
+
+    assert summary["current_binding_ready"] is False
+    assert summary["checks"]["rust_due_auto_fill_foundation_ready"] is False
+    assert summary["checks"]["rust_due_auto_fill_foundation_current_ready"] is False
+    assert summary["rust_due_auto_fill_foundation"]["ready"] is False
 
 
 def test_table_fill_auto_fill_current_rejects_missing_owner_truth():

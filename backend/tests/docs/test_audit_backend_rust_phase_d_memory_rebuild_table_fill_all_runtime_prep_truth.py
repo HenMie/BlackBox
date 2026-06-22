@@ -28,9 +28,7 @@ def _load_module():
 
 def _summary(module, **overrides):
     payload = {
-        "phase_d_plan": (
-            REPO_ROOT / ".omx/plans/phase-d-job-runtime-replacement-20260411.md"
-        ).read_text(),
+        "phase_d_plan": module._read(module.PHASE_D_PLAN),
         "table_fill_service": (
             REPO_ROOT / "backend/app/services/table_fill.py"
         ).read_text(),
@@ -137,7 +135,7 @@ def test_repo_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_is_ready(
         "rust_token_usage_and_finalize_followup_parity",
         "table_fill_all_queue_partition_shutdown_and_rollback",
     ]
-    assert "table_fill/all runtime prep truth is now explicit and executable" in (
+    assert "memory_rebuild table_fill/all runtime truth is now explicit and executable" in (
         summary["conclusion"].lower()
     )
 
@@ -171,15 +169,16 @@ def _table_fill_summary(
             "phase_d_table_fill_all_prep_truth_ready": True,
             "memory_rebuild_phase_c_truth_ready": True,
             "runtime_scheduler_handoff_ready": False,
-            "table_fill_all_runtime_handoff_ready": False,
+            "table_fill_all_runtime_handoff_ready": True,
             "broad_public_memory_cutover_ready": False,
             "python_retirement_ready": False,
         },
         "non_claims": non_claims
         or [
-            "not Rust `table_fill` runtime ownership",
-            "not Rust `all` runtime ownership",
             "not broad public `/api/v1/memory` cutover",
+            "not auto_fill_if_due broad orchestration",
+            "not runtime/scheduler handoff",
+            "not storage/artifact handoff",
             "not Phase 5 decommission",
             "not Python retirement",
         ],
@@ -239,7 +238,7 @@ def test_table_fill_summary_rejects_runtime_handoff_overclaim():
                 "phase_d_table_fill_all_prep_truth_ready": True,
                 "memory_rebuild_phase_c_truth_ready": True,
                 "runtime_scheduler_handoff_ready": False,
-                "table_fill_all_runtime_handoff_ready": True,
+                "table_fill_all_runtime_handoff_ready": False,
                 "broad_public_memory_cutover_ready": False,
                 "python_retirement_ready": False,
             },
@@ -266,9 +265,10 @@ def test_table_fill_summary_rejects_current_overclaim():
         module,
         table_fill_summary=_table_fill_summary(
             non_claims=[
-                "Rust `table_fill` runtime ownership complete",
-                "not Rust `all` runtime ownership",
                 "not broad public `/api/v1/memory` cutover",
+                "auto_fill_if_due broad orchestration complete",
+                "not runtime/scheduler handoff",
+                "not storage/artifact handoff",
                 "not Phase 5 decommission",
                 "not Python retirement",
             ],
@@ -291,9 +291,7 @@ def test_table_fill_summary_rejects_current_overclaim():
 
 def test_phase_d_plan_missing_queue_partition_prerequisite_fails_audit():
     module = _load_module()
-    plan = (
-        REPO_ROOT / ".omx/plans/phase-d-job-runtime-replacement-20260411.md"
-    ).read_text()
+    plan = module._read(module.PHASE_D_PLAN)
     summary = _summary(
         module,
         phase_d_plan=plan.replace(
@@ -381,8 +379,8 @@ def test_memory_rebuild_service_missing_python_worker_gate_fails_audit():
     summary = _summary(
         module,
         memory_rebuild_service=service.replace(
-            "if not settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED:",
-            "if False:",
+            "settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED",
+            "False",
             1,
         ),
     )
@@ -440,7 +438,7 @@ def test_queue_partition_plan_missing_shutdown_proof_fails_audit():
     summary = _summary(
         module,
         queue_partition_plan_rs=source.replace(
-            "missing: Python table_fill start/enqueue path must be unreachable",
+            "Python table_fill start/enqueue path is default-off through PYTHON_MEMORY_REBUILD_WORKER_ENABLED=false",
             "shutdown details later",
             1,
         ),
@@ -508,7 +506,7 @@ def test_runtime_start_gate_missing_table_fill_blocker_fails_audit():
     summary = _summary(
         module,
         runtime_start_gate_rs=source.replace(
-            "table_fill runtime start remains Python-owned",
+            "Rust candidate_write memory-rebuild-worker owns this rebuild runtime mode",
             "table_fill can start elsewhere",
             1,
         ),
@@ -534,7 +532,7 @@ def test_runtime_start_gate_queue_cutover_claim_fails_audit():
     )
 
     assert summary["checks"]["runtime_start_gate_source"][
-        "runtime_start_gate_stays_prep_not_queue_cutover"
+        "runtime_start_gate_stays_shared_queue_and_nonclaim_bounded"
     ] is False
     assert summary["stop_line"]["runtime_start_gate_source_ready"] is False
 
@@ -800,7 +798,7 @@ def test_runtime_truth_missing_table_fill_all_python_note_fails_audit():
     summary = _summary(
         module,
         runtime_domain_ownership=ownership.replace(
-            "table_fill/all plus memory public rebuild/status routes and all public writes except exact vector-clear DELETE remain Python-owned",
+            "table_fill/all worker runtime/orchestration",
             "public /api traffic remains hybrid-owned",
             1,
         ),

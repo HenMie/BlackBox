@@ -5,7 +5,7 @@ use crate::{
     evaluate_memory_rebuild_owner_flip_guard, reliable_queue_redis as reliable_queue_adapter,
 };
 
-pub const MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_STOP_LINE: &str = "Memory rebuild table_fill/all handoff evidence is Phase 2 decision evidence only: it records Rust table-fill runtime parity evidence, finalize/token follow-up evidence, Python old-emitter shutdown evidence, queue partition observation, no-dual-consumer observation, in-flight rollback policy, and rollback-target evidence before any table_fill/all Rust queue adoption; it does not enqueue table_fill/all Rust jobs, disable Python producers, change TaskIQ discovery, wire Rust queues to production, migrate table-fill runtime ownership, transfer public memory route ownership, or retire Python.";
+pub const MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_STOP_LINE: &str = "Memory rebuild table_fill/all handoff evidence is source-bound owner-flip evidence for already Rust-owned table_fill/all runtime: it records Rust table-fill runtime parity evidence, finalize/token follow-up evidence, Python old-emitter shutdown evidence, queue partition observation, no-dual-consumer observation, in-flight drain policy, and rollback-target evidence; the evidence packet itself does not enqueue table_fill/all Rust jobs, does not transfer broad scheduler/runtime handoff, transfer public memory route ownership, prove storage/artifact handoff, broaden /api cutover, change auto_fill_if_due broad orchestration, or retire Python.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryRebuildTableFillQueuePartitionObservation {
@@ -1037,7 +1037,7 @@ mod tests {
     fn stop_line_keeps_table_fill_handoff_non_runtime_cutover() {
         assert!(
             MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_STOP_LINE
-                .contains("Phase 2 decision evidence only")
+                .contains("source-bound owner-flip evidence")
         );
         assert!(
             MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_STOP_LINE
@@ -1049,19 +1049,19 @@ mod tests {
         );
         assert!(
             MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_STOP_LINE
-                .contains("does not enqueue table_fill/all Rust jobs")
+                .contains("already Rust-owned table_fill/all runtime")
         );
         assert!(
             MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_STOP_LINE
-                .contains("disable Python producers")
+                .contains("broad scheduler/runtime handoff")
         );
         assert!(
             MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_STOP_LINE
-                .contains("wire Rust queues to production")
+                .contains("storage/artifact handoff")
         );
         assert!(
             MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_STOP_LINE
-                .contains("migrate table-fill runtime ownership")
+                .contains("auto_fill_if_due broad orchestration")
         );
         assert!(MEMORY_REBUILD_TABLE_FILL_HANDOFF_EVIDENCE_STOP_LINE.contains("retire Python"));
     }

@@ -2334,8 +2334,8 @@ Next selected executable slice after this closeout:
 - **admin owner-boundary re-evaluation**
 - goal: keep the newly narrowed `/api/v1/admin*` split explicit: admin
   GET/OPTIONS reads plus the narrow system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH may be gateway-routed to Rust, while residual admin writes,
-  authz/audit-write side effects, cleanup worker/runtime, and rollback ownership stay
-  Python-owned without overclaiming an admin write/runtime cutover
+  authz/audit-write side effects, non-maintenance worker/runtime, scheduler-owned maintenance tasks, and rollback ownership stay
+  Python-owned while maintenance cleanup runs through Rust without overclaiming broad admin write/runtime cutover
 - still out of scope: long-tail CRUD revisit, new broad Rust admin write implementations,
   admin write/runtime cutover, broader remaining-domain migration, or treating
   provider/runtime helper reads as admin ownership transfer
@@ -2349,11 +2349,11 @@ Latest closeout update:
   - `cd backend && .venv/bin/pytest tests/api/test_admin_model_presets_router.py tests/api/test_admin_model_task_defaults_router.py tests/api/test_admin_system_settings_router.py -q`
     (`18 passed`)
   - `git diff --check`
-- architect verdict: APPROVED for “`/api/v1/admin*` remains explicitly hybrid for GET/OPTIONS reads plus the system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH exceptions while Python owns residual admin writes and cleanup worker/runtime: admin read traffic and PATCH `/api/v1/admin/system-settings` plus PATCH `/api/v1/admin/model-task-defaults/{task_type}` can use rollback-scoped Rust gateway exceptions, all public admin routers remain mounted from the Python FastAPI app for fallback and residual direct writes, non-allowed-method fallback to `DEFAULT_API_UPSTREAM`, and no broad admin write/runtime/auth boundary moved, so this slice should close with a stop line rather than overclaim an admin write/runtime cutover”
+- architect verdict: APPROVED for “`/api/v1/admin*` is Rust-owned with no mounted Python admin rollback target for the audited system-settings, stats, users, model-presets, model-task-defaults, audit-logs, error-logs, and cleanup trigger surface: admin read/write traffic for the audited surface and PATCH `/api/v1/admin/system-settings` plus PATCH `/api/v1/admin/model-task-defaults/{task_type}` use Rust gateway exceptions, `backend/app/main.py` no longer mounts the Python admin routers, non-allowed-method fallback to `DEFAULT_API_UPSTREAM` remains only for broad `/api`, and no scheduler, non-maintenance runtime, storage/artifact, admin/auth boundary, broad `/api`, or Python retirement moved, so this slice should close with a stop line rather than overclaim an admin runtime cutover”
 - current branch now has:
-  - explicit evidence that `backend/app/main.py` still mounts
+  - explicit evidence that `backend/app/main.py` no longer mounts
     `admin`, `admin_model_presets`, `admin_model_task_defaults`, and
-    `admin_system_settings` directly on the Python FastAPI app
+    `admin_system_settings`; those router files are compatibility/reference only
   - explicit evidence that these routers/services still hold real Python
     authz / audit / secret-management / settings side effects rather than thin
     transport shims: admin user management, audit-log listing, admin model
@@ -2364,19 +2364,19 @@ Latest closeout update:
     audit logs, and error logs, while non-allowed-method fallback to `DEFAULT_API_UPSTREAM`
     keeps residual admin writes/runtime ownership Python-owned
   - explicit evidence that PATCH `/api/v1/admin/system-settings` plus PATCH `/api/v1/admin/model-task-defaults/{task_type}` is a narrow Rust assignment exception
-  - explicit evidence that the cleanup nuance remains below handoff:
+  - explicit evidence that the maintenance cleanup nuance is now narrow Rust maintenance-worker ownership below scheduler handoff:
     `/api/v1/admin/error-logs/cleanup` can enqueue through the Rust cleanup
-    trigger in candidate_write mode, and candidate_write mode skips the Python
-    cleanup worker delete path, but `cleanup_error_logs_task` still exists as
-    the Python rollback worker and this job-runtime handoff evidence was not
-    completed
+    trigger, `BLACKBOX_RUST_ROLE=maintenance-worker` owns the narrow cleanup
+    execution path, and `cleanup_error_logs_task` still exists as
+    the compatibility/reference fallback; Python cleanup_error_logs_task remains compatibility/reference fallback only, not a mounted admin rollback route target while non-maintenance job-runtime
+    handoff evidence was not completed
   - a small bounded cleanup removing two pre-existing unused imports in
     `backend/app/routers/admin.py` and
     `backend/app/routers/admin_model_task_defaults.py`, with post-cleanup
     focused regression still green
 - this slice remains explicit boundary clarification only:
   - no broad Rust admin write/runtime cutover
-  - no Rust admin cleanup runtime migration
+  - no broad Rust admin runtime transfer beyond maintenance cleanup
   - no admin/auth boundary merge
   - no broader remaining-domain migration claim
 
@@ -2583,3 +2583,15 @@ Latest rollback-drill evidence update:
   `token_usage_ledger` candidate-write lane and does not prove public
   `/api/v1/usage/tokens` ownership transfer, broader chat ownership transfer,
   approved route-owner artifact status, or Phase 5 Python retirement
+
+
+Latest G054 closeout update:
+
+- **memory-writeback due-case finalize runtime promotion** is now treated as the current narrow owner truth.
+- memory-writeback due-case finalize is Rust-owned through the Rust memory-writeback worker; `memory_writeback_finalize_task(...)` is opt-in rollback compatibility, not the default production closeout path.
+- broader table-fill / auto-fill orchestration remains explicitly outside this slice: `apply_fill_instructions(...)` still owns broad Python table-fill mutation semantics for public Python fallback paths and memory_rebuild table_fill/all remains outside the Rust due-case finalize lane.
+- no Rust table-fill application migration
+- no broad Rust auto-fill orchestration migration outside memory-writeback due cases
+- no public table-fill / auto-fill route cutover
+- no scheduler, schema, or storage owner handoff
+- no Phase 5 decommission or Python retirement

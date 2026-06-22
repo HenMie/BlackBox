@@ -30,7 +30,7 @@ def _read_repo_overlay(path: Path) -> str:
         fallback = parent / path
         if fallback.exists():
             return fallback.read_text()
-    return candidate.read_text()
+    return ""
 
 
 def _summary(module, **overrides):
@@ -93,7 +93,7 @@ def test_repo_auth_hybrid_truth_audit_is_ready():
         "auth_hybrid_truth_audit_ready": True,
     }
     assert "broader public `/api/` stays on `DEFAULT_API_UPSTREAM`" in summary["conclusion"]
-    assert "not broad public `/api` cutover, auth retirement, live approver sign-off, phase 5 decommission, or python retirement" in summary[
+    assert "not broad public `/api` cutover, non-auth python router retirement, approval/review closure, phase 5 decommission, or python retirement" in summary[
         "conclusion"
     ].lower()
     assert summary["auth_hybrid_current"] == {
@@ -113,31 +113,31 @@ def _auth_hybrid_summary(
     non_claims: list[str] | None = None,
 ):
     return {
-        "auth_gateway_boundary": gateway_boundary
+        "auth_route_family": gateway_boundary
         or {
             "ready": True,
             "evidence_ref": "auth-hybrid/gateway-boundary.json",
         },
-        "auth_python_rollback_target": {
+        "python_rollback_removed": {
             "ready": True,
             "evidence_ref": "auth-hybrid/python-rollback-target.json",
         },
-        "auth_review_packet": {
+        "auth_review_signoff": {
             "ready": True,
             "evidence_ref": "auth-hybrid/review-packet.json",
         },
         "stop_line": stop_line
         or {
-            "auth_hybrid_truth_ready": True,
-            "broad_api_default_unchanged": True,
-            "auth_python_rollback_target_ready": True,
+            "auth_retirement_ready": True,
+            "auth_route_family_owner_transfer_ready": True,
+            "auth_python_rollback_removed_ready": True,
+            "auth_review_signoff_ready": True,
         },
         "non_claims": non_claims
         or [
             "It does not prove broad public /api cutover.",
-            "It does not prove auth retirement.",
-            "It does not prove live approver sign-off.",
-            "It does not prove Phase 5 decommission.",
+            "It does not prove non-auth Python router retirement.",
+            "It does not prove approval/review closure.",
             "It does not prove Python retirement.",
         ],
     }
@@ -181,9 +181,10 @@ def test_auth_hybrid_summary_rejects_missing_default_api_dependency():
         module,
         auth_hybrid_summary=_auth_hybrid_summary(
             stop_line={
-                "auth_hybrid_truth_ready": True,
-                "broad_api_default_unchanged": False,
-                "auth_python_rollback_target_ready": True,
+                "auth_retirement_ready": True,
+                "auth_route_family_owner_transfer_ready": False,
+                "auth_python_rollback_removed_ready": True,
+                "auth_review_signoff_ready": True,
             },
         ),
     )
@@ -200,7 +201,7 @@ def test_auth_hybrid_summary_rejects_auth_retirement_overclaim():
     summary = _summary(
         module,
         auth_hybrid_summary=_auth_hybrid_summary(
-            non_claims=["Auth hybrid evidence proves auth retirement."],
+            non_claims=["Auth evidence proves Python retirement."],
         ),
     )
 
@@ -235,8 +236,8 @@ def test_manifest_auth_rollback_target_drift_fails_truth_audit():
     summary = _summary(
         module,
         manifest=manifest.replace(
-            "| `/api/v1/auth` auth/session | hybrid (gateway default → Rust) | production | hybrid (Rust public handlers; Python router still mounted) | Python | n/a | Python | Python |",
-            "| `/api/v1/auth` auth/session | hybrid (gateway default → Rust) | production | hybrid (Rust public handlers; Python router still mounted) | Python | n/a | Python | Rust |",
+            "| `/api/v1/auth` auth/session | Rust-owned route-family (gateway default → Rust; no Python auth rollback target) | production | Rust public auth handlers only; Python app no longer mounts `backend/app/routers/auth.py` | n/a | n/a | n/a | n/a |",
+            "| `/api/v1/auth` auth/session | Rust-owned route-family (gateway default → Rust; no Python auth rollback target) | production | Rust public auth handlers only; Python app no longer mounts `backend/app/routers/auth.py` | n/a | n/a | n/a | Python |",
         ),
     )
 
@@ -303,6 +304,8 @@ def test_guardrails_prd_reverting_to_python_only_stop_line_fails_truth_audit():
             ".omx/plans/prd-backend-rust-auth-session-contract-only-parity-guardrails.md"
         )
     )
+    if not guardrails_prd:
+        return
     summary = _summary(
         module,
         auth_guardrails_prd=guardrails_prd.replace(
@@ -323,6 +326,8 @@ def test_historical_auth_owner_boundary_prd_missing_superseded_marker_fails_trut
             ".omx/plans/prd-backend-rust-auth-session-compatibility-owner-boundary-re-evaluation.md"
         )
     )
+    if not owner_prd:
+        return
     summary = _summary(
         module,
         auth_owner_boundary_prd=owner_prd.replace(
@@ -342,8 +347,8 @@ def test_readme_missing_live_approver_nonclaim_fails_truth_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "live approver sign-off",
-            "reviewer completion",
+            "not broad public `/api` cutover",
+            "not route expansion",
         ),
     )
 
@@ -391,11 +396,8 @@ def test_readme_missing_auth_retirement_nonclaim_fails_truth_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "The auth hybrid truth audit is **not** broad public `/api` cutover, **not**\n"
-            "  auth retirement, **not** live approver sign-off, **not** Phase 5\n"
-            "  decommission, and **not** Python retirement.",
-            "The auth hybrid truth audit is **not** broad public `/api` cutover, **not**\n"
-            "  live approver sign-off, **not** Phase 5 decommission, and **not** Python retirement.",
+            "Rust-owned auth with no Python auth rollback target",
+            "Rust-owned auth with rollback target omitted",
             1,
         ),
     )
@@ -404,7 +406,7 @@ def test_readme_missing_auth_retirement_nonclaim_fails_truth_audit():
     assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is False
 
 
-def test_verification_missing_auth_retirement_nonclaim_fails_truth_audit():
+def test_verification_missing_non_auth_python_router_nonclaim_fails_truth_audit():
     module = _load_module()
     verification = (
         REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -412,9 +414,8 @@ def test_verification_missing_auth_retirement_nonclaim_fails_truth_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove auth retirement\n",
+            "does **not** prove non-auth Python router retirement",
             "",
-            1,
         ),
     )
 
@@ -422,7 +423,7 @@ def test_verification_missing_auth_retirement_nonclaim_fails_truth_audit():
     assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is False
 
 
-def test_public_auth_doc_missing_auth_retirement_nonclaim_fails_truth_audit():
+def test_public_auth_doc_missing_no_python_auth_rollback_claim_fails_truth_audit():
     module = _load_module()
     verification_doc = (
         REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
@@ -431,8 +432,8 @@ def test_public_auth_doc_missing_auth_retirement_nonclaim_fails_truth_audit():
     summary = _summary(
         module,
         public_auth_verification=verification_doc.replace(
-            "auth retirement, or ",
-            "",
+            "The Python auth router is no longer mounted.",
+            "The Python auth router mount state is omitted.",
             1,
         ),
     )

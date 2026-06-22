@@ -25,25 +25,27 @@ def _truth_summary(module):
     return module._build_truth_summary()
 
 
-def test_user_profile_current_materializes_narrow_hybrid_exception_only():
+def test_user_profile_current_materializes_rust_owned_without_python_rollback():
     module = _load_module()
 
     summary = module.build_summary(truth_summary=_truth_summary(module))
 
-    assert summary["summary_kind"] == "user_profile_current"
+    assert summary["summary_kind"] == "user_profile_retirement_current"
     assert summary["current_binding_ready"] is True
     assert all(summary["checks"].values())
-    assert summary["crud_default_exception"]["ready"] is True
-    assert summary["route_family_boundary"]["ready"] is True
-    assert summary["approval_boundary"]["ready"] is True
+    assert summary["user_profile_route_family"]["ready"] is True
+    assert summary["python_rollback_removed"]["ready"] is True
+    assert summary["user_profile_review_signoff"]["ready"] is True
     assert summary["stop_line"] == {
-        "user_profile_contract_truth_ready": True,
-        "broad_api_default_unchanged": True,
-        "route_owner_shadow_review_pending": True,
+        "user_profile_retirement_ready": True,
+        "user_profile_route_family_owner_transfer_ready": True,
+        "user_profile_python_rollback_removed_ready": True,
+        "user_profile_review_signoff_ready": True,
     }
     assert "It does not prove broad public /api cutover." in summary["non_claims"]
+    assert "It does not prove non-user-profile Python router retirement." in summary["non_claims"]
     assert "It does not prove Python retirement." in summary["non_claims"]
-    assert "candidate_write with cutover_ready=false" in summary["conclusion"]
+    assert "no longer mounts user_profiles.router" in summary["conclusion"]
 
 
 def test_user_profile_current_rejects_missing_contract_truth():
@@ -56,7 +58,6 @@ def test_user_profile_current_rejects_missing_contract_truth():
     assert summary["current_binding_ready"] is False
     assert summary["checks"]["user_profile_contract_truth_ready"] is False
     assert summary["checks"]["user_profile_dependency_chain_ready"] is False
-    assert summary["checks"]["user_profile_nonclaims_preserved"] is False
 
 
 def test_user_profile_current_rejects_missing_route_boundary():
@@ -68,19 +69,29 @@ def test_user_profile_current_rejects_missing_route_boundary():
 
     assert summary["current_binding_ready"] is False
     assert summary["checks"]["route_family_boundary_ready"] is False
-    assert summary["checks"]["broad_api_default_unchanged"] is False
-    assert summary["checks"]["route_owner_shadow_review_pending"] is False
-    assert summary["route_family_boundary"]["ready"] is False
+    assert summary["checks"]["user_profile_route_family_owner_transfer_ready"] is False
+    assert summary["user_profile_route_family"]["ready"] is False
 
 
-def test_user_profile_current_rejects_missing_docs_boundary():
+def test_user_profile_current_rejects_mounted_python_rollback_target():
     module = _load_module()
     truth = copy.deepcopy(_truth_summary(module))
-    truth["stop_line"]["docs_index_ready"] = False
+    truth["stop_line"]["python_user_profile_reference_ready"] = False
 
     summary = module.build_summary(truth_summary=truth)
 
     assert summary["current_binding_ready"] is False
-    assert summary["checks"]["docs_index_ready"] is False
-    assert summary["checks"]["approval_boundary_current_ready"] is False
-    assert summary["approval_boundary"]["ready"] is False
+    assert summary["checks"]["python_user_profile_reference_ready"] is False
+    assert summary["checks"]["user_profile_python_rollback_removed_ready"] is False
+    assert summary["python_rollback_removed"]["ready"] is False
+
+
+def test_user_profile_current_rejects_missing_truth_nonclaims():
+    module = _load_module()
+    truth = copy.deepcopy(_truth_summary(module))
+    truth["non_claims"] = ["It does not prove broad public /api cutover."]
+
+    summary = module.build_summary(truth_summary=truth)
+
+    assert summary["current_binding_ready"] is False
+    assert summary["checks"]["user_profile_retirement_nonclaims_preserved"] is False

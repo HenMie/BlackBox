@@ -1,9 +1,9 @@
-use std::{fs, path::Path as StdPath, sync::Arc};
+use std::{fs, io::Write, path::Path as StdPath, sync::Arc};
 
 use axum::{
     Json,
     body::Body,
-    extract::{Path, State},
+    extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request, State},
     http::{HeaderValue, StatusCode, header},
     response::Response,
 };
@@ -21,14 +21,16 @@ use crate::{
     AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
     AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusResponseContract,
     AsyncJobExportHistoryLookupPort, BackupListLookupPort, BackupListLookupRequest,
-    BackupListResponseContract, CandidateExportStartRequest, CandidateRestoreStartRequest,
-    CandidateWriteError, CandidateWritePort, ExportDownloadMaterializedDetailContract,
-    ExportDownloadMissingFileMaterializedDetailContract, ExportHistoryLookupError,
-    ExportHistoryLookupRequest, ExportHistoryResponseContract, ExportStartResponseContract,
-    RestoreStartResponseContract, async_job_backup_job_status_contracts,
-    materialize_async_job_backup_status, materialize_backup_list_response,
-    materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
-    materialize_export_history_response, materialize_export_start_response,
+    BackupListResponseContract, CandidateExportStartRequest, CandidateImportExecuteRequest,
+    CandidateRestoreStartRequest, CandidateWriteError, CandidateWritePort,
+    ExportDownloadMaterializedDetailContract, ExportDownloadMissingFileMaterializedDetailContract,
+    ExportHistoryLookupError, ExportHistoryLookupRequest, ExportHistoryResponseContract,
+    ExportStartResponseContract, ImportSuccessResponseContract, RestoreStartResponseContract,
+    async_job_backup_job_status_contracts, materialize_async_job_backup_status,
+    materialize_backup_list_response, materialize_export_download_missing_file_detail,
+    materialize_export_download_not_ready_detail, materialize_export_history_response,
+    materialize_export_start_response, materialize_import_archive_too_large_detail,
+    materialize_import_invalid_archive_detail, materialize_import_success_response,
     materialize_restore_backup_not_found_detail, materialize_restore_start_response,
 };
 
@@ -62,6 +64,95 @@ fn candidate_write_service(state: &AppState) -> Result<Arc<dyn CandidateWritePor
         .candidate_write
         .clone()
         .ok_or_else(|| ApiError::internal("candidate write service is not configured"))
+}
+
+const MAX_IMPORT_SIZE_BYTES: usize = 500 * 1024 * 1024;
+const PUBLIC_IMPORT_MULTIPART_ENVELOPE_BYTES: usize = 1024 * 1024;
+
+fn import_upload_size_limit_bytes() -> Result<usize, ApiError> {
+    MAX_IMPORT_SIZE_BYTES
+        .checked_add(PUBLIC_IMPORT_MULTIPART_ENVELOPE_BYTES)
+        .ok_or_else(|| ApiError::internal("Failed to compute import size limit"))
+}
+
+fn import_tmp_filename(user_id: Uuid) -> String {
+    format!("import-{user_id}-{}.tar.gz", Uuid::new_v4())
+}
+
+fn import_tmp_path(state: &AppState, filename: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(&state.storage_path)
+        .join("tmp")
+        .join(filename)
+}
+
+fn map_materialized_detail_error(status_code: u16, detail: String) -> ApiError {
+    ApiError {
+        status: StatusCode::from_u16(status_code).unwrap_or(StatusCode::BAD_REQUEST),
+        detail,
+    }
+}
+
+fn import_invalid_archive_error() -> ApiError {
+    let detail = materialize_import_invalid_archive_detail();
+    map_materialized_detail_error(detail.status_code, detail.detail)
+}
+
+fn import_archive_too_large_error() -> ApiError {
+    let detail = materialize_import_archive_too_large_detail();
+    map_materialized_detail_error(detail.status_code, detail.detail)
+}
+
+fn validate_public_import_filename(filename: &str) -> Result<(), ApiError> {
+    if filename.is_empty() || !(filename.ends_with(".tar.gz") || filename.ends_with(".tgz")) {
+        return Err(import_invalid_archive_error());
+    }
+    Ok(())
+}
+
+async fn parse_import_multipart(mut request: Request) -> Result<Multipart, ApiError> {
+    DefaultBodyLimit::max(import_upload_size_limit_bytes()?).apply(&mut request);
+    Multipart::from_request(request, &())
+        .await
+        .map_err(|err| ApiError::bad_request(err.to_string()))
+}
+
+async fn write_import_upload_to_tmp(
+    mut multipart: Multipart,
+    tmp_path: &StdPath,
+) -> Result<String, ApiError> {
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|err| ApiError::bad_request(err.body_text()))?
+    {
+        if field.name() != Some("file") {
+            continue;
+        }
+
+        let original_filename = field.file_name().unwrap_or("").to_string();
+        validate_public_import_filename(&original_filename)?;
+        let mut output = fs::File::create(tmp_path)
+            .map_err(|_| ApiError::internal("Failed to create import temp file"))?;
+        let mut total_size = 0_usize;
+        while let Some(chunk) = field
+            .chunk()
+            .await
+            .map_err(|err| ApiError::bad_request(err.body_text()))?
+        {
+            total_size = total_size
+                .checked_add(chunk.len())
+                .ok_or_else(|| ApiError::internal("Failed to read import upload"))?;
+            if total_size > MAX_IMPORT_SIZE_BYTES {
+                return Err(import_archive_too_large_error());
+            }
+            output
+                .write_all(&chunk)
+                .map_err(|_| ApiError::internal("Failed to write import temp file"))?;
+        }
+        return Ok(original_filename);
+    }
+
+    Err(ApiError::unprocessable("Field required"))
 }
 
 fn map_backup_job_status_lookup_error(err: AsyncJobBackupStatusLookupError) -> ApiError {
@@ -127,6 +218,16 @@ pub struct RestoreStartPublicRequest {
     pub filename: String,
 }
 
+fn default_import_mode() -> String {
+    "replace".to_string()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ImportPublicQuery {
+    #[serde(default = "default_import_mode")]
+    pub mode: String,
+}
+
 pub async fn trigger_backup(
     State(state): State<AppState>,
     user: AuthUser,
@@ -183,6 +284,61 @@ pub async fn trigger_restore(
         .await
         .map_err(|err| map_candidate_write_error(err, "Failed to start restore job"))?;
     Ok(Json(materialize_restore_start_response(&response.job_id)))
+}
+
+pub async fn trigger_import(
+    State(state): State<AppState>,
+    Query(query): Query<ImportPublicQuery>,
+    user: AuthUser,
+    request: Request,
+) -> Result<Json<ImportSuccessResponseContract>, ApiError> {
+    if query.mode != "replace" {
+        return Err(ApiError::unprocessable("import mode must be replace"));
+    }
+
+    let multipart = parse_import_multipart(request).await?;
+    let tmp_filename = import_tmp_filename(user.id);
+    let tmp_path = import_tmp_path(&state, &tmp_filename);
+    let tmp_dir = tmp_path
+        .parent()
+        .ok_or_else(|| ApiError::internal("Failed to resolve import temp directory"))?;
+    fs::create_dir_all(tmp_dir)
+        .map_err(|_| ApiError::internal("Failed to create import temp directory"))?;
+
+    let result = async {
+        let original_filename = write_import_upload_to_tmp(multipart, &tmp_path).await?;
+        let service = candidate_write_service(&state)?;
+        let response = service
+            .execute_import_upload(
+                &CandidateImportExecuteRequest {
+                    user_id: user.id,
+                    tmp_filename: tmp_filename.clone(),
+                    original_filename,
+                    mode: query.mode.clone(),
+                },
+                &state.storage_path,
+            )
+            .await
+            .map_err(|err| map_candidate_write_error(err, "Failed to import data"))?;
+
+        if response.status != "ok" {
+            return Err(ApiError::internal(
+                response
+                    .error
+                    .unwrap_or_else(|| "Import failed".to_string()),
+            ));
+        }
+
+        Ok(Json(materialize_import_success_response(
+            &response.job_id,
+            response.message.as_deref().unwrap_or("Import completed"),
+            (!response.warnings.is_empty()).then_some(response.warnings),
+        )))
+    }
+    .await;
+
+    let _ = fs::remove_file(&tmp_path);
+    result
 }
 
 fn export_archive_path(state: &AppState, user_id: Uuid, job_id: Uuid) -> std::path::PathBuf {
@@ -342,22 +498,23 @@ pub async fn get_job_status(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::{fs, sync::Arc};
 
     use async_trait::async_trait;
     use axum::{
         Json,
-        body::to_bytes,
-        extract::{Path, State},
-        http::{StatusCode, header},
+        body::{Body, to_bytes},
+        extract::{Path, Query, State},
+        http::{Request, StatusCode, header},
     };
     use chrono::Utc;
     use serde_json::json;
     use uuid::Uuid;
 
     use super::{
-        BackupStartPublicRequest, RestoreStartPublicRequest, download_export, get_backup_list,
-        get_export_history, get_job_status, trigger_backup, trigger_export, trigger_restore,
+        BackupStartPublicRequest, ImportPublicQuery, RestoreStartPublicRequest, download_export,
+        get_backup_list, get_export_history, get_job_status, trigger_backup, trigger_export,
+        trigger_import, trigger_restore,
     };
     use crate::app::AppState;
     use crate::candidate_write::{
@@ -375,23 +532,23 @@ mod tests {
         CandidateBackupRestoreVectorRebuildEnqueueRequest,
         CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateBackupStartRequest,
         CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
-        CandidateExportStartRequest, CandidateExportStartResponse,
-        CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
-        CandidateMemoryRebuildRuntimeCancelRequest, CandidateMemoryRebuildRuntimeCancelResponse,
-        CandidateMemoryRebuildRuntimeStartRequest, CandidateMemoryRebuildRuntimeStartResponse,
-        CandidateMemoryVectorStoreRequest, CandidateMemoryVectorStoreResponse,
-        CandidateMemoryWritebackEmbedRequest, CandidateMemoryWritebackEmbedResponse,
-        CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
-        CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
-        CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
-        CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
-        CandidateMessageContentResponse, CandidateMessageStartRequest,
-        CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
-        CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
-        CandidateWriteError, CandidateWritePort, ExportHistoryJobContract,
-        ExportHistoryLookupError, ExportHistoryLookupRequest, MemoryTableFillApplyRuntimeRequest,
-        MemoryTableFillApplyRuntimeResponse, MemoryTableFillEmbeddingRuntimeRequest,
-        MemoryTableFillEmbeddingRuntimeResponse,
+        CandidateExportStartRequest, CandidateExportStartResponse, CandidateImportExecuteRequest,
+        CandidateImportExecuteResponse, CandidateMemoryCompressionRequest,
+        CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
+        CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
+        CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryVectorStoreRequest,
+        CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackEmbedRequest,
+        CandidateMemoryWritebackEmbedResponse, CandidateMemoryWritebackExecuteRequest,
+        CandidateMemoryWritebackExecuteResponse, CandidateMemoryWritebackPrepareRequest,
+        CandidateMemoryWritebackPrepareResponse, CandidateMemoryWritebackProgressRequest,
+        CandidateMemoryWritebackProgressResponse, CandidateMemoryWritebackStatus,
+        CandidateMessageContentRequest, CandidateMessageContentResponse,
+        CandidateMessageStartRequest, CandidateMessageStartResponse, CandidateRestoreStartRequest,
+        CandidateRestoreStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
+        CandidateTokenLedgerEntry, CandidateWriteError, CandidateWritePort,
+        ExportHistoryJobContract, ExportHistoryLookupError, ExportHistoryLookupRequest,
+        MemoryTableFillApplyRuntimeRequest, MemoryTableFillApplyRuntimeResponse,
+        MemoryTableFillEmbeddingRuntimeRequest, MemoryTableFillEmbeddingRuntimeResponse,
     };
     use blackbox_runtime_kernel::RuntimeMode;
 
@@ -696,6 +853,21 @@ mod tests {
             })
         }
 
+        async fn execute_import_upload(
+            &self,
+            _request: &CandidateImportExecuteRequest,
+            _storage_path: &str,
+        ) -> Result<CandidateImportExecuteResponse, CandidateWriteError> {
+            Ok(CandidateImportExecuteResponse {
+                job_id: "00000000-0000-0000-0000-000000000324".to_string(),
+                status: "ok".to_string(),
+                message: Some("Import (replace) completed".to_string()),
+                queued_rebuild_jobs: vec![],
+                warnings: vec![],
+                error: None,
+            })
+        }
+
         async fn preview_cleanup_retention(
             &self,
             _request: &CandidateCleanupRetentionPreviewRequest,
@@ -747,10 +919,40 @@ mod tests {
         state
     }
 
+    fn state_with_import_port(storage_path: &str) -> AppState {
+        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+        state.storage_path = storage_path.to_string();
+        state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+        state
+    }
+
     fn state_with_storage_path(storage_path: &str) -> AppState {
         let mut state = state_with_backup_public_read_ports();
         state.storage_path = storage_path.to_string();
         state
+    }
+
+    fn multipart_request(filename: &str, content: &[u8]) -> Request<Body> {
+        let boundary = "blackbox-import-boundary";
+        let mut body = Vec::new();
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(
+            format!("Content-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n")
+                .as_bytes(),
+        );
+        body.extend_from_slice(b"Content-Type: application/gzip\r\n\r\n");
+        body.extend_from_slice(content);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+        Request::builder()
+            .method("POST")
+            .uri("/api/v1/data/import")
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(body))
+            .expect("request should build")
     }
 
     #[tokio::test]
@@ -928,6 +1130,62 @@ mod tests {
                 "warnings": serde_json::Value::Null,
             })
         );
+    }
+
+    #[tokio::test]
+    async fn public_import_trigger_handler_materializes_public_contract_and_cleans_tmp() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-public-import-{}", Uuid::new_v4()));
+        let state = state_with_import_port(storage_root.to_str().expect("utf8 path"));
+
+        let Json(body) = trigger_import(
+            State(state),
+            Query(ImportPublicQuery {
+                mode: "replace".to_string(),
+            }),
+            sample_user(),
+            multipart_request("incoming.tgz", b"archive bytes"),
+        )
+        .await
+        .expect("import should complete");
+
+        assert_eq!(
+            serde_json::to_value(body).expect("body should serialize"),
+            json!({
+                "job_id": "00000000-0000-0000-0000-000000000324",
+                "status": "completed",
+                "message": "Import (replace) completed",
+                "warnings": serde_json::Value::Null,
+            })
+        );
+        let tmp_dir = storage_root.join("tmp");
+        let tmp_entries = fs::read_dir(&tmp_dir)
+            .map(|entries| entries.count())
+            .unwrap_or_default();
+        assert_eq!(tmp_entries, 0, "import temp file should be removed");
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
+    #[tokio::test]
+    async fn public_import_trigger_handler_rejects_invalid_archive_filename() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-public-import-invalid-{}", Uuid::new_v4()));
+        let state = state_with_import_port(storage_root.to_str().expect("utf8 path"));
+
+        let err = trigger_import(
+            State(state),
+            Query(ImportPublicQuery {
+                mode: "replace".to_string(),
+            }),
+            sample_user(),
+            multipart_request("incoming.zip", b"archive bytes"),
+        )
+        .await
+        .expect_err("invalid import archive should fail");
+
+        assert_eq!(err.status, StatusCode::BAD_REQUEST);
+        assert_eq!(err.detail, "File must be a .tar.gz archive");
+        let _ = fs::remove_dir_all(storage_root);
     }
 
     #[tokio::test]

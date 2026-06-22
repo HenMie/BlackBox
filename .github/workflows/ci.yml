@@ -101,6 +101,14 @@ jobs:
           - rust-export-worker-runtime
           - rust-backup-worker-runtime
           - rust-backup-cron-scheduler-once-runtime
+          - rust-backup-cron-scheduler-runtime
+          - rust-moments-diary-cron-scheduler-preview-runtime
+          - rust-moments-diary-cron-scheduler-enqueue-once-runtime
+          - rust-moments-diary-cron-scheduler-duplicate-probe-runtime
+          - rust-moments-diary-cron-scheduler-runtime
+          - rust-moments-diary-worker-claim-once-runtime
+          - rust-moments-diary-worker-dispose-once-runtime
+          - rust-moments-diary-worker-runtime
     steps:
       - uses: actions/checkout@v5
 

@@ -39,6 +39,7 @@ Thumbs.db
 
 # Local storage
 backend/storage/
+storage/
 
 # Misc
 *.log

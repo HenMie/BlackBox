@@ -218,25 +218,18 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     return {
         "keeps_storage_artifact_chain_python_owned_until_adr": _has_all(
             normalized,
-            "| `/api/v1/data` export trigger + download (`POST /export`, "
-            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
-            "production | hybrid (Rust public trigger/download handlers; Python router "
-            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust public "
-            "trigger handler; Python router still mounted for rollback) | Rust | "
-            "Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust "
-            "restore-start AsyncJob creation; Python restore worker still owns "
-            "running/completed/failed closeout) | Rust | Python | Python | "
-            "Python | Gateway:",
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | Python | production | Python | Python | "
-            "Python | Python | Python |",
-            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | production metadata-list exception with candidate_write internal helpers | hybrid (Rust metadata-list read plus direct upload/delete sidecars and candidate_write MediaAsset upload/delete helpers and list/lookup truth; Python production public writes/file-serving/generated-image runtime) | Python | n/a | Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; no storage handoff) | Python | Gateway:",
-            "/api/v1/media/{media_id}` file-serving, `/api/v1/media/upload`, `DELETE /api/v1/media/{media_id}`, and broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into upload/delete/file-serving, generated-image storage, storage/artifact owner handoff, broad `/api` cutover, or Python retirement",
+            "| `/api/v1/data` backup public-read/download/status GET family (`/backups`, `/exports`, `/export/{job_id}/download`, `/jobs/{job_id}`) | Rust-owned route-family",
+            "Status: Rust-owned public-read/download/status GET family; exact POST backup/export/restore/import ingress is tracked in separate Rust-owned rows; restore/import runtime closeout, scheduler/runtime, storage/artifact handoff, broad /api, approval/review closure, and Python retirement remain nonclaims.",
+            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | Rust-owned route-family",
+            "archive discoverability and storage owner chain remain Python-owned until later handoff",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | Rust-owned route-family",
+            "retention/cleanup/storage owner chain remains pending below the ingress boundary",
+            "| `/api/v1/data` restore trigger (`POST /restore`) | Rust-owned route-family",
+            "restore executor and import closeout remain Python-owned below ingress",
+            "| `/api/v1/data` import trigger (`POST /import`) | Rust-owned route-family",
+            "restore/import runtime closeout beyond this route, scheduler/runtime, storage/artifact handoff, broad /api, approval/review closure, and Python retirement remain nonclaims",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Python for restore/import runtime closeout residuals below public ingress",
+            "Residual restore/import runtime closeout, archive/import follow-up, and storage/artifact cleanup remain Python-owned below exact Rust public ingress exceptions",
             "storage/artifact ownership remains Python until storage ADR approval",
         )
     }
@@ -253,20 +246,20 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "keeps_storage_blocker_python_owned": _has_all(
             storage_row["Current ownership truth"],
-            "Uploads and generated images",
-            "backups, exports, restore side effects, and cleanup authority are still Python-owned",
-            "mixed old/new compatibility evidence now exists",
+            "Generated images, backups, exports, restore side effects, cleanup authority, and broad storage/artifact ownership are still Python-owned/pending",
+            "route-scoped user media upload/delete file effects now land on Rust for the public media gateway exceptions",
+            "generated-image runtime, media auto-tag/Vision side effects, rollback discoverability, archive layout, restore safety, and cleanup authority remain Python-owned/pending",
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],
             "Python still owns discoverability, archive layout, restore safety, cleanup",
-            "public `/api/v1/data` route authority for storage-backed artifacts",
+            "broad storage/artifact authority for storage-backed artifacts",
             "helper materializers",
             "do not equal owner transfer",
         ),
         "keeps_storage_nonclaim_in_truthful_statement": _has_all(
             normalized,
-            "Python retirement is still blocked by active Python ownership in public route ingress, job runtime, scheduler, and storage/artifact surfaces.",
+            "Python retirement is still blocked by active Python ownership in storage/artifact surfaces plus production-path grep, rollback, migration-history, and Rust-only production verification gates.",
             "storage/artifact ownership handoff",
             "completed Phase 5 Python decommission",
         ),

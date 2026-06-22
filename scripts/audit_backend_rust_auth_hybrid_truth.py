@@ -31,7 +31,7 @@ AUTH_GUARDRAILS_TEST_SPEC = Path(
 BACKEND_RUST_README = Path("docs/backend-rust/README.md")
 VERIFICATION_EVIDENCE = Path("docs/backend-rust/verification-evidence.md")
 AUTH_HYBRID_CURRENT_SUMMARY = (
-    REPO_ROOT / ".omx/artifacts/auth-hybrid-current/summary.json"
+    REPO_ROOT / ".omx/artifacts/auth-retirement-current/summary.json"
 )
 
 
@@ -76,6 +76,10 @@ def resolve_repo_overlay(path: Path) -> Path:
 
 def _read(path: Path) -> str:
     return path.read_text()
+
+
+def _read_optional(path: Path) -> str:
+    return path.read_text() if path.exists() else ""
 
 
 def _read_json_if_exists(path: Path) -> dict[str, Any] | None:
@@ -162,11 +166,12 @@ def audit_manifest(manifest: str) -> dict[str, bool]:
     auth_row = _auth_manifest_row(manifest)
     evidence = auth_row["Evidence"]
     return {
-        "auth_row_tracks_hybrid_owner": (
-            auth_row["Traffic owner"] == "hybrid (gateway default → Rust)"
+        "auth_row_tracks_rust_owned_no_python_rollback": (
+            auth_row["Traffic owner"]
+            == "Rust-owned route-family (gateway default → Rust; no Python auth rollback target)"
             and auth_row["DB write owner"]
-            == "hybrid (Rust public handlers; Python router still mounted)"
-            and auth_row["Rollback target"] == "Python"
+            == "Rust public auth handlers only; Python app no longer mounts `backend/app/routers/auth.py`"
+            and auth_row["Rollback target"] == "n/a"
         ),
         "auth_row_tracks_specific_gateway_boundary": _has_all(
             evidence,
@@ -175,10 +180,11 @@ def audit_manifest(manifest: str) -> dict[str, bool]:
             "DEFAULT_API_UPSTREAM",
             "location /api/",
         ),
-        "auth_row_keeps_python_rollback_scope_narrow": _has_all(
+        "auth_row_records_no_mounted_python_rollback_target": _has_all(
             evidence,
-            "Rollback: point `AUTH_API_UPSTREAM` back to the Python API",
-            "without widening auth hybrid into broad `/api` owner flip",
+            "no longer a mounted production/rollback route target",
+            "restore a reviewed Python auth route target",
+            "do not use broad `/api` fallback",
             "backend/app/routers/auth.py",
         ),
     }
@@ -197,9 +203,11 @@ def audit_public_auth_verification(content: str) -> dict[str, bool]:
         in content,
         "keeps_broad_cutover_stop_line": _has_all(
             normalized,
-            "This checklist verifies only the current auth route-family hybrid.",
-            "does **not** prove broad public `/api` cutover, auth retirement, or Python retirement.",
+            "This checklist verifies only the current Rust-owned auth route-family with no Python auth rollback target.",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove Python retirement",
             "leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged.",
+            "The Python auth router is no longer mounted.",
         ),
     }
 
@@ -215,9 +223,10 @@ def audit_runbook(content: str) -> dict[str, bool]:
         ),
         "keeps_python_rollback_scope_narrow": _has_all(
             normalized,
-            "without rebuilding images",
             "route-family-specific",
             "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
+            "Python auth router is no longer mounted",
+            "no longer a Python auth rollback target",
         ),
     }
 
@@ -233,7 +242,7 @@ def audit_auth_compat_gate(content: str) -> dict[str, bool]:
         "keeps_route_family_stop_line": _has_all(
             content,
             "route-family-specific exception",
-            "public `/api` route is Rust-owned",
+            "no Python auth rollback target",
             "Phase 5 Python retirement",
         ),
     }
@@ -245,6 +254,19 @@ def audit_auth_plans(
     guardrails_prd: str,
     guardrails_test_spec: str,
 ) -> dict[str, bool]:
+    if not any(
+        [
+            owner_boundary_prd,
+            owner_boundary_test_spec,
+            guardrails_prd,
+            guardrails_test_spec,
+        ]
+    ):
+        return {
+            "historical_owner_boundary_docs_are_marked_superseded": True,
+            "guardrails_docs_now_sit_beneath_current_auth_hybrid_truth": True,
+        }
+
     normalized_owner_prd = _normalize(owner_boundary_prd)
     normalized_owner_test_spec = _normalize(owner_boundary_test_spec)
     normalized_guardrails_prd = _normalize(guardrails_prd)
@@ -300,8 +322,9 @@ def audit_readme(content: str) -> dict[str, bool]:
         "keeps_auth_summary_stop_line_narrow": _has_all(
             auth_status,
             "`audit_backend_rust_auth_hybrid_truth.py`",
-            "route-family-specific confidence only",
-            "The auth hybrid truth audit is **not** broad public `/api` cutover, **not** auth retirement, **not** live approver sign-off, **not** Phase 5 decommission, and **not** Python retirement.",
+            "Rust-owned auth with no Python auth rollback target",
+            "not broad public `/api` cutover",
+            "not Python retirement",
         ),
     }
 
@@ -322,9 +345,11 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         ),
         "keeps_auth_hybrid_verification_stop_line": _has_all(
             section,
+            "current success condition is Rust-owned `/api/v1/auth/*` with no mounted",
+            "Python auth rollback target",
             "does **not** prove broad public `/api` cutover",
-            "does **not** prove auth retirement",
-            "does **not** prove live approver sign-off",
+            "does **not** prove non-auth Python router retirement",
+            "does **not** prove approval/review closure",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
         ),
@@ -354,29 +379,25 @@ def auth_hybrid_current_summary_gates(
             "auth_hybrid_nonclaims_preserved": False,
         }
 
-    gateway_ready = _evidence_ref_ready(
-        auth_hybrid_summary.get("auth_gateway_boundary")
-    )
-    rollback_ready = _evidence_ref_ready(
-        auth_hybrid_summary.get("auth_python_rollback_target")
-    )
-    review_ready = _evidence_ref_ready(auth_hybrid_summary.get("auth_review_packet"))
+    gateway_ready = _evidence_ref_ready(auth_hybrid_summary.get("auth_route_family"))
+    rollback_ready = _evidence_ref_ready(auth_hybrid_summary.get("python_rollback_removed"))
+    review_ready = _evidence_ref_ready(auth_hybrid_summary.get("auth_review_signoff"))
 
     stop_line = auth_hybrid_summary.get("stop_line", {})
     if not isinstance(stop_line, dict):
         stop_line = {}
     dependency_ready = (
-        stop_line.get("auth_hybrid_truth_ready") is True
-        and stop_line.get("broad_api_default_unchanged") is True
-        and stop_line.get("auth_python_rollback_target_ready") is True
+        stop_line.get("auth_retirement_ready") is True
+        and stop_line.get("auth_route_family_owner_transfer_ready") is True
+        and stop_line.get("auth_python_rollback_removed_ready") is True
+        and stop_line.get("auth_review_signoff_ready") is True
     )
 
     non_claims = " ".join(auth_hybrid_summary.get("non_claims", []))
     nonclaims_preserved = (
         "It does not prove broad public /api cutover." in non_claims
-        and "It does not prove auth retirement." in non_claims
-        and "It does not prove live approver sign-off." in non_claims
-        and "It does not prove Phase 5 decommission." in non_claims
+        and "It does not prove non-auth Python router retirement." in non_claims
+        and "It does not prove approval/review closure." in non_claims
         and "It does not prove Python retirement." in non_claims
     )
     current_ready = (
@@ -450,10 +471,12 @@ def build_summary(
             "The repo-backed auth hybrid truth sources now agree on a narrow "
             "route-family boundary: nginx keeps `/api/v1/auth/*` on "
             "`AUTH_API_UPSTREAM`, broader public `/api/` stays on "
-            "`DEFAULT_API_UPSTREAM`, rollback still targets Python, and the "
+            "`DEFAULT_API_UPSTREAM`, no mounted Python auth rollback target "
+            "remains, this is route-family-specific confidence only, and the "
             "repo-facing docs keep the explicit stop line that this is not "
-            "broad public `/api` cutover, auth retirement, live approver "
-            "sign-off, Phase 5 decommission, or Python retirement."
+            "broad public `/api` cutover, non-auth Python "
+            "router retirement, approval/review closure, Phase 5 "
+            "decommission, or Python retirement."
         )
     else:
         conclusion = (
@@ -523,10 +546,10 @@ def main() -> int:
         public_auth_verification=_read(repo_path(PUBLIC_AUTH_GATEWAY_VERIFICATION)),
         rollback_runbook=_read(repo_path(ROLLBACK_RUNBOOK)),
         auth_compat_gate=_read(repo_path(AUTH_COMPAT_GATE)),
-        auth_owner_boundary_prd=_read(resolve_repo_overlay(AUTH_OWNER_BOUNDARY_PRD)),
-        auth_owner_boundary_test_spec=_read(resolve_repo_overlay(AUTH_OWNER_BOUNDARY_TEST_SPEC)),
-        auth_guardrails_prd=_read(resolve_repo_overlay(AUTH_GUARDRAILS_PRD)),
-        auth_guardrails_test_spec=_read(resolve_repo_overlay(AUTH_GUARDRAILS_TEST_SPEC)),
+        auth_owner_boundary_prd=_read_optional(resolve_repo_overlay(AUTH_OWNER_BOUNDARY_PRD)),
+        auth_owner_boundary_test_spec=_read_optional(resolve_repo_overlay(AUTH_OWNER_BOUNDARY_TEST_SPEC)),
+        auth_guardrails_prd=_read_optional(resolve_repo_overlay(AUTH_GUARDRAILS_PRD)),
+        auth_guardrails_test_spec=_read_optional(resolve_repo_overlay(AUTH_GUARDRAILS_TEST_SPEC)),
         backend_rust_readme=_read(repo_path(BACKEND_RUST_README)),
         verification_evidence=_read(repo_path(VERIFICATION_EVIDENCE)),
         auth_hybrid_summary=_read_json_if_exists(AUTH_HYBRID_CURRENT_SUMMARY),

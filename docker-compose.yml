@@ -36,6 +36,7 @@ services:
     logging: *default-logging
 
   blackbox-api:
+    profiles: ["python-rollback"]
     build:
       context: .
       target: ${BLACKBOX_API_BUILD_TARGET:-api-runtime}
@@ -69,7 +70,7 @@ services:
     expose:
       - "${BACKEND_PORT:-8000}"
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:${BACKEND_PORT:-8000}/health').status == 200 else 1)\""]
+      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:${BACKEND_PORT:-8000}/health' >/dev/null"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -81,15 +82,28 @@ services:
         max-file: "5"
 
   blackbox-worker:
+    profiles: ["python-rollback"]
     build:
       context: .
       target: ${BLACKBOX_WORKER_BUILD_TARGET:-worker-runtime}
     image: ${BLACKBOX_WORKER_IMAGE:-chouann/blackbox-worker:${BLACKBOX_VERSION:-latest}}
-    restart: unless-stopped
+    restart: "no"
     env_file:
       - ${BLACKBOX_ENV_FILE:-.env}
     environment:
       BLACKBOX_RUNTIME_ROLE: worker
+      # Python TaskIQ is rollback compatibility only; explicit profile activation
+      # must opt old consumers back in after Rust queues are drained.
+      PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED: ${PYTHON_ROLLBACK_MEMORY_WRITEBACK_WORKER_ENABLED:-true}
+      PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED: ${PYTHON_ROLLBACK_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED:-true}
+      PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED: ${PYTHON_ROLLBACK_MEMORY_REBUILD_VECTORS_WORKER_ENABLED:-true}
+      PYTHON_MEMORY_REBUILD_WORKER_ENABLED: ${PYTHON_ROLLBACK_MEMORY_REBUILD_WORKER_ENABLED:-true}
+      PYTHON_BACKUP_WORKER_ENABLED: ${PYTHON_ROLLBACK_BACKUP_WORKER_ENABLED:-true}
+      PYTHON_EXPORT_WORKER_ENABLED: ${PYTHON_ROLLBACK_EXPORT_WORKER_ENABLED:-true}
+      PYTHON_RESTORE_WORKER_ENABLED: ${PYTHON_ROLLBACK_RESTORE_WORKER_ENABLED:-true}
+      PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED: ${PYTHON_ROLLBACK_ERROR_LOG_CLEANUP_WORKER_ENABLED:-true}
+      PYTHON_MOMENTS_WORKER_ENABLED: ${PYTHON_ROLLBACK_MOMENTS_WORKER_ENABLED:-true}
+      PYTHON_DIARY_WORKER_ENABLED: ${PYTHON_ROLLBACK_DIARY_WORKER_ENABLED:-true}
       STORAGE_PATH: /app/backend/storage
     volumes:
       - ./storage:/app/backend/storage
@@ -101,7 +115,7 @@ services:
       blackbox-api:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/cmdline').read_bytes(); sys.exit(0 if b'taskiq' in data and b'worker' in data else 1)\""]
+      test: ["CMD-SHELL", "tr '\\0' ' ' < /proc/1/cmdline | grep -q 'taskiq worker'"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -113,15 +127,21 @@ services:
         max-file: "5"
 
   blackbox-scheduler:
+    profiles: ["python-rollback"]
     build:
       context: .
       target: ${BLACKBOX_SCHEDULER_BUILD_TARGET:-scheduler-runtime}
     image: ${BLACKBOX_SCHEDULER_IMAGE:-chouann/blackbox-scheduler:${BLACKBOX_VERSION:-latest}}
-    restart: unless-stopped
+    restart: "no"
     env_file:
       - ${BLACKBOX_ENV_FILE:-.env}
     environment:
       BLACKBOX_RUNTIME_ROLE: scheduler
+      # Python TaskIQ scheduler is rollback compatibility only; Rust persistent
+      # cron schedulers are the default production scheduler surface.
+      PYTHON_BACKUP_CRON_ENABLED: ${PYTHON_ROLLBACK_BACKUP_CRON_ENABLED:-true}
+      PYTHON_MOMENTS_CRON_ENABLED: ${PYTHON_ROLLBACK_MOMENTS_CRON_ENABLED:-true}
+      PYTHON_DIARY_CRON_ENABLED: ${PYTHON_ROLLBACK_DIARY_CRON_ENABLED:-true}
       STORAGE_PATH: /app/backend/storage
     volumes:
       - ./storage:/app/backend/storage
@@ -133,7 +153,7 @@ services:
       blackbox-api:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/cmdline').read_bytes(); sys.exit(0 if b'taskiq' in data and b'scheduler' in data else 1)\""]
+      test: ["CMD-SHELL", "tr '\\0' ' ' < /proc/1/cmdline | grep -q 'taskiq scheduler'"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -156,9 +176,6 @@ services:
       BLACKBOX_RUNTIME_ROLE: frontend
       FRONTEND_HOST: 0.0.0.0
       FRONTEND_INTERNAL_PORT: 3001
-    depends_on:
-      blackbox-api:
-        condition: service_started
     expose:
       - "3001"
     healthcheck:
@@ -195,7 +212,7 @@ services:
     expose:
       - "${RUST_API_PORT:-8080}"
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:${RUST_API_PORT:-8080}/health').status == 200 else 1)\""]
+      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:${RUST_API_PORT:-8080}/health' >/dev/null"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -228,7 +245,7 @@ services:
     volumes:
       - ./storage:/app/backend/storage
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/environ').read_bytes(); sys.exit(0 if b'BLACKBOX_RUST_ROLE=memory-writeback-worker' in data and b'RUST_RUNTIME_MODE=' in data else 1)\""]
+      test: ["CMD-SHELL", "tr '\\0' '\\n' < /proc/1/environ | grep -qx 'BLACKBOX_RUST_ROLE=memory-writeback-worker' && tr '\\0' '\\n' < /proc/1/environ | grep -q '^RUST_RUNTIME_MODE='"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -261,7 +278,7 @@ services:
     volumes:
       - ./storage:/app/backend/storage
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/environ').read_bytes(); sys.exit(0 if b'BLACKBOX_RUST_ROLE=memory-rebuild-worker' in data and b'RUST_RUNTIME_MODE=' in data else 1)\""]
+      test: ["CMD-SHELL", "tr '\\0' '\\n' < /proc/1/environ | grep -qx 'BLACKBOX_RUST_ROLE=memory-rebuild-worker' && tr '\\0' '\\n' < /proc/1/environ | grep -q '^RUST_RUNTIME_MODE='"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -294,7 +311,7 @@ services:
     volumes:
       - ./storage:/app/backend/storage
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/environ').read_bytes(); sys.exit(0 if b'BLACKBOX_RUST_ROLE=export-worker' in data and b'RUST_RUNTIME_MODE=' in data else 1)\""]
+      test: ["CMD-SHELL", "tr '\\0' '\\n' < /proc/1/environ | grep -qx 'BLACKBOX_RUST_ROLE=export-worker' && tr '\\0' '\\n' < /proc/1/environ | grep -q '^RUST_RUNTIME_MODE='"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -327,7 +344,7 @@ services:
     volumes:
       - ./storage:/app/backend/storage
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/environ').read_bytes(); sys.exit(0 if b'BLACKBOX_RUST_ROLE=backup-worker' in data and b'RUST_RUNTIME_MODE=' in data else 1)\""]
+      test: ["CMD-SHELL", "tr '\\0' '\\n' < /proc/1/environ | grep -qx 'BLACKBOX_RUST_ROLE=backup-worker' && tr '\\0' '\\n' < /proc/1/environ | grep -q '^RUST_RUNTIME_MODE='"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -349,6 +366,198 @@ services:
     environment:
       BLACKBOX_RUNTIME_ROLE: rust-backup-cron-scheduler-once
       PYTHON_BACKUP_CRON_ENABLED: "false"
+      STORAGE_PATH: /app/backend/storage
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./storage:/app/backend/storage
+
+  blackbox-rust-backup-cron-scheduler:
+    build:
+      context: .
+      target: ${BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_BUILD_TARGET:-rust-backup-cron-scheduler-runtime}
+    image: ${BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_IMAGE:-chouann/blackbox-rust-backup-cron-scheduler:${BLACKBOX_VERSION:-latest}}
+    restart: unless-stopped
+    env_file:
+      - ${BLACKBOX_ENV_FILE:-.env}
+    environment:
+      BLACKBOX_RUNTIME_ROLE: rust-backup-cron-scheduler
+      PYTHON_BACKUP_CRON_ENABLED: "false"
+      RUST_BACKUP_CRON_SCHEDULER_ENABLED: ${RUST_BACKUP_CRON_SCHEDULER_ENABLED:-true}
+      RUST_BACKUP_CRON_SCHEDULER_INTERVAL_MS: ${RUST_BACKUP_CRON_SCHEDULER_INTERVAL_MS:-60000}
+      RUST_BACKUP_CRON_SCHEDULER_MAX_ITERATIONS: ${RUST_BACKUP_CRON_SCHEDULER_MAX_ITERATIONS:-}
+      STORAGE_PATH: /app/backend/storage
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./storage:/app/backend/storage
+
+  blackbox-rust-moments-diary-cron-scheduler-preview:
+    build:
+      context: .
+      target: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_BUILD_TARGET:-rust-moments-diary-cron-scheduler-preview-runtime}
+    image: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_IMAGE:-chouann/blackbox-rust-moments-diary-cron-scheduler-preview:${BLACKBOX_VERSION:-latest}}
+    restart: "no"
+    env_file:
+      - ${BLACKBOX_ENV_FILE:-.env}
+    environment:
+      BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler-preview
+      PYTHON_MOMENTS_CRON_ENABLED: "false"
+      PYTHON_DIARY_CRON_ENABLED: "false"
+      STORAGE_PATH: /app/backend/storage
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./storage:/app/backend/storage
+
+  blackbox-rust-moments-diary-cron-scheduler-enqueue-once:
+    build:
+      context: .
+      target: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_BUILD_TARGET:-rust-moments-diary-cron-scheduler-enqueue-once-runtime}
+    image: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_IMAGE:-chouann/blackbox-rust-moments-diary-cron-scheduler-enqueue-once:${BLACKBOX_VERSION:-latest}}
+    restart: "no"
+    env_file:
+      - ${BLACKBOX_ENV_FILE:-.env}
+    environment:
+      BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler-enqueue-once
+      PYTHON_MOMENTS_CRON_ENABLED: "false"
+      PYTHON_DIARY_CRON_ENABLED: "false"
+      RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED: "true"
+      STORAGE_PATH: /app/backend/storage
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./storage:/app/backend/storage
+
+  blackbox-rust-moments-diary-cron-scheduler-duplicate-probe:
+    build:
+      context: .
+      target: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_BUILD_TARGET:-rust-moments-diary-cron-scheduler-duplicate-probe-runtime}
+    image: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_IMAGE:-chouann/blackbox-rust-moments-diary-cron-scheduler-duplicate-probe:${BLACKBOX_VERSION:-latest}}
+    restart: "no"
+    env_file:
+      - ${BLACKBOX_ENV_FILE:-.env}
+    environment:
+      BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler-duplicate-probe
+      PYTHON_MOMENTS_CRON_ENABLED: "false"
+      PYTHON_DIARY_CRON_ENABLED: "false"
+      RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED: "true"
+      STORAGE_PATH: /app/backend/storage
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./storage:/app/backend/storage
+
+  blackbox-rust-moments-diary-cron-scheduler:
+    build:
+      context: .
+      target: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_BUILD_TARGET:-rust-moments-diary-cron-scheduler-runtime}
+    image: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_IMAGE:-chouann/blackbox-rust-moments-diary-cron-scheduler:${BLACKBOX_VERSION:-latest}}
+    restart: unless-stopped
+    env_file:
+      - ${BLACKBOX_ENV_FILE:-.env}
+    environment:
+      BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler
+      PYTHON_MOMENTS_CRON_ENABLED: "false"
+      PYTHON_DIARY_CRON_ENABLED: "false"
+      RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED: ${RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED:-true}
+      RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED: ${RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED:-true}
+      RUST_MOMENTS_DIARY_CRON_SCHEDULER_INTERVAL_MS: ${RUST_MOMENTS_DIARY_CRON_SCHEDULER_INTERVAL_MS:-60000}
+      RUST_MOMENTS_DIARY_CRON_SCHEDULER_MAX_ITERATIONS: ${RUST_MOMENTS_DIARY_CRON_SCHEDULER_MAX_ITERATIONS:-}
+      STORAGE_PATH: /app/backend/storage
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./storage:/app/backend/storage
+
+  blackbox-rust-moments-diary-worker-claim-once:
+    build:
+      context: .
+      target: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_BUILD_TARGET:-rust-moments-diary-worker-claim-once-runtime}
+    image: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_IMAGE:-chouann/blackbox-rust-moments-diary-worker-claim-once:${BLACKBOX_VERSION:-latest}}
+    restart: "no"
+    env_file:
+      - ${BLACKBOX_ENV_FILE:-.env}
+    environment:
+      BLACKBOX_RUNTIME_ROLE: rust-moments-diary-worker-claim-once
+      PYTHON_MOMENTS_WORKER_ENABLED: "false"
+      PYTHON_DIARY_WORKER_ENABLED: "false"
+      RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED: "true"
+      RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES: ${RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES:-1}
+      STORAGE_PATH: /app/backend/storage
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./storage:/app/backend/storage
+
+  blackbox-rust-moments-diary-worker-dispose-once:
+    build:
+      context: .
+      target: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_BUILD_TARGET:-rust-moments-diary-worker-dispose-once-runtime}
+    image: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_IMAGE:-chouann/blackbox-rust-moments-diary-worker-dispose-once:${BLACKBOX_VERSION:-latest}}
+    restart: "no"
+    env_file:
+      - ${BLACKBOX_ENV_FILE:-.env}
+    environment:
+      BLACKBOX_RUNTIME_ROLE: rust-moments-diary-worker-dispose-once
+      PYTHON_MOMENTS_WORKER_ENABLED: "false"
+      PYTHON_DIARY_WORKER_ENABLED: "false"
+      RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED: "true"
+      RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES: ${RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES:-1}
+      STORAGE_PATH: /app/backend/storage
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./storage:/app/backend/storage
+
+  blackbox-rust-moments-diary-worker:
+    build:
+      context: .
+      target: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_BUILD_TARGET:-rust-moments-diary-worker-runtime}
+    image: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_IMAGE:-chouann/blackbox-rust-moments-diary-worker:${BLACKBOX_VERSION:-latest}}
+    restart: unless-stopped
+    env_file:
+      - ${BLACKBOX_ENV_FILE:-.env}
+    environment:
+      BLACKBOX_RUNTIME_ROLE: rust-moments-diary-worker
+      PYTHON_MOMENTS_WORKER_ENABLED: "false"
+      PYTHON_DIARY_WORKER_ENABLED: "false"
+      RUST_MOMENTS_DIARY_WORKER_ENABLED: ${RUST_MOMENTS_DIARY_WORKER_ENABLED:-true}
+      RUST_MOMENTS_DIARY_WORKER_INTERVAL_MS: ${RUST_MOMENTS_DIARY_WORKER_INTERVAL_MS:-60000}
+      RUST_MOMENTS_DIARY_WORKER_MAX_ITERATIONS: ${RUST_MOMENTS_DIARY_WORKER_MAX_ITERATIONS:-}
+      RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES: ${RUST_MOMENTS_DIARY_WORKER_MAX_EXPIRED_REQUEUES:-1}
       STORAGE_PATH: /app/backend/storage
       RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
     depends_on:
@@ -381,7 +590,7 @@ services:
     volumes:
       - ./storage:/app/backend/storage
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/environ').read_bytes(); sys.exit(0 if b'BLACKBOX_RUST_ROLE=restore-worker' in data and b'RUST_RUNTIME_MODE=' in data else 1)\""]
+      test: ["CMD-SHELL", "tr '\\0' '\\n' < /proc/1/environ | grep -qx 'BLACKBOX_RUST_ROLE=restore-worker' && tr '\\0' '\\n' < /proc/1/environ | grep -q '^RUST_RUNTIME_MODE='"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -402,6 +611,7 @@ services:
       - ${BLACKBOX_ENV_FILE:-.env}
     environment:
       BLACKBOX_RUNTIME_ROLE: rust-maintenance-worker
+      BLACKBOX_RUST_ROLE: maintenance-worker
       STORAGE_PATH: /app/backend/storage
       RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
     depends_on:
@@ -414,7 +624,7 @@ services:
     volumes:
       - ./storage:/app/backend/storage
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/environ').read_bytes(); sys.exit(0 if b'BLACKBOX_RUST_ROLE=maintenance-worker' in data and b'RUST_RUNTIME_MODE=' in data else 1)\""]
+      test: ["CMD-SHELL", "tr '\\0' '\\n' < /proc/1/environ | grep -qx 'BLACKBOX_RUST_ROLE=maintenance-worker' && tr '\\0' '\\n' < /proc/1/environ | grep -q '^RUST_RUNTIME_MODE='"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -438,7 +648,7 @@ services:
     environment:
       BLACKBOX_RUNTIME_ROLE: gateway
       FRONTEND_UPSTREAM: blackbox-frontend:3001
-      DEFAULT_API_UPSTREAM: blackbox-api:${BACKEND_PORT:-8000}
+      DEFAULT_API_UPSTREAM: ${DEFAULT_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
       CHAT_API_UPSTREAM: ${CHAT_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
       TOKEN_USAGE_API_UPSTREAM: ${TOKEN_USAGE_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
       MEMORY_WRITEBACK_API_UPSTREAM: ${MEMORY_WRITEBACK_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
@@ -447,8 +657,6 @@ services:
       ERROR_REPORTS_API_UPSTREAM: ${ERROR_REPORTS_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
       RUST_API_UPSTREAM: blackbox-rust-api:${RUST_API_PORT:-8080}
     depends_on:
-      blackbox-api:
-        condition: service_healthy
       blackbox-frontend:
         condition: service_healthy
       blackbox-rust-api:
@@ -466,7 +674,7 @@ services:
       blackbox-rust-maintenance-worker:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:3000/healthz').status == 200 else 1)\""]
+      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:3000/healthz' >/dev/null"]
       interval: 15s
       timeout: 5s
       retries: 3

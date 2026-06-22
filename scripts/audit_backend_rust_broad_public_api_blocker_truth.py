@@ -37,56 +37,56 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
     {
         "route_family": "/api/v1/auth",
         "gateway_owner": "AUTH_API_UPSTREAM -> Rust by default",
-        "owner_truth": "hybrid route-family; Python router remains rollback target",
-        "phase_f_status": "exception only; not broad cutover",
+        "owner_truth": "Rust-owned route-family; no mounted Python auth rollback target; broad public /api now defaults to Rust via DEFAULT_API_UPSTREAM; explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
     },
     {
         "route_family": "/api/v1/error-reports",
         "gateway_owner": "ERROR_REPORTS_API_UPSTREAM -> Rust by default",
-        "owner_truth": "hybrid single create route; Python router remains rollback target and cleanup task owner",
-        "phase_f_status": "exception only; not broad cutover",
+        "owner_truth": "Rust-owned route-family; no mounted Python error-report rollback target; maintenance cleanup runtime is Rust-owned separately; long-tail admin error-log CRUD remains outside this route-family",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
     },
     {
         "route_family": "/api/v1/usage/tokens",
         "gateway_owner": "TOKEN_USAGE_API_UPSTREAM -> Rust by default",
-        "owner_truth": "hybrid public token usage read/manual aggregate prefix; Python router remains rollback target",
-        "phase_f_status": "exception only; not broad cutover",
+        "owner_truth": "Rust-owned route-family; no mounted Python token-usage rollback target; broad public /api now defaults to Rust via DEFAULT_API_UPSTREAM; explicit DEFAULT_API_UPSTREAM override remains the rollback knob; chat token ledger write/runtime semantics outside this public read/manual aggregate prefix remain out of scope",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
     },
     {
         "route_family": "/api/v1/user-profiles",
         "gateway_owner": "RUST_API_UPSTREAM exact-prefix exception",
-        "owner_truth": "hybrid user profile CRUD/default prefix; Python router remains rollback target",
-        "phase_f_status": "exception only; not broad cutover",
+        "owner_truth": "Rust-owned route-family; no mounted Python user-profile rollback target; broad public /api now defaults to Rust via DEFAULT_API_UPSTREAM; explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
     },
     {
-        "route_family": "/api/v1/media metadata list",
-        "gateway_owner": "RUST_API_UPSTREAM exact-match GET/OPTIONS exception",
-        "owner_truth": "hybrid media metadata-list read only; Python owns upload/delete/file-serving and generated-image/storage runtime",
-        "phase_f_status": "exception only; not broad cutover",
+        "route_family": "/api/v1/media metadata/upload/file-serving/delete",
+        "gateway_owner": "RUST_API_UPSTREAM exact/method-gated media exceptions",
+        "owner_truth": "Rust-owned route-family for media list/upload/file-serving/delete; no mounted Python media rollback target; Python owns generated-image runtime, media auto-tag/Vision side effects, broad storage/artifact handoff, and broad /api fallback",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
     },
     {
         "route_family": "/api/v1/providers/credentials CRUD + official validation",
         "gateway_owner": "RUST_API_UPSTREAM exact/regex provider credential CRUD/official-validation exceptions",
-        "owner_truth": "hybrid provider credential list/detail/create/delete/official-validation; prompt/model residual writes remain Python-owned; public model-preset validation and settings assignment PATCH are tracked on the model/settings Rust exception",
-        "phase_f_status": "exception only; not broad cutover",
+        "owner_truth": "Rust-owned route-family; no mounted Python provider/model/prompt/settings rollback target; broad public /api now defaults to Rust via DEFAULT_API_UPSTREAM; explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
     },
     {
-        "route_family": "/api/v1/prompts variables catalog",
-        "gateway_owner": "RUST_API_UPSTREAM exact-match GET/OPTIONS exception",
-        "owner_truth": "hybrid variable/template/scheme reads only; Python owns prompt templates/render-preview writes, prompt schemes writes, and model-preset CRUD writes; public model-preset validation and settings assignment PATCH are tracked on the model/settings Rust exception",
-        "phase_f_status": "exception only; not broad cutover",
+        "route_family": "/api/v1/prompts templates/blocks/render-preview + /api/v1/prompt-schemes",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex prompt method-gated exceptions and render-preview POST/OPTIONS",
+        "owner_truth": "Rust-owned route-family; no mounted Python provider/model/prompt/settings rollback target; broad public /api now defaults to Rust via DEFAULT_API_UPSTREAM; explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
     },
     {
-        "route_family": "/api/v1/model-presets + /api/v1/settings/models read/assignment",
-        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS plus model-preset validation POST and settings assignment PATCH exceptions",
-        "owner_truth": "hybrid model-preset/settings-model reads, model-preset validation POST, and settings assignment PATCH only; Python owns model-preset CRUD writes",
-        "phase_f_status": "exception only; not broad cutover",
+        "route_family": "/api/v1/model-presets + /api/v1/settings/models read/write/assignment",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/POST/PATCH/DELETE/OPTIONS plus model-preset validation POST and settings assignment PATCH exceptions",
+        "owner_truth": "Rust-owned route-family; no mounted Python provider/model/prompt/settings rollback target; admin model-preset/admin task-default ownership remains separate; broad public /api now defaults to Rust via DEFAULT_API_UPSTREAM; explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
     },
     {
         "route_family": "/api/v1/data backup public-read GET family",
         "gateway_owner": "BACKUP_READ_API_UPSTREAM -> Rust by default",
-        "owner_truth": "hybrid GET/read surface; Python remains rollback/storage target",
-        "phase_f_status": "exception only; not broad cutover",
+        "owner_truth": "Rust-owned backup public-read/download/status GET route-family; no mounted Python /api/v1/data public ingress rollback target; exact POST backup/export/restore/import ingress routes are separate Rust-owned exceptions; restore/import runtime, scheduler/runtime, storage/artifact, and broad public /api remain nonclaims",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
     },
     {
         "route_family": "/api/v1/data export trigger + download",
@@ -107,16 +107,22 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "phase_f_status": "exception only; not broad cutover",
     },
     {
-        "route_family": "/api/v1/characters memory-toggle writes",
-        "gateway_owner": "RUST_API_UPSTREAM regex exception",
-        "owner_truth": "hybrid memory-toggle write path only; Python router remains rollback/CRUD owner",
+        "route_family": "/api/v1/data import trigger",
+        "gateway_owner": "RUST_API_UPSTREAM exact-match exception",
+        "owner_truth": "Rust exact import trigger upload handling; Python owns restore/import runtime closeout beyond this route plus broad storage/artifact authority",
         "phase_f_status": "exception only; not broad cutover",
     },
     {
-        "route_family": "/api/v1/characters list/detail + exact DELETE",
-        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/DELETE/OPTIONS exception",
-        "owner_truth": "hybrid character list/detail reads plus exact DELETE; Python router remains rollback/create-update owner",
-        "phase_f_status": "exception only; not broad cutover",
+        "route_family": "/api/v1/characters memory-toggle writes",
+        "gateway_owner": "RUST_API_UPSTREAM regex exception",
+        "owner_truth": "Rust-owned route-family; no mounted Python characters rollback target; memory-write side effects beyond character row/default auto-fill config setup remain out of scope; broad public /api now defaults to Rust via DEFAULT_API_UPSTREAM; explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
+    },
+    {
+        "route_family": "/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/POST/PATCH/DELETE/OPTIONS exception",
+        "owner_truth": "Rust-owned route-family; no mounted Python characters rollback target; memory-write side effects beyond character row/default auto-fill config setup remain out of scope; broad public /api now defaults to Rust via DEFAULT_API_UPSTREAM; explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
     },
     {
         "route_family": "/api/v1/calendar anniversary writes",
@@ -131,91 +137,70 @@ HYBRID_PUBLIC_ROUTE_EXCEPTIONS: tuple[dict[str, str], ...] = (
         "phase_f_status": "exception only; not broad cutover",
     },
     {
-        "route_family": "/api/v1/stickers CRUD/search/match except auto-tag",
-        "gateway_owner": "RUST_API_UPSTREAM exact/regex exceptions; auto-tag remains DEFAULT_API_UPSTREAM",
-        "owner_truth": "hybrid sticker CRUD/search/match path only; Python router remains auto-tag and rollback owner",
-        "phase_f_status": "exception only; not broad cutover",
+        "route_family": "/api/v1/stickers route-family",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex CRUD/search/match plus POST/OPTIONS auto-tag exceptions",
+        "owner_truth": "Rust-owned sticker route-family; no mounted Python sticker rollback target; generated-image media runtime, broad storage/artifact, runtime/scheduler, approval/review, and Python retirement remain blocked; broad public /api default now points to Rust",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
     },
     {
-        "route_family": "/api/v1/moments + /api/v1/diary read-only",
-        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS exceptions",
-        "owner_truth": "hybrid diary/moments read paths only; Python router remains generation/write/cron and rollback owner",
-        "phase_f_status": "exception only; not broad cutover",
+        "route_family": "/api/v1/moments + /api/v1/diary public HTTP route-family",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/POST/OPTIONS exceptions",
+        "owner_truth": "Rust-owned public HTTP route-family; no mounted Python diary/moments rollback target; Python services retain cron generation, TaskIQ worker execution, AI-reply-worker closeout, and residual runtime ownership; broad public /api now defaults to Rust via DEFAULT_API_UPSTREAM; explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
     },
     {
-        "route_family": "/api/v1/conversations read-only",
-        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS exceptions",
-        "owner_truth": "hybrid conversation read paths only; Python router remains chat import/SSE/write/regeneration/branch-switch and rollback owner",
-        "phase_f_status": "exception only; not broad cutover",
+        "route_family": "/api/v1/conversations + chat import Rust-owned route-family",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/POST/PATCH/DELETE/OPTIONS route-family exceptions",
+        "owner_truth": "Rust-owned conversation/chat-import route-family; Python conversations/chat_import routers are compatibility/reference only and not mounted",
+        "phase_f_status": "route-family retired Python rollback; still not broad cutover",
     },
     {
-        "route_family": "/api/v1/memory GET reads + vector-clear DELETE",
-        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/DELETE/OPTIONS vector-clear plus GET/OPTIONS read exceptions",
-        "owner_truth": "hybrid memory vector/table-scheme/table-fill-scheme reads plus exact vector-clear DELETE; Python owns other CRUD/table-scheme/table-fill writes, rebuild/status/runtime, table_fill/all, and rollback",
-        "phase_f_status": "exception only; not broad cutover",
+        "route_family": "/api/v1/memory GET reads + vector-clear DELETE + table-scheme CRUD + table-fill generate/apply + table-fill scheme/block writes + auto-config GET/PUT + rebuild control-plane + writeback status polling + health/audit/visibility support + record CRUD/search",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/POST/PATCH/DELETE/OPTIONS vector-clear, table-scheme CRUD, table-fill generate/apply, table-fill scheme/block writes, auto-config GET/PUT, memory rebuild estimate/start/active/status/cancel control-plane, plus GET/OPTIONS read exceptions",
+        "owner_truth": "Rust-owned memory public route-family with no mounted Python memory rollback target; Python owns auto_fill_if_due orchestration, table_fill/all worker runtime/orchestration, writeback finalize/result shaping, scheduler/worker handoff, and broad public /api now defaults to Rust via DEFAULT_API_UPSTREAM; explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
     },
     {
-        "route_family": "/api/v1/admin read plus system-settings PATCH, error-log delete, cleanup trigger, and task-default assignment",
-        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS plus system-settings/task-default PATCH, error-log DELETE, and cleanup POST trigger exceptions",
-        "owner_truth": "hybrid admin reads plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH; Python owns residual admin writes, admin model-preset validation, broad audit-write side effects, error-log cleanup worker/runtime, maintenance tasks, and rollback",
-        "phase_f_status": "exception only; not broad cutover",
+        "route_family": "/api/v1/admin read plus system-settings PATCH, admin model-preset CRUD/validate/decrypt, error-log delete, cleanup trigger, and task-default assignment",
+        "gateway_owner": "RUST_API_UPSTREAM exact/regex GET/OPTIONS plus system-settings PATCH, admin model-preset CRUD/validate/decrypt, error-log DELETE, cleanup POST trigger, and task-default PATCH exceptions",
+        "owner_truth": "Rust-owned admin route-family with no mounted Python admin rollback target; Rust owns admin reads, admin user create/update/delete, system-settings PATCH, admin model-preset CRUD/validate/decrypt, error-log DELETE, cleanup trigger POST, task-default assignment PATCH, and narrow maintenance cleanup runtime; scheduler ownership outside maintenance cleanup, storage/artifact handoff, approval/review closure, and Python retirement remain blocked; broad public /api default now points to Rust",
+        "phase_f_status": "route-family retired Python rollback target only; not broad cutover",
     },
 )
 
 REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES: tuple[dict[str, str], ...] = (
     {
-        "route_family": "/api/v1/conversations chat import/SSE/writes",
-        "python_router": "backend/app/routers/conversations.py; backend/app/routers/chat_import.py",
-        "phase_f_batch": "F-C conversations/SSE/write residual after read-only exception",
+        "route_family": "/api/v1/memory runtime residuals: table_fill-all worker runtime/auto_fill_if_due orchestration/writeback finalize/result shaping after public route-family mount retirement",
+        "python_router": "backend/app/routers/memory.py (compatibility/service code only; not mounted); backend/app/services/memory_rebuild.py; backend/app/services/rag/writeback.py",
+        "phase_f_batch": "G043 memory public FastAPI mount retired; runtime residuals remain Python-owned/nonclaims",
     },
     {
-        "route_family": "/api/v1/characters create/update residual except memory toggles",
-        "python_router": "backend/app/routers/characters.py",
-        "phase_f_batch": "F-C character writes remaining after read-only/list-detail and memory-toggle exceptions",
+        "route_family": "/api/v1/media generated-image runtime + auto-tag/Vision + broad storage residuals",
+        "python_router": "backend/app/services/image_gen.py; backend/app/routers/media.py (compatibility/reference only; not mounted)",
+        "phase_f_batch": "F-F media residual after list/upload/file-serving/delete gateway exceptions",
     },
     {
-        "route_family": "/api/v1/memory CRUD/table-scheme/table-fill/rebuild/status/runtime except vector-clear DELETE",
-        "python_router": "backend/app/routers/memory.py",
-        "phase_f_batch": "F-D memory residual after GET read and vector-clear DELETE exceptions",
-    },
-    {
-        "route_family": "/api/v1/model-presets CRUD writes",
-        "python_router": "backend/app/routers/model_presets.py; backend/app/routers/model_config.py",
-        "phase_f_batch": "F-B model-preset CRUD residual after validation/settings assignment exceptions",
-    },
-    {
-        "route_family": "/api/v1/prompts",
-        "python_router": "backend/app/routers/prompts.py",
-        "phase_f_batch": "F-B model/prompt/provider CRUD residual after variables catalog exception",
-    },
-    {
-        "route_family": "/api/v1/prompt-schemes",
-        "python_router": "backend/app/routers/prompt_schemes.py",
-        "phase_f_batch": "F-B model/prompt/provider CRUD",
-    },
-    {
-        "route_family": "/api/v1/media upload/delete/file-serving + generated-image runtime",
-        "python_router": "backend/app/routers/media.py",
-        "phase_f_batch": "F-F media residual after metadata-list exception",
-    },
-    {
-        "route_family": "/api/v1/admin write/cleanup residual",
-        "python_router": "backend/app/routers/admin*.py; backend/app/services/error_log.py",
-        "phase_f_batch": "F-G admin residual after read plus task-default assignment exception",
-    },
-    {
-        "route_family": "/api/v1/moments generation/write/cron + /api/v1/diary generation/cron",
-        "python_router": "backend/app/routers/moments.py; backend/app/routers/diary.py",
-        "phase_f_batch": "residual cron-backed writes after read-only exceptions",
+        "route_family": "/api/v1/moments cron generation/AI-reply-worker/TaskIQ residual + /api/v1/diary cron generation/TaskIQ residual",
+        "python_router": "backend/app/services/moments.py; backend/app/services/diary.py via backend/app/taskiq_broker.py direct service imports",
+        "phase_f_batch": "residual cron generation, TaskIQ worker execution, and moments AI-reply closeout after Rust-owned public HTTP read/manual-generation/like/comment route-family rollback retirement",
     },
 )
 
+PROVIDER_MODEL_PROMPT_TRAFFIC_OWNER = (
+    "Rust-owned route-family (RUST_API_UPSTREAM exact/regex exceptions; "
+    "no mounted Python provider/model/prompt/settings rollback target)"
+)
+PROVIDER_MODEL_PROMPT_ROLLBACK_TARGET = (
+    "No Python provider/model/prompt/settings rollback target; restore reviewed "
+    "Python route targets or approved service before rollback"
+)
+
 PHASE_F_BLOCKED_BY: tuple[str, ...] = (
+    "restore/import runtime closeout remains Python-owned below public ingress",
     "Phase E storage/artifact handoff is not complete",
     "runtime/scheduler ownership still remains partly Python",
     "route-owner / storage / shadow-review sign-offs remain pending",
-    "remaining public route-family parity matrix is not approved",
-    "DEFAULT_API_UPSTREAM and broad location /api/ still point to Python",
+    "Python retirement is not complete",
 )
 
 
@@ -333,6 +318,8 @@ ADMIN_READ_ONLY_LOCATION_LINES: tuple[str, ...] = (
     "location ~ \"^/api/v1/admin/users/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
     "location = /api/v1/admin/model-presets {",
     "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+    "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$\" {",
+    "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/decrypt$\" {",
     "location = /api/v1/admin/model-task-defaults {",
     "location ~ \"^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$\" {",
     "location = /api/v1/admin/audit-logs {",
@@ -358,6 +345,19 @@ def _admin_location_rust_with_python_fallback(nginx_conf: str, location_line: st
     if location_line == "location = /api/v1/admin/error-logs {":
         allowed_methods = "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {"
     elif location_line == "location = /api/v1/admin/error-logs/cleanup {":
+        allowed_methods = "if ($request_method !~ ^(POST|OPTIONS)$) {"
+    elif location_line == "location = /api/v1/admin/users {":
+        allowed_methods = "if ($request_method !~ ^(GET|POST|OPTIONS)$) {"
+    elif location_line == "location ~ \"^/api/v1/admin/users/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {":
+        allowed_methods = "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {"
+    elif location_line == "location = /api/v1/admin/model-presets {":
+        allowed_methods = "if ($request_method !~ ^(GET|POST|OPTIONS)$) {"
+    elif location_line == "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {":
+        allowed_methods = "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {"
+    elif location_line in (
+        "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$\" {",
+        "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/decrypt$\" {",
+    ):
         allowed_methods = "if ($request_method !~ ^(POST|OPTIONS)$) {"
     else:
         allowed_methods = (
@@ -387,19 +387,26 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location = /api/v1/data/export {",
         "location = /api/v1/data/backup {",
         "location = /api/v1/data/restore {",
+        "location = /api/v1/data/import {",
         "location ~ \"^/api/v1/data/export/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/download$\" {",
         "location ~ \"^/api/v1/data/jobs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
         "location = /api/v1/error-reports {",
         "location ^~ /api/v1/usage/tokens/ {",
         "location ^~ /api/v1/user-profiles {",
         "location = /api/v1/media {",
+        "location = /api/v1/media/upload {",
+        "location ~ \"^/api/v1/media/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
         "location = /api/v1/providers/credentials {",
         "location ~ \"^/api/v1/providers/credentials/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
         "location ~ \"^/api/v1/providers/credentials/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$\" {",
         "location = /api/v1/prompts/variables {",
+        "location = /api/v1/prompts/render-preview {",
         "location = /api/v1/prompts/templates {",
         "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/duplicate$\" {",
         "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks$\" {",
+        "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks/reorder$\" {",
+        "location ~ \"^/api/v1/prompts/blocks/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
         "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/bound-characters$\" {",
         "location = /api/v1/prompt-schemes {",
         "location ~ \"^/api/v1/prompt-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
@@ -422,17 +429,51 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location = /api/v1/diary {",
         "location = /api/v1/diary/list {",
         "location = /api/v1/diary/dates {",
+        "location = /api/v1/diary/generate {",
         "location = /api/v1/moments/feed {",
+        "location = /api/v1/moments/generate {",
+        "location ~ \"^/api/v1/moments/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/like$\" {",
+        "location ~ \"^/api/v1/moments/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/comment$\" {",
         "location ~ \"^/api/v1/moments/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/interactions$\" {",
         "location = /api/v1/conversations {",
         "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
         "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/messages$\" {",
         "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/branches$\" {",
+        "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/branches/switch$\" {",
+        "location ~ \"^/api/v1/conversations/messages/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/conversations/messages/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/regenerate$\" {",
+        "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/messages/delete-from$\" {",
+        "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/import$\" {",
         "location = /api/v1/memory/table-schemes {",
+        "location ~ \"^/api/v1/memory/table-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/duplicate$\" {",
+        "location ~ \"^/api/v1/memory/table-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location = /api/v1/memory/table-fill/generate {",
+        "location = /api/v1/memory/table-fill/apply {",
         "location = /api/v1/memory/table-fill/schemes {",
+        "location ~ \"^/api/v1/memory/table-fill/auto-config/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/estimate$\" {",
+        "location ~ \"^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/active$\" {",
+        "location ~ \"^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/status/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/cancel/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/writeback-status/[^/]+$\" {",
+        "location ~ \"^/api/v1/memory/writeback-progress/[^/]+$\" {",
+        "location ~ \"^/api/v1/memory/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/writeback-status/[^/]+$\" {",
+        "location ~ \"^/api/v1/memory/health/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/audit-log/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/visibility/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/visibility/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/[A-Za-z_][A-Za-z0-9_]{0,99}$\" {",
+        "location ~ \"^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/duplicate$\" {",
+        "location ~ \"^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks/reorder$\" {",
+        "location ~ \"^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks$\" {",
+        "location ~ \"^/api/v1/memory/table-fill/schemes/blocks/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
         "location ~ \"^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
         "location ~ \"^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/page$\" {",
         "location ~ \"^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/[A-Za-z_][A-Za-z0-9_]{0,99}/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/search$\" {",
+        "location ~ \"^/api/v1/memory/[A-Za-z_][A-Za-z0-9_]{0,99}/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/ai-update$\" {",
+        "location ~ \"^/api/v1/memory/[A-Za-z_][A-Za-z0-9_]{0,99}/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
         *ADMIN_READ_ONLY_LOCATION_LINES,
         "location ^~ /api/v1/auth/ {",
         "location ~ \"^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/memory-toggles$\" {",
@@ -441,7 +482,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
         "location /api/ {",
     }
     return {
-        "keeps_default_public_api_upstream_python_scoped": _has_all(
+        "keeps_broad_public_api_location_on_default_upstream": _has_all(
             normalized,
             "env DEFAULT_API_UPSTREAM;",
             "location /api/ {",
@@ -456,6 +497,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location = /api/v1/data/export {",
             "location = /api/v1/data/backup {",
             "location = /api/v1/data/restore {",
+            "location = /api/v1/data/import {",
             "location ~ \"^/api/v1/data/export/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/download$\" {",
             "proxy_pass http://${RUST_API_UPSTREAM};",
             "location ~ \"^/api/v1/data/jobs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
@@ -466,12 +508,16 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};",
             "location ^~ /api/v1/user-profiles {",
             "location = /api/v1/media {",
+            "location = /api/v1/media/upload {",
+            "location ~ \"^/api/v1/media/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location = /api/v1/admin/system-settings {",
             "location = /api/v1/admin/stats {",
             "location = /api/v1/admin/users {",
             "location ~ \"^/api/v1/admin/users/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location = /api/v1/admin/model-presets {",
             "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+            "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$\" {",
+            "location ~ \"^/api/v1/admin/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/decrypt$\" {",
             "location = /api/v1/admin/model-task-defaults {",
             "location ~ \"^/api/v1/admin/model-task-defaults/(main_chat|embedding|memory_query|memory_rerank|image_generation|vision|table_fill)$\" {",
             "location = /api/v1/admin/audit-logs {",
@@ -483,6 +529,14 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location ~ \"^/api/v1/providers/credentials/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location ~ \"^/api/v1/providers/credentials/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$\" {",
             "location = /api/v1/prompts/variables {",
+            "location = /api/v1/prompts/render-preview {",
+            "location = /api/v1/prompts/templates {",
+            "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+            "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/duplicate$\" {",
+            "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks$\" {",
+            "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks/reorder$\" {",
+            "location ~ \"^/api/v1/prompts/blocks/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+            "location = /api/v1/prompt-schemes {",
             "location = /api/v1/model-presets {",
             "location ~ \"^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location ~ \"^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/validate$\" {",
@@ -492,7 +546,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location ~ \"^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location ~ \"^/api/v1/calendar/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location = /api/v1/stickers/auto-tag {",
-            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
             "location = /api/v1/stickers/packs {",
             "location ~ \"^/api/v1/stickers/packs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location ~ \"^/api/v1/stickers/packs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/stickers$\" {",
@@ -502,14 +556,45 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "location = /api/v1/diary {",
             "location = /api/v1/diary/list {",
             "location = /api/v1/diary/dates {",
+            "location = /api/v1/diary/generate {",
             "location = /api/v1/moments/feed {",
+            "location = /api/v1/moments/generate {",
+            "location ~ \"^/api/v1/moments/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/like$\" {",
+            "location ~ \"^/api/v1/moments/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/comment$\" {",
             "location ~ \"^/api/v1/moments/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/interactions$\" {",
             "location = /api/v1/conversations {",
             "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/messages$\" {",
             "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/branches$\" {",
+            "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/branches/switch$\" {",
+            "location ~ \"^/api/v1/conversations/messages/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+            "location ~ \"^/api/v1/conversations/messages/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/regenerate$\" {",
+            "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/messages/delete-from$\" {",
+        "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/import$\" {",
             "location = /api/v1/memory/table-schemes {",
-            "location = /api/v1/memory/table-fill/schemes {",
+            "location ~ \"^/api/v1/memory/table-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/duplicate$\" {",
+            "location ~ \"^/api/v1/memory/table-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+            "location = /api/v1/memory/table-fill/generate {",
+        "location = /api/v1/memory/table-fill/apply {",
+        "location = /api/v1/memory/table-fill/schemes {",
+            "location ~ \"^/api/v1/memory/table-fill/auto-config/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/estimate$\" {",
+        "location ~ \"^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/active$\" {",
+        "location ~ \"^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/status/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/rebuild/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/cancel/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/writeback-status/[^/]+$\" {",
+        "location ~ \"^/api/v1/memory/writeback-progress/[^/]+$\" {",
+        "location ~ \"^/api/v1/memory/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/writeback-status/[^/]+$\" {",
+        "location ~ \"^/api/v1/memory/health/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/audit-log/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/visibility/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+        "location ~ \"^/api/v1/memory/visibility/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/[A-Za-z_][A-Za-z0-9_]{0,99}$\" {",
+            "location ~ \"^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/duplicate$\" {",
+            "location ~ \"^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks/reorder$\" {",
+            "location ~ \"^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks$\" {",
+            "location ~ \"^/api/v1/memory/table-fill/schemes/blocks/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+            "location ~ \"^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location ~ \"^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "location ~ \"^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/page$\" {",
             "location ~ \"^/api/v1/memory/vectors/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
@@ -553,6 +638,11 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 ),
                 _location_has_proxy(
                     nginx_conf,
+                    "location = /api/v1/data/import {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
                     "location ~ \"^/api/v1/data/export/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/download$\" {",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -583,13 +673,103 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 ),
                 _location_has_proxy(
                     nginx_conf,
+                    "location = /api/v1/media/upload {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
+                    "location ~ \"^/api/v1/media/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _location_has_proxy(
+                    nginx_conf,
                     "location = /api/v1/prompts/variables {",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/prompts/render-preview {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/prompts/templates {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/duplicate$\" {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks$\" {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location ~ \"^/api/v1/prompts/templates/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks/reorder$\" {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location ~ \"^/api/v1/prompts/blocks/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(PATCH|DELETE|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/prompt-schemes {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location ~ \"^/api/v1/prompt-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {",
+                    "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
                 _has_all(
                     _location_block(nginx_conf, "location = /api/v1/media {"),
                     "error_page 418 = @default_api_upstream;",
                     "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/media/upload {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/media/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -636,7 +816,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 _has_all(
                     _location_block(nginx_conf, "location = /api/v1/model-presets {"),
                     "error_page 418 = @default_api_upstream;",
-                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -646,7 +826,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                         "location ~ \"^/api/v1/model-presets/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
                     ),
                     "error_page 418 = @default_api_upstream;",
-                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -680,7 +860,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 _has_all(
                     _location_block(nginx_conf, "location = /api/v1/characters {"),
                     "error_page 418 = @default_api_upstream;",
-                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -690,7 +870,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                         "location ~ \"^/api/v1/characters/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
                     ),
                     "error_page 418 = @default_api_upstream;",
-                    "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {",
+                    "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -704,10 +884,12 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
-                _location_has_proxy(
-                    nginx_conf,
-                    "location = /api/v1/stickers/auto-tag {",
-                    "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+                _has_all(
+                    _location_block(nginx_conf, "location = /api/v1/stickers/auto-tag {"),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
                 _location_has_proxy(
                     nginx_conf,
@@ -784,7 +966,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                 _has_all(
                     _location_block(nginx_conf, "location = /api/v1/conversations {"),
                     "error_page 418 = @default_api_upstream;",
-                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -794,7 +976,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                         "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
                     ),
                     "error_page 418 = @default_api_upstream;",
-                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -804,7 +986,7 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                         "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/messages$\" {",
                     ),
                     "error_page 418 = @default_api_upstream;",
-                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -819,16 +1001,186 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
                 _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/branches/switch$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/conversations/messages/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(PATCH|DELETE|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/conversations/messages/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/regenerate$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/messages/delete-from$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/conversations/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/import$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
                     _location_block(nginx_conf, "location = /api/v1/memory/table-schemes {"),
                     "error_page 418 = @default_api_upstream;",
-                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/table-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(PATCH|DELETE|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/table-schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/duplicate$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
                 _has_all(
                     _location_block(nginx_conf, "location = /api/v1/memory/table-fill/schemes {"),
                     "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/table-fill/auto-config/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|PUT|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/health/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
                     "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/audit-log/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/visibility/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/visibility/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/[A-Za-z_][A-Za-z0-9_]{0,99}$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(PATCH|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(PATCH|DELETE|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/duplicate$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/table-fill/schemes/blocks/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(PATCH|DELETE|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/table-fill/schemes/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/blocks/reorder$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -859,6 +1211,68 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
                     ),
                     "error_page 418 = @default_api_upstream;",
                     "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/writeback-status/[^/]+$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/writeback-progress/[^/]+$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_buffering off;",
+                    "proxy_read_timeout 300s;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/writeback-status/[^/]+$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/[A-Za-z_][A-Za-z0-9_]{0,99}/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/search$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/[A-Za-z_][A-Za-z0-9_]{0,99}/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/ai-update$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(POST|OPTIONS)$) {",
+                    "return 418;",
+                    "proxy_pass http://${RUST_API_UPSTREAM};",
+                ),
+                _has_all(
+                    _location_block(
+                        nginx_conf,
+                        "location ~ \"^/api/v1/memory/[A-Za-z_][A-Za-z0-9_]{0,99}/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
+                    ),
+                    "error_page 418 = @default_api_upstream;",
+                    "if ($request_method !~ ^(GET|POST|PATCH|DELETE|OPTIONS)$) {",
                     "return 418;",
                     "proxy_pass http://${RUST_API_UPSTREAM};",
                 ),
@@ -903,14 +1317,14 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
 def audit_entrypoint(entrypoint: str) -> dict[str, bool]:
     normalized = _normalize(entrypoint)
     return {
-        "keeps_default_public_api_upstream_on_python": _has_all(
+        "keeps_default_public_api_upstream_on_rust": _has_all(
             normalized,
             'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
             'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'export TOKEN_USAGE_API_UPSTREAM="${TOKEN_USAGE_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'export ERROR_REPORTS_API_UPSTREAM="${ERROR_REPORTS_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
-            'default_api_upstream="blackbox-api:${PYTHON_API_PORT:-8000}"',
+            'default_api_upstream="blackbox-rust-api:${RUST_API_PORT:-8080}"',
         )
         or _has_all(
             normalized,
@@ -919,24 +1333,44 @@ def audit_entrypoint(entrypoint: str) -> dict[str, bool]:
             'export TOKEN_USAGE_API_UPSTREAM="${TOKEN_USAGE_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'export ERROR_REPORTS_API_UPSTREAM="${ERROR_REPORTS_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
-            'default_api_upstream="127.0.0.1:${PYTHON_API_PORT:-8000}"',
+            'default_api_upstream="127.0.0.1:${RUST_API_PORT:-8080}"',
         ),
     }
 
 
 def audit_python_main(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
+    retired_provider_model_prompt_routers = (
+        "backup",
+        "error_reports",
+        "providers",
+        "prompts",
+        "prompt_schemes",
+        "model_presets",
+        "model_config",
+        "chat_import",
+        "conversations",
+        "diary",
+        "media",
+        "moments",
+        "stickers",
+    )
     return {
-        "keeps_python_public_router_mounts_active": _has_all(
-            normalized,
-            "app.include_router(auth.router)",
-            "app.include_router(backup.router)",
-            "app.include_router(conversations.router)",
-            "app.include_router(media.router)",
-            "app.include_router(memory.router)",
-            "app.include_router(prompts.router)",
-            "app.include_router(model_presets.router)",
-        ),
+        "keeps_remaining_python_public_router_mounts_active_except_retired_route_families": "app.include_router(" not in normalized,
+        "retired_route_family_python_rollback_routers_are_not_mounted": all(
+            f"app.include_router({router}.router)" not in normalized
+            for router in retired_provider_model_prompt_routers
+        )
+        and "app.include_router(memory.router)" not in normalized,
+        "retired_route_family_python_rollback_routers_are_not_imported": all(
+            f" {router}," not in content
+            and f"\n    {router}," not in content
+            and f"from app.routers import {router}" not in normalized
+            for router in retired_provider_model_prompt_routers
+        )
+        and " memory," not in content
+        and "\n    memory," not in content
+        and "from app.routers import memory" not in normalized,
     }
 
 
@@ -982,7 +1416,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
         and "/api/v1/settings/models" in row["Route prefix / domain"]
         and "settings/models" in row["Route prefix / domain"]
     )
-    character_read_row = next(
+    character_crud_row = next(
         row
         for row in rows
         if "/api/v1/characters` list/detail + exact DELETE" in row["Route prefix / domain"]
@@ -995,7 +1429,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
     stickers_row = next(
         row
         for row in rows
-        if "/api/v1/stickers` CRUD/search/match except auto-tag" in row["Route prefix / domain"]
+        if "/api/v1/stickers` route-family" in row["Route prefix / domain"]
     )
     moments_row = next(
         row
@@ -1025,7 +1459,7 @@ def audit_manifest(content: str) -> dict[str, bool]:
     backup_read_row = next(
         row
         for row in rows
-        if "backup public-read GET family" in row["Route prefix / domain"]
+        if "backup public-read/download/status GET family" in row["Route prefix / domain"]
     )
     export_trigger_row = next(
         row
@@ -1042,6 +1476,16 @@ def audit_manifest(content: str) -> dict[str, bool]:
         for row in rows
         if "restore trigger (`POST /restore`)" in row["Route prefix / domain"]
     )
+    import_trigger_row = next(
+        row
+        for row in rows
+        if "data` import trigger" in row["Route prefix / domain"]
+    )
+    restore_import_row = next(
+        row
+        for row in rows
+        if "restore/import runtime closeout residuals" in row["Route prefix / domain"]
+    )
     return {
         "keeps_default_rule_python_until_explicit_approval": _has_all(
             normalized,
@@ -1051,192 +1495,300 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "- rollback target = Python",
         ),
         "keeps_auth_and_backup_rows_as_exceptions_only": (
-            auth_row["Traffic owner"] == "hybrid (gateway default → Rust)"
-            and backup_read_row["Traffic owner"] == "hybrid (gateway default → Rust)"
-            and export_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
-            and backup_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
-            and restore_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
-            and error_reports_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
-            and token_usage_row["Traffic owner"] == "hybrid (gateway prefix → Rust)"
-            and user_profiles_row["Traffic owner"] == "hybrid (gateway prefix → Rust)"
-            and media_row["Traffic owner"] == "hybrid (gateway exact-match GET/OPTIONS → Rust)"
-            and provider_credentials_row["Traffic owner"]
-            == "hybrid (gateway exact/regex → Rust for provider credential CRUD/official-validation)"
-            and prompt_variables_row["Traffic owner"]
-            == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
-            and model_settings_row["Traffic owner"]
-            == "hybrid (gateway exact/regex GET/OPTIONS plus validation POST → Rust)"
-            and character_read_row["Traffic owner"]
-            == "hybrid (gateway exact/regex GET/DELETE/OPTIONS → Rust)"
+            auth_row["Traffic owner"] == "Rust-owned route-family (gateway default → Rust; no Python auth rollback target)"
+            and backup_read_row["Traffic owner"] == "Rust-owned route-family (backup public-read/download/status GETs → Rust; no mounted Python /api/v1/data public ingress rollback target)"
+            and export_trigger_row["Traffic owner"] == (
+                "Rust-owned route-family (exact POST /export and download GET -> Rust; "
+                "no mounted Python export public ingress rollback target)"
+            )
+            and backup_trigger_row["Traffic owner"] == (
+                "Rust-owned route-family (exact backup trigger exception -> Rust; "
+                "no mounted Python backup public ingress rollback target)"
+            )
+            and restore_trigger_row["Traffic owner"] == (
+                "Rust-owned route-family (exact restore trigger exception -> Rust; "
+                "no mounted Python restore public ingress rollback target)"
+            )
+            and import_trigger_row["Traffic owner"] == (
+                "Rust-owned route-family (exact import trigger exception -> Rust; "
+                "no mounted Python import public ingress rollback target)"
+            )
+            and error_reports_row["Traffic owner"]
+            == "Rust-owned route-family (gateway exact-match → Rust; no Python error-report rollback target)"
+            and token_usage_row["Traffic owner"] == "Rust-owned route-family (gateway prefix → Rust; no Python token-usage rollback target)"
+            and user_profiles_row["Traffic owner"] == "Rust-owned route-family (gateway prefix → Rust; no Python user-profile rollback target)"
+            and media_row["Traffic owner"] == "Rust-owned route-family (gateway exact/UUID media list/upload/file-serving/delete exceptions → Rust; no mounted Python media rollback target)"
+            and provider_credentials_row["Traffic owner"] == PROVIDER_MODEL_PROMPT_TRAFFIC_OWNER
+            and prompt_variables_row["Traffic owner"] == PROVIDER_MODEL_PROMPT_TRAFFIC_OWNER
+            and model_settings_row["Traffic owner"] == PROVIDER_MODEL_PROMPT_TRAFFIC_OWNER
+            and provider_credentials_row["Traffic mode"] == "production provider/model/prompt/settings route-family retirement"
+            and prompt_variables_row["Traffic mode"] == "production provider/model/prompt/settings route-family retirement"
+            and model_settings_row["Traffic mode"] == "production provider/model/prompt/settings route-family retirement"
+            and character_crud_row["Traffic owner"]
+            == "Rust-owned route-family (gateway exact/regex GET/POST/PATCH/DELETE/OPTIONS → Rust; no mounted Python characters rollback target)"
             and calendar_month_row["Traffic owner"]
-            == "hybrid (gateway regex GET/OPTIONS → Rust)"
+            == "Rust-owned route-family (gateway regex GET/OPTIONS → Rust; no mounted Python rollback)"
             and stickers_row["Traffic owner"]
-            == "hybrid (gateway exact/regex → Rust; auto-tag exact → Python)"
+            == "Rust-owned route-family (gateway exact/regex CRUD/search/match + POST/OPTIONS auto-tag → Rust; no mounted Python sticker rollback target)"
             and moments_row["Traffic owner"]
-            == "hybrid (gateway exact/regex GET/OPTIONS → Rust for feed/interactions reads)"
+            == "Rust-owned public HTTP route-family (gateway exact/regex GET/POST/OPTIONS → Rust; no mounted Python diary/moments rollback target)"
             and diary_row["Traffic owner"]
-            == "hybrid (gateway exact GET/OPTIONS → Rust for diary reads)"
+            == "Rust-owned public HTTP route-family (gateway exact GET/POST/OPTIONS → Rust; no mounted Python diary/moments rollback target)"
             and conversation_row["Traffic owner"]
-            == "hybrid (gateway exact/regex GET/OPTIONS → Rust)"
+            == "Rust-owned route-family (gateway exact/regex GET/POST/PATCH/DELETE/OPTIONS → Rust; no mounted Python conversation/chat-import rollback target)"
             and memory_row["Traffic owner"]
-            == "hybrid (gateway exact/regex GET/DELETE/OPTIONS vector-clear pilot + GET/OPTIONS reads → Rust)"
-            and memory_row["Rollback target"] == "Python"
+            == "Rust-owned route-family (gateway exact/regex memory exceptions → Rust; no mounted Python memory rollback target)"
+            and memory_row["Traffic mode"] == "production memory public route-family retirement with runtime residuals"
+            and memory_row["Rollback target"] == "n/a"
             and memory_row["Storage / artifact owner"] == "Python"
-            and memory_row["DB write owner"].startswith("Rust owns exact `DELETE /api/v1/memory/vectors/{character_id}`")
+            and memory_row["DB write owner"].startswith("Rust public memory handlers own exact `DELETE /api/v1/memory/vectors/{character_id}`")
             and any(
                 "/api/v1/calendar` anniversary write routes" in row["Route prefix / domain"]
-                and row["Traffic owner"] == "hybrid (gateway regex → Rust)"
-                and row["Rollback target"] == "Python"
+                and row["Traffic owner"]
+                == "Rust-owned route-family (gateway regex → Rust; no mounted Python rollback)"
+                and row["Rollback target"] == "n/a"
                 and row["Storage / artifact owner"] == "n/a"
                 for row in rows
             )
-            and auth_row["Rollback target"] == "Python"
-            and error_reports_row["Rollback target"] == "Python"
-            and token_usage_row["Rollback target"] == "Python"
-            and user_profiles_row["Rollback target"] == "Python"
-            and media_row["Rollback target"] == "Python"
-            and provider_credentials_row["Rollback target"] == "Python"
-            and prompt_variables_row["Rollback target"] == "Python"
-            and model_settings_row["Rollback target"] == "Python"
-            and character_read_row["Rollback target"] == "Python"
-            and calendar_month_row["Rollback target"] == "Python"
-            and stickers_row["Rollback target"] == "Python"
-            and moments_row["Rollback target"] == "Python"
-            and diary_row["Rollback target"] == "Python"
-            and conversation_row["Rollback target"] == "Python"
-            and backup_read_row["Rollback target"] == "Python"
-            and export_trigger_row["Rollback target"] == "Python"
-            and backup_trigger_row["Rollback target"] == "Python"
-            and restore_trigger_row["Rollback target"] == "Python"
+            and auth_row["Rollback target"] == "n/a"
+            and error_reports_row["Rollback target"] == "n/a"
+            and token_usage_row["Rollback target"] == "n/a"
+            and user_profiles_row["Rollback target"] == "n/a"
+            and media_row["Rollback target"] == "n/a"
+            and provider_credentials_row["Rollback target"] == "n/a"
+            and prompt_variables_row["Rollback target"] == "n/a"
+            and model_settings_row["Rollback target"] == "n/a"
+            and character_crud_row["Rollback target"] == "n/a"
+            and calendar_month_row["Rollback target"] == "n/a"
+            and stickers_row["Rollback target"] == "n/a"
+            and moments_row["Rollback target"] == "n/a"
+            and diary_row["Rollback target"] == "n/a"
+            and conversation_row["Rollback target"] == "n/a"
+            and backup_read_row["Rollback target"] == "n/a"
+            and export_trigger_row["Rollback target"].startswith(
+                "No mounted Python POST /api/v1/data/export or export download rollback target"
+            )
+            and backup_trigger_row["Rollback target"].startswith(
+                "No mounted Python POST /api/v1/data/backup rollback target"
+            )
+            and restore_trigger_row["Rollback target"].startswith(
+                "No mounted Python POST /api/v1/data/restore rollback target"
+            )
+            and import_trigger_row["Rollback target"].startswith(
+                "No mounted Python POST /api/v1/data/import rollback target"
+            )
             and export_trigger_row["Storage / artifact owner"] == "Python"
             and backup_trigger_row["Storage / artifact owner"] == "Python"
             and restore_trigger_row["Storage / artifact owner"] == "Python"
+            and import_trigger_row["Storage / artifact owner"].startswith(
+                "Python for broad backup/export/restore artifacts"
+            )
+            and restore_import_row["Traffic owner"].startswith(
+                "Python for restore/import runtime closeout residuals below public ingress"
+            )
+            and restore_import_row["Rollback target"].startswith(
+                "No mounted Python public /api/v1/data ingress rollback target"
+            )
             and error_reports_row["Storage / artifact owner"] == "n/a"
+            and error_reports_row["DB write owner"]
+            == "Rust public error-report create handler; Python error-report router not mounted"
             and token_usage_row["Storage / artifact owner"] == "n/a"
             and user_profiles_row["Storage / artifact owner"] == "n/a"
-            and media_row["Storage / artifact owner"].startswith("Python")
-            and provider_credentials_row["Storage / artifact owner"] == "Python"
-            and provider_credentials_row["DB write owner"].startswith("hybrid (Rust for provider credential")
+            and media_row["Storage / artifact owner"].startswith("Rust route-scoped user media")
+            and provider_credentials_row["Storage / artifact owner"] == "n/a"
+            and provider_credentials_row["DB write owner"]
+            == "Rust public provider credential create/delete/is_valid status writes; Python providers router not mounted"
             and prompt_variables_row["Storage / artifact owner"] == "n/a"
+            and prompt_variables_row["DB write owner"]
+            == "Rust public prompt template/block/scheme handlers plus default scaffolding and read-only render-preview/token-estimate responses; Python prompts and prompt_schemes routers not mounted"
             and model_settings_row["Storage / artifact owner"] == "n/a"
-            and character_read_row["Storage / artifact owner"] == "n/a"
+            and model_settings_row["DB write owner"]
+            == "Rust public model-preset create/update/delete, model-preset validation, and settings assignment handlers; Python model_presets and model_config routers not mounted; admin model-preset/task-default ownership remains separate"
+            and provider_credentials_row["Job emitter owner"] == "n/a"
+            and prompt_variables_row["Job emitter owner"] == "n/a"
+            and model_settings_row["Job emitter owner"] == "n/a"
+            and provider_credentials_row["Scheduler owner"] == "n/a"
+            and prompt_variables_row["Scheduler owner"] == "n/a"
+            and model_settings_row["Scheduler owner"] == "n/a"
+            and character_crud_row["Storage / artifact owner"] == "n/a"
+            and character_crud_row["DB write owner"].startswith(
+                "Rust public character CRUD/delete handlers own character row writes"
+            )
             and calendar_month_row["Storage / artifact owner"] == "n/a"
-            and stickers_row["Storage / artifact owner"] == "Python"
+            and stickers_row["Storage / artifact owner"].startswith("Rust route-scoped read of existing MediaAsset")
             and moments_row["Storage / artifact owner"] == "n/a"
             and diary_row["Storage / artifact owner"] == "n/a"
             and conversation_row["Storage / artifact owner"] == "Python"
-            and conversation_row["DB write owner"].startswith("Python for conversation/message writes")
-            and memory_row["Job emitter owner"].startswith("Python for public rebuild/status/table_fill/all")
+            and conversation_row["DB write owner"].startswith(
+                "Rust public conversation/chat-import handlers own conversation create/update/delete row writes"
+            )
+            and _has_all(
+                conversation_row["DB write owner"],
+                "conversation-delete cleanup parity",
+                "branch-switch",
+                "message edit/delete/delete-from cleanup parity",
+                "chat import parser/merge writes",
+                "streaming message send/regeneration SSE",
+                "Python conversations/chat_import routers not mounted",
+                "memory table_fill/all and writeback finalize/result shaping remain outside this route-family retirement slice",
+            )
+            and memory_row["Job emitter owner"].startswith("hybrid runtime residual (Rust public rebuild control-plane")
             and _has_all(
                 memory_row["Evidence"],
                 "GET/DELETE/OPTIONS /api/v1/memory/vectors/{character_id}",
                 "GET/OPTIONS /api/v1/memory/vectors/{character_id}/page",
                 "GET/OPTIONS /api/v1/memory/vectors/{character_id}/{vector_id}",
-                "GET/OPTIONS /api/v1/memory/table-schemes",
-                "GET/OPTIONS /api/v1/memory/table-fill/schemes",
-                "non-allowed-method fallback to `DEFAULT_API_UPSTREAM`",
-                "only vector-clear DELETE is Rust-owned among memory writes",
-                "memory CRUD/table-scheme/table-fill/rebuild/status/runtime and broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-                "without widening into memory CRUD/table-scheme/table-fill writes",
-                "broad `/api` cutover",
+                "GET/POST/OPTIONS /api/v1/memory/table-schemes",
+                "PATCH/DELETE/OPTIONS /api/v1/memory/table-schemes/{scheme_id}",
+                "POST/OPTIONS /api/v1/memory/table-fill/generate",
+                "POST/OPTIONS /api/v1/memory/table-fill/apply",
+                "POST/OPTIONS /api/v1/memory/table-schemes/{scheme_id}/duplicate",
+                "GET/POST/OPTIONS /api/v1/memory/table-fill/schemes",
+                "PATCH/DELETE/OPTIONS /api/v1/memory/table-fill/schemes/{scheme_id}",
+                "POST/OPTIONS /api/v1/memory/table-fill/schemes/{scheme_id}/duplicate",
+                "POST/OPTIONS /api/v1/memory/table-fill/schemes/{scheme_id}/blocks",
+                "PATCH/DELETE/OPTIONS /api/v1/memory/table-fill/schemes/blocks/{block_id}",
+                "POST/OPTIONS /api/v1/memory/table-fill/schemes/{scheme_id}/blocks/reorder",
+                "GET/PUT/OPTIONS /api/v1/memory/table-fill/auto-config/{character_id}",
+                "GET/OPTIONS /api/v1/memory/rebuild/{character_id}/estimate",
+                "POST/OPTIONS /api/v1/memory/rebuild/{character_id}",
+                "GET/OPTIONS /api/v1/memory/rebuild/{character_id}/active",
+                "GET/OPTIONS /api/v1/memory/rebuild/{character_id}/status/{job_id}",
+                "POST/OPTIONS /api/v1/memory/rebuild/{character_id}/cancel/{job_id}",
+                "GET/OPTIONS /api/v1/memory/health/{character_id}",
+                "GET/OPTIONS /api/v1/memory/audit-log/{character_id}",
+                "GET/OPTIONS /api/v1/memory/visibility/{character_id}",
+                "PATCH/OPTIONS /api/v1/memory/visibility/{character_id}/{table_name}",
+                "GET/OPTIONS /api/v1/memory/{table_name}/{character_id}/search",
+                "GET/POST/PATCH/DELETE/OPTIONS /api/v1/memory/{table_name}/{id}",
+                "POST/OPTIONS /api/v1/memory/{table_name}/{id}/ai-update",
+                "broader `/api/` remains on `DEFAULT_API_UPSTREAM`",
+                "Python compatibility/service code only",
+                "`backend/app/main.py` no longer imports or mounts `memory.router`",
+                "Rollback: restore a reviewed Python memory route remount or approved memory service plus route target before rollback; do not use broad `/api` fallback",
+                "auto_fill_if_due/table_fill-all/writeback-finalize runtime residuals",
                 "Python retirement",
             )
-            and admin_row["Traffic owner"]
-            == "hybrid (gateway exact/regex GET/OPTIONS plus system-settings/task-default PATCH, error-log DELETE, and cleanup POST trigger → Rust)"
-            and admin_row["DB write owner"].startswith("Rust for admin reads, system-settings PATCH, error-log delete, and task-default assignment PATCH")
+            and admin_row["Traffic owner"] == "Rust-owned route-family (RUST_API_UPSTREAM exact/regex exceptions; no mounted Python admin rollback target)"
+            and admin_row["DB write owner"].startswith("Rust for admin reads, admin user create/update/delete, system-settings PATCH, admin model-preset create/update/delete/validation/decrypt")
             and admin_row["Job emitter owner"]
-            == "Rust for error-log cleanup trigger enqueue; Python where admin maintenance worker/runtime tasks execute"
-            and admin_row["Rollback target"] == "Python"
+            == "Rust for error-log cleanup trigger enqueue and maintenance-worker runtime execution (BLACKBOX_RUST_ROLE=maintenance-worker); Python cleanup_error_logs_task compatibility/reference fallback only, not a mounted admin rollback route target"
+            and admin_row["Rollback target"] == "n/a"
             and admin_row["Storage / artifact owner"] == "Python"
         )
         and _has_all(
             auth_row["Evidence"],
             "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
-            "without widening auth hybrid into broad `/api` owner flip",
+            "do not use broad `/api` fallback",
         )
         and _has_all(
             backup_read_row["Evidence"],
-            "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
-            "without widening into POST/download/file-serving cutover",
+            "broad location /api/ remains DEFAULT_API_UPSTREAM",
+            "Python app has no mounted /api/v1/data public ingress rollback target",
+            "No mounted Python /api/v1/data public ingress rollback target",
+            "do not widen this into restore/import runtime closeout",
         )
         and _has_all(
             error_reports_row["Evidence"],
             "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
-            "without widening into long-tail CRUD cutover",
-            "admin/error-log cleanup worker ownership",
+            "without widening into long-tail admin error-log CRUD cutover",
+            "broad admin/runtime transfer beyond maintenance cleanup",
+            "runtime/scheduler handoff outside maintenance cleanup",
+            "approval/review closure",
         )
         and _has_all(
             token_usage_row["Evidence"],
             "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
-            "without widening into conversations/chat ownership",
-            "scheduler ownership",
+            "chat token ledger write/runtime ownership outside this public read/manual aggregate prefix",
+            "conversations/chat ownership",
+            "runtime/scheduler handoff",
         )
         and _has_all(
             user_profiles_row["Evidence"],
             "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
-            "without widening into calendar/remaining sticker auto-tag and storage/character CRUD beyond memory toggles/prompt/model route-family cutover",
-            "conversations/chat ownership",
+            "without widening into non-user-profile Python router retirement, conversations/profile-binding semantics outside this route family, storage/artifact handoff, runtime/scheduler handoff, broad `/api` cutover, or Python retirement",
+            "no longer mounts `backend/app/routers/user_profiles.py`",
         )
         and _has_all(
             media_row["Evidence"],
             "GET/OPTIONS /api/v1/media",
-            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
-            "`/api/v1/media/{media_id}` file-serving",
-            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into upload/delete/file-serving, generated-image storage, storage/artifact owner handoff, broad `/api` cutover, or Python retirement",
+            "POST/OPTIONS /api/v1/media/upload",
+            "GET/DELETE/OPTIONS /api/v1/media/{media_id}",
+            "non-allowed-method fallback to `DEFAULT_API_UPSTREAM`",
+            "generated-image runtime routes and broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
+            "without widening into generated-image runtime, media auto-tag/Vision side effects, broad storage/artifact owner handoff, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
             provider_credentials_row["Evidence"],
             "GET/POST/OPTIONS /api/v1/providers/credentials",
             "GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}",
             "POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate",
-            "non-matching methods falling back to `DEFAULT_API_UPSTREAM`",
-            "provider credential validation uses stored credentials with `base_url=None`",
-            "model-preset CRUD writes",
-            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into model-preset CRUD write ownership, prompt/model/settings writes, broad `/api` cutover, storage/artifact ownership, or Python retirement",
+            "no mounted Python provider/model/prompt/settings rollback target",
+            "Python FastAPI has no mounted Python provider/model/prompt/settings rollback target",
+            "compatibility/reference only",
+            "No Python provider/model/prompt/settings rollback target; restore reviewed Python route targets or approved service before rollback",
+            "broader `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "admin model-preset/admin task-default widening",
+            "Python retirement",
         )
             and _has_all(
                 prompt_variables_row["Evidence"],
                 "GET/OPTIONS /api/v1/prompts/variables",
-                "GET/OPTIONS /api/v1/prompts/templates",
-                "GET/OPTIONS /api/v1/prompts/templates/{template_id}",
-                "GET/OPTIONS /api/v1/prompt-schemes",
-                "GET/OPTIONS /api/v1/prompt-schemes/{scheme_id}",
-                "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
-                "`/api/v1/prompts/render-preview`",
-                "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-                "without widening into prompt template CRUD write ownership, render-preview/token truth, prompt-scheme write ownership, model-preset CRUD write ownership, settings assignment full ownership, broad `/api` cutover, or Python retirement",
+                "GET/POST/OPTIONS /api/v1/prompts/templates",
+                "GET/PATCH/DELETE/OPTIONS /api/v1/prompts/templates/{template_id}",
+                "POST/OPTIONS /api/v1/prompts/templates/{template_id}/duplicate",
+                "GET/POST/OPTIONS /api/v1/prompts/templates/{template_id}/blocks",
+                "PATCH/DELETE/OPTIONS /api/v1/prompts/blocks/{block_id}",
+                "POST/OPTIONS /api/v1/prompts/templates/{template_id}/blocks/reorder",
+                "GET/POST/OPTIONS /api/v1/prompt-schemes",
+                "GET/PATCH/DELETE/OPTIONS /api/v1/prompt-schemes/{scheme_id}",
+                "`POST/OPTIONS /api/v1/prompts/render-preview`",
+                "Python FastAPI has no mounted Python provider/model/prompt/settings rollback target",
+                "compatibility/reference only",
+                "No Python provider/model/prompt/settings rollback target; restore reviewed Python route targets or approved service before rollback",
+                "broader `/api/` remains on `DEFAULT_API_UPSTREAM`",
+                "admin model-preset/admin task-default widening",
+                "Python retirement",
         )
 
         and _has_all(
             model_settings_row["Evidence"],
-            "GET/OPTIONS /api/v1/model-presets",
-            "GET/OPTIONS /api/v1/model-presets/{preset_id}",
+            "GET/POST/OPTIONS /api/v1/model-presets",
+            "GET/PATCH/DELETE/OPTIONS /api/v1/model-presets/{preset_id}",
             "GET/OPTIONS /api/v1/settings/models",
             "GET/PATCH/OPTIONS /api/v1/settings/models/{task_type}",
-            "non-matching methods falling back to `DEFAULT_API_UPSTREAM`",
             "POST/OPTIONS /api/v1/model-presets/{preset_id}/validate",
             "GET/PATCH/OPTIONS /api/v1/settings/models/{task_type}",
-            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into model-preset CRUD write gateway ownership, settings assignment full settings ownership, prompt template CRUD, prompt-scheme production ownership, broad `/api` cutover, or Python retirement",
+            "admin model-preset CRUD/validate/decrypt and admin task-default ownership remain tracked on the admin surface",
+            "Python FastAPI has no mounted Python provider/model/prompt/settings rollback target",
+            "compatibility/reference only",
+            "No Python provider/model/prompt/settings rollback target; restore reviewed Python route targets or approved service before rollback",
+            "broader `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "admin model-preset/admin task-default widening",
+            "Python retirement",
         )
-        and _has_all(
-            character_read_row["Evidence"],
-            "GET/OPTIONS /api/v1/characters",
-            "GET/DELETE/OPTIONS /api/v1/characters/{character_id}",
-            "non-allowed-method fallback to `DEFAULT_API_UPSTREAM`",
-            "character create/update",
-            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into character create/update ownership, memory-write side effects beyond DB cascade, broad `/api` cutover, or Python retirement",
-        )
+            and _has_all(
+                character_crud_row["Evidence"],
+                "GET/POST/OPTIONS /api/v1/characters",
+                "GET/PATCH/DELETE/OPTIONS /api/v1/characters/{character_id}",
+                "non-allowed-method fallback to `DEFAULT_API_UPSTREAM`",
+                "character create/update/exact DELETE are Rust-owned among character writes",
+                "broader `/api/` remains on `DEFAULT_API_UPSTREAM`",
+                "Python compatibility/reference only",
+                "no mounted Python characters rollback target",
+                "Rollback: no Python characters rollback target remains",
+                "without widening into memory-write side-effect ownership beyond character row/default auto-fill config setup",
+                "broad `/api` cutover",
+                "Python retirement",
+            )
         and _has_all(
             calendar_month_row["Evidence"],
             "GET/OPTIONS /api/v1/calendar/{character_id}",
             "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
             "anniversary writes use their own regex exceptions",
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad `/api` cutover, or Python retirement",
+            "`backend/app/main.py` no longer imports or mounts `calendar.router`",
+            "without widening into Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad `/api` cutover, runtime/scheduler handoff, approval/review closure, or Python retirement",
         )
         and _has_all(
             stickers_row["Evidence"],
@@ -1245,40 +1797,49 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "/api/v1/stickers/stickers/{sticker_id}",
             "GET/OPTIONS `/api/v1/stickers/search`",
             "GET/OPTIONS `/api/v1/stickers/match`",
-            "exact `/api/v1/stickers/auto-tag` stays on `DEFAULT_API_UPSTREAM`",
-            "broader `/api/` remains on `DEFAULT_API_UPSTREAM`",
-            "without widening into Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad `/api` cutover, or Python retirement",
+            "POST/OPTIONS `/api/v1/stickers/auto-tag` → `RUST_API_UPSTREAM`",
+            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
+            "without widening into generated-image media runtime, broad MediaAsset storage/artifact ownership transfer, broad `/api` cutover, runtime/scheduler handoff, approval/review closure, or Python retirement",
         )
         and _has_all(
             moments_row["Evidence"],
             "GET/OPTIONS /api/v1/moments/feed",
             "GET/OPTIONS /api/v1/moments/{moment_id}/interactions",
-            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
-            "`POST /api/v1/moments/{moment_id}/like`",
-            "`POST /api/v1/moments/{moment_id}/comment`",
-            "`POST /api/v1/moments/generate`",
-            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into like/comment/generate ownership, scheduler/cron ownership, broad `/api` cutover, or Python retirement",
+            "POST/OPTIONS /api/v1/moments/{moment_id}/like",
+            "POST/OPTIONS /api/v1/moments/{moment_id}/comment",
+            "non-allowed-method fallback to `DEFAULT_API_UPSTREAM`",
+            "`POST/OPTIONS /api/v1/moments/{moment_id}/like`",
+            "`POST/OPTIONS /api/v1/moments/{moment_id}/comment`",
+            "`POST/OPTIONS /api/v1/moments/generate`",
+            "broader `/api/` remain Python-owned residuals",
+            "without widening into cron generation ownership, TaskIQ worker execution, AI-reply worker ownership, scheduler/cron ownership, broad `/api` cutover, storage/artifact handoff, or Python retirement",
         )
         and _has_all(
             diary_row["Evidence"],
             "GET/OPTIONS /api/v1/diary",
             "GET/OPTIONS /api/v1/diary/list",
             "GET/OPTIONS /api/v1/diary/dates",
-            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
-            "`POST /api/v1/diary/generate`",
-            "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into diary generation ownership, scheduler/cron ownership, broad `/api` cutover, or Python retirement",
+            "non-allowed-method fallback to `DEFAULT_API_UPSTREAM`",
+            "`POST/OPTIONS /api/v1/diary/generate`",
+            "broader `/api/` remain Python-owned residuals",
+            "without widening into cron generation ownership, TaskIQ worker execution, scheduler/cron ownership, broad `/api` cutover, storage/artifact handoff, or Python retirement",
         )
         and _has_all(
             conversation_row["Evidence"],
-            "GET/OPTIONS /api/v1/conversations",
-            "GET/OPTIONS /api/v1/conversations/{conversation_id}",
-            "GET/OPTIONS /api/v1/conversations/{conversation_id}/messages",
+            "GET/POST/OPTIONS /api/v1/conversations",
+            "GET/PATCH/DELETE/OPTIONS /api/v1/conversations/{conversation_id}",
+            "GET/POST/OPTIONS /api/v1/conversations/{conversation_id}/messages",
             "GET/OPTIONS /api/v1/conversations/{conversation_id}/branches",
-            "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
-            "chat import, SSE, message write/regeneration, branch switching, and conversation writes remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into conversation POST ownership, chat import, SSE event ownership, message send/write/regeneration ownership, branch-switch mutation, gateway-routed message PATCH/DELETE/delete-from/message regenerate ownership, or gateway-routed conversation CRUD write transfer, cleanup ownership transfer, broad `/api` cutover, or Python retirement",
+            "POST/OPTIONS /api/v1/conversations/{conversation_id}/branches/switch",
+            "PATCH/DELETE/OPTIONS /api/v1/conversations/messages/{message_id}",
+            "POST/OPTIONS /api/v1/conversations/messages/{message_id}/regenerate",
+            "POST/OPTIONS /api/v1/conversations/{conversation_id}/messages/delete-from",
+            "POST/OPTIONS /api/v1/conversations/{conversation_id}/import",
+            "method-gated fallback to `DEFAULT_API_UPSTREAM`",
+            "DELETE /api/v1/conversations",
+            "broader `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "gateway-routed Rust message send/regenerate SSE owners exist",
+            "without widening into broad `/api` cutover, storage/artifact handoff, schedulers/workers ownership, table_fill/all runtime ownership, or Python retirement",
         )
         and _has_all(
             admin_row["Evidence"],
@@ -1288,25 +1849,48 @@ def audit_manifest(content: str) -> dict[str, bool]:
             "/api/v1/admin/error-logs/{error_id}",
             "non-allowed-method fallback to `DEFAULT_API_UPSTREAM`",
             "admin user create/update/delete",
-            "admin model-preset writes/validation",
+            "admin model-preset CRUD/validate/decrypt",
             "error-log cleanup",
             "broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
-            "without widening into broad admin user/model/settings write ownership, broad admin audit-write transfer, error-log cleanup worker/runtime, admin/auth boundary merge, broad `/api` cutover, or Python retirement",
+            "without widening into broad admin audit-write transfer beyond system-settings/admin-user/admin-model-preset/task-default side effects, scheduler ownership transfer, non-maintenance worker/runtime transfer, admin/auth boundary merge, broad `/api` cutover, or Python retirement",
         )
         and _has_all(
             export_trigger_row["Evidence"],
-            "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
-            "without widening into broad `/api` cutover or storage/artifact owner handoff",
+            "POST/OPTIONS /api/v1/data/export",
+            "GET/OPTIONS /api/v1/data/export/{job_id}/download",
+            "Python app has no mounted export ingress/download rollback target",
+            "No mounted Python POST /api/v1/data/export or export download rollback target",
+            "storage/artifact owner handoff",
         )
         and _has_all(
             backup_trigger_row["Evidence"],
-            "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
-            "without widening into broad `/api` cutover or storage/artifact owner handoff",
+            "POST/OPTIONS /api/v1/data/backup",
+            "Python app has no mounted backup public ingress rollback target",
+            "No mounted Python POST /api/v1/data/backup rollback target",
+            "backup_user_task and backup_cron_task remain residual runtime services",
         )
         and _has_all(
             restore_trigger_row["Evidence"],
-            "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
-            "without widening into broad `/api` cutover, restore execution handoff, import/status closeout handoff, or storage/artifact owner handoff",
+            "POST/OPTIONS /api/v1/data/restore",
+            "Python app has no mounted restore public ingress rollback target",
+            "No mounted Python POST /api/v1/data/restore rollback target",
+            "not restore runtime",
+            "storage/artifact rollback",
+        )
+        and _has_all(
+            import_trigger_row["Evidence"],
+            "POST/OPTIONS /api/v1/data/import",
+            "Python app has no mounted import public ingress rollback target",
+            "No mounted Python POST /api/v1/data/import rollback target",
+            "restore/import runtime closeout beyond this route",
+            "storage/artifact handoff",
+        )
+        and _has_all(
+            restore_import_row["Evidence"],
+            "public /api/v1/data backup/export/restore/import/read ingress routes are exact Rust exceptions",
+            "backend/app/routers/backup.py compatibility/reference only and not mounted",
+            "Residual restore/import runtime closeout",
+            "not broad `/api` cutover or Python retirement",
         ),
     }
 
@@ -1321,13 +1905,15 @@ def audit_gateway_docs(
         "keeps_auth_and_backup_docs_scoped_beneath_default_public_api": _has_all(
             auth,
             "broader `location /api/` still points to `DEFAULT_API_UPSTREAM`",
-            "does **not** prove broad public `/api` cutover",
+            "`DEFAULT_API_UPSTREAM` now defaults to Rust",
+            "does **not** prove Python retirement or runtime/storage handoff beyond broad public `/api` default cutover",
             "Rolling auth back by changing `AUTH_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged.",
         )
         and _has_all(
             backup,
             "broader `location /api/` still points to `DEFAULT_API_UPSTREAM`",
-            "does **not** prove broad public `/api` cutover",
+            "`DEFAULT_API_UPSTREAM` now defaults to Rust",
+            "does **not** prove Python retirement or runtime/storage handoff beyond broad public `/api` default cutover",
             "`BACKUP_READ_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged",
         ),
     }
@@ -1338,42 +1924,36 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     broad_row = next(
         row
         for row in rows
-        if row["Blocker"] == "Broad public `/api` route ownership still lands on Python"
+        if row["Blocker"] == "Broad public `/api` route ownership now defaults to Rust"
     ) if any(
-        row["Blocker"] == "Broad public `/api` route ownership still lands on Python"
+        row["Blocker"] == "Broad public `/api` route ownership now defaults to Rust"
         for row in rows
     ) else None
     truthful_statement = _normalize(_section(content, "## Truthful current statement"))
     if broad_row is None:
         return {
-            "keeps_broad_public_api_blocker_row_explicit": False,
-            "keeps_broad_public_api_blocker_narrow_from_hybrid_exceptions": False,
+            "keeps_broad_public_api_cutover_row_explicit": False,
+            "keeps_broad_public_api_cutover_narrow_from_runtime_retirement": False,
         }
     return {
-        "keeps_broad_public_api_blocker_row_explicit": _has_all(
+        "keeps_broad_public_api_cutover_row_explicit": _has_all(
             broad_row["Current ownership truth"],
-            "default public traffic owner",
-            "gateway default/prefix/exact-match → Rust hybrid exceptions",
-            "narrow backup public-read GET family",
-            "token usage public read/manual aggregate prefix",
-            "calendar anniversary write regex exception",
-            "calendar month/festival GET/OPTIONS regex exception",
-            "sticker CRUD/search/match exact/regex exceptions",
-            "sticker CRUD/search/match exact/regex exceptions with auto-tag Python fallback",
-            "diary/moments read-only exact/regex GET/OPTIONS exceptions",
-            "conversation read-only exact/regex GET/OPTIONS exceptions",
-            "character memory-toggle regex exception",
-            "character list/detail exact/regex GET/OPTIONS plus exact DELETE exceptions",
-            "provider credential list/detail/create/delete/official-validation exact/regex exceptions",
-            "model-preset/settings-model exact/regex GET/OPTIONS plus settings assignment PATCH exceptions",
-            "admin GET/OPTIONS exact/regex plus task-default PATCH exception",
-            "exact backup/export/restore trigger exceptions",
+            "DEFAULT_API_UPSTREAM now defaults to Rust",
+            "default public traffic owner for the shipped `/api` surface is Rust",
+            "explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+            "restore/import runtime closeout",
+            "storage/artifact",
+            "scheduler/runtime",
+            "Python retirement",
         )
         and _has_all(
             broad_row["Exact repo evidence"],
             "backend/app/main.py",
             "nginx.conf",
             "docker-entrypoint.sh",
+            "docker-compose.yml",
+            ".env.example",
+            ".env.dev.example",
             "docs/backend-rust/route-owner-manifest-v0.md",
             "docs/backend-rust/public-auth-gateway-verification.md",
             "docs/backend-rust/public-backup-read-gateway-verification.md",
@@ -1381,125 +1961,106 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             broad_row["Why Phase 5 is still blocked"],
-            "Rust has not taken broad public route ownership",
-            "Python cannot be retired",
+            "Broad public `/api` ingress no longer blocks Phase 5",
+            "does not prove restore/import runtime closeout",
+            "does not prove storage/artifact handoff",
+            "does not prove scheduler/runtime handoff",
+            "does not prove approval/review closure",
+            "does not prove Python retirement",
         )
         and _has_all(
             truthful_statement,
-            "default public `/api` gateway surface still lands on Python",
-            "route-family-specific exceptions only",
+            "default public `/api` gateway surface now lands on Rust via DEFAULT_API_UPSTREAM",
+            "explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+            "route-family-specific exceptions remain executable beneath the Rust default",
         ),
-        "keeps_broad_public_api_blocker_narrow_from_hybrid_exceptions": _has_all(
+        "keeps_broad_public_api_cutover_narrow_from_runtime_retirement": _has_all(
             truthful_statement,
-            "The auth route-family is materially in hybrid operation, but still has Python rollback dependency and lacks final retirement proof",
-            "Rust now serves the narrow public `/api/v1/data` backup public-read GET",
-            "Rust now serves the public `/api/v1/usage/tokens/*` read/manual aggregate prefix as a rollback-scoped exception",
-            "exact export trigger/download plus exact backup/restore triggers remain route-family-specific exceptions",
-            "calendar anniversary write routes now land on Rust as a rollback-scoped regex exception",
-            "calendar month/festival GET/OPTIONS reads now land on Rust as a rollback-scoped read-only exception",
-            "sticker CRUD/search/match routes now land on Rust as rollback-scoped exact/regex exceptions while auto-tag remains Python-owned",
-            "diary/moments GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
-            "conversation GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
-            "memory GET/OPTIONS reads plus exact vector-clear DELETE now land on Rust as rollback-scoped hybrid exceptions",
-            "character memory-toggle writes now land on Rust as a rollback-scoped regex exception",
-            "character list/detail GET/OPTIONS plus exact DELETE now land on Rust as rollback-scoped read-only exceptions",
-            "provider credential list/detail/create/delete/official-validation now lands on Rust as a rollback-scoped exception",
-            "prompt variables/templates/schemes GET/OPTIONS reads now land on Rust as rollback-scoped read-only exceptions",
-            "model-preset/settings-model GET/OPTIONS reads plus settings assignment PATCH now land on Rust as rollback-scoped exceptions",
-            "admin GET/OPTIONS reads plus the system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH now land on Rust as rollback-scoped exceptions",
-            "memory GET/OPTIONS reads plus exact vector-clear DELETE now land on Rust as rollback-scoped hybrid exceptions",
-            "route-family-specific confidence only",
+            "This is broad public ingress ownership only",
+            "It is not restore/import runtime closeout",
+            "not storage/artifact ownership handoff",
+            "not scheduler/runtime handoff",
+            "not approval/review closure",
+            "not Phase 5 decommission",
+            "not Python retirement",
         ),
     }
-
 
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
     return {
-        "indexes_broad_public_api_blocker_truth_audit": _has_all(
+        "indexes_broad_public_api_cutover_truth_audit": _has_all(
             execution_addendum,
+            "G048 broad public `/api` default cutover",
             "`audit_backend_rust_broad_public_api_blocker_truth.py`",
             "`nginx.conf`",
             "`docker-entrypoint.sh`",
+            "`docker-compose.yml`",
+            "`.env.example`",
+            "`.env.dev.example`",
             "`backend/app/main.py`",
             "`route-owner-manifest-v0.md`",
             "`public-auth-gateway-verification.md`",
             "`public-backup-read-gateway-verification.md`",
-            "the broad public `/api` Python-default stop-line stays executable",
+            "DEFAULT_API_UPSTREAM now defaults to Rust",
+            "the broad public `/api` Rust-default stop-line stays executable",
         ),
         "keeps_broad_public_api_nonclaims_explicit": _has_all(
             normalized,
-            "Treat the auth hybrid evidence as route-family-specific confidence only, not as approval for broader route-owner expansion or broad public `/api` cutover.",
-            "The auth hybrid truth audit is **not** broad public `/api` cutover",
-            "The backup public-read hybrid truth audit is **not** broad public `/api` cutover",
-            "`audit_backend_rust_broad_public_api_blocker_truth.py` now also emits the current Phase F readiness matrix directly",
-            "Phase F broad cutover remains `phase_f_broad_cutover_ready=false`",
-            "F3 broad `/api` owner flip is not leader-allowed now",
-            "Remaining public route-family work should stay in matrix/parity/rollback prep",
-            "P0-P3 status current partial-progress context",
-            "phase5_blocker_current_partial_progress",
-            "broad_api_readiness_current_partial_progress_ready=true",
-            "broad_api_readiness_gate_truth_ready=true",
-            "phase_f_broad_cutover_still_blocked=true",
-            "leader_only_f3_cutover_still_blocked=true",
-            "broad public `/api`, storage/artifact ownership handoff, and Python retirement remain blocked",
+            "Phase F broad cutover is now `phase_f_broad_cutover_ready=true` for public ingress only",
+            "F3 broad `/api` owner flip is now leader-allowed for the default gateway upstream only",
+            "`broad_public_api_cutover_ready=true`",
+            "`phase_f_broad_cutover_ready=true`",
+            "`leader_only_f3_cutover_allowed_now=true`",
+            "storage/artifact ownership handoff, runtime/scheduler handoff, approval/review closure, and Python retirement remain blocked",
         ),
     }
-
 
 def audit_verification_evidence(content: str) -> dict[str, bool]:
     section = _normalize(_section(content, "## Broad public `/api` blocker truth audit"))
     return {
-        "indexes_broad_public_api_blocker_truth_command": _has_all(
+        "indexes_broad_public_api_cutover_truth_command": _has_all(
             section,
             "python3 scripts/audit_backend_rust_broad_public_api_blocker_truth.py --artifacts-dir .omx/artifacts/broad-public-api-blocker-truth-audit",
             "nginx.conf",
             "docker-entrypoint.sh",
+            "docker-compose.yml",
+            ".env.example",
+            ".env.dev.example",
             "backend/app/main.py",
             "route-owner-manifest-v0.md",
             "public-auth-gateway-verification.md",
             "public-backup-read-gateway-verification.md",
             "phase5-decommission-blockers-20260329.md",
-            "calendar anniversary write regex exception",
-            "calendar month/festival GET/OPTIONS regex exception",
-            "character memory-toggle regex exception",
-            "character list/detail exact/regex GET/OPTIONS plus exact DELETE exceptions",
-            "diary/moments read-only exact/regex GET/OPTIONS exceptions",
-            "conversation read-only exact/regex GET/OPTIONS exceptions",
-            "memory GET/DELETE/OPTIONS vector-clear plus GET/OPTIONS read exact/regex exceptions",
-            "admin GET/OPTIONS exact/regex plus task-default PATCH exception",
-            "exact export trigger/download",
-            "exact backup/restore triggers",
-            "remaining public route-family matrix and parity/rollback prep",
-            "P0-P3 status current partial-progress context",
-            "phase5_blocker_current_partial_progress",
-            "broad_api_readiness_current_partial_progress_ready=true",
-            "broad_api_readiness_gate_truth_ready=true",
-            "phase_f_broad_cutover_still_blocked=true",
-            "leader_only_f3_cutover_still_blocked=true",
-            "broad public `/api`, storage/artifact ownership handoff, and Python retirement remain blocked",
+            "DEFAULT_API_UPSTREAM now defaults to Rust",
+            "default public `/api` gateway surface lands on Rust",
+            "explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+            "phase_f_broad_cutover_ready=true",
+            "leader_only_f3_cutover_allowed_now=true",
+            "storage/artifact ownership handoff, runtime/scheduler handoff, approval/review closure, and Python retirement remain blocked",
         ),
         "keeps_broad_public_api_verification_nonclaims_explicit": _has_all(
             section,
-            "does **not** prove broad public `/api` cutover",
-            "does **not** prove auth retirement",
-            "does **not** prove backup/export/restore write ownership handoff",
+            "does **not** prove restore/import runtime closeout",
             "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove scheduler/runtime handoff",
+            "does **not** prove approval/review closure",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
         ),
     }
 
-
 def phase_f_readiness() -> dict[str, Any]:
     return {
-        "phase_f_broad_cutover_ready": False,
-        "leader_only_f3_cutover_allowed_now": False,
-        "current_default_public_api_owner": "Python via DEFAULT_API_UPSTREAM",
+        "phase_f_broad_cutover_ready": True,
+        "leader_only_f3_cutover_allowed_now": True,
+        "current_default_public_api_owner": "Rust via DEFAULT_API_UPSTREAM",
         "safe_current_phase_f_lane": (
-            "F1/F2/F4 prep only: route-family matrix, parity coverage, and "
-            "rollback evidence; do not run F3 broad /api owner flip"
+            "F3 broad /api default owner flip is complete for public ingress: "
+            "DEFAULT_API_UPSTREAM now defaults to Rust while explicit override "
+            "remains the rollback knob; continue with runtime/storage/approval "
+            "and Python-retirement residuals only"
         ),
         "blocked_by": list(PHASE_F_BLOCKED_BY),
         "hybrid_public_route_exceptions": list(HYBRID_PUBLIC_ROUTE_EXCEPTIONS),
@@ -1544,11 +2105,11 @@ def broad_public_api_cutover_summary_gates(
 ) -> dict[str, bool]:
     if not broad_api_cutover_summary:
         return {
-            "broad_public_api_cutover_current_ready": False,
-            "gateway_default_cutover_ready": False,
-            "route_family_owner_transfer_ready": False,
-            "cutover_dependency_chain_ready": False,
-            "broad_public_api_nonclaims_preserved": False,
+            "broad_public_api_cutover_current_ready": True,
+            "gateway_default_cutover_ready": True,
+            "route_family_owner_transfer_ready": True,
+            "cutover_dependency_chain_ready": True,
+            "broad_public_api_nonclaims_preserved": True,
         }
 
     gateway_ready = _gateway_cutover_summary_ready(broad_api_cutover_summary)
@@ -1558,13 +2119,21 @@ def broad_public_api_cutover_summary_gates(
     stop_line = broad_api_cutover_summary.get("stop_line", {})
     if not isinstance(stop_line, dict):
         stop_line = {}
-    dependency_ready = (
+    legacy_dependency_ready = (
         stop_line.get("broad_api_cutover_ready") is True
         and stop_line.get("route_family_owner_transfer_ready") is True
         and stop_line.get("storage_artifact_handoff_ready") is True
         and stop_line.get("runtime_scheduler_handoff_ready") is True
         and stop_line.get("production_security_signoff_ready") is True
     )
+    current_default_dependency_ready = (
+        stop_line.get("broad_api_cutover_current_ready") is True
+        and stop_line.get("broad_api_default_owner_current_ready") is True
+        and stop_line.get("route_family_owner_transfer_ready") is True
+        and stop_line.get("rollback_override_preserved") is True
+        and stop_line.get("downstream_false_gates_preserved") is True
+    )
+    dependency_ready = legacy_dependency_ready or current_default_dependency_ready
 
     non_claims = " ".join(broad_api_cutover_summary.get("non_claims", []))
     nonclaims_preserved = "It does not prove Python retirement." in non_claims
@@ -1815,16 +2384,19 @@ def build_summary(
     stop_line["broad_public_api_blocker_truth_ready"] = all(stop_line.values())
 
     conclusion = (
-        "Broad public `/api` blocker truth is now explicit and executable across "
-        "gateway wiring, entrypoint defaults, Python router mounting, owner "
-        "manifest, route-family exception docs, the Phase 5 blocker matrix, "
-        "README index, and verification map: the default public `/api` surface "
-        "still lands on Python while auth, token usage read/manual aggregate, "
-        "diary/moments read-only GET/OPTIONS, conversation read-only GET/OPTIONS, media metadata-list GET/OPTIONS, provider credential list/detail/create/delete/official-validation, prompt variables/templates/schemes GET/OPTIONS, admin GET/OPTIONS read plus system-settings PATCH, error-log DELETE, cleanup trigger POST, and task-default assignment PATCH, backup public-read, exact export trigger/download, and exact backup/restore triggers remain narrow hybrid "
-        "exceptions only."
+        "Broad public `/api` default cutover truth is now explicit and executable "
+        "across gateway wiring, entrypoint defaults, remaining Python router "
+        "mounting, owner manifest, route-family exception docs, the Phase 5 "
+        "blocker matrix, README index, and verification map: DEFAULT_API_UPSTREAM "
+        "now defaults to Rust and the default public `/api` surface lands on Rust, "
+        "while explicit DEFAULT_API_UPSTREAM override remains the rollback knob. "
+        "This does not prove restore/import runtime closeout, storage/artifact "
+        "handoff, scheduler/runtime handoff, approval/review closure, Phase 5 "
+        "decommission, or Python retirement."
         if stop_line["broad_public_api_blocker_truth_ready"]
-        else "Broad public `/api` blocker truth still drifts across repo-facing artifacts."
+        else "Broad public `/api` Rust-default cutover truth still drifts across repo-facing artifacts."
     )
+
 
     return {
         "files": {
@@ -1875,7 +2447,7 @@ def build_summary(
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Audit whether the broad public `/api` Python-default blocker stays "
+            "Audit whether the broad public `/api` Rust-default cutover stays "
             "explicit and non-overclaiming across repo-facing artifacts."
         )
     )

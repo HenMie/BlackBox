@@ -27,7 +27,7 @@ This artifact does **not** claim:
   `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or
   `/api/v1/settings/models` cutover
 - public `/api/v1/conversations` list/detail/history cutover
-- conversation/message write or SSE ownership transfer
+- conversation/streaming message send or SSE ownership transfer
 - broad public `/api/v1/memory` cutover or full `memory_rebuild_runtime`
   domain handoff
 - admin/settings write transfer

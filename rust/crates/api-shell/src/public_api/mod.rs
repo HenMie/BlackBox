@@ -61,10 +61,15 @@ pub fn build_public_api_router() -> Router<AppState> {
             "/api/v1/user-profiles/{profile_id}/set-default",
             post(user_profiles::set_default),
         )
-        .route("/api/v1/characters", get(characters::list_characters))
+        .route(
+            "/api/v1/characters",
+            get(characters::list_characters).post(characters::create_character),
+        )
         .route(
             "/api/v1/characters/{character_id}",
-            get(characters::get_character).delete(characters::delete_character),
+            get(characters::get_character)
+                .patch(characters::update_character)
+                .delete(characters::delete_character),
         )
         .route(
             "/api/v1/characters/{character_id}/memory-toggles",
@@ -72,19 +77,41 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route(
             "/api/v1/conversations",
-            get(conversations::list_conversations),
+            get(conversations::list_conversations).post(conversations::create_conversation),
         )
         .route(
             "/api/v1/conversations/{conversation_id}",
-            get(conversations::get_conversation),
+            get(conversations::get_conversation)
+                .patch(conversations::update_conversation)
+                .delete(conversations::delete_conversation),
         )
         .route(
             "/api/v1/conversations/{conversation_id}/messages",
-            get(conversations::list_messages),
+            get(conversations::list_messages).post(conversations::send_message),
         )
         .route(
             "/api/v1/conversations/{conversation_id}/branches",
             get(conversations::list_branches),
+        )
+        .route(
+            "/api/v1/conversations/{conversation_id}/branches/switch",
+            post(conversations::switch_branch),
+        )
+        .route(
+            "/api/v1/conversations/messages/{message_id}",
+            patch(conversations::edit_message).delete(conversations::delete_message),
+        )
+        .route(
+            "/api/v1/conversations/messages/{message_id}/regenerate",
+            post(conversations::regenerate_message),
+        )
+        .route(
+            "/api/v1/conversations/{conversation_id}/messages/delete-from",
+            post(conversations::delete_messages_from),
+        )
+        .route(
+            "/api/v1/conversations/{conversation_id}/import",
+            post(conversations::import_chat_history),
         )
         .route(
             "/api/v1/providers/credentials",
@@ -147,10 +174,15 @@ pub fn build_public_api_router() -> Router<AppState> {
             "/api/v1/prompt-schemes/{scheme_id}/bound-characters",
             get(prompts::get_scheme_bound_characters),
         )
-        .route("/api/v1/model-presets", get(prompts::list_model_presets))
+        .route(
+            "/api/v1/model-presets",
+            get(prompts::list_model_presets).post(prompts::create_model_preset),
+        )
         .route(
             "/api/v1/model-presets/{preset_id}",
-            get(prompts::get_model_preset),
+            get(prompts::get_model_preset)
+                .patch(prompts::update_model_preset)
+                .delete(prompts::delete_model_preset),
         )
         .route(
             "/api/v1/model-presets/{preset_id}/validate",
@@ -178,11 +210,115 @@ pub fn build_public_api_router() -> Router<AppState> {
         )
         .route(
             "/api/v1/memory/table-schemes",
-            get(memory::list_table_schemes),
+            get(memory::list_table_schemes).post(memory::create_table_scheme),
+        )
+        .route(
+            "/api/v1/memory/table-schemes/{scheme_id}",
+            patch(memory::update_table_scheme).delete(memory::delete_table_scheme),
+        )
+        .route(
+            "/api/v1/memory/table-schemes/{scheme_id}/duplicate",
+            post(memory::duplicate_table_scheme),
+        )
+        .route(
+            "/api/v1/memory/table-fill/generate",
+            post(memory::generate_table_fill),
+        )
+        .route(
+            "/api/v1/memory/table-fill/apply",
+            post(memory::apply_table_fill),
         )
         .route(
             "/api/v1/memory/table-fill/schemes",
-            get(memory::list_table_fill_schemes),
+            get(memory::list_table_fill_schemes).post(memory::create_table_fill_scheme),
+        )
+        .route(
+            "/api/v1/memory/table-fill/schemes/{scheme_id}",
+            patch(memory::update_table_fill_scheme).delete(memory::delete_table_fill_scheme),
+        )
+        .route(
+            "/api/v1/memory/table-fill/schemes/{scheme_id}/duplicate",
+            post(memory::duplicate_table_fill_scheme),
+        )
+        .route(
+            "/api/v1/memory/table-fill/schemes/{scheme_id}/blocks",
+            post(memory::create_table_fill_scheme_block),
+        )
+        .route(
+            "/api/v1/memory/table-fill/schemes/blocks/{block_id}",
+            patch(memory::update_table_fill_scheme_block)
+                .delete(memory::delete_table_fill_scheme_block),
+        )
+        .route(
+            "/api/v1/memory/table-fill/schemes/{scheme_id}/blocks/reorder",
+            post(memory::reorder_table_fill_scheme_blocks),
+        )
+        .route(
+            "/api/v1/memory/table-fill/auto-config/{character_id}",
+            get(memory::get_auto_fill_config).put(memory::upsert_auto_fill_config),
+        )
+        .route(
+            "/api/v1/memory/rebuild/{character_id}/estimate",
+            get(memory::get_rebuild_estimate),
+        )
+        .route(
+            "/api/v1/memory/rebuild/{character_id}",
+            post(memory::start_rebuild),
+        )
+        .route(
+            "/api/v1/memory/rebuild/{character_id}/active",
+            get(memory::get_active_rebuild_job),
+        )
+        .route(
+            "/api/v1/memory/rebuild/{character_id}/status/{job_id}",
+            get(memory::get_rebuild_status),
+        )
+        .route(
+            "/api/v1/memory/rebuild/{character_id}/cancel/{job_id}",
+            post(memory::cancel_rebuild),
+        )
+        .route(
+            "/api/v1/memory/writeback-status/{message_id}",
+            get(memory::get_writeback_status),
+        )
+        .route(
+            "/api/v1/memory/writeback-progress/{message_id}",
+            get(memory::stream_writeback_progress),
+        )
+        .route(
+            "/api/v1/memory/{character_id}/writeback-status/{message_id}",
+            get(memory::get_deprecated_writeback_status),
+        )
+        .route(
+            "/api/v1/memory/health/{character_id}",
+            get(memory::get_memory_health),
+        )
+        .route(
+            "/api/v1/memory/audit-log/{character_id}",
+            get(memory::get_audit_log),
+        )
+        .route(
+            "/api/v1/memory/visibility/{character_id}",
+            get(memory::get_visibility_config),
+        )
+        .route(
+            "/api/v1/memory/visibility/{character_id}/{table_name}",
+            patch(memory::update_visibility_config),
+        )
+        .route(
+            "/api/v1/memory/{table_name}/{character_id}/search",
+            get(memory::search_memory_records),
+        )
+        .route(
+            "/api/v1/memory/{table_name}/{id}",
+            get(memory::list_memory_records)
+                .post(memory::create_memory_record)
+                .patch(memory::update_memory_record)
+                .delete(memory::delete_memory_record),
+        )
+        .route(
+            "/api/v1/memory/{table_name}/{id}/ai-update",
+            post(memory::ai_update_memory_record),
         )
         .route("/api/v1/media", get(media::list_media_assets))
         .route("/api/v1/media/upload", post(media::upload_file))
@@ -191,9 +327,19 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(media::serve_media_file).delete(media::delete_media),
         )
         .route("/api/v1/diary", get(diary::get_diary_by_date))
+        .route("/api/v1/diary/generate", post(diary::generate_diary))
         .route("/api/v1/diary/list", get(diary::list_diary_entries))
         .route("/api/v1/diary/dates", get(diary::list_diary_dates))
+        .route("/api/v1/moments/generate", post(moments::generate_moment))
         .route("/api/v1/moments/feed", get(moments::get_moments_feed))
+        .route(
+            "/api/v1/moments/{moment_id}/like",
+            post(moments::like_moment),
+        )
+        .route(
+            "/api/v1/moments/{moment_id}/comment",
+            post(moments::comment_on_moment),
+        )
         .route(
             "/api/v1/moments/{moment_id}/interactions",
             get(moments::list_interactions),
@@ -203,15 +349,33 @@ pub fn build_public_api_router() -> Router<AppState> {
             get(admin::read_system_settings).patch(admin::update_system_settings),
         )
         .route("/api/v1/admin/stats", get(admin::read_admin_stats))
-        .route("/api/v1/admin/users", get(admin::read_admin_users))
-        .route("/api/v1/admin/users/{user_id}", get(admin::read_admin_user))
+        .route(
+            "/api/v1/admin/users",
+            get(admin::read_admin_users).post(admin::create_admin_user),
+        )
+        .route(
+            "/api/v1/admin/users/{user_id}",
+            get(admin::read_admin_user)
+                .patch(admin::update_admin_user)
+                .delete(admin::delete_admin_user),
+        )
         .route(
             "/api/v1/admin/model-presets",
-            get(admin::read_admin_model_presets),
+            get(admin::read_admin_model_presets).post(admin::create_admin_model_preset),
         )
         .route(
             "/api/v1/admin/model-presets/{preset_id}",
-            get(admin::read_admin_model_preset),
+            get(admin::read_admin_model_preset)
+                .patch(admin::update_admin_model_preset)
+                .delete(admin::delete_admin_model_preset),
+        )
+        .route(
+            "/api/v1/admin/model-presets/{preset_id}/validate",
+            post(admin::validate_admin_model_preset),
+        )
+        .route(
+            "/api/v1/admin/model-presets/{preset_id}/decrypt",
+            post(admin::decrypt_admin_model_preset_key),
         )
         .route(
             "/api/v1/admin/model-task-defaults",
@@ -277,6 +441,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route("/api/v1/data/backup", post(backup::trigger_backup))
         .route("/api/v1/data/export", post(backup::trigger_export))
         .route("/api/v1/data/restore", post(backup::trigger_restore))
+        .route("/api/v1/data/import", post(backup::trigger_import))
         .route(
             "/api/v1/data/export/{job_id}/download",
             get(backup::download_export),

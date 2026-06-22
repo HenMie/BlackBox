@@ -289,62 +289,28 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "external_storage_signoff_verdict",
     ]
     backup_evidence = summary["per_artifact_cleanup_evidence"]["backup_artifact"]
-    assert backup_evidence["rust_write_ready"] is True
-    assert backup_evidence["rust_discover_or_serve_ready"] is True
-    assert backup_evidence["old_owner_stop_writing_ready"] is True
-    assert backup_evidence["old_cleanup_path_disabled_ready"] is True
-    assert backup_evidence["no_duplicate_deletion_or_orphan_ready"] is True
-    assert backup_evidence["artifact_class_cleanup_handoff_ready"] is True
-    assert (
-        backup_evidence["write_evidence"]
-        == ".omx/artifacts/phase-e-backup-stop-writing-acceptance-audit/summary.json"
-    )
-    assert (
-        backup_evidence["rollback_discover_or_serve_evidence"]
-        == ".omx/artifacts/phase-e-backup-same-artifact-python-rollback-v0213-20260430/summary.json"
-    )
-    assert (
-        backup_evidence["evidence"]
-        == ".omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json"
-    )
-    assert backup_evidence["job_id"] == "c6c83981-d287-4f81-a9f9-2467fbe7297a"
+    assert backup_evidence["rust_write_ready"] is False
+    assert backup_evidence["rust_discover_or_serve_ready"] is False
+    assert backup_evidence["old_owner_stop_writing_ready"] is False
+    assert backup_evidence["old_cleanup_path_disabled_ready"] is False
+    assert backup_evidence["no_duplicate_deletion_or_orphan_ready"] is False
+    assert backup_evidence["artifact_class_cleanup_handoff_ready"] is False
+    assert backup_evidence["write_evidence"] is None
+    assert backup_evidence["rollback_discover_or_serve_evidence"] is None
+    assert backup_evidence["evidence"] is None
     assert "does not prove global cleanup authority handoff" in backup_evidence["non_claim"]
     export_evidence = summary["per_artifact_cleanup_evidence"]["export_artifact"]
-    assert export_evidence["rust_write_ready"] is True
-    assert export_evidence["rust_discover_or_serve_ready"] is True
-    assert export_evidence["old_owner_stop_writing_ready"] is True
+    assert export_evidence["rust_write_ready"] is False
+    assert export_evidence["rust_discover_or_serve_ready"] is False
+    assert export_evidence["old_owner_stop_writing_ready"] is False
     assert export_evidence["old_cleanup_path_disabled_ready"] is False
-    assert export_evidence["cleanup_disabled_candidate_ready"] is True
+    assert export_evidence["cleanup_disabled_candidate_ready"] is False
     assert export_evidence["no_duplicate_deletion_or_orphan_ready"] is False
     assert export_evidence["artifact_class_cleanup_handoff_ready"] is False
-    assert (
-        export_evidence["write_evidence"]
-        == ".omx/artifacts/phase-e-export-stop-writing-acceptance-audit/summary.json"
-    )
-    assert (
-        export_evidence["rollback_discover_or_serve_evidence"]
-        == ".omx/artifacts/phase-e-export-same-artifact-python-rollback-v0213-20260430/summary.json"
-    )
-    assert (
-        export_evidence["cleanup_candidate_evidence"]
-        == ".omx/artifacts/phase-e-export-cleanup-disabled-window-fresh-cleanup-owner-20260601/summary.json"
-    )
-    assert export_evidence["job_id"] == "dec6b422-735a-4eb3-9287-f7130923f9e9"
-    assert (
-        export_evidence["filename"]
-        == "dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz"
-    )
-    assert export_evidence["cleanup_candidate_job_id"] == (
-        "4b4dc535-66fa-4706-9573-f4371943090c"
-    )
-    assert export_evidence["cleanup_candidate_filename"] == (
-        "4b4dc535-66fa-4706-9573-f4371943090c.tar.gz"
-    )
-    assert (
-        export_evidence["evidence"]
-        == ".omx/artifacts/phase-e-export-cleanup-disabled-window-fresh-cleanup-owner-20260601/summary.json"
-    )
-    assert export_evidence["candidate_only"] is True
+    assert export_evidence["write_evidence"] is None
+    assert export_evidence["rollback_discover_or_serve_evidence"] is None
+    assert export_evidence["cleanup_candidate_evidence"] is None
+    assert export_evidence["evidence"] is None
     assert "does not prove the published accepted export artifact cleanup path" in export_evidence[
         "non_claim"
     ]
@@ -1223,6 +1189,26 @@ def _cleanup_authority_current_summary(
     }
 
 
+def test_cleanup_authority_current_summary_accepts_wrapper_current_summary():
+    module = _load_module()
+    wrapped_summary = {
+        "cleanup_authority_current_summary": _cleanup_authority_current_summary(),
+    }
+
+    normalized = module._normalize_cleanup_authority_summary(wrapped_summary)
+    summary = module.cleanup_authority_current_summary_gates(normalized)
+
+    assert summary == {
+        "cleanup_authority_current_ready": True,
+        "old_python_cleaner_disabled_ready": True,
+        "rust_cleanup_execution_ready": True,
+        "path_and_same_user_confinement_ready": True,
+        "rollback_discoverability_ready": True,
+        "cleanup_authority_dependency_chain_ready": True,
+        "cleanup_authority_nonclaims_preserved": True,
+    }
+
+
 def test_cleanup_authority_current_summary_is_evidence_only():
     module = _load_module()
     summary = _summary(
@@ -1617,7 +1603,7 @@ def test_phase5_blocker_missing_media_guard_context_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=phase5.replace(
-            ", and the Rust upload-composite dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 guard, paired PNG/JPEG/GIF/WebP dimension metadata consistency guard, common image/pdf/video/audio byte-signature mismatch guard",
+            "plus Rust dangerous-extension / allowed MIME-prefix rechecks plus checksum/content SHA-256 guard plus paired PNG/JPEG/GIF/WebP dimension metadata consistency guard plus common image/pdf/video/audio byte-signature mismatch guard",
             "",
             1,
         ),
@@ -1636,7 +1622,7 @@ def test_phase5_blocker_missing_generated_image_rollback_visibility_fails_audit(
         module,
         phase5_blockers=phase5.replace(
             "generated-image rollback visibility prepare evidence as prep-only "
-            "delete-request materialization, ",
+            "delete-request materialization",
             "",
             1,
         ),
@@ -1672,11 +1658,8 @@ def test_route_owner_manifest_collapsed_restore_import_row_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | Python | production | Python | Python | "
-            "Python | Python | Python |",
-            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
-            "Python | production | Python | Python | Python | Python | Python |",
+            "`/api/v1/data` restore/import runtime closeout residuals",
+            "`/api/v1/data` restore/import writes",
             1,
         ),
     )

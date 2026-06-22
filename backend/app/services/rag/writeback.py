@@ -471,16 +471,17 @@ async def memory_writeback_finalize_task(
     execute_result: dict,
     user_profile_id: str | None = None,
 ) -> dict:
-    """Python-owned follow-up after Rust consumer execution.
+    """Opt-in rollback compatibility after Rust consumer execution.
 
-    Rust owns dequeue + execute path; Python retains auto-fill ownership and
-    final progress/result shaping for table-fill semantics.
+    Rust owns the default dequeue + execute + due auto-fill finalize path.
+    This Python TaskIQ task is kept for explicit rollback/manual legacy payload
+    compatibility when PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED=true.
     """
     settings = get_settings()
-    if not settings.PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED:
+    if not settings.PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED:
         return {
             "status": "skipped",
-            "reason": "python_memory_writeback_worker_disabled",
+            "reason": "python_memory_writeback_finalize_worker_disabled",
         }
 
     uid = uuid.UUID(user_id)

@@ -1,11 +1,13 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::{
     Json,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
 };
-use chrono::{DateTime, Duration, Utc};
+use blackbox_auth::{decrypt_api_key, encrypt_api_key, hash_password, key_hint};
+use blackbox_provider_gateway::validate_provider_api_key;
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use redis::AsyncCommands;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,6 +21,7 @@ use crate::{
 };
 
 const GLOBAL_SYSTEM_SETTINGS_SCOPE: &str = "global";
+const DEFAULT_TIMEZONE: &str = "Asia/Shanghai";
 const ADMIN_MODEL_TASK_TYPES: [&str; 7] = [
     "main_chat",
     "embedding",
@@ -207,9 +210,90 @@ pub struct AdminUserListQuery {
     pub status: Option<String>,
 }
 
+fn default_admin_user_role() -> String {
+    "user".to_string()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AdminUserCreateRequest {
+    pub email: String,
+    pub password: String,
+    pub username: String,
+    #[serde(default = "default_admin_user_role")]
+    pub role: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct AdminUserUpdateRequest {
+    pub role: Option<String>,
+    pub status: Option<String>,
+    pub username: Option<String>,
+}
+
 #[derive(Debug, Deserialize, Default)]
 pub struct AdminModelPresetQuery {
     pub preset_type: Option<String>,
+}
+
+fn default_model_preset_type() -> String {
+    "text".to_string()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AdminModelPresetCreateRequest {
+    pub name: String,
+    pub provider: String,
+    #[serde(default)]
+    pub base_url: Option<String>,
+    pub api_key: String,
+    pub model_name: String,
+    #[serde(default = "default_model_preset_type")]
+    pub preset_type: String,
+    #[serde(default)]
+    pub input_price_per_million: f64,
+    #[serde(default)]
+    pub cache_write_input_price_per_million: f64,
+    #[serde(default)]
+    pub cache_read_input_price_per_million: f64,
+    #[serde(default)]
+    pub output_price_per_million: f64,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct AdminModelPresetUpdateRequest {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub base_url: Option<String>,
+    #[serde(default)]
+    pub api_key: Option<String>,
+    #[serde(default)]
+    pub model_name: Option<String>,
+    #[serde(default)]
+    pub preset_type: Option<String>,
+    #[serde(default)]
+    pub input_price_per_million: Option<f64>,
+    #[serde(default)]
+    pub cache_write_input_price_per_million: Option<f64>,
+    #[serde(default)]
+    pub cache_read_input_price_per_million: Option<f64>,
+    #[serde(default)]
+    pub output_price_per_million: Option<f64>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct AdminModelPresetValidateResponse {
+    pub id: Uuid,
+    pub is_valid: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct AdminModelPresetDecryptResponse {
+    pub id: Uuid,
+    pub api_key: String,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -270,6 +354,80 @@ struct AdminModelPresetRow {
     cache_read_input_price_per_million: f64,
     output_price_per_million: f64,
     is_valid: bool,
+}
+
+#[derive(Debug, Clone)]
+struct AdminModelPresetMutationRow {
+    name: String,
+    provider: String,
+    base_url: Option<String>,
+    encrypted_key: String,
+    key_hint: Option<String>,
+    model_name: String,
+    preset_type: String,
+    input_price_per_million: f64,
+    cache_write_input_price_per_million: f64,
+    cache_read_input_price_per_million: f64,
+    output_price_per_million: f64,
+}
+
+#[derive(Debug, Clone)]
+struct TokenUsageLedgerPricingRow {
+    id: Uuid,
+    user_id: Uuid,
+    created_at: DateTime<Utc>,
+    prompt_tokens: i32,
+    cache_write_prompt_tokens: i32,
+    cache_read_prompt_tokens: i32,
+    completion_tokens: i32,
+}
+
+#[derive(Debug, Clone)]
+struct TokenUsageDailyAggregateRow {
+    task_type: String,
+    prompt_tokens: i64,
+    cache_write_prompt_tokens: i64,
+    cache_read_prompt_tokens: i64,
+    completion_tokens: i64,
+    total_tokens: i64,
+    estimated_cost: f64,
+}
+
+#[derive(Debug, Clone)]
+struct AdminModelPresetUpdatePlan {
+    name: String,
+    provider: String,
+    base_url: Option<String>,
+    encrypted_key: String,
+    key_hint: Option<String>,
+    model_name: String,
+    preset_type: String,
+    input_price_per_million: f64,
+    cache_write_input_price_per_million: f64,
+    cache_read_input_price_per_million: f64,
+    output_price_per_million: f64,
+    changes: Value,
+}
+
+#[derive(Debug, Clone)]
+struct AdminModelPresetPricing {
+    input_price_per_million: f64,
+    cache_write_input_price_per_million: f64,
+    cache_read_input_price_per_million: f64,
+    output_price_per_million: f64,
+}
+
+#[derive(Debug, Clone)]
+struct AdminModelTaskDefaultRefRow {
+    task_type: String,
+}
+
+#[derive(Debug, Clone)]
+struct AdminModelPresetValidationRow {
+    id: Uuid,
+    provider: String,
+    base_url: Option<String>,
+    encrypted_key: String,
 }
 
 #[derive(Debug, Clone)]
@@ -386,6 +544,34 @@ fn admin_user_list_query() -> &'static str {
      FROM users"
 }
 
+fn admin_user_create_query() -> &'static str {
+    "INSERT INTO users \
+     (id, email, password_hash, username, timezone, display_settings, status, role, last_online_at) \
+     VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, NULL) \
+     RETURNING id, email, username, role, status, timezone, last_online_at, created_at, updated_at"
+}
+
+fn admin_user_update_query() -> &'static str {
+    "UPDATE users \
+     SET username = $1, role = $2, status = $3, updated_at = NOW() \
+     WHERE id = $4 \
+     RETURNING id, email, username, role, status, timezone, last_online_at, created_at, updated_at"
+}
+
+fn admin_user_delete_query() -> &'static str {
+    "DELETE FROM users WHERE id = $1"
+}
+
+fn admin_user_admin_count_query() -> &'static str {
+    "SELECT COUNT(*)::BIGINT AS count FROM users WHERE role = 'admin'"
+}
+
+fn admin_user_audit_insert_query() -> &'static str {
+    "INSERT INTO admin_audit_logs \
+     (id, admin_id, action, target_type, target_id, detail, ip_address) \
+     VALUES ($1, $2, $3, 'user', $4, $5, $6)"
+}
+
 fn admin_model_preset_list_query() -> &'static str {
     "SELECT id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
             model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
@@ -398,6 +584,58 @@ fn admin_model_preset_detail_query() -> &'static str {
             model_name, preset_type, input_price_per_million, cache_write_input_price_per_million, \
             cache_read_input_price_per_million, output_price_per_million, is_valid \
      FROM model_presets WHERE id = $1 AND user_id IS NULL LIMIT 1"
+}
+
+fn admin_model_preset_mutation_detail_query() -> &'static str {
+    "SELECT name, provider, base_url, encrypted_key, key_hint,             model_name, preset_type, input_price_per_million, cache_write_input_price_per_million,             cache_read_input_price_per_million, output_price_per_million      FROM model_presets WHERE id = $1 AND user_id IS NULL LIMIT 1"
+}
+
+fn admin_model_preset_create_query() -> &'static str {
+    "INSERT INTO model_presets      (id, user_id, name, provider, base_url, encrypted_key, key_hint, model_name, preset_type,       input_price_per_million, cache_write_input_price_per_million,       cache_read_input_price_per_million, output_price_per_million, is_valid)      VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, FALSE)      RETURNING id, created_at, updated_at, user_id, name, provider, base_url, key_hint,                model_name, preset_type, input_price_per_million, cache_write_input_price_per_million,                cache_read_input_price_per_million, output_price_per_million, is_valid"
+}
+
+fn admin_model_preset_update_query() -> &'static str {
+    "UPDATE model_presets      SET name = $1, provider = $2, base_url = $3, encrypted_key = $4, key_hint = $5,          model_name = $6, preset_type = $7, input_price_per_million = $8,          cache_write_input_price_per_million = $9, cache_read_input_price_per_million = $10,          output_price_per_million = $11, updated_at = NOW()      WHERE id = $12 AND user_id IS NULL      RETURNING id, created_at, updated_at, user_id, name, provider, base_url, key_hint,                model_name, preset_type, input_price_per_million, cache_write_input_price_per_million,                cache_read_input_price_per_million, output_price_per_million, is_valid"
+}
+
+fn admin_model_preset_delete_query() -> &'static str {
+    "DELETE FROM model_presets WHERE id = $1 AND user_id IS NULL"
+}
+
+fn admin_model_preset_validation_query() -> &'static str {
+    "SELECT id, provider, base_url, encrypted_key      FROM model_presets WHERE id = $1 AND user_id IS NULL LIMIT 1"
+}
+
+fn admin_model_preset_validation_update_query() -> &'static str {
+    "UPDATE model_presets SET is_valid = $1, updated_at = NOW()      WHERE id = $2 AND user_id IS NULL"
+}
+
+fn admin_model_preset_audit_insert_query() -> &'static str {
+    "INSERT INTO admin_audit_logs      (id, admin_id, action, target_type, target_id, detail, ip_address)      VALUES ($1, $2, $3, 'model_preset', $4, $5, $6)"
+}
+
+fn admin_model_task_default_refs_for_preset_query() -> &'static str {
+    "SELECT task_type FROM admin_model_task_defaults WHERE model_preset_id = $1"
+}
+
+fn token_usage_ledger_for_preset_query() -> &'static str {
+    "SELECT id, user_id, created_at, prompt_tokens, cache_write_prompt_tokens,             cache_read_prompt_tokens, completion_tokens      FROM token_usage_ledger WHERE model_preset_id = $1"
+}
+
+fn token_usage_ledger_cost_update_query() -> &'static str {
+    "UPDATE token_usage_ledger SET estimated_cost = $1 WHERE id = $2"
+}
+
+fn token_usage_daily_delete_query() -> &'static str {
+    "DELETE FROM token_usage_daily WHERE user_id = $1 AND usage_date = $2"
+}
+
+fn token_usage_daily_aggregate_query() -> &'static str {
+    "SELECT task_type,             COALESCE(SUM(prompt_tokens), 0)::BIGINT AS prompt_tokens,             COALESCE(SUM(cache_write_prompt_tokens), 0)::BIGINT AS cache_write_prompt_tokens,             COALESCE(SUM(cache_read_prompt_tokens), 0)::BIGINT AS cache_read_prompt_tokens,             COALESCE(SUM(completion_tokens), 0)::BIGINT AS completion_tokens,             COALESCE(SUM(total_tokens), 0)::BIGINT AS total_tokens,             COALESCE(SUM(estimated_cost), 0)::DOUBLE PRECISION AS estimated_cost      FROM token_usage_ledger      WHERE user_id = $1 AND created_at >= $2 AND created_at < $3      GROUP BY task_type"
+}
+
+fn token_usage_daily_insert_query() -> &'static str {
+    "INSERT INTO token_usage_daily      (id, user_id, usage_date, task_type, total_prompt_tokens, total_cache_write_prompt_tokens,       total_cache_read_prompt_tokens, total_completion_tokens, total_tokens, total_cost)      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
 }
 
 fn admin_model_task_default_list_query() -> &'static str {
@@ -535,6 +773,71 @@ fn admin_model_preset_row_from_pg(row: sqlx::postgres::PgRow) -> AdminModelPrese
         cache_read_input_price_per_million: row.get("cache_read_input_price_per_million"),
         output_price_per_million: row.get("output_price_per_million"),
         is_valid: row.get("is_valid"),
+    }
+}
+
+fn admin_model_preset_mutation_row_from_pg(
+    row: sqlx::postgres::PgRow,
+) -> AdminModelPresetMutationRow {
+    AdminModelPresetMutationRow {
+        name: row.get("name"),
+        provider: row.get("provider"),
+        base_url: row.get("base_url"),
+        encrypted_key: row.get("encrypted_key"),
+        key_hint: row.get("key_hint"),
+        model_name: row.get("model_name"),
+        preset_type: row.get("preset_type"),
+        input_price_per_million: row.get("input_price_per_million"),
+        cache_write_input_price_per_million: row.get("cache_write_input_price_per_million"),
+        cache_read_input_price_per_million: row.get("cache_read_input_price_per_million"),
+        output_price_per_million: row.get("output_price_per_million"),
+    }
+}
+
+fn token_usage_ledger_pricing_row_from_pg(
+    row: sqlx::postgres::PgRow,
+) -> TokenUsageLedgerPricingRow {
+    TokenUsageLedgerPricingRow {
+        id: row.get("id"),
+        user_id: row.get("user_id"),
+        created_at: row.get("created_at"),
+        prompt_tokens: row.get("prompt_tokens"),
+        cache_write_prompt_tokens: row.get("cache_write_prompt_tokens"),
+        cache_read_prompt_tokens: row.get("cache_read_prompt_tokens"),
+        completion_tokens: row.get("completion_tokens"),
+    }
+}
+
+fn token_usage_daily_aggregate_row_from_pg(
+    row: sqlx::postgres::PgRow,
+) -> TokenUsageDailyAggregateRow {
+    TokenUsageDailyAggregateRow {
+        task_type: row.get("task_type"),
+        prompt_tokens: row.get("prompt_tokens"),
+        cache_write_prompt_tokens: row.get("cache_write_prompt_tokens"),
+        cache_read_prompt_tokens: row.get("cache_read_prompt_tokens"),
+        completion_tokens: row.get("completion_tokens"),
+        total_tokens: row.get("total_tokens"),
+        estimated_cost: row.get("estimated_cost"),
+    }
+}
+
+fn admin_model_task_default_ref_row_from_pg(
+    row: sqlx::postgres::PgRow,
+) -> AdminModelTaskDefaultRefRow {
+    AdminModelTaskDefaultRefRow {
+        task_type: row.get("task_type"),
+    }
+}
+
+fn admin_model_preset_validation_row_from_pg(
+    row: sqlx::postgres::PgRow,
+) -> AdminModelPresetValidationRow {
+    AdminModelPresetValidationRow {
+        id: row.get("id"),
+        provider: row.get("provider"),
+        base_url: row.get("base_url"),
+        encrypted_key: row.get("encrypted_key"),
     }
 }
 
@@ -708,6 +1011,630 @@ fn validate_admin_model_task_default_preset(
         )));
     }
     Ok(actual)
+}
+
+fn validate_email_address(email: &str) -> bool {
+    if email.is_empty() || email.chars().any(char::is_whitespace) {
+        return false;
+    }
+
+    let Some((local, domain)) = email.split_once('@') else {
+        return false;
+    };
+
+    if local.is_empty() || domain.is_empty() || domain.contains('@') {
+        return false;
+    }
+
+    if domain.starts_with('.') || domain.ends_with('.') || !domain.contains('.') {
+        return false;
+    }
+
+    !domain.split('.').any(str::is_empty)
+}
+
+fn validate_len(value: &str, field: &str, min: usize, max: Option<usize>) -> Result<(), ApiError> {
+    let len = value.chars().count();
+    if len < min {
+        return Err(ApiError::unprocessable(format!(
+            "{field} must be at least {min} character(s)"
+        )));
+    }
+    if let Some(max) = max
+        && len > max
+    {
+        return Err(ApiError::unprocessable(format!(
+            "{field} must be at most {max} character(s)"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_admin_user_create(body: &AdminUserCreateRequest) -> Result<(), ApiError> {
+    if !validate_email_address(&body.email) {
+        return Err(ApiError::unprocessable("invalid email address"));
+    }
+    validate_len(&body.password, "password", 8, None)?;
+    validate_len(&body.username, "username", 1, Some(100))?;
+    validate_len(&body.role, "role", 1, Some(20))?;
+    Ok(())
+}
+
+fn validate_admin_user_update(body: &AdminUserUpdateRequest) -> Result<(), ApiError> {
+    if let Some(username) = body.username.as_deref() {
+        validate_len(username, "username", 1, Some(100))?;
+    }
+    if let Some(role) = body.role.as_deref() {
+        validate_len(role, "role", 1, Some(20))?;
+    }
+    if let Some(status) = body.status.as_deref() {
+        validate_len(status, "status", 1, Some(20))?;
+    }
+    Ok(())
+}
+
+fn validate_nonnegative_price(value: f64, field: &str) -> Result<(), ApiError> {
+    if value < 0.0 {
+        return Err(ApiError::unprocessable(format!(
+            "{field} must be greater than or equal to 0"
+        )));
+    }
+    Ok(())
+}
+
+fn default_display_settings() -> Value {
+    serde_json::json!({
+        "font_scale": "md",
+        "chat_timestamp_format": "time_only",
+        "theme_preset": "warm_gold",
+    })
+}
+
+fn admin_user_create_audit_detail(email: &str, role: &str) -> Value {
+    serde_json::json!({
+        "email": email,
+        "role": role,
+    })
+}
+
+fn admin_user_delete_audit_detail(user: &AdminUserRow) -> Value {
+    serde_json::json!({
+        "email": user.email,
+        "role": user.role,
+    })
+}
+
+fn admin_user_update_changes(
+    current: &AdminUserRow,
+    body: &AdminUserUpdateRequest,
+    admin_id: Uuid,
+) -> Result<(String, String, String, Value, Option<&'static str>, bool), ApiError> {
+    let mut changes = serde_json::Map::new();
+
+    let mut next_role = current.role.clone();
+    if let Some(role) = body.role.as_ref() {
+        if current.id == admin_id {
+            return Err(ApiError::forbidden("Cannot change your own role"));
+        }
+        if role != &current.role {
+            push_change(&mut changes, "role", current.role.clone(), role.clone());
+            next_role = role.clone();
+        }
+    }
+
+    let mut next_status = current.status.clone();
+    if let Some(status) = body.status.as_ref()
+        && status != &current.status
+    {
+        if current.id == admin_id {
+            return Err(ApiError::forbidden("Cannot change your own status"));
+        }
+        push_change(
+            &mut changes,
+            "status",
+            current.status.clone(),
+            status.clone(),
+        );
+        next_status = status.clone();
+    }
+
+    let next_username = body
+        .username
+        .clone()
+        .unwrap_or_else(|| current.username.clone());
+    let username_changed = next_username != current.username;
+    let has_audit_changes = !changes.is_empty();
+    let changed = has_audit_changes || username_changed;
+    let action = if changes.contains_key("role") {
+        Some("user.role_change")
+    } else if changes.contains_key("status") {
+        Some("user.status_change")
+    } else {
+        None
+    };
+
+    Ok((
+        next_username,
+        next_role,
+        next_status,
+        Value::Object(changes),
+        action,
+        changed,
+    ))
+}
+
+fn validate_admin_model_preset_create(
+    body: &AdminModelPresetCreateRequest,
+) -> Result<(), ApiError> {
+    validate_len(&body.name, "name", 1, Some(100))?;
+    validate_len(&body.provider, "provider", 1, Some(50))?;
+    validate_len(&body.api_key, "api_key", 1, None)?;
+    validate_len(&body.model_name, "model_name", 1, Some(100))?;
+    validate_len(&body.preset_type, "preset_type", 0, Some(30))?;
+    validate_nonnegative_price(body.input_price_per_million, "input_price_per_million")?;
+    validate_nonnegative_price(
+        body.cache_write_input_price_per_million,
+        "cache_write_input_price_per_million",
+    )?;
+    validate_nonnegative_price(
+        body.cache_read_input_price_per_million,
+        "cache_read_input_price_per_million",
+    )?;
+    validate_nonnegative_price(body.output_price_per_million, "output_price_per_million")?;
+    Ok(())
+}
+
+fn validate_admin_model_preset_update(
+    body: &AdminModelPresetUpdateRequest,
+) -> Result<(), ApiError> {
+    if let Some(value) = body.name.as_deref() {
+        validate_len(value, "name", 1, Some(100))?;
+    }
+    if let Some(value) = body.provider.as_deref() {
+        validate_len(value, "provider", 1, Some(50))?;
+    }
+    if let Some(value) = body.api_key.as_deref() {
+        validate_len(value, "api_key", 1, None)?;
+    }
+    if let Some(value) = body.model_name.as_deref() {
+        validate_len(value, "model_name", 1, Some(100))?;
+    }
+    if let Some(value) = body.preset_type.as_deref() {
+        validate_len(value, "preset_type", 0, Some(30))?;
+    }
+    if let Some(value) = body.input_price_per_million {
+        validate_nonnegative_price(value, "input_price_per_million")?;
+    }
+    if let Some(value) = body.cache_write_input_price_per_million {
+        validate_nonnegative_price(value, "cache_write_input_price_per_million")?;
+    }
+    if let Some(value) = body.cache_read_input_price_per_million {
+        validate_nonnegative_price(value, "cache_read_input_price_per_million")?;
+    }
+    if let Some(value) = body.output_price_per_million {
+        validate_nonnegative_price(value, "output_price_per_million")?;
+    }
+    Ok(())
+}
+
+fn encryption_key_from_state(state: &AppState) -> Result<String, ApiError> {
+    state
+        .encryption_key_b64
+        .clone()
+        .ok_or_else(|| ApiError::internal("ENCRYPTION_KEY is not configured"))
+}
+
+fn admin_model_preset_create_audit_detail(response: &AdminModelPresetResponse) -> Value {
+    serde_json::json!({
+        "name": response.name,
+        "provider": response.provider,
+        "model_name": response.model_name,
+        "preset_type": response.preset_type,
+        "input_price_per_million": response.input_price_per_million,
+        "cache_write_input_price_per_million": response.cache_write_input_price_per_million,
+        "cache_read_input_price_per_million": response.cache_read_input_price_per_million,
+        "output_price_per_million": response.output_price_per_million,
+    })
+}
+
+fn admin_model_preset_delete_audit_detail(preset: &AdminModelPresetMutationRow) -> Value {
+    serde_json::json!({
+        "name": preset.name,
+        "provider": preset.provider,
+        "model_name": preset.model_name,
+    })
+}
+
+fn push_change<T: serde::Serialize>(
+    changes: &mut serde_json::Map<String, Value>,
+    field: &str,
+    from: T,
+    to: T,
+) {
+    changes.insert(
+        field.to_string(),
+        serde_json::json!({"from": from, "to": to}),
+    );
+}
+
+fn build_admin_model_preset_update_plan(
+    current: &AdminModelPresetMutationRow,
+    body: &AdminModelPresetUpdateRequest,
+    encryption_key: &str,
+) -> Result<AdminModelPresetUpdatePlan, ApiError> {
+    let mut changes = serde_json::Map::new();
+
+    let mut name = current.name.clone();
+    if let Some(value) = body.name.as_ref()
+        && value != &current.name
+    {
+        push_change(&mut changes, "name", current.name.clone(), value.clone());
+        name = value.clone();
+    }
+
+    let mut provider = current.provider.clone();
+    if let Some(value) = body.provider.as_ref()
+        && value != &current.provider
+    {
+        push_change(
+            &mut changes,
+            "provider",
+            current.provider.clone(),
+            value.clone(),
+        );
+        provider = value.clone();
+    }
+
+    let mut base_url = current.base_url.clone();
+    if let Some(value) = body.base_url.as_ref()
+        && Some(value.clone()) != current.base_url
+    {
+        push_change(
+            &mut changes,
+            "base_url",
+            current.base_url.clone(),
+            Some(value.clone()),
+        );
+        base_url = Some(value.clone());
+    }
+
+    let mut encrypted_key = current.encrypted_key.clone();
+    let mut hint = current.key_hint.clone();
+    if let Some(api_key) = body.api_key.as_ref() {
+        encrypted_key = encrypt_api_key(api_key, encryption_key)
+            .map_err(|_| ApiError::internal("Failed to encrypt model preset credential"))?;
+        hint = Some(key_hint(api_key));
+        changes.insert("api_key".to_string(), serde_json::json!({"updated": true}));
+    }
+
+    let mut model_name = current.model_name.clone();
+    if let Some(value) = body.model_name.as_ref()
+        && value != &current.model_name
+    {
+        push_change(
+            &mut changes,
+            "model_name",
+            current.model_name.clone(),
+            value.clone(),
+        );
+        model_name = value.clone();
+    }
+
+    let mut preset_type = canonicalize_model_preset_type(
+        Some(current.preset_type.as_str()),
+        &current.provider,
+        &current.model_name,
+    );
+    if let Some(value) = body.preset_type.as_ref() {
+        let canonical =
+            resolve_model_preset_request_filter(value).map_err(ApiError::bad_request)?;
+        if canonical != preset_type {
+            push_change(
+                &mut changes,
+                "preset_type",
+                preset_type.clone(),
+                canonical.clone(),
+            );
+            preset_type = canonical;
+        }
+    }
+
+    let mut input_price = current.input_price_per_million;
+    if let Some(value) = body.input_price_per_million
+        && value != current.input_price_per_million
+    {
+        push_change(
+            &mut changes,
+            "input_price_per_million",
+            current.input_price_per_million,
+            value,
+        );
+        input_price = value;
+    }
+
+    let mut cache_write_price = current.cache_write_input_price_per_million;
+    if let Some(value) = body.cache_write_input_price_per_million
+        && value != current.cache_write_input_price_per_million
+    {
+        push_change(
+            &mut changes,
+            "cache_write_input_price_per_million",
+            current.cache_write_input_price_per_million,
+            value,
+        );
+        cache_write_price = value;
+    }
+
+    let mut cache_read_price = current.cache_read_input_price_per_million;
+    if let Some(value) = body.cache_read_input_price_per_million
+        && value != current.cache_read_input_price_per_million
+    {
+        push_change(
+            &mut changes,
+            "cache_read_input_price_per_million",
+            current.cache_read_input_price_per_million,
+            value,
+        );
+        cache_read_price = value;
+    }
+
+    let mut output_price = current.output_price_per_million;
+    if let Some(value) = body.output_price_per_million
+        && value != current.output_price_per_million
+    {
+        push_change(
+            &mut changes,
+            "output_price_per_million",
+            current.output_price_per_million,
+            value,
+        );
+        output_price = value;
+    }
+
+    Ok(AdminModelPresetUpdatePlan {
+        name,
+        provider,
+        base_url,
+        encrypted_key,
+        key_hint: hint,
+        model_name,
+        preset_type,
+        input_price_per_million: input_price,
+        cache_write_input_price_per_million: cache_write_price,
+        cache_read_input_price_per_million: cache_read_price,
+        output_price_per_million: output_price,
+        changes: Value::Object(changes),
+    })
+}
+
+fn pricing_from_response(response: &AdminModelPresetResponse) -> AdminModelPresetPricing {
+    AdminModelPresetPricing {
+        input_price_per_million: response.input_price_per_million,
+        cache_write_input_price_per_million: response.cache_write_input_price_per_million,
+        cache_read_input_price_per_million: response.cache_read_input_price_per_million,
+        output_price_per_million: response.output_price_per_million,
+    }
+}
+
+fn pricing_from_plan(plan: &AdminModelPresetUpdatePlan) -> AdminModelPresetPricing {
+    AdminModelPresetPricing {
+        input_price_per_million: plan.input_price_per_million,
+        cache_write_input_price_per_million: plan.cache_write_input_price_per_million,
+        cache_read_input_price_per_million: plan.cache_read_input_price_per_million,
+        output_price_per_million: plan.output_price_per_million,
+    }
+}
+
+fn normalize_cache_prompt_tokens(
+    prompt_tokens: i32,
+    write_tokens: i32,
+    read_tokens: i32,
+) -> (i32, i32) {
+    if prompt_tokens <= 0 {
+        return (0, 0);
+    }
+    let normalized_prompt = prompt_tokens;
+    let normalized_write = write_tokens.max(0).min(normalized_prompt);
+    let remaining_prompt = (normalized_prompt - normalized_write).max(0);
+    let normalized_read = read_tokens.max(0).min(remaining_prompt);
+    (normalized_write, normalized_read)
+}
+
+fn calculate_estimated_cost(
+    entry: &TokenUsageLedgerPricingRow,
+    pricing: &AdminModelPresetPricing,
+) -> f64 {
+    let (write_tokens, read_tokens) = normalize_cache_prompt_tokens(
+        entry.prompt_tokens,
+        entry.cache_write_prompt_tokens,
+        entry.cache_read_prompt_tokens,
+    );
+    let regular_prompt_tokens = (entry.prompt_tokens - write_tokens - read_tokens).max(0);
+    let prompt_cost = regular_prompt_tokens as f64 * pricing.input_price_per_million
+        + write_tokens as f64 * pricing.cache_write_input_price_per_million
+        + read_tokens as f64 * pricing.cache_read_input_price_per_million;
+    let completion_cost = entry.completion_tokens as f64 * pricing.output_price_per_million;
+    (prompt_cost + completion_cost) / 1_000_000.0
+}
+
+fn usage_day_bounds(day: NaiveDate) -> Result<(DateTime<Utc>, DateTime<Utc>), ApiError> {
+    let start = day
+        .and_hms_opt(0, 0, 0)
+        .ok_or_else(|| ApiError::internal("Failed to rebuild token usage daily aggregates"))?
+        .and_utc();
+    let next_day = day
+        .succ_opt()
+        .ok_or_else(|| ApiError::internal("Failed to rebuild token usage daily aggregates"))?;
+    let end = next_day
+        .and_hms_opt(0, 0, 0)
+        .ok_or_else(|| ApiError::internal("Failed to rebuild token usage daily aggregates"))?
+        .and_utc();
+    Ok((start, end))
+}
+
+async fn reprice_model_preset_usage_in_tx(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    preset_id: Uuid,
+    pricing: &AdminModelPresetPricing,
+) -> Result<(), ApiError> {
+    let rows = sqlx::query(token_usage_ledger_for_preset_query())
+        .bind(preset_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to reprice model preset usage"))?;
+
+    let mut affected_days: HashSet<(Uuid, NaiveDate)> = HashSet::new();
+    for row in rows {
+        let entry = token_usage_ledger_pricing_row_from_pg(row);
+        let estimated_cost = calculate_estimated_cost(&entry, pricing);
+        sqlx::query(token_usage_ledger_cost_update_query())
+            .bind(estimated_cost)
+            .bind(entry.id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to reprice model preset usage"))?;
+        affected_days.insert((entry.user_id, entry.created_at.date_naive()));
+    }
+
+    for (user_id, usage_date) in affected_days {
+        let (start, end) = usage_day_bounds(usage_date)?;
+        sqlx::query(token_usage_daily_delete_query())
+            .bind(user_id)
+            .bind(usage_date)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to rebuild token usage daily aggregates"))?;
+        let aggregate_rows = sqlx::query(token_usage_daily_aggregate_query())
+            .bind(user_id)
+            .bind(start)
+            .bind(end)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to rebuild token usage daily aggregates"))?;
+        for row in aggregate_rows {
+            let aggregate = token_usage_daily_aggregate_row_from_pg(row);
+            sqlx::query(token_usage_daily_insert_query())
+                .bind(Uuid::new_v4())
+                .bind(user_id)
+                .bind(usage_date)
+                .bind(&aggregate.task_type)
+                .bind(aggregate.prompt_tokens)
+                .bind(aggregate.cache_write_prompt_tokens)
+                .bind(aggregate.cache_read_prompt_tokens)
+                .bind(aggregate.completion_tokens)
+                .bind(aggregate.total_tokens)
+                .bind(aggregate.estimated_cost)
+                .execute(&mut **tx)
+                .await
+                .map_err(|_| {
+                    ApiError::internal("Failed to rebuild token usage daily aggregates")
+                })?;
+        }
+    }
+
+    Ok(())
+}
+
+async fn audit_admin_model_preset_in_tx(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    admin: &AdminUser,
+    headers: &HeaderMap,
+    action: &str,
+    target_id: Uuid,
+    detail: &Value,
+) -> Result<(), ApiError> {
+    let ip_address = ip_address_from_headers(headers);
+    sqlx::query(admin_model_preset_audit_insert_query())
+        .bind(Uuid::new_v4())
+        .bind(admin.0.id)
+        .bind(action)
+        .bind(target_id.to_string())
+        .bind(detail)
+        .bind(&ip_address)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to audit admin model preset mutation"))?;
+    Ok(())
+}
+
+async fn audit_admin_user_in_tx(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    admin: &AdminUser,
+    headers: &HeaderMap,
+    action: &str,
+    target_id: Uuid,
+    detail: &Value,
+) -> Result<(), ApiError> {
+    let ip_address = ip_address_from_headers(headers);
+    sqlx::query(admin_user_audit_insert_query())
+        .bind(Uuid::new_v4())
+        .bind(admin.0.id)
+        .bind(action)
+        .bind(target_id.to_string())
+        .bind(detail)
+        .bind(&ip_address)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to audit admin user mutation"))?;
+    Ok(())
+}
+
+async fn load_admin_user_row(pool: &PgPool, user_id: Uuid) -> Result<AdminUserRow, ApiError> {
+    let row = sqlx::query(admin_user_detail_query())
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load admin user"))?
+        .ok_or_else(|| ApiError::not_found("User not found"))?;
+    Ok(admin_user_row_from_pg(row))
+}
+
+async fn count_admin_users(pool: &PgPool) -> Result<i64, ApiError> {
+    let row = sqlx::query(admin_user_admin_count_query())
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to count admin users"))?;
+    Ok(row.get("count"))
+}
+
+async fn load_admin_model_preset_mutation_row(
+    pool: &PgPool,
+    preset_id: Uuid,
+) -> Result<AdminModelPresetMutationRow, ApiError> {
+    let row = sqlx::query(admin_model_preset_mutation_detail_query())
+        .bind(preset_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load admin model preset"))?
+        .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
+    Ok(admin_model_preset_mutation_row_from_pg(row))
+}
+
+async fn ensure_admin_model_preset_update_compatible(
+    pool: &PgPool,
+    preset_id: Uuid,
+    provider: &str,
+    model_name: &str,
+    preset_type: &str,
+) -> Result<(), ApiError> {
+    let final_preset_type = canonicalize_model_preset_type(Some(preset_type), provider, model_name);
+    let rows = sqlx::query(admin_model_task_default_refs_for_preset_query())
+        .bind(preset_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load admin model task defaults"))?;
+    for row in rows {
+        let task_ref = admin_model_task_default_ref_row_from_pg(row);
+        let required =
+            expected_preset_type_for_task(&task_ref.task_type).map_err(ApiError::bad_request)?;
+        if required != final_preset_type {
+            return Err(ApiError::conflict(format!(
+                "Preset is referenced by an admin task default for task_type={} and cannot be changed to preset_type={}",
+                task_ref.task_type, final_preset_type
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -1126,6 +2053,144 @@ pub async fn read_admin_users(
     }))
 }
 
+pub async fn create_admin_user(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    headers: HeaderMap,
+    Json(body): Json<AdminUserCreateRequest>,
+) -> Result<(StatusCode, Json<AdminUserResponse>), ApiError> {
+    validate_admin_user_create(&body)?;
+    let pool = db_pool(&state)?;
+    let email = body.email.to_lowercase();
+    let password_hash = hash_password(&body.password, state.bcrypt_cost)
+        .map_err(|_| ApiError::internal("Failed to hash admin user password"))?;
+    let default_display = default_display_settings();
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create admin user"))?;
+    let row = match sqlx::query(admin_user_create_query())
+        .bind(Uuid::new_v4())
+        .bind(&email)
+        .bind(&password_hash)
+        .bind(&body.username)
+        .bind(DEFAULT_TIMEZONE)
+        .bind(&default_display)
+        .bind(&body.role)
+        .fetch_one(&mut *tx)
+        .await
+    {
+        Ok(row) => row,
+        Err(err) => {
+            if let Some(db_err) = err.as_database_error()
+                && db_err.is_unique_violation()
+            {
+                return Err(ApiError::conflict("Email already registered"));
+            }
+            return Err(ApiError::internal("Failed to create admin user"));
+        }
+    };
+    let response = admin_user_response_from_row(admin_user_row_from_pg(row));
+    audit_admin_user_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "user.create",
+        response.id,
+        &admin_user_create_audit_detail(&email, &body.role),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create admin user"))?;
+
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+pub async fn update_admin_user(
+    Path(user_id): Path<Uuid>,
+    State(state): State<AppState>,
+    admin: AdminUser,
+    headers: HeaderMap,
+    Json(body): Json<AdminUserUpdateRequest>,
+) -> Result<Json<AdminUserResponse>, ApiError> {
+    validate_admin_user_update(&body)?;
+    let pool = db_pool(&state)?;
+    let current = load_admin_user_row(pool, user_id).await?;
+    let (next_username, next_role, next_status, changes, action, changed) =
+        admin_user_update_changes(&current, &body, admin.0.id)?;
+    if current.role == "admin" && next_role != "admin" && count_admin_users(pool).await? <= 1 {
+        return Err(ApiError::bad_request("Cannot remove the last admin"));
+    }
+    if !changed {
+        return Ok(Json(admin_user_response_from_row(current)));
+    }
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update admin user"))?;
+    let row = sqlx::query(admin_user_update_query())
+        .bind(&next_username)
+        .bind(&next_role)
+        .bind(&next_status)
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to update admin user"))?
+        .ok_or_else(|| ApiError::not_found("User not found"))?;
+    let response = admin_user_response_from_row(admin_user_row_from_pg(row));
+    if let Some(action) = action {
+        audit_admin_user_in_tx(&mut tx, &admin, &headers, action, user_id, &changes).await?;
+    }
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update admin user"))?;
+
+    Ok(Json(response))
+}
+
+pub async fn delete_admin_user(
+    Path(user_id): Path<Uuid>,
+    State(state): State<AppState>,
+    admin: AdminUser,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    if user_id == admin.0.id {
+        return Err(ApiError::forbidden("Cannot delete yourself"));
+    }
+    let pool = db_pool(&state)?;
+    let current = load_admin_user_row(pool, user_id).await?;
+    if current.role == "admin" && count_admin_users(pool).await? <= 1 {
+        return Err(ApiError::bad_request("Cannot delete the last admin"));
+    }
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete admin user"))?;
+    audit_admin_user_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "user.delete",
+        user_id,
+        &admin_user_delete_audit_detail(&current),
+    )
+    .await?;
+    sqlx::query(admin_user_delete_query())
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete admin user"))?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete admin user"))?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn read_admin_model_presets(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -1171,6 +2236,219 @@ pub async fn read_admin_model_preset(
     Ok(Json(admin_model_preset_response_from_row(
         admin_model_preset_row_from_pg(row),
     )))
+}
+
+pub async fn create_admin_model_preset(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    headers: HeaderMap,
+    Json(body): Json<AdminModelPresetCreateRequest>,
+) -> Result<(StatusCode, Json<AdminModelPresetResponse>), ApiError> {
+    validate_admin_model_preset_create(&body)?;
+    let preset_type =
+        resolve_model_preset_request_filter(&body.preset_type).map_err(ApiError::bad_request)?;
+    let encryption_key = encryption_key_from_state(&state)?;
+    let encrypted_key = encrypt_api_key(&body.api_key, &encryption_key)
+        .map_err(|_| ApiError::internal("Failed to encrypt model preset credential"))?;
+    let hint = Some(key_hint(&body.api_key));
+    let pool = db_pool(&state)?;
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create admin model preset"))?;
+    let row = sqlx::query(admin_model_preset_create_query())
+        .bind(Uuid::new_v4())
+        .bind(&body.name)
+        .bind(&body.provider)
+        .bind(&body.base_url)
+        .bind(&encrypted_key)
+        .bind(&hint)
+        .bind(&body.model_name)
+        .bind(&preset_type)
+        .bind(body.input_price_per_million)
+        .bind(body.cache_write_input_price_per_million)
+        .bind(body.cache_read_input_price_per_million)
+        .bind(body.output_price_per_million)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to create admin model preset"))?;
+    let response = admin_model_preset_response_from_row(admin_model_preset_row_from_pg(row));
+    reprice_model_preset_usage_in_tx(&mut tx, response.id, &pricing_from_response(&response))
+        .await?;
+    audit_admin_model_preset_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "model_preset.create",
+        response.id,
+        &admin_model_preset_create_audit_detail(&response),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create admin model preset"))?;
+
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+pub async fn update_admin_model_preset(
+    Path(preset_id): Path<Uuid>,
+    State(state): State<AppState>,
+    admin: AdminUser,
+    headers: HeaderMap,
+    Json(body): Json<AdminModelPresetUpdateRequest>,
+) -> Result<Json<AdminModelPresetResponse>, ApiError> {
+    validate_admin_model_preset_update(&body)?;
+    let encryption_key = encryption_key_from_state(&state)?;
+    let pool = db_pool(&state)?;
+    let current = load_admin_model_preset_mutation_row(pool, preset_id).await?;
+    let plan = build_admin_model_preset_update_plan(&current, &body, &encryption_key)?;
+    ensure_admin_model_preset_update_compatible(
+        pool,
+        preset_id,
+        &plan.provider,
+        &plan.model_name,
+        &plan.preset_type,
+    )
+    .await?;
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update admin model preset"))?;
+    let row = sqlx::query(admin_model_preset_update_query())
+        .bind(&plan.name)
+        .bind(&plan.provider)
+        .bind(&plan.base_url)
+        .bind(&plan.encrypted_key)
+        .bind(&plan.key_hint)
+        .bind(&plan.model_name)
+        .bind(&plan.preset_type)
+        .bind(plan.input_price_per_million)
+        .bind(plan.cache_write_input_price_per_million)
+        .bind(plan.cache_read_input_price_per_million)
+        .bind(plan.output_price_per_million)
+        .bind(preset_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to update admin model preset"))?
+        .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
+    let response = admin_model_preset_response_from_row(admin_model_preset_row_from_pg(row));
+    reprice_model_preset_usage_in_tx(&mut tx, response.id, &pricing_from_plan(&plan)).await?;
+    audit_admin_model_preset_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "model_preset.update",
+        response.id,
+        &plan.changes,
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update admin model preset"))?;
+
+    Ok(Json(response))
+}
+
+pub async fn delete_admin_model_preset(
+    Path(preset_id): Path<Uuid>,
+    State(state): State<AppState>,
+    admin: AdminUser,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let current = load_admin_model_preset_mutation_row(pool, preset_id).await?;
+    let refs = sqlx::query(admin_model_task_default_refs_for_preset_query())
+        .bind(preset_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load admin model task defaults"))?;
+    if !refs.is_empty() {
+        return Err(ApiError::conflict(
+            "Preset is referenced by one or more admin task defaults",
+        ));
+    }
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete admin model preset"))?;
+    audit_admin_model_preset_in_tx(
+        &mut tx,
+        &admin,
+        &headers,
+        "model_preset.delete",
+        preset_id,
+        &admin_model_preset_delete_audit_detail(&current),
+    )
+    .await?;
+    sqlx::query(admin_model_preset_delete_query())
+        .bind(preset_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete admin model preset"))?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete admin model preset"))?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn validate_admin_model_preset(
+    Path(preset_id): Path<Uuid>,
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<AdminModelPresetValidateResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let encryption_key = encryption_key_from_state(&state)?;
+    let row = sqlx::query(admin_model_preset_validation_query())
+        .bind(preset_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load admin model preset"))?
+        .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
+    let preset = admin_model_preset_validation_row_from_pg(row);
+    let api_key = decrypt_api_key(&preset.encrypted_key, &encryption_key)
+        .map_err(|_| ApiError::internal("Failed to decrypt model preset credential"))?;
+    let (is_valid, message) =
+        validate_provider_api_key(&preset.provider, &api_key, preset.base_url.as_deref()).await;
+    sqlx::query(admin_model_preset_validation_update_query())
+        .bind(is_valid)
+        .bind(preset.id)
+        .execute(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to update admin model preset validation"))?;
+
+    Ok(Json(AdminModelPresetValidateResponse {
+        id: preset.id,
+        is_valid,
+        message,
+    }))
+}
+
+pub async fn decrypt_admin_model_preset_key(
+    Path(preset_id): Path<Uuid>,
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<AdminModelPresetDecryptResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    let encryption_key = encryption_key_from_state(&state)?;
+    let row = sqlx::query(admin_model_preset_validation_query())
+        .bind(preset_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load admin model preset"))?
+        .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
+    let preset = admin_model_preset_validation_row_from_pg(row);
+    let api_key = decrypt_api_key(&preset.encrypted_key, &encryption_key)
+        .map_err(|_| ApiError::internal("Failed to decrypt model preset credential"))?;
+
+    Ok(Json(AdminModelPresetDecryptResponse {
+        id: preset.id,
+        api_key,
+    }))
 }
 
 pub async fn read_admin_model_task_defaults(
@@ -1535,22 +2813,32 @@ mod tests {
 
     use super::{
         ADMIN_MODEL_TASK_TYPES, AdminAuditLogQuery, AdminAuditLogResponse, AdminAuditLogRow,
-        AdminModelPresetQuery, AdminModelPresetResponse, AdminModelPresetRow,
+        AdminModelPresetCreateRequest, AdminModelPresetMutationRow, AdminModelPresetQuery,
+        AdminModelPresetResponse, AdminModelPresetRow, AdminModelPresetUpdateRequest,
         AdminModelTaskDefaultResponse, AdminModelTaskDefaultRow,
         AdminModelTaskDefaultUpdateRequest, AdminStatsResponse, AdminStatsRow,
-        AdminSystemSettingsResponse, AdminSystemSettingsUpdateRequest, AdminUserListQuery,
-        AdminUserListResponse, AdminUserResponse, AdminUserRow, ErrorLogCleanupRequest,
-        ErrorLogCleanupResponse, ErrorLogDeleteRequest, ErrorLogDeleteResponse,
-        ErrorLogLevelCountRow, ErrorLogListQuery, ErrorLogListResponse, ErrorLogResponse,
-        ErrorLogRow, ErrorLogStatsResponse, SystemSettingsRow, admin_audit_log_count_query,
-        admin_audit_log_list_query, admin_audit_log_response_from_row,
+        AdminSystemSettingsResponse, AdminSystemSettingsUpdateRequest, AdminUserCreateRequest,
+        AdminUserListQuery, AdminUserListResponse, AdminUserResponse, AdminUserRow,
+        AdminUserUpdateRequest, ErrorLogCleanupRequest, ErrorLogCleanupResponse,
+        ErrorLogDeleteRequest, ErrorLogDeleteResponse, ErrorLogLevelCountRow, ErrorLogListQuery,
+        ErrorLogListResponse, ErrorLogResponse, ErrorLogRow, ErrorLogStatsResponse,
+        SystemSettingsRow, admin_audit_log_count_query, admin_audit_log_list_query,
+        admin_audit_log_response_from_row, admin_model_preset_audit_insert_query,
+        admin_model_preset_create_audit_detail, admin_model_preset_create_query,
+        admin_model_preset_delete_audit_detail, admin_model_preset_delete_query,
         admin_model_preset_detail_query, admin_model_preset_list_query,
-        admin_model_preset_response_from_row, admin_model_task_default_audit_insert_query,
-        admin_model_task_default_insert_query, admin_model_task_default_list_query,
-        admin_model_task_default_response, admin_model_task_default_update_query,
-        admin_stats_query, admin_stats_response_from_row, admin_user_count_query,
-        admin_user_detail_query, admin_user_list_query, admin_user_response_from_row,
-        cleanup_error_logs, delete_error_logs, error_log_by_level_query,
+        admin_model_preset_response_from_row, admin_model_preset_update_query,
+        admin_model_preset_validation_query, admin_model_preset_validation_update_query,
+        admin_model_task_default_audit_insert_query, admin_model_task_default_insert_query,
+        admin_model_task_default_list_query, admin_model_task_default_response,
+        admin_model_task_default_update_query, admin_stats_query, admin_stats_response_from_row,
+        admin_user_admin_count_query, admin_user_audit_insert_query, admin_user_count_query,
+        admin_user_create_audit_detail, admin_user_create_query, admin_user_delete_audit_detail,
+        admin_user_delete_query, admin_user_detail_query, admin_user_list_query,
+        admin_user_response_from_row, admin_user_update_changes, admin_user_update_query,
+        build_admin_model_preset_update_plan, cleanup_error_logs, create_admin_model_preset,
+        create_admin_user, decrypt_admin_model_preset_key, default_display_settings,
+        delete_admin_model_preset, delete_admin_user, delete_error_logs, error_log_by_level_query,
         error_log_cleanup_task_payload, error_log_delete_before_date_query, error_log_detail_query,
         error_log_last_24h_query, error_log_list_query, error_log_response_from_row,
         error_log_stats_response_from_rows, error_log_total_query,
@@ -1560,8 +2848,11 @@ mod tests {
         read_error_log, read_error_log_stats, read_error_logs, read_system_settings,
         response_from_row, system_settings_audit_insert_query,
         system_settings_insert_default_query, system_settings_query,
-        system_settings_update_registration_query, update_admin_model_task_default,
-        update_system_settings, validate_admin_model_task_default_preset,
+        system_settings_update_registration_query, update_admin_model_preset,
+        update_admin_model_task_default, update_admin_user, update_system_settings,
+        validate_admin_model_preset, validate_admin_model_preset_create,
+        validate_admin_model_preset_update, validate_admin_model_task_default_preset,
+        validate_admin_user_create, validate_admin_user_update,
         validate_error_log_cleanup_retention_days,
     };
     use crate::{
@@ -1583,6 +2874,12 @@ mod tests {
             role: "admin".to_string(),
             last_online_at: Some(Utc::now()),
         })
+    }
+
+    fn state_with_encryption_key() -> AppState {
+        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+        state.encryption_key_b64 = Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string());
+        state
     }
 
     fn ts(value: &str) -> DateTime<Utc> {
@@ -1929,6 +3226,207 @@ mod tests {
     }
 
     #[test]
+    fn admin_user_create_public_handler_prep_matches_python_defaults_and_validation() {
+        let body = AdminUserCreateRequest {
+            email: "USER@EXAMPLE.COM".to_string(),
+            password: "password123".to_string(),
+            username: "User".to_string(),
+            role: "user".to_string(),
+        };
+        validate_admin_user_create(&body).expect("valid admin user create body should pass");
+
+        let query = admin_user_create_query();
+        assert!(query.contains("INSERT INTO users"));
+        assert!(query.contains("email, password_hash, username, timezone, display_settings"));
+        assert!(query.contains("'active'"));
+        assert!(query.contains("RETURNING id, email, username, role, status"));
+        assert!(!query.contains("admin_audit_logs"));
+
+        assert_eq!(
+            default_display_settings(),
+            json!({
+                "font_scale": "md",
+                "chat_timestamp_format": "time_only",
+                "theme_preset": "warm_gold",
+            })
+        );
+        assert_eq!(
+            admin_user_create_audit_detail("user@example.com", "admin"),
+            json!({
+                "email": "user@example.com",
+                "role": "admin",
+            })
+        );
+
+        let invalid_email = AdminUserCreateRequest {
+            email: "not-an-email".to_string(),
+            ..body
+        };
+        let err = validate_admin_user_create(&invalid_email)
+            .expect_err("invalid email should match Python EmailStr rejection");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "invalid email address");
+
+        let short_password = AdminUserCreateRequest {
+            email: "user@example.com".to_string(),
+            password: "short".to_string(),
+            username: "User".to_string(),
+            role: "user".to_string(),
+        };
+        let err = validate_admin_user_create(&short_password)
+            .expect_err("short password should match Python min_length=8");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "password must be at least 8 character(s)");
+    }
+
+    #[test]
+    fn admin_user_update_public_handler_prep_matches_python_guards_and_audit_changes() {
+        let current = sample_admin_user_row();
+        let role_body = AdminUserUpdateRequest {
+            role: Some("admin".to_string()),
+            status: None,
+            username: None,
+        };
+        let (next_username, next_role, next_status, changes, action, changed) =
+            admin_user_update_changes(&current, &role_body, sample_admin().0.id)
+                .expect("role change for another user should pass");
+        assert_eq!(next_username, current.username);
+        assert_eq!(next_role, "admin");
+        assert_eq!(next_status, current.status);
+        assert_eq!(action, Some("user.role_change"));
+        assert!(changed);
+        assert_eq!(
+            changes,
+            json!({
+                "role": {
+                    "from": "user",
+                    "to": "admin",
+                }
+            })
+        );
+
+        let status_body = AdminUserUpdateRequest {
+            role: None,
+            status: Some("disabled".to_string()),
+            username: None,
+        };
+        let (_, _, next_status, changes, action, changed) =
+            admin_user_update_changes(&current, &status_body, sample_admin().0.id)
+                .expect("status change for another user should pass");
+        assert_eq!(next_status, "disabled");
+        assert_eq!(action, Some("user.status_change"));
+        assert!(changed);
+        assert_eq!(
+            changes,
+            json!({
+                "status": {
+                    "from": "active",
+                    "to": "disabled",
+                }
+            })
+        );
+
+        let username_body = AdminUserUpdateRequest {
+            role: None,
+            status: None,
+            username: Some("Renamed".to_string()),
+        };
+        let (next_username, _, _, changes, action, changed) =
+            admin_user_update_changes(&current, &username_body, sample_admin().0.id)
+                .expect("username-only change should pass without audit action");
+        assert_eq!(next_username, "Renamed");
+        assert_eq!(changes, json!({}));
+        assert_eq!(action, None);
+        assert!(changed);
+
+        let no_change_body = AdminUserUpdateRequest::default();
+        let (_, _, _, changes, action, changed) =
+            admin_user_update_changes(&current, &no_change_body, sample_admin().0.id)
+                .expect("empty update should be a no-op like Python");
+        assert_eq!(changes, json!({}));
+        assert_eq!(action, None);
+        assert!(!changed);
+
+        let self_role_body = AdminUserUpdateRequest {
+            role: Some(current.role.clone()),
+            status: None,
+            username: None,
+        };
+        let err = admin_user_update_changes(&current, &self_role_body, current.id)
+            .expect_err("Python forbids self role updates even when unchanged");
+        assert_eq!(err.status, StatusCode::FORBIDDEN);
+        assert_eq!(err.detail, "Cannot change your own role");
+
+        let self_status_body = AdminUserUpdateRequest {
+            role: None,
+            status: Some("disabled".to_string()),
+            username: None,
+        };
+        let err = admin_user_update_changes(&current, &self_status_body, current.id)
+            .expect_err("Python forbids self status changes");
+        assert_eq!(err.status, StatusCode::FORBIDDEN);
+        assert_eq!(err.detail, "Cannot change your own status");
+
+        let query = admin_user_update_query();
+        assert!(query.contains("UPDATE users"));
+        assert!(query.contains("SET username = $1, role = $2, status = $3"));
+        assert!(query.contains("WHERE id = $4"));
+        assert!(query.contains("RETURNING id, email, username, role, status"));
+
+        let admin_count_query = admin_user_admin_count_query();
+        assert!(admin_count_query.contains("FROM users WHERE role = 'admin'"));
+    }
+
+    #[test]
+    fn admin_user_delete_public_handler_prep_matches_python_audit_and_sql() {
+        let current = sample_admin_user_row();
+
+        assert_eq!(
+            admin_user_delete_audit_detail(&current),
+            json!({
+                "email": "user@example.com",
+                "role": "user",
+            })
+        );
+
+        let query = admin_user_delete_query();
+        assert_eq!(query, "DELETE FROM users WHERE id = $1");
+
+        let audit_query = admin_user_audit_insert_query();
+        assert!(audit_query.contains("INSERT INTO admin_audit_logs"));
+        assert!(audit_query.contains("'user'"));
+        assert!(audit_query.contains("ip_address"));
+    }
+
+    #[test]
+    fn admin_user_update_public_handler_prep_validates_python_field_bounds() {
+        let valid = AdminUserUpdateRequest {
+            role: Some("admin".to_string()),
+            status: Some("active".to_string()),
+            username: Some("User".to_string()),
+        };
+        validate_admin_user_update(&valid).expect("valid update body should pass");
+
+        let err = validate_admin_user_update(&AdminUserUpdateRequest {
+            role: None,
+            status: None,
+            username: Some("".to_string()),
+        })
+        .expect_err("empty username should match Python min_length=1");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "username must be at least 1 character(s)");
+
+        let err = validate_admin_user_update(&AdminUserUpdateRequest {
+            role: Some("x".repeat(21)),
+            status: None,
+            username: None,
+        })
+        .expect_err("role above model column length should be rejected");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "role must be at most 20 character(s)");
+    }
+
+    #[test]
     fn admin_model_preset_public_handler_prep_matches_python_response_shape() {
         let response =
             admin_model_preset_response_from_row(sample_admin_model_preset_row(None, "chat"));
@@ -1972,6 +3470,159 @@ mod tests {
         assert!(!detail_query.contains("INSERT"));
         assert!(!detail_query.contains("UPDATE"));
         assert!(!detail_query.contains("DELETE"));
+    }
+
+    #[test]
+    fn admin_model_preset_write_sidecar_queries_are_bounded() {
+        let create_query = admin_model_preset_create_query();
+        assert!(create_query.contains("INSERT INTO model_presets"));
+        assert!(create_query.contains("VALUES ($1, NULL"));
+        assert!(create_query.contains("encrypted_key"));
+        assert!(create_query.contains("is_valid"));
+        assert!(create_query.contains("FALSE"));
+        assert!(create_query.contains("RETURNING id, created_at, updated_at"));
+
+        let update_query = admin_model_preset_update_query();
+        assert!(update_query.contains("UPDATE model_presets"));
+        assert!(update_query.contains("SET name = $1"));
+        assert!(update_query.contains("encrypted_key = $4"));
+        assert!(update_query.contains("key_hint = $5"));
+        assert!(update_query.contains("updated_at = NOW()"));
+        assert!(update_query.contains("WHERE id = $12 AND user_id IS NULL"));
+        assert!(update_query.contains("RETURNING id, created_at, updated_at"));
+
+        let delete_query = admin_model_preset_delete_query();
+        assert_eq!(
+            delete_query,
+            "DELETE FROM model_presets WHERE id = $1 AND user_id IS NULL"
+        );
+
+        let validation_query = admin_model_preset_validation_query();
+        assert!(validation_query.contains("SELECT id, provider, base_url, encrypted_key"));
+        assert!(validation_query.contains("WHERE id = $1 AND user_id IS NULL"));
+        assert!(validation_query.contains("LIMIT 1"));
+
+        let validation_update_query = admin_model_preset_validation_update_query();
+        assert!(validation_update_query.contains("UPDATE model_presets SET is_valid = $1"));
+        assert!(validation_update_query.contains("WHERE id = $2 AND user_id IS NULL"));
+
+        let audit_query = admin_model_preset_audit_insert_query();
+        assert!(audit_query.contains("INSERT INTO admin_audit_logs"));
+        assert!(audit_query.contains("'model_preset'"));
+    }
+
+    #[test]
+    fn admin_model_preset_write_sidecar_validates_payload_like_python_schema() {
+        let err = validate_admin_model_preset_create(&AdminModelPresetCreateRequest {
+            name: "".to_string(),
+            provider: "openai".to_string(),
+            base_url: None,
+            api_key: "sk-test".to_string(),
+            model_name: "gpt-4o-mini".to_string(),
+            preset_type: "text".to_string(),
+            input_price_per_million: 0.0,
+            cache_write_input_price_per_million: 0.0,
+            cache_read_input_price_per_million: 0.0,
+            output_price_per_million: 0.0,
+        })
+        .expect_err("blank name should be rejected before DB access");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "name must be at least 1 character(s)");
+
+        let err = validate_admin_model_preset_update(&AdminModelPresetUpdateRequest {
+            output_price_per_million: Some(-0.01),
+            ..AdminModelPresetUpdateRequest::default()
+        })
+        .expect_err("negative price should be rejected before DB access");
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            err.detail,
+            "output_price_per_million must be greater than or equal to 0"
+        );
+    }
+
+    #[test]
+    fn admin_model_preset_update_plan_records_python_audit_changes() {
+        let current = AdminModelPresetMutationRow {
+            name: "Default Chat".to_string(),
+            provider: "openai".to_string(),
+            base_url: Some("https://api.openai.com/v1".to_string()),
+            encrypted_key: "old-encrypted-key".to_string(),
+            key_hint: Some("sk-o...lddd".to_string()),
+            model_name: "gpt-4o-mini".to_string(),
+            preset_type: "chat".to_string(),
+            input_price_per_million: 0.15,
+            cache_write_input_price_per_million: 0.075,
+            cache_read_input_price_per_million: 0.01,
+            output_price_per_million: 0.6,
+        };
+        let plan = build_admin_model_preset_update_plan(
+            &current,
+            &AdminModelPresetUpdateRequest {
+                name: Some("Updated Chat".to_string()),
+                api_key: Some("sk-new-secret".to_string()),
+                preset_type: Some("image".to_string()),
+                output_price_per_million: Some(0.9),
+                ..AdminModelPresetUpdateRequest::default()
+            },
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        )
+        .expect("valid update plan should build");
+
+        assert_eq!(plan.name, "Updated Chat");
+        assert_eq!(plan.preset_type, "image_generation");
+        assert_eq!(plan.output_price_per_million, 0.9);
+        assert_eq!(plan.key_hint, Some("sk-n...cret".to_string()));
+        assert_ne!(plan.encrypted_key, "old-encrypted-key");
+        assert_eq!(
+            plan.changes,
+            json!({
+                "name": {"from": "Default Chat", "to": "Updated Chat"},
+                "api_key": {"updated": true},
+                "preset_type": {"from": "text", "to": "image_generation"},
+                "output_price_per_million": {"from": 0.6, "to": 0.9},
+            })
+        );
+    }
+
+    #[test]
+    fn admin_model_preset_audit_details_match_python_service_shape() {
+        let response = sample_admin_model_preset_response("text", true);
+        assert_eq!(
+            admin_model_preset_create_audit_detail(&response),
+            json!({
+                "name": "Default Chat",
+                "provider": "openai",
+                "model_name": "gpt-4o-mini",
+                "preset_type": "text",
+                "input_price_per_million": 0.15,
+                "cache_write_input_price_per_million": 0.075,
+                "cache_read_input_price_per_million": 0.01,
+                "output_price_per_million": 0.6,
+            })
+        );
+
+        let current = AdminModelPresetMutationRow {
+            name: "Default Chat".to_string(),
+            provider: "openai".to_string(),
+            base_url: None,
+            encrypted_key: "encrypted".to_string(),
+            key_hint: Some("sk-...test".to_string()),
+            model_name: "gpt-4o-mini".to_string(),
+            preset_type: "text".to_string(),
+            input_price_per_million: 0.15,
+            cache_write_input_price_per_million: 0.075,
+            cache_read_input_price_per_million: 0.01,
+            output_price_per_million: 0.6,
+        };
+        assert_eq!(
+            admin_model_preset_delete_audit_detail(&current),
+            json!({
+                "name": "Default Chat",
+                "provider": "openai",
+                "model_name": "gpt-4o-mini",
+            })
+        );
     }
 
     #[test]
@@ -2559,6 +4210,82 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn create_admin_user_valid_request_reaches_db_pool_boundary() {
+        let err = create_admin_user(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+            HeaderMap::new(),
+            Json(AdminUserCreateRequest {
+                email: "USER@EXAMPLE.COM".to_string(),
+                password: "password123".to_string(),
+                username: "User".to_string(),
+                role: "user".to_string(),
+            }),
+        )
+        .await
+        .expect_err(
+            "valid admin user create request should reach db pool boundary while sidecar has no db pool",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn update_admin_user_valid_request_reaches_db_pool_boundary() {
+        let err = update_admin_user(
+            Path(sample_user_id()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+            HeaderMap::new(),
+            Json(AdminUserUpdateRequest {
+                role: Some("admin".to_string()),
+                status: None,
+                username: None,
+            }),
+        )
+        .await
+        .expect_err(
+            "valid admin user update request should reach db pool boundary while sidecar has no db pool",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn delete_admin_user_self_guard_runs_before_db_pool_boundary() {
+        let err = delete_admin_user(
+            Path(sample_admin().0.id),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+            HeaderMap::new(),
+        )
+        .await
+        .expect_err("self-delete should be forbidden before reaching the database");
+
+        assert_eq!(err.status, StatusCode::FORBIDDEN);
+        assert_eq!(err.detail, "Cannot delete yourself");
+    }
+
+    #[tokio::test]
+    async fn delete_admin_user_valid_request_reaches_db_pool_boundary() {
+        let err = delete_admin_user(
+            Path(sample_user_id()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+            HeaderMap::new(),
+        )
+        .await
+        .expect_err(
+            "valid admin user delete request should reach db pool boundary while sidecar has no db pool",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
     async fn read_admin_model_presets_valid_request_reaches_db_pool_boundary() {
         let err = read_admin_model_presets(
             State(AppState::test_stub(RuntimeMode::CandidateWrite)),
@@ -2584,6 +4311,152 @@ mod tests {
         .await
         .expect_err(
             "valid admin model-preset detail request should reach db pool boundary while sidecar has no db pool",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn create_admin_model_preset_valid_request_reaches_db_pool_boundary() {
+        let err = create_admin_model_preset(
+            State(state_with_encryption_key()),
+            sample_admin(),
+            HeaderMap::new(),
+            Json(AdminModelPresetCreateRequest {
+                name: "Default Chat".to_string(),
+                provider: "openai".to_string(),
+                base_url: Some("https://api.openai.com/v1".to_string()),
+                api_key: "sk-test-secret".to_string(),
+                model_name: "gpt-4o-mini".to_string(),
+                preset_type: "chat".to_string(),
+                input_price_per_million: 0.15,
+                cache_write_input_price_per_million: 0.075,
+                cache_read_input_price_per_million: 0.01,
+                output_price_per_million: 0.6,
+            }),
+        )
+        .await
+        .expect_err(
+            "valid admin model-preset create should reach db pool boundary after schema/key validation",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn create_admin_model_preset_rejects_invalid_payload_before_db_pool() {
+        let err = create_admin_model_preset(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+            HeaderMap::new(),
+            Json(AdminModelPresetCreateRequest {
+                name: "".to_string(),
+                provider: "openai".to_string(),
+                base_url: None,
+                api_key: "sk-test-secret".to_string(),
+                model_name: "gpt-4o-mini".to_string(),
+                preset_type: "text".to_string(),
+                input_price_per_million: 0.0,
+                cache_write_input_price_per_million: 0.0,
+                cache_read_input_price_per_million: 0.0,
+                output_price_per_million: 0.0,
+            }),
+        )
+        .await
+        .expect_err("invalid create payload should fail before encryption/db lookup");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "name must be at least 1 character(s)");
+    }
+
+    #[tokio::test]
+    async fn update_admin_model_preset_valid_request_reaches_db_pool_boundary() {
+        let err = update_admin_model_preset(
+            Path(sample_model_preset_id()),
+            State(state_with_encryption_key()),
+            sample_admin(),
+            HeaderMap::new(),
+            Json(AdminModelPresetUpdateRequest {
+                name: Some("Updated Chat".to_string()),
+                ..AdminModelPresetUpdateRequest::default()
+            }),
+        )
+        .await
+        .expect_err(
+            "valid admin model-preset update should reach db pool boundary after schema/key validation",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn update_admin_model_preset_rejects_invalid_payload_before_db_pool() {
+        let err = update_admin_model_preset(
+            Path(sample_model_preset_id()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+            HeaderMap::new(),
+            Json(AdminModelPresetUpdateRequest {
+                input_price_per_million: Some(-1.0),
+                ..AdminModelPresetUpdateRequest::default()
+            }),
+        )
+        .await
+        .expect_err("invalid update payload should fail before encryption/db lookup");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            err.detail,
+            "input_price_per_million must be greater than or equal to 0"
+        );
+    }
+
+    #[tokio::test]
+    async fn delete_admin_model_preset_valid_request_reaches_db_pool_boundary() {
+        let err = delete_admin_model_preset(
+            Path(sample_model_preset_id()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+            HeaderMap::new(),
+        )
+        .await
+        .expect_err(
+            "valid admin model-preset delete should reach db pool boundary while sidecar has no db pool",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn validate_admin_model_preset_valid_request_reaches_db_pool_boundary() {
+        let err = validate_admin_model_preset(
+            Path(sample_model_preset_id()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+        )
+        .await
+        .expect_err(
+            "valid admin model-preset validation should reach db pool boundary while sidecar has no db pool",
+        );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn decrypt_admin_model_preset_key_valid_request_reaches_db_pool_boundary() {
+        let err = decrypt_admin_model_preset_key(
+            Path(sample_model_preset_id()),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_admin(),
+        )
+        .await
+        .expect_err(
+            "valid admin model-preset decrypt should reach db pool boundary while sidecar has no db pool",
         );
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);

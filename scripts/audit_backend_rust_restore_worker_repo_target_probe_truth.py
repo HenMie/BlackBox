@@ -110,7 +110,7 @@ def audit_repo_target_runtime_shape(
             dockerfile_norm,
             "ARG RUST_BUILDER_IMAGE=rust:1.90-slim",
             "FROM ${RUST_BUILDER_IMAGE} AS rust-builder",
-            "FROM runtime-base AS rust-restore-worker-runtime",
+            "FROM rust-runtime-base AS rust-restore-worker-runtime",
             'LABEL io.blackbox.runtime-unit="rust-restore-worker"',
             "ENV BLACKBOX_RUNTIME_ROLE=rust-restore-worker",
         ),

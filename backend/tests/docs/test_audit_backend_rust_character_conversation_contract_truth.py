@@ -139,13 +139,13 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "character_conversation_contract_truth_ready": True,
     }
     assert "not broad public /api cutover" in summary["non_claims"]
-    assert "F-C prep only" in summary["conclusion"]
+    assert "G033 route-family retirement evidence" in summary["conclusion"]
     assert "SSE" in summary["conclusion"]
     assert summary["checks"]["character_public_handler_prep"][
-        "rust_character_public_handler_is_get_delete_toggle_only_and_guarded"
+        "rust_character_public_handler_is_crud_toggle_and_guarded"
     ] is True
     assert summary["checks"]["character_public_handler_prep"][
-        "rust_conversation_public_handler_sidecar_is_get_only_and_guarded"
+        "rust_conversation_public_handler_sidecar_is_create_update_read_and_guarded"
     ] is True
     assert summary["checks"]["character_delete_boundary"][
         "python_delete_keeps_owned_permission_gate_before_delete"
@@ -196,10 +196,13 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "python_candidate_write_conversation_branch_switch_invokes_rust_preflight_before_python_mutation"
     ] is True
     assert summary["checks"]["conversation_branch_switch_boundary"][
-        "python_still_owns_conversation_branch_switch_mutation_and_response"
+        "python_rollback_conversation_branch_switch_preserves_mutation_and_response_shape"
     ] is True
     assert summary["checks"]["conversation_branch_switch_boundary"][
-        "gateway_conversation_branch_switch_post_still_falls_back_to_python_default_lane"
+        "rust_conversation_branch_switch_handler_owns_mutation_and_response"
+    ] is True
+    assert summary["checks"]["conversation_branch_switch_boundary"][
+        "gateway_conversation_branch_switch_post_is_method_gated_to_rust"
     ] is True
     assert summary["checks"]["conversation_message_delete_boundary"][
         "python_conversation_message_delete_keeps_owned_message_gate_before_mutation"
@@ -214,7 +217,7 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "python_still_owns_conversation_message_delete_mutation_and_cleanup"
     ] is True
     assert summary["checks"]["conversation_message_delete_boundary"][
-        "gateway_conversation_message_delete_still_falls_back_to_python_default_lane"
+        "gateway_conversation_message_delete_is_method_gated_to_rust"
     ] is True
     assert summary["checks"]["conversation_message_batch_delete_boundary"][
         "python_conversation_message_batch_delete_keeps_owned_anchor_gate_before_mutation"
@@ -229,7 +232,7 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "python_still_owns_conversation_message_batch_delete_mutation_cleanup_and_response"
     ] is True
     assert summary["checks"]["conversation_message_batch_delete_boundary"][
-        "gateway_conversation_message_batch_delete_still_falls_back_to_python_default_lane"
+        "gateway_conversation_message_batch_delete_is_method_gated_to_rust"
     ] is True
     assert summary["checks"]["conversation_message_edit_boundary"][
         "python_conversation_message_edit_keeps_owned_message_gate_before_mutation"
@@ -244,7 +247,7 @@ def test_character_conversation_contract_truth_audit_is_ready_and_nonclaim():
         "python_still_owns_conversation_message_edit_mutation_and_response"
     ] is True
     assert summary["checks"]["conversation_message_edit_boundary"][
-        "gateway_conversation_message_patch_still_falls_back_to_python_default_lane"
+        "gateway_conversation_message_patch_is_method_gated_to_rust"
     ] is True
     assert summary["character_conversation_current"] == {
         "character_conversation_current_ready": False,
@@ -285,16 +288,16 @@ def _character_conversation_summary(
         },
         "non_claims": non_claims
         or [
-            "not full public /api/v1/characters cutover",
-            (
-                "not character create/update ownership transfer beyond memory "
-                "toggles and exact DELETE"
-            ),
+            "not memory-write side-effect ownership beyond character row/default auto-fill config setup",
+            "not conversations/chat/SSE ownership",
+            "not model-preset CRUD ownership",
+            "not generated-image/media Vision side-effect ownership",
+            "not schedulers/workers ownership",
             "not full public /api/v1/conversations cutover",
-            "not gateway-routed chat import ownership transfer",
-            "not conversation/message send/write/regeneration or SSE ownership transfer",
+            "not table_fill/all runtime ownership",
+            "not table_fill/all runtime ownership",
             "not broad public /api cutover",
-            "not storage/artifact ownership handoff",
+            "not storage/artifact handoff",
             "not Python retirement",
         ],
     }
@@ -365,7 +368,7 @@ def test_character_conversation_summary_rejects_sse_overclaim():
         module,
         character_conversation_summary=_character_conversation_summary(
             non_claims=[
-                "Character/conversation evidence proves conversation/message send/write/regeneration or SSE ownership transfer."
+                "Character/conversation evidence proves conversation/streaming message send/regeneration or SSE ownership transfer."
             ],
         ),
     )
@@ -410,8 +413,10 @@ def test_character_conversation_contract_truth_rejects_character_gateway_claim()
 def test_character_conversation_contract_truth_rejects_sse_stop_line_drift():
     module = _load_module()
     fixture = module._read_json(module.CONTRACT_FIXTURE)
-    fixture["surfaces"][2]["stop_line"] = fixture["surfaces"][2]["stop_line"].replace(
-        "SSE event ownership", "SSE ownership is migrated", 1
+    fixture["surfaces"][2]["parity_status"] = fixture["surfaces"][2]["parity_status"].replace(
+        "message send/regenerate",
+        "message send/regenerate SSE handlers are not Rust-owned",
+        1,
     )
     summary = _summary(module, fixture=fixture)
 
@@ -433,7 +438,7 @@ def test_character_conversation_contract_truth_rejects_gateway_exception():
     summary = _summary(module, nginx_conf=injected)
 
     assert summary["checks"]["python_gateway_boundary"][
-        "gateway_keeps_f_c_traffic_on_default_python_lane_except_character_delete"
+        "gateway_keeps_f_c_traffic_on_default_python_lane_except_character_crud"
     ] is False
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
 
@@ -450,10 +455,10 @@ def test_character_conversation_contract_truth_rejects_full_character_gateway_ex
     summary = _summary(module, nginx_conf=injected)
 
     assert summary["checks"]["python_gateway_boundary"][
-        "gateway_keeps_f_c_traffic_on_default_python_lane_except_character_delete"
+        "gateway_keeps_f_c_traffic_on_default_python_lane_except_character_crud"
     ] is False
     assert summary["checks"]["character_public_handler_prep"][
-        "rust_character_public_handler_is_get_delete_toggle_only_and_guarded"
+        "rust_character_public_handler_is_crud_toggle_and_guarded"
     ] is False
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
 
@@ -468,7 +473,7 @@ def test_character_conversation_contract_truth_rejects_conversation_write_route(
     )
 
     assert summary["checks"]["python_gateway_boundary"][
-        "rust_public_api_limits_f_c_sidecars_to_character_delete_toggle_and_conversation_gets"
+        "rust_public_api_limits_f_c_sidecars_to_character_crud_toggle_and_conversation_create_update_reads"
     ] is False
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
 
@@ -483,25 +488,28 @@ def test_character_conversation_contract_truth_rejects_conversation_import_route
     )
 
     assert summary["checks"]["character_public_handler_prep"][
-        "rust_conversation_public_handler_sidecar_is_get_only_and_guarded"
+        "rust_conversation_public_handler_sidecar_is_create_update_read_and_guarded"
     ] is False
     assert summary["stop_line"]["character_public_handler_prep_ready"] is False
 
 
-def test_character_conversation_contract_truth_rejects_character_crud_write_route_mount():
+def test_character_conversation_contract_truth_rejects_character_crud_route_removal():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     summary = _summary(
         module,
-        rust_public_api_mod=public_mod
-        + '\n.route("/api/v1/characters", post(characters::create_character))\n',
+        rust_public_api_mod=public_mod.replace(
+            ".post(characters::create_character)",
+            "",
+            1,
+        ),
     )
 
     assert summary["checks"]["python_gateway_boundary"][
-        "rust_public_api_limits_f_c_sidecars_to_character_delete_toggle_and_conversation_gets"
+        "rust_public_api_limits_f_c_sidecars_to_character_crud_toggle_and_conversation_create_update_reads"
     ] is False
     assert summary["checks"]["character_public_handler_prep"][
-        "rust_character_public_handler_is_get_delete_toggle_only_and_guarded"
+        "rust_character_public_handler_is_crud_toggle_and_guarded"
     ] is False
     assert summary["stop_line"]["python_gateway_boundary_ready"] is False
     assert summary["stop_line"]["character_public_handler_prep_ready"] is False
@@ -513,8 +521,8 @@ def test_character_conversation_contract_truth_rejects_docs_missing_nonclaim():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove conversation/message send/write/regeneration or SSE ownership transfer",
-            "proves conversation/message send/write/regeneration or SSE ownership transfer",
+            "proves gateway-routed message send/regenerate SSE ownership",
+            "does not prove gateway-routed message send/regenerate SSE ownership",
             1,
         ),
     )
@@ -617,7 +625,7 @@ def test_character_conversation_contract_truth_rejects_delete_gateway_drift():
         nginx_conf=nginx_conf.replace(
             detail_block,
             detail_block.replace(
-                "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {",
+                "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {",
                 "if ($request_method !~ ^(GET|OPTIONS)$) {",
                 1,
             ),
@@ -715,8 +723,8 @@ def test_character_conversation_contract_truth_rejects_conversation_delete_gatew
         nginx_conf=nginx_conf.replace(
             detail_block,
             detail_block.replace(
-                "if ($request_method !~ ^(GET|OPTIONS)$) {",
-                "if ($request_method !~ ^(GET|DELETE|OPTIONS)$) {",
+                "if ($request_method !~ ^(GET|PATCH|DELETE|OPTIONS)$) {",
+                "if ($request_method !~ ^(GET|PATCH|OPTIONS)$) {",
                 1,
             ),
             1,
@@ -724,7 +732,7 @@ def test_character_conversation_contract_truth_rejects_conversation_delete_gatew
     )
 
     assert summary["checks"]["conversation_delete_boundary"][
-        "gateway_conversation_delete_still_falls_back_to_python_default_lane"
+        "gateway_conversation_delete_is_method_gated_to_rust"
     ] is False
     assert summary["stop_line"]["conversation_delete_boundary_ready"] is False
 
@@ -770,12 +778,15 @@ def test_character_conversation_contract_truth_rejects_conversation_message_dele
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     summary = _summary(
         module,
-        rust_public_api_mod=public_mod
-        + '\n.route("/api/v1/conversations/messages/{message_id}", delete(conversations::list_messages))\n',
+        rust_public_api_mod=public_mod.replace(
+            ".delete(conversations::delete_message)",
+            ".delete(conversations::list_messages)",
+            1,
+        ),
     )
 
     assert summary["checks"]["conversation_message_delete_boundary"][
-        "gateway_conversation_message_delete_still_falls_back_to_python_default_lane"
+        "gateway_conversation_message_delete_is_method_gated_to_rust"
     ] is False
     assert summary["stop_line"]["conversation_message_delete_boundary_ready"] is False
 
@@ -821,12 +832,15 @@ def test_character_conversation_contract_truth_rejects_conversation_message_batc
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     summary = _summary(
         module,
-        rust_public_api_mod=public_mod
-        + '\n.route("/api/v1/conversations/{conversation_id}/messages/delete-from", post(conversations::list_messages))\n',
+        rust_public_api_mod=public_mod.replace(
+            "post(conversations::delete_messages_from)",
+            "post(conversations::list_messages)",
+            1,
+        ),
     )
 
     assert summary["checks"]["conversation_message_batch_delete_boundary"][
-        "gateway_conversation_message_batch_delete_still_falls_back_to_python_default_lane"
+        "gateway_conversation_message_batch_delete_is_method_gated_to_rust"
     ] is False
     assert summary["stop_line"]["conversation_message_batch_delete_boundary_ready"] is False
 
@@ -872,12 +886,15 @@ def test_character_conversation_contract_truth_rejects_conversation_message_edit
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     summary = _summary(
         module,
-        rust_public_api_mod=public_mod
-        + '\n.route("/api/v1/conversations/messages/{message_id}", patch(conversations::list_messages))\n',
+        rust_public_api_mod=public_mod.replace(
+            "patch(conversations::edit_message)",
+            "patch(conversations::list_messages)",
+            1,
+        ),
     )
 
     assert summary["checks"]["conversation_message_edit_boundary"][
-        "gateway_conversation_message_patch_still_falls_back_to_python_default_lane"
+        "gateway_conversation_message_patch_is_method_gated_to_rust"
     ] is False
     assert summary["stop_line"]["conversation_message_edit_boundary_ready"] is False
 
@@ -903,7 +920,7 @@ def test_character_conversation_contract_truth_rejects_missing_character_db_boun
         )
 
         assert summary["checks"]["character_public_handler_prep"][
-            "rust_character_public_handler_is_get_delete_toggle_only_and_guarded"
+            "rust_character_public_handler_is_crud_toggle_and_guarded"
         ] is False
         assert summary["stop_line"]["character_public_handler_prep_ready"] is False
 
@@ -929,7 +946,7 @@ def test_character_conversation_contract_truth_rejects_missing_conversation_db_b
         )
 
         assert summary["checks"]["character_public_handler_prep"][
-            "rust_conversation_public_handler_sidecar_is_get_only_and_guarded"
+            "rust_conversation_public_handler_sidecar_is_create_update_read_and_guarded"
         ] is False
         assert summary["stop_line"]["character_public_handler_prep_ready"] is False
 
@@ -953,7 +970,7 @@ def test_character_conversation_contract_truth_rejects_missing_conversation_prep
         )
 
         assert summary["checks"]["character_public_handler_prep"][
-            "rust_conversation_public_handler_sidecar_is_get_only_and_guarded"
+            "rust_conversation_public_handler_sidecar_is_create_update_read_and_guarded"
         ] is False
         assert summary["stop_line"]["character_public_handler_prep_ready"] is False
 

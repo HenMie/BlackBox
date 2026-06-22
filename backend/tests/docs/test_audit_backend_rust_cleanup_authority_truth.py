@@ -141,6 +141,25 @@ def _cleanup_authority_summary(
     }
 
 
+def test_cleanup_authority_summary_accepts_wrapper_current_summary():
+    module = _load_module()
+    wrapped_summary = {
+        "cleanup_authority_current_summary": _cleanup_authority_summary()
+    }
+    normalized = module._normalize_cleanup_authority_summary(wrapped_summary)
+    summary = module.cleanup_authority_current_summary_gates(normalized)
+
+    assert summary == {
+        "cleanup_authority_current_ready": True,
+        "old_python_cleaner_disabled_ready": True,
+        "rust_cleanup_execution_ready": True,
+        "path_and_same_user_confinement_ready": True,
+        "rollback_discoverability_ready": True,
+        "cleanup_authority_dependency_chain_ready": True,
+        "cleanup_authority_nonclaims_preserved": True,
+    }
+
+
 def test_cleanup_authority_summary_can_satisfy_cleanup_only():
     module = _load_module()
     summary = _summary(

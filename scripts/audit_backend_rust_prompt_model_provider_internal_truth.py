@@ -100,60 +100,129 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     rows = _table_rows(content, "## Domain manifest v0")
     providers_row = next(
-        row
-        for row in rows
-        if "/api/v1/providers/credentials" in row["Route prefix / domain"]
-        and "provider credential CRUD + official validation" in row["Route prefix / domain"]
+        (
+            row
+            for row in rows
+            if "/api/v1/providers/credentials" in row["Route prefix / domain"]
+            and "provider credential CRUD + official validation"
+            in row["Route prefix / domain"]
+        ),
+        None,
     )
-    long_tail_row = next(
-        row
-        for row in rows
-        if "/api/v1/prompts" in row["Route prefix / domain"]
-        and "residual except variables catalog" in row["Route prefix / domain"]
+    prompts_row = next(
+        (
+            row
+            for row in rows
+            if "/api/v1/prompts/variables" in row["Route prefix / domain"]
+            and "/api/v1/prompt-schemes" in row["Route prefix / domain"]
+        ),
+        None,
+    )
+    model_settings_row = next(
+        (
+            row
+            for row in rows
+            if "/api/v1/model-presets" in row["Route prefix / domain"]
+            and "/api/v1/settings/models" in row["Route prefix / domain"]
+        ),
+        None,
     )
     return {
-        "keeps_provider_exception_bounded_to_official_validation": _has_all(
+        "keeps_provider_route_family_retired_to_rust": bool(providers_row)
+        and _has_all(
             providers_row["Traffic owner"],
-            "hybrid (gateway exact/regex → Rust for provider credential CRUD/official-validation)",
-        ) and providers_row["DB write owner"].startswith(
-            "hybrid (Rust for provider credential create/delete/is_valid status writes"
-        ) and _has_all(
+            "Rust-owned route-family",
+            "no mounted Python provider/model/prompt/settings rollback target",
+        )
+        and _has_all(
+            providers_row["Traffic mode"],
+            "production provider/model/prompt/settings route-family retirement",
+        )
+        and _has_all(
+            providers_row["DB write owner"],
+            "Rust public provider credential create/delete/is_valid status writes",
+            "Python providers router not mounted",
+        )
+        and providers_row["Rollback target"] == "n/a"
+        and _has_all(
             providers_row["Evidence"],
             "GET/POST/OPTIONS /api/v1/providers/credentials",
             "GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}",
             "POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate",
-            "provider credential validation uses stored credentials with `base_url=None`",
-            "model-preset CRUD writes",
-            "without widening into model-preset CRUD write ownership",
-            "prompt/model/settings writes",
+            "rust/crates/api-shell/src/public_api/providers.rs::list_credentials",
+            "broader `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "Python FastAPI has no mounted Python provider/model/prompt/settings rollback target",
+            "no longer imports or includes `backend/app/routers/providers.py`",
+            "Rollback: No Python provider/model/prompt/settings rollback target",
         ),
-        "keeps_provider_rollback_and_python_owners_explicit": _has_all(
-            providers_row["Traffic owner"],
-            "hybrid",
-        )
-        and providers_row["Rollback target"] == "Python"
-        and providers_row["Storage / artifact owner"] == "Python"
+        "keeps_prompt_catalog_route_family_retired_to_rust": bool(prompts_row)
         and _has_all(
-            providers_row["Evidence"],
-            "`backend/app/main.py:76`",
-            "`backend/app/routers/providers.py`",
-            "`backend/app/services/provider_validation.py`",
+            prompts_row["Traffic owner"],
+            "Rust-owned route-family",
+            "no mounted Python provider/model/prompt/settings rollback target",
+        )
+        and _has_all(
+            prompts_row["Traffic mode"],
+            "production provider/model/prompt/settings route-family retirement",
+        )
+        and _has_all(
+            prompts_row["DB write owner"],
+            "Rust public prompt template/block/scheme handlers",
+            "Python prompts and prompt_schemes routers not mounted",
+        )
+        and prompts_row["Rollback target"] == "n/a"
+        and _has_all(
+            prompts_row["Evidence"],
+            "GET/OPTIONS /api/v1/prompts/variables",
+            "POST/OPTIONS /api/v1/prompts/render-preview",
+            "GET/POST/OPTIONS /api/v1/prompts/templates",
+            "GET/POST/OPTIONS /api/v1/prompt-schemes",
+            "rust/crates/api-shell/src/public_api/prompts.rs::list_variables",
+            "rust/crates/api-shell/src/prompt_variable_catalog.rs",
+            "broader `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "no longer imports or includes `backend/app/routers/prompts.py` or `backend/app/routers/prompt_schemes.py`",
+            "Rollback: No Python provider/model/prompt/settings rollback target",
         ),
-        "keeps_prompt_model_surfaces_python_owned": _has_all(
-            long_tail_row["Traffic owner"],
-            "Python",
-        ) and _has_all(
-            long_tail_row["Evidence"],
-            "`backend/app/main.py:68-82`",
+        "keeps_model_settings_route_family_retired_to_rust": bool(model_settings_row)
+        and _has_all(
+            model_settings_row["Traffic owner"],
+            "Rust-owned route-family",
+            "no mounted Python provider/model/prompt/settings rollback target",
+        )
+        and _has_all(
+            model_settings_row["Traffic mode"],
+            "production provider/model/prompt/settings route-family retirement",
+        )
+        and _has_all(
+            model_settings_row["DB write owner"],
+            "Rust public model-preset create/update/delete",
+            "Python model_presets and model_config routers not mounted",
+            "admin model-preset/task-default ownership remains separate",
+        )
+        and model_settings_row["Rollback target"] == "n/a"
+        and _has_all(
+            model_settings_row["Evidence"],
+            "GET/POST/OPTIONS /api/v1/model-presets",
+            "POST/OPTIONS /api/v1/model-presets/{preset_id}/validate",
+            "GET/OPTIONS /api/v1/settings/models",
+            "GET/PATCH/OPTIONS /api/v1/settings/models/{task_type}",
+            "rust/crates/api-shell/src/public_api/prompts.rs::list_model_presets",
+            "admin model-preset CRUD/validate/decrypt and admin task-default ownership remain tracked on the admin surface",
+            "broader `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "no longer imports or includes `backend/app/routers/model_presets.py` or `backend/app/routers/model_config.py`",
+            "Rollback: No Python provider/model/prompt/settings rollback target",
         ),
-        "does_not_recast_internal_helpers_as_route_transfer": _has_all(
+        "keeps_provider_model_prompt_retirement_bounded": _has_all(
             normalized,
-            "`/api/v1/providers/credentials` provider credential CRUD + official validation | hybrid (gateway exact/regex → Rust for provider credential CRUD/official-validation) | production provider-credential exception | hybrid (Rust for provider credential create/delete/is_valid status writes; Python rollback router remains mounted) | Python | n/a | Python | Python",
-            "provider credential validation uses stored credentials with `base_url=None`",
-            "model-preset CRUD writes",
-            "without widening into model-preset CRUD write ownership",
-            "`/api/v1/characters` create/update residual except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Python | production | Python | Python",
-            "`/api/v1/error-reports` frontend error report create | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public create handler; Python router still mounted for rollback)",
+            "`/api/v1/providers/credentials` provider credential CRUD + official validation | Rust-owned route-family",
+            "`/api/v1/prompts/variables`, `/api/v1/prompts/templates`, `/api/v1/prompts/render-preview`, and `/api/v1/prompt-schemes` prompt catalogs/writes | Rust-owned route-family",
+            "`/api/v1/model-presets` and `/api/v1/settings/models` read/write/validation/assignment model-settings catalog | Rust-owned route-family",
+            "No Python provider/model/prompt/settings rollback target",
+            "do not use broad `/api` fallback",
+            "admin model-preset/admin task-default widening",
+            "scheduler/runtime handoff",
+            "approval/review closure",
+            "Python retirement",
         ),
     }
 
@@ -169,17 +238,22 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "keeps_candidate_write_narrow": _has_all(
             candidate_row["Current ownership truth"],
-            "Rust only owns the reviewed internal candidate-write slice",
-            "public route and rollback target remain Python",
+            "Rust owns the reviewed internal candidate-write route surface",
+            "`backend/app/main.py` no longer mounts `internal_candidate_write.router`",
+            "rollback now requires a reviewed Python remount or approved internal candidate-write service",
+            "public route/runtime residuals remain bounded outside this internal helper cut",
         ) and _has_all(
             candidate_row["Exact repo evidence"],
+            "`backend/app/main.py`",
+            "`backend/app/routers/internal_candidate_write.py`",
             "`backend/app/services/rust_candidate_write.py`",
+            "`rust/crates/api-shell/src/app.rs`",
             "`rust/crates/api-shell/src/runtime_domain_ownership.rs`",
             "`docs/backend-rust/route-owner-manifest-v0.md`",
         ),
         "keeps_prompt_model_provider_helpers_out_of_retirement_claims": _has_all(
             normalized,
-            "The current code proves a narrow hybrid cut, not full-route or full-runtime replacement",
+            "The current code proves a narrow internal helper cut, not full-route or full-runtime replacement",
             "Broad public `/api` route ownership still lands on Python",
             "Python retirement is still blocked by active Python ownership in public route ingress, job runtime, scheduler, and storage/artifact surfaces.",
         ),
@@ -211,7 +285,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "keeps_nonclaims_explicit": _has_all(
             normalized,
-            "The prompt/model/provider internal-helper truth audit is **not** public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover, **not** public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception, **not** admin/settings route ownership transfer, **not** route-owner / storage sign-off row closure, **not** broad public `/api` cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.",
+            "The prompt/model/provider internal-helper truth audit is **not** public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover, **not** public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond public model-preset CRUD/validation, model/settings GET/OPTIONS reads, and settings assignment PATCH exception, **not** admin/settings route ownership transfer, **not** route-owner / storage sign-off row closure, **not** broad public `/api` cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.",
         ),
     }
 
@@ -231,7 +305,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "keeps_stop_line_truthful": _has_all(
             section,
             "does **not** prove public provider credential CRUD/official-validation exception into provider/model/prompt/settings full cutover",
-            "does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond model/settings GET/OPTIONS reads and settings assignment PATCH exception",
+            "does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, or `/api/v1/model-presets`/`/api/v1/settings/models` full cutover beyond public model-preset CRUD/validation, model/settings GET/OPTIONS reads, and settings assignment PATCH exception",
             "does **not** prove admin/settings route ownership transfer",
             "does **not** prove route-owner / storage sign-off row closure",
             "does **not** prove broad public `/api` cutover",
@@ -349,11 +423,10 @@ def build_summary(
             "Prompt/model/provider internal-helper truth is now explicit and executable "
             "across the route-owner manifest, Phase 5 blocker matrix, README index, "
             "and verification map. The repo keeps this lane narrow: Rust owns reviewed "
-            "internal helper/control-plane contracts plus the narrow provider credential CRUD/official-validation exception while the Phase 5 blocker matrix "
+            "internal helper/control-plane contracts plus the retired provider/model/prompt/settings route-family rows while the Phase 5 blocker matrix "
             "still points back to executable storage/artifact blocker decomposition "
             "while the route-owner / storage sign-off row stays pending-state repo truth "
-            "rather than implied handoff readiness. Model-preset custom base_url validation, "
-            "prompt/model/settings writes, admin/settings ownership transfer, route-owner / storage sign-off "
+            "rather than implied handoff readiness. Admin/settings ownership transfer, route-owner / storage sign-off "
             "closure, broad public `/api` cutover, storage/artifact ownership handoff, "
             "and Python retirement remain outside the current scope."
         )

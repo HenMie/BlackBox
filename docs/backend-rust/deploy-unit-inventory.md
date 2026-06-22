@@ -17,8 +17,15 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     `rust-memory-writeback-worker-runtime`,
     `rust-memory-rebuild-worker-runtime`,
     `rust-export-worker-runtime`,
-    `rust-backup-worker-runtime`, and
-    `rust-backup-cron-scheduler-once-runtime`
+    `rust-backup-worker-runtime`,
+    `rust-backup-cron-scheduler-once-runtime`,
+    `rust-moments-diary-cron-scheduler-preview-runtime`,
+    `rust-moments-diary-cron-scheduler-enqueue-once-runtime`,
+    `rust-moments-diary-cron-scheduler-duplicate-probe-runtime`,
+    `rust-moments-diary-cron-scheduler-runtime`,
+    `rust-moments-diary-worker-claim-once-runtime`,
+    `rust-moments-diary-worker-dispose-once-runtime`, and
+    `rust-moments-diary-worker-runtime`
   - each runtime target stamps an `io.blackbox.runtime-unit` label and defaults
     `BLACKBOX_RUNTIME_ROLE` to the matching unit, so the build graph can emit
     independently taggable artifacts without changing the shared filesystem
@@ -28,7 +35,14 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     explicit role-specific launch paths for `api`, `worker`, `scheduler`,
     `frontend`, `gateway`, `rust-api`, `rust-memory-writeback-worker`,
     `rust-memory-rebuild-worker`, `rust-export-worker`,
-    `rust-backup-worker`, `rust-backup-cron-scheduler-once`, and `all`
+    `rust-backup-worker`, `rust-backup-cron-scheduler-once`,
+    `rust-moments-diary-cron-scheduler-preview`,
+    `rust-moments-diary-cron-scheduler-enqueue-once`,
+    `rust-moments-diary-cron-scheduler-duplicate-probe`,
+    `rust-moments-diary-cron-scheduler`,
+    `rust-moments-diary-worker-claim-once`,
+    `rust-moments-diary-worker-dispose-once`,
+    `rust-moments-diary-worker`, and `all`
 - `nginx.conf:5-225`
   - env-driven upstream selection now exists for the current narrow
     candidate-write internals (`CHAT_API_UPSTREAM`,
@@ -49,8 +63,16 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     `blackbox-rust-memory-writeback-worker`,
     `blackbox-rust-memory-rebuild-worker`,
     `blackbox-rust-export-worker`,
-    `blackbox-rust-backup-worker`, and the one-shot scheduler lane
-    `blackbox-rust-backup-cron-scheduler-once`
+    `blackbox-rust-backup-worker`, the one-shot backup scheduler lane
+    `blackbox-rust-backup-cron-scheduler-once`, the moments/diary one-shot
+    scheduler prep lanes `blackbox-rust-moments-diary-cron-scheduler-preview`,
+    `blackbox-rust-moments-diary-cron-scheduler-enqueue-once`, and
+    `blackbox-rust-moments-diary-cron-scheduler-duplicate-probe`, the gated
+    persistent `blackbox-rust-moments-diary-cron-scheduler`, and the candidate
+    worker drill lanes `blackbox-rust-moments-diary-worker-claim-once` and
+    `blackbox-rust-moments-diary-worker-dispose-once` plus the gated
+    persistent worker execution-foundation lane
+    `blackbox-rust-moments-diary-worker`
   - each runtime service now points at its own Docker build target
     (`BLACKBOX_*_BUILD_TARGET`) and its own default image ref
     (`BLACKBOX_*_IMAGE`) instead of relying on one shared runtime tag
@@ -65,7 +87,14 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     `blackbox-rust-api`, `blackbox-rust-memory-writeback-worker`,
     `blackbox-rust-memory-rebuild-worker`,
     `blackbox-rust-export-worker`, and
-    `blackbox-rust-backup-worker`) from the matching runtime targets
+    `blackbox-rust-backup-worker`, `blackbox-rust-backup-cron-scheduler-once`,
+    `blackbox-rust-moments-diary-cron-scheduler-preview`,
+    `blackbox-rust-moments-diary-cron-scheduler-enqueue-once`,
+    `blackbox-rust-moments-diary-cron-scheduler-duplicate-probe`,
+    `blackbox-rust-moments-diary-cron-scheduler`,
+    `blackbox-rust-moments-diary-worker-claim-once`,
+    `blackbox-rust-moments-diary-worker-dispose-once`, and
+    `blackbox-rust-moments-diary-worker`) from the matching runtime targets
   - stop line: this is image-versioning infrastructure only; it does **not** by
     itself claim storage handoff, broad public `/api` ownership transfer, or
     Python retirement
@@ -76,10 +105,11 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     runtime services and dependency services keep their container ids
   - stop line: that 2026-03-31 drill predates `blackbox-rust-export-worker`,
     `blackbox-rust-backup-worker`, and the one-shot
-    `blackbox-rust-backup-cron-scheduler-once` runtime lane, so both artifact
-    worker lanes still need their own no-deps restart evidence while the
-    one-shot lane stays outside the restart-drill shape
-    before claiming restart coverage for every current runtime unit
+    `blackbox-rust-backup-cron-scheduler-once` runtime lane, and predates the
+    moments/diary cron scheduler prep units, so both artifact worker lanes still
+    need their own no-deps restart evidence while the one-shot scheduler lanes
+    stay outside the restart-drill shape before claiming restart coverage for
+    every current runtime unit
   - the linked `.omx/artifacts/.../compose-effective.env` captures the
     compose-safe env rewrite needed because `.env.dev` is host-oriented
 
@@ -91,7 +121,7 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
 - `backend/app/main.py:62-84`
   - all routers are mounted into one API runtime
 - `backend/app/main.py:145-156`
-  - the API runtime also owns broker startup and shutdown lifecycle
+  - the API runtime no longer owns broker startup and shutdown lifecycle
 - `backend/app/taskiq_broker.py:1-20`
   - worker broker is Redis `ListQueueBroker`
 - `backend/app/taskiq_scheduler.py:1-8`
@@ -123,6 +153,13 @@ path:
 9. `blackbox-rust-export-worker`
 10. `blackbox-rust-backup-worker`
 11. `blackbox-rust-backup-cron-scheduler-once` (one-shot scheduler lane)
+12. `blackbox-rust-moments-diary-cron-scheduler-preview` (one-shot scheduler prep lane)
+13. `blackbox-rust-moments-diary-cron-scheduler-enqueue-once` (one-shot scheduler prep lane)
+14. `blackbox-rust-moments-diary-cron-scheduler-duplicate-probe` (one-shot scheduler prep lane)
+15. `blackbox-rust-moments-diary-cron-scheduler` (gated persistent scheduler runtime lane)
+16. `blackbox-rust-moments-diary-worker-claim-once` (candidate worker drill lane)
+17. `blackbox-rust-moments-diary-worker-dispose-once` (candidate worker drill lane)
+18. `blackbox-rust-moments-diary-worker` (persistent worker execution-foundation lane)
 
 Current remaining limitations:
 
@@ -136,8 +173,29 @@ Current remaining limitations:
 - recorded rollback evidence beyond gateway-only narrow drills is still missing
 - `blackbox-rust-export-worker` and `blackbox-rust-backup-worker` no-deps restart evidence are still missing from
   the older 2026-03-31 drill
-- `blackbox-rust-backup-cron-scheduler-once` is a one-shot runtime unit and is
-  intentionally not part of the no-deps restart proof shape
+- `blackbox-rust-backup-cron-scheduler-once` and the three one-shot
+  `blackbox-rust-moments-diary-cron-scheduler-*` prep services are one-shot
+  runtime units and are intentionally not part of the no-deps restart proof
+  shape; the persistent `blackbox-rust-moments-diary-cron-scheduler` remains
+  gated and still lacks production old-emitter / no-dual-scheduler proof
+- the moments/diary scheduler prep units disable the Python moments/diary cron
+  gates only inside their containers and do not claim old-emitter shutdown,
+  no-dual-scheduler production proof, scheduler/runtime handoff,
+  storage/artifact handoff, Phase 5 decommission, or Python retirement
+- the moments/diary candidate worker drill lanes disable the Python moments and
+  diary worker gates only inside their one-shot containers and do not claim
+  worker execution handoff, LLM generation, `AIMoment`/`AIMomentInteraction`/
+  `AIDiaryEntry` write ownership, Python worker shutdown proof,
+  no-dual-consumer production proof, scheduler/runtime handoff,
+  storage/artifact handoff, Phase 5 decommission, or Python retirement
+- the moments/diary persistent worker execution-foundation lane is gated off by
+  default and can only classify claimed moments publish / AI-reply / diary
+  envelopes and record deterministic `execution-foundation-unavailable`
+  retry/dead-letter disposition; it does not success-ack, call LLMs, write
+  `AIMoment`/`AIMomentInteraction`/`AIDiaryEntry` rows, prove Python worker
+  shutdown, prove no-dual-consumer production state, transfer
+  scheduler/runtime ownership, broaden `/api`, transfer storage/artifact
+  ownership, or Python retirement
 - the new restart drill proves **service-scoped force-recreate / no-deps
   restartability**, but it does **not** yet prove image-tag rollback across
   two different release versions

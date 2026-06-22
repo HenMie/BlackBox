@@ -16,11 +16,12 @@ CHARACTER_CONVERSATION_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_character
 LONG_TAIL_MATERIALIZER = REPO_ROOT / "scripts/materialize_backend_rust_long_tail_crud_current.py"
 
 REQUIRED_NON_CLAIMS = [
-    "not character create/update Rust public route ownership",
-    "not gateway-routed character POST/PATCH ownership",
-    "not prompt default-template/default-scheme scaffolding ownership",
-    "not auto-fill config side-effect ownership",
-    "not memory-write side-effect ownership",
+    "not memory-write side-effect ownership beyond character row/default auto-fill config setup",
+    "not conversations/chat/SSE ownership",
+    "not model-preset CRUD ownership",
+    "not generated-image/media Vision side-effect ownership",
+    "not schedulers/workers ownership",
+    "not storage/artifact handoff",
     "not broad public /api cutover",
     "not Python retirement",
 ]
@@ -170,7 +171,11 @@ def build_summary(
     write_ready = write_stop.get("character_write_contract_truth_ready") is True
     conversation_ready = conversation_stop.get("character_conversation_contract_truth_ready") is True
     route_matrix_ready = route_stop.get("public_route_family_matrix_truth_ready") is True
-    schema_ready = schema_stop.get("g004_schema_gate_ready") is True
+    schema_ready = (
+        schema_stop.get("g004_schema_gate_ready") is True
+        if "g004_schema_gate_ready" in schema_stop
+        else schema_stop.get("route_owner_manifest_schema_truth_ready") is True
+    )
     broad_default_unchanged = route_stop.get("python_gateway_truth_ready") is True
 
     create_preflight_ready = (
@@ -221,17 +226,17 @@ def build_summary(
         "create_preflight_boundary": _ready_ref(
             create_preflight_ready,
             "rust/crates/api-shell/src/character_create_preflight.rs",
-            "Internal non-mutating create-field preflight only; Python still owns public POST and side effects.",
+            "Rust public POST owns character create row/defaults/response shape with rollback-scoped Python router still mounted.",
         ),
         "update_preflight_boundary": _ready_ref(
             update_preflight_ready,
             "rust/crates/api-shell/src/character_update_preflight.rs",
-            "Internal non-mutating owned sparse update preflight only; Python still owns public PATCH.",
+            "Rust public PATCH owns sparse character update row/defaults/response shape with rollback-scoped Python router still mounted.",
         ),
         "python_side_effect_boundary": _ready_ref(
             python_side_effect_ready,
             "backend/app/routers/characters.py",
-            "Python retains template/scheme defaults, validation, AICharacter writes, and auto-fill side effects.",
+            "Rust public handlers preserve template/scheme defaults, validation, AICharacter writes, memory_recall_config response shape, and default auto-fill config setup; Python remains rollback only.",
         ),
         "stop_line": {
             "character_write_contract_truth_ready": write_ready,
@@ -244,8 +249,8 @@ def build_summary(
         "current_binding_ready": current_ready,
         "truth_summary_stop_line": write_stop,
         "conclusion": (
-            "Character write current evidence is source-bound to internal non-mutating create/update preflights and Python side-effect ownership. "
-            "It does not prove character create/update Rust public route ownership, gateway-routed POST/PATCH ownership, prompt/default-scheme or auto-fill side-effect ownership, broad public /api cutover, or Python retirement."
+            "Character write current evidence is source-bound to gateway-routed Rust public POST/PATCH handlers plus rollback-scoped Python routers. "
+            "It proves character create/update Rust public route ownership while preserving non-claims for memory-write side effects beyond character row/default auto-fill config setup, conversations/chat/SSE, model-preset CRUD, media Vision side effects, schedulers/workers, storage/artifact handoff, broad public /api cutover, and Python retirement."
         ),
     }
 
@@ -253,7 +258,7 @@ def build_summary(
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Materialize character write current evidence without claiming public POST/PATCH ownership transfer."
+            "Materialize character write current evidence for gateway-routed Rust public POST/PATCH ownership."
         )
     )
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)

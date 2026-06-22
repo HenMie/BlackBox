@@ -128,7 +128,7 @@ def test_repo_media_owner_truth_audit_is_ready():
         "conclusion"
     ].lower()
     assert "PNG complete IHDR chunk boundary/JPEG SOF/GIF complete logical screen/WebP sized primary chunks/AVIF/PDF version line header plus known sized MP4 video ftyp boxes/M4A sized ftyp box/WebM EBML-sized DocType/Ogg page header plus laced payload/MP3 ID3v2 declared payload/MPEG frame-length/AAC ADTS frame header/WAV RIFF-sized fmt chunk/FLAC STREAMINFO block payload signatures" in summary["conclusion"]
-    assert "direct Rust public upload sidecar resolves common image/pdf/video/audio byte signatures before the DB boundary" in summary["conclusion"]
+    assert "Rust public upload path resolves common image/pdf/video/audio byte signatures before the DB boundary" in summary["conclusion"]
     assert summary["media_current"] == {
         "media_current_ready": False,
         "metadata_list_exception_ready": False,
@@ -173,8 +173,9 @@ def _media_summary(
                 "It does not prove generated-image MediaAsset / MessageMedia "
                 "ownership handoff."
             ),
-            "It does not prove media upload/delete/file-serving ownership handoff.",
-            "It does not prove route-family-complete public media cutover.",
+            "It does not prove media auto-tag/Vision side-effect ownership.",
+            "It does not prove broad storage/artifact ownership handoff.",
+            "It does not prove route-family-complete public media cutover for generated-image/runtime paths.",
             "It does not prove Phase 5 decommission.",
             "It does not prove Python retirement.",
         ],
@@ -214,7 +215,7 @@ def test_media_summary_can_satisfy_current_metadata_exception_only():
         "media_nonclaims_preserved": True,
     }
     assert summary["stop_line"]["media_owner_truth_ready"] is True
-    assert "upload/delete/file-serving" in summary["conclusion"]
+    assert "metadata-list/upload/file-serving/delete" in summary["conclusion"]
 
 
 def test_media_summary_rejects_missing_metadata_exception_evidence():
@@ -250,13 +251,13 @@ def test_media_summary_rejects_missing_storage_blocker_dependency():
     assert summary["stop_line"]["media_owner_truth_ready"] is True
 
 
-def test_media_summary_rejects_file_serving_overclaim():
+def test_media_summary_rejects_generated_image_runtime_overclaim():
     module = _load_module()
     summary = _build_summary(
         module,
         media_summary=_media_summary(
             non_claims=[
-                "Media metadata-list evidence proves media file-serving ownership handoff."
+                "Media gateway exceptions prove generated-image runtime ownership handoff."
             ],
         ),
     )
@@ -348,15 +349,15 @@ def test_image_runtime_missing_generated_upload_metadata_gate_fails_audit():
     assert summary["stop_line"]["media_owner_truth_ready"] is False
 
 
-def test_route_manifest_promoting_media_to_rust_owner_fails_audit():
+def test_route_manifest_promoting_media_to_broad_owner_fails_audit():
     module = _load_module()
     manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
 
     summary = _build_summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | production metadata-list exception with candidate_write internal helpers |",
-            "| `/api/v1/media` media/image pipeline | Rust | production |",
+            "| `/api/v1/media` media/image pipeline | Rust-owned route-family (gateway exact/UUID media list/upload/file-serving/delete exceptions → Rust; no mounted Python media rollback target) | production media list/upload/file-serving/delete route-family retirement with generated-image/runtime residuals |",
+            "| `/api/v1/media` media/image pipeline | Rust broad owner | production |",
             1,
         ),
     )
@@ -372,7 +373,7 @@ def test_route_manifest_missing_media_candidate_write_truth_fails_audit():
     summary = _build_summary(
         module,
         route_owner_manifest=manifest.replace(
-            "hybrid (Rust metadata-list read plus direct upload/delete sidecars and candidate_write MediaAsset upload/delete helpers and list/lookup truth; Python production public writes/file-serving/generated-image runtime)",
+            "Rust public upload MediaAsset create and public delete MediaAsset delete",
             "Python",
             1,
         ),
@@ -1112,7 +1113,7 @@ def test_verification_missing_media_nonclaim_fails_audit():
         ).read_text(),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=verification.replace(
-            "does **not** prove route-family-complete public media cutover",
+            "does **not** prove route-family-complete public media cutover for generated-image/runtime paths",
             "does **not** prove media state",
         ),
     )
@@ -1254,7 +1255,7 @@ def test_phase5_blocker_missing_mixed_old_new_qualifier_fails_audit():
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
         phase5_blockers=blockers.replace(
-            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep, generated-image rollback visibility prepare evidence as prep-only delete-request materialization, direct Rust public upload sidecar common image/pdf/video/audio byte-signature resolution before the DB boundary, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, the generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool, and the Rust upload-composite dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 guard, paired PNG/JPEG/GIF/WebP dimension metadata consistency guard, common image/pdf/video/audio byte-signature mismatch guard, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+            "Generated images, backups, exports, restore side effects, cleanup authority, and broad storage/artifact ownership are still Python-owned/pending even though route-scoped user media upload/delete file effects now land on Rust for the public media gateway exceptions",
             "Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned",
             1,
         ),
@@ -1268,7 +1269,7 @@ def test_phase5_blocker_missing_mixed_old_new_qualifier_fails_audit():
     assert summary["stop_line"]["media_owner_truth_ready"] is False
 
 
-def test_phase5_blocker_missing_generated_image_rollback_visibility_prepare_fails_audit():
+def test_phase5_blocker_missing_route_scoped_user_media_exception_fails_audit():
     module = _load_module()
     blockers = (
         REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
@@ -1277,8 +1278,8 @@ def test_phase5_blocker_missing_generated_image_rollback_visibility_prepare_fail
     summary = _build_summary(
         module,
         phase5_blockers=blockers.replace(
-            "generated-image rollback visibility prepare evidence as prep-only delete-request materialization",
-            "generated-image rollback visibility handoff proof",
+            "route-scoped user media upload/delete file effects now land on Rust for the public media gateway exceptions",
+            "route-scoped user media remains Python-owned",
             1,
         ),
     )

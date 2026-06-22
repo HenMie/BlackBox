@@ -65,9 +65,84 @@ def _summary(module, **overrides):
             / "rust/crates/api-shell/src/bin/storage_artifact_blocker_readiness_probe.rs"
         ).read_text(),
         "handoff_matrix_summary": None,
+        "restore_after_effects_summary": None,
+        "restore_after_effects_rollback_summary": None,
     }
     payload.update(overrides)
     return module.build_summary(**payload)
+
+
+def _restore_after_effects_summary():
+    return {
+        "stop_line": {
+            "restore_after_effects_rollback_acceptance_shape_ready": True,
+        },
+        "restore_after_effects_gates": {
+            "restore_after_effects_rollback_acceptance_shape_ready": True,
+            "proof_shape_audit_coverage_ready": True,
+            "official_restore_worker_image_proof_ready": True,
+            "rust_restore_execution_effects_packet_ready": True,
+            "same_effects_python_rollback_visibility_ready": True,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+            "external_storage_signoff_for_restore_transfer_ready": False,
+            "route_owner_manifest_restore_storage_flip_ready": False,
+            "rollback_after_rust_restore_effects_ready": False,
+            "uploads_extraction_owner_transfer_ready": False,
+            "storage_artifact_handoff_ready": False,
+            "python_retirement_ready": False,
+        },
+        "non_claims": [
+            "It does not prove rollback after Rust restore effects.",
+            "It does not prove uploads extraction owner transfer.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+
+def _restore_after_effects_rollback_summary():
+    return {
+        "packet_kind": "restore_after_effects_rollback_current",
+        "stop_line": {
+            "restore_after_effects_rollback_current_ready": True,
+            "rollback_after_rust_restore_effects_ready": True,
+            "uploads_extraction_owner_transfer_ready": False,
+            "external_storage_signoff_for_restore_transfer_ready": False,
+            "route_owner_manifest_restore_storage_flip_ready": False,
+            "restore_runtime_handoff_ready": False,
+            "storage_artifact_handoff_ready": False,
+            "phase5_completion_ready": False,
+            "python_retirement_ready": False,
+        },
+        "restore_after_effects_gates": {
+            "restore_after_effects_rollback_current_ready": True,
+            "restore_after_effects_rollback_acceptance_shape_ready": True,
+            "proof_shape_audit_coverage_ready": True,
+            "official_restore_worker_image_proof_ready": True,
+            "rust_restore_execution_effects_packet_ready": True,
+            "same_effects_python_rollback_visibility_ready": True,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+            "rollback_after_rust_restore_effects_ready": True,
+            "uploads_extraction_owner_transfer_ready": False,
+            "external_storage_signoff_for_restore_transfer_ready": False,
+            "route_owner_manifest_restore_storage_flip_ready": False,
+            "restore_runtime_handoff_ready": False,
+            "storage_artifact_handoff_ready": False,
+            "phase5_completion_ready": False,
+            "python_retirement_ready": False,
+        },
+        "non_claims": [
+            "It proves only rollback after Rust restore effects for this source-bound restore drill.",
+            "It does not prove uploads extraction owner transfer.",
+            "It does not prove external storage sign-off.",
+            "It does not prove route-owner manifest storage flip.",
+            "It does not prove restore runtime handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove broad public /api cutover.",
+            "It does not prove Phase 5 completion.",
+            "It does not prove Python retirement.",
+        ],
+    }
 
 
 def test_repo_storage_artifact_blocker_truth_audit_is_ready():
@@ -105,6 +180,9 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
     )
     assert summary["files"]["storage_artifact_handoff_current_summary_probe_rs"] == (
         "rust/crates/api-shell/src/bin/storage_artifact_handoff_current_summary_probe.rs"
+    )
+    assert summary["files"]["restore_after_effects_current_bound_proof_rows"] == (
+        ".omx/artifacts/restore-after-effects-current-bound-proof-rows/summary.json"
     )
     assert summary["checks"]["storage_artifact_handoff_current_summary_probe"] == {
         "probe_materializes_current_storage_artifact_summary": True,
@@ -159,6 +237,7 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
         "media_generated_image_storage_packet_ready": True,
         "material_media_generated_image_refs_guard_ready": True,
         "false_handoff_gates_preserved": True,
+        "public_media_route_owner_source_bound": True,
         "nonclaims_preserved": True,
         "probe_ready": True,
         "readiness_ref": (
@@ -168,7 +247,7 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
             "rust/crates/api-shell/src/bin/media_generated_image_storage_readiness_probe.rs"
         ),
         "generated_image_runtime_owner_ready": False,
-        "public_media_route_owner_ready": False,
+        "public_media_route_owner_ready": True,
         "old_python_media_generated_image_stop_writing_ready": False,
         "old_python_cleanup_disabled_ready": False,
         "cleanup_handoff_ready": False,
@@ -180,9 +259,9 @@ def test_repo_storage_artifact_blocker_truth_audit_is_ready():
         "phase5_decommission_ready": False,
         "python_retirement_ready": False,
         "non_claim": (
-            "Media/generated-image storage readiness is Rust candidate-write "
+            "Media/generated-image storage readiness is Rust current media route/storage "
             "evidence only; it does not transfer generated-image runtime "
-            "ownership, public media route ownership, old Python stop-writing, "
+            "ownership, old Python generated-image stop-writing, "
             "old cleaner disablement, cleanup handoff, storage/artifact handoff, "
             "route-owner manifest storage flip, external sign-off, rollback after "
             "real handoff, broad /api, Phase 5, or Python retirement."
@@ -386,6 +465,7 @@ def test_restore_partial_prereqs_surface_without_closing_storage_blocker():
     summary = _summary(
         module,
         handoff_matrix_summary=_handoff_matrix_summary(),
+        restore_after_effects_summary=_restore_after_effects_summary(),
     )
 
     assert summary["restore_artifact_partial_prerequisites_current"] == {
@@ -399,7 +479,82 @@ def test_restore_partial_prereqs_surface_without_closing_storage_blocker():
     assert summary["storage_artifact_handoff_current"][
         "storage_artifact_handoff_current_ready"
     ] is False
+    assert summary["restore_after_effects_current"] == {
+        "restore_after_effects_current_bound": True,
+        "restore_after_effects_current_partial_progress_ready": True,
+        "official_restore_worker_image_proof_ready": True,
+        "rust_restore_execution_effects_packet_ready": True,
+        "same_effects_python_rollback_visibility_ready": True,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+        "external_storage_signoff_for_restore_transfer_ready": False,
+        "route_owner_manifest_restore_storage_flip_ready": False,
+        "rollback_after_rust_restore_effects_ready": False,
+        "rollback_after_rust_restore_effects_still_blocked": True,
+        "restore_after_effects_rollback_current_ready": False,
+        "uploads_extraction_owner_transfer_ready": False,
+        "storage_artifact_handoff_still_blocked": True,
+        "python_retirement_still_blocked": True,
+        "restore_after_effects_nonclaims_preserved": True,
+    }
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is True
+
+
+def test_restore_after_effects_current_accepts_source_bound_rollback_packet():
+    module = _load_module()
+    summary = _summary(
+        module,
+        handoff_matrix_summary=_handoff_matrix_summary(),
+        restore_after_effects_summary=_restore_after_effects_summary(),
+        restore_after_effects_rollback_summary=(
+            _restore_after_effects_rollback_summary()
+        ),
+    )
+
+    assert summary["restore_after_effects_current"] == {
+        "restore_after_effects_current_bound": True,
+        "restore_after_effects_current_partial_progress_ready": True,
+        "official_restore_worker_image_proof_ready": True,
+        "rust_restore_execution_effects_packet_ready": True,
+        "same_effects_python_rollback_visibility_ready": True,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": True,
+        "external_storage_signoff_for_restore_transfer_ready": False,
+        "route_owner_manifest_restore_storage_flip_ready": False,
+        "rollback_after_rust_restore_effects_ready": True,
+        "rollback_after_rust_restore_effects_still_blocked": False,
+        "restore_after_effects_rollback_current_ready": True,
+        "uploads_extraction_owner_transfer_ready": False,
+        "storage_artifact_handoff_still_blocked": True,
+        "python_retirement_still_blocked": True,
+        "restore_after_effects_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is True
+    assert summary["storage_artifact_handoff_current"][
+        "storage_artifact_handoff_current_ready"
+    ] is False
+
+
+def test_restore_after_effects_current_rejects_rollback_after_effects_overclaim():
+    module = _load_module()
+    after_effects = _restore_after_effects_summary()
+    after_effects["restore_after_effects_gates"][
+        "rollback_after_rust_restore_effects_ready"
+    ] = True
+
+    summary = _summary(
+        module,
+        handoff_matrix_summary=_handoff_matrix_summary(),
+        restore_after_effects_summary=after_effects,
+    )
+
+    assert summary["restore_after_effects_current"][
+        "restore_after_effects_current_partial_progress_ready"
+    ] is False
+    assert summary["restore_after_effects_current"][
+        "rollback_after_rust_restore_effects_ready"
+    ] is True
+    assert summary["restore_after_effects_current"][
+        "storage_artifact_handoff_still_blocked"
+    ] is True
 
 
 def test_backup_export_archive_storage_readiness_rejects_handoff_overclaim():
@@ -547,7 +702,7 @@ def test_media_generated_image_storage_readiness_rejects_handoff_overclaim():
         is False
     )
     assert media_readiness["generated_image_runtime_owner_ready"] is False
-    assert media_readiness["public_media_route_owner_ready"] is False
+    assert media_readiness["public_media_route_owner_ready"] is True
     assert media_readiness["storage_artifact_handoff_ready"] is False
     assert media_readiness["python_retirement_ready"] is False
     assert (
@@ -577,7 +732,7 @@ def test_media_generated_image_storage_readiness_requires_summary_ref_shape_guar
         is False
     )
     assert media_readiness["generated_image_runtime_owner_ready"] is False
-    assert media_readiness["public_media_route_owner_ready"] is False
+    assert media_readiness["public_media_route_owner_ready"] is True
     assert media_readiness["storage_artifact_handoff_ready"] is False
     assert media_readiness["python_retirement_ready"] is False
     assert (
@@ -642,7 +797,7 @@ def test_media_generated_image_storage_readiness_requires_delete_absence_evidenc
         is False
     )
     assert media_readiness["generated_image_runtime_owner_ready"] is False
-    assert media_readiness["public_media_route_owner_ready"] is False
+    assert media_readiness["public_media_route_owner_ready"] is True
     assert media_readiness["storage_artifact_handoff_ready"] is False
     assert media_readiness["python_retirement_ready"] is False
     assert (
@@ -674,7 +829,7 @@ def test_media_generated_image_storage_readiness_rejects_missing_probe_gate():
         is False
     )
     assert media_readiness["generated_image_runtime_owner_ready"] is False
-    assert media_readiness["public_media_route_owner_ready"] is False
+    assert media_readiness["public_media_route_owner_ready"] is True
     assert media_readiness["storage_artifact_handoff_ready"] is False
     assert media_readiness["python_retirement_ready"] is False
     assert (
@@ -961,7 +1116,7 @@ def test_phase5_blocker_missing_phase_e_batch_b_prep_truth_reference_fails_audit
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
-def test_phase5_blocker_missing_generated_image_rollback_visibility_prepare_fails_audit():
+def test_phase5_blocker_missing_generated_image_runtime_residual_fails_audit():
     module = _load_module()
     blockers = (
         REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
@@ -969,8 +1124,8 @@ def test_phase5_blocker_missing_generated_image_rollback_visibility_prepare_fail
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "generated-image rollback visibility prepare evidence as prep-only delete-request materialization",
-            "generated-image rollback visibility handoff proof",
+            "generated-image runtime, media auto-tag/Vision side effects, rollback discoverability, archive layout, restore safety, and cleanup authority remain Python-owned/pending",
+            "generated-image runtime handoff proof",
             1,
         ),
     )
@@ -1738,8 +1893,8 @@ def test_verification_missing_restore_filename_guard_context_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "with the restore-start helper rejecting non-basename archive filenames before ownership gate/service lookup/enqueue and Python byte-level MIME / dangerous-extension validation still gating production/candidate_write upload composites before Rust",
-            "with Python byte-level MIME / dangerous-extension validation still gating production/candidate_write upload composites before Rust",
+            "with the restore-start helper rejecting non-basename archive filenames before ownership gate/service lookup/enqueue and Rust public upload resolving common image/pdf/video/audio byte signatures before the DB boundary",
+            "with Rust public upload resolving common image/pdf/video/audio byte signatures before the DB boundary",
             1,
         ),
     )
@@ -1751,14 +1906,16 @@ def test_verification_missing_restore_filename_guard_context_fails_audit():
 def test_verification_missing_generated_image_rollback_visibility_prepare_fails_audit():
     module = _load_module()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    rollback_visibility_phrase = (
+        "generated-image rollback visibility prepare evidence as prep-only "
+        "delete-request materialization"
+    )
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "generated-image rollback visibility prepare evidence as prep-only delete-request materialization",
+            rollback_visibility_phrase,
             "generated-image rollback visibility handoff proof",
-            verification.count(
-                "generated-image rollback visibility prepare evidence as prep-only delete-request materialization"
-            ),
+            verification.count(rollback_visibility_phrase),
         ),
     )
 

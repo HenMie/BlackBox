@@ -114,14 +114,11 @@ def test_repo_python_retirement_blocker_truth_audit_is_ready():
     ].lower()
 
 
-def test_phase5_completion_artifact_tracks_blocker_fields():
+def test_phase5_completion_artifact_tracks_current_readiness_fields():
     module = _load_module()
 
-    assert module.PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY == (
-        REPO_ROOT
-        / ".omx/artifacts"
-        / "phase5-completion-after-phase-e-g-blocker-fields-v3"
-        / "summary.json"
+    assert module.PHASE5_COMPLETION_READINESS_CURRENT_SUMMARY == (
+        REPO_ROOT / ".omx/artifacts/phase5-completion-readiness-truth-audit/summary.json"
     )
 
 
@@ -191,8 +188,24 @@ def _phase5_completion_summary():
             "phase_e_g_gap_closure_still_blocked": True,
         },
         "readiness": {
+            "broad_public_api_cutover_ready": True,
+            "remaining_python_router_retirement_ready": True,
+            "runtime_scheduler_handoff_ready": False,
             "storage_artifact_handoff_ready": False,
+            "approval_review_closure_ready": False,
             "python_retirement_ready": False,
+        },
+        "restore_storage_readiness_current": {
+            "restore_storage_readiness_current_ready": True,
+            "restore_external_storage_signoff_current_bound": True,
+            "restore_manifest_storage_flip_current_bound": True,
+            "storage_approval_current_bound": True,
+            "external_storage_signoff_still_blocked": True,
+            "route_owner_manifest_storage_flip_still_blocked": True,
+            "storage_approval_verdict_still_blocked": True,
+            "restore_storage_readiness_still_blocked": True,
+            "storage_artifact_handoff_still_blocked": True,
+            "python_retirement_still_blocked": True,
         },
     }
 
@@ -227,6 +240,18 @@ def test_storage_partial_progress_does_not_satisfy_python_retirement():
         "restore_artifact_partial_prerequisites_ready": True,
         "storage_artifact_handoff_still_blocked": True,
         "phase5_storage_readiness_still_blocked": True,
+        "python_retirement_still_blocked": True,
+    }
+    assert summary["restore_storage_readiness_current"] == {
+        "restore_storage_readiness_current_ready": True,
+        "restore_external_storage_signoff_current_bound": True,
+        "restore_manifest_storage_flip_current_bound": True,
+        "storage_approval_current_bound": True,
+        "external_storage_signoff_still_blocked": True,
+        "route_owner_manifest_storage_flip_still_blocked": True,
+        "storage_approval_verdict_still_blocked": True,
+        "restore_storage_readiness_still_blocked": True,
+        "storage_artifact_handoff_still_blocked": True,
         "python_retirement_still_blocked": True,
     }
     assert summary["python_retirement_current"][
@@ -294,7 +319,7 @@ def test_phase5_current_partial_progress_is_retirement_context_only():
     assert summary["stop_line"]["python_retirement_blocker_truth_ready"] is False
 
 
-def test_phase5_current_partial_progress_rejects_broad_public_api_cutover_overclaim():
+def test_phase5_current_partial_progress_tracks_broad_cutover_as_historical_context():
     module = _load_module()
     phase5_summary = _phase5_completion_summary()
     phase5_summary["phase_e_g_current_partial_progress"][
@@ -400,8 +425,8 @@ def test_broad_public_api_blocker_missing_python_retirement_nonclaim_fails_audit
     summary = _summary(
         module,
         broad_public_api_blocker_audit=audit.replace(
-            "does **not** prove Python retirement",
-            "does **not** prove later retirement handling",
+            "default public `/api` gateway surface now lands on Rust via DEFAULT_API_UPSTREAM",
+            "default public `/api` gateway surface status is handled elsewhere",
             1,
         ),
     )
@@ -454,7 +479,6 @@ def test_readme_missing_python_retirement_blocker_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_python_retirement_blocker_truth.py`",
             "`removed_python_retirement_blocker_truth.py`",
-            1,
         ),
     )
 

@@ -5,7 +5,7 @@ use uuid::Uuid;
 pub const CONVERSATION_UPDATE_PREFLIGHT_ROUTE: &str =
     "/_internal/conversations/update-boundary/preflight";
 pub const CONVERSATION_UPDATE_PREFLIGHT_SELECT_SQL: &str = "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1 AND user_id = $2) AS owned_conversation_exists";
-pub const CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE: &str = "Conversation UPDATE preflight is non-mutating internal prep only: it validates the owned-conversation permission gate and sparse update-field allowlist, but it does not execute UPDATE, does not validate user_profile_id ownership, does not set title/status/profile bindings, does not commit or materialize the response, does not add a gateway PATCH exception, does not cut over broad /api, and does not retire Python.";
+pub const CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE: &str = "Conversation UPDATE preflight is non-mutating internal prep only: it validates the owned-conversation permission gate and sparse update-field allowlist, but the preflight itself does not execute UPDATE, does not validate user_profile_id ownership, does not set title/status/profile bindings, does not commit or materialize the response, does not route gateway traffic, does not cut over chat import/SSE/message writes, does not cut over broad /api, and does not retire Python; public Rust PATCH ownership lives in public_api::conversations::update_conversation.";
 pub const CONVERSATION_UPDATE_ALLOWED_FIELDS: [&str; 3] = ["title", "status", "user_profile_id"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,7 +88,7 @@ fn materialize_conversation_update_preflight_response(
         update_fields: request.update_fields.clone(),
         allowed_update_fields: CONVERSATION_UPDATE_ALLOWED_FIELDS.to_vec(),
         permission_gate_sql: CONVERSATION_UPDATE_PREFLIGHT_SELECT_SQL,
-        update_contract: "Python remains owner of user_profile_id null rejection and owner validation, title/status/profile mutation, db.commit/db.refresh, message count lookup, profile-name lookup, and ConversationResponse materialization after this preflight.",
+        update_contract: "Public Rust update_conversation owns user_profile_id null rejection and owner validation, sparse title/status/profile mutation, message count lookup, profile-name lookup, and ConversationResponse materialization for the gateway-routed PATCH path after this non-mutating preflight.",
         stop_line: CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE,
     })
 }
@@ -130,10 +130,10 @@ mod tests {
         assert!(CONVERSATION_UPDATE_ALLOWED_FIELDS.contains(&"status"));
         assert!(CONVERSATION_UPDATE_ALLOWED_FIELDS.contains(&"user_profile_id"));
         assert!(!CONVERSATION_UPDATE_ALLOWED_FIELDS.contains(&"character_id"));
-        assert!(
-            CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE
-                .contains("does not add a gateway PATCH exception")
-        );
+        assert!(CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE.contains("does not route gateway traffic"));
+        assert!(CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE.contains(
+            "public Rust PATCH ownership lives in public_api::conversations::update_conversation"
+        ));
         assert!(CONVERSATION_UPDATE_PREFLIGHT_STOP_LINE.contains("does not retire Python"));
     }
 
@@ -157,7 +157,11 @@ mod tests {
             response.permission_gate_sql,
             CONVERSATION_UPDATE_PREFLIGHT_SELECT_SQL
         );
-        assert!(response.update_contract.contains("Python remains owner"));
+        assert!(
+            response
+                .update_contract
+                .contains("Public Rust update_conversation owns")
+        );
         assert!(
             response
                 .stop_line

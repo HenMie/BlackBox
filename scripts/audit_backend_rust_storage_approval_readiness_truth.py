@@ -306,23 +306,18 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     return {
         "route_owner_manifest_keeps_storage_columns_pending": _has_all(
             normalized,
-            "| `/api/v1/data` export trigger + download (`POST /export`, "
-            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
-            "production | hybrid (Rust public trigger/download handlers; Python router "
-            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust public "
-            "trigger handler; Python router still mounted for rollback) | Rust | "
-            "Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust "
-            "restore-start AsyncJob creation; Python restore worker still owns "
-            "running/completed/failed closeout) | Rust | Python | Python | "
-            "Python | Gateway:",
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | Python | production | Python | Python | "
-            "Python | Python | Python |",
-            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | production metadata-list exception with candidate_write internal helpers | hybrid (Rust metadata-list read plus direct upload/delete sidecars and candidate_write MediaAsset upload/delete helpers and list/lookup truth; Python production public writes/file-serving/generated-image runtime) | Python | n/a | Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; no storage handoff) | Python | Gateway: `nginx.conf` exact `GET/OPTIONS /api/v1/media` → `RUST_API_UPSTREAM` metadata-list exception with non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`; `/api/v1/media/{media_id}` file-serving, `/api/v1/media/upload`, `DELETE /api/v1/media/{media_id}`, and broader `/api/` remain on `DEFAULT_API_UPSTREAM`. Python rollback/direct route owner: `backend/app/main.py:73`, `backend/app/routers/media.py`, `backend/app/services/media.py`, `backend/app/services/image_gen.py`, `backend/app/services/rust_candidate_write.py`. Rust: `rust/crates/api-shell/src/public_api/media.rs`, `rust/crates/api-shell/src/public_api/mod.rs`, `rust/crates/api-shell/src/media_asset.rs`, `rust/crates/api-shell/src/media_upload.rs`, `rust/crates/api-shell/src/media_storage_path.rs`; Rust has direct sidecar POST `/api/v1/media/upload` multipart upload capability plus GET and DELETE `/api/v1/media/{media_id}` file-serving/delete route registration, but there is no nginx exception for those paths and no Rust media upload/delete/file-serving production route owner. Rollback: remove the exact media metadata-list exception or point it back to Python without widening into upload/delete/file-serving, generated-image storage, storage/artifact owner handoff, broad `/api` cutover, or Python retirement.",
+            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | Rust-owned route-family (exact POST /export and download GET -> Rust; no mounted Python export public ingress rollback target) | production | Rust AsyncJob/export closeout for narrow runtime lane; Python export route is compatibility/reference only and not mounted; Python storage/archive residuals remain below ingress | Rust for export job emission | Rust worker lane only; no broad scheduler handoff | Python |",
+            "POST export trigger and download GET are Rust-owned public ingress; archive discoverability and storage owner chain remain Python-owned until later handoff",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | Rust-owned route-family (exact backup trigger exception -> Rust; no mounted Python backup public ingress rollback target) | production | Rust AsyncJob/backup closeout for the narrow runtime lane; Python route is compatibility/reference only and not mounted | Rust for manual and cron backup producer entrypoints when enabled | Python scheduler remains authoritative; Rust has no full scheduler handoff | Python |",
+            "Rust-owned exact backup trigger public ingress; retention/cleanup/storage owner chain remains pending below the ingress boundary",
+            "| `/api/v1/data` restore trigger (`POST /restore`) | Rust-owned route-family (exact restore trigger exception -> Rust; no mounted Python restore public ingress rollback target) | production | Rust for restore-start AsyncJob creation at public ingress; Python owns restore runtime/import closeout below ingress | Rust emits Python restore_user_task | Python | Python |",
+            "Exact restore trigger public ingress is not mounted in Python FastAPI; this is not restore runtime, import closeout, uploads extraction, storage/artifact rollback, broad /api cutover, or Python retirement",
+            "| `/api/v1/data` import trigger (`POST /import`) | Rust-owned route-family (exact import trigger exception -> Rust; no mounted Python import public ingress rollback target) | production exact import trigger exception | Rust for exact import trigger replace import and AsyncJob closeout; restore runtime closeout beyond this route remains separate | Rust for import AsyncJob creation/closeout on the exact trigger only | Python outside route-scoped vector rebuild enqueue; no broad scheduler/runtime handoff | Python for broad backup/export/restore artifacts and cleanup authority; Rust owns only the exact import upload temp archive consumption/staging side effects for this route |",
+            "restore/import runtime closeout beyond this route, scheduler/runtime, storage/artifact handoff, broad /api, approval/review closure, and Python retirement remain nonclaims",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Python for restore/import runtime closeout residuals below public ingress; public /api/v1/data ingress routes are Rust-owned exact exceptions |",
+            "Residual restore/import runtime closeout, archive/import follow-up, and storage/artifact cleanup remain Python-owned below exact Rust public ingress exceptions",
+            "| `/api/v1/media` media/image pipeline | Rust-owned route-family (gateway exact/UUID media list/upload/file-serving/delete exceptions → Rust; no mounted Python media rollback target) | production media list/upload/file-serving/delete route-family retirement with generated-image/runtime residuals | Rust public upload MediaAsset create and public delete MediaAsset delete; Rust public media metadata-list/file-serving handlers own route-scoped user MediaAsset reads and file-serving lookup; Python generated-image runtime, media auto-tag/Vision side effects, and residual broad storage-backed flows remain outside this slice | Python/generated-image pipeline and media auto-tag/Vision side effects | n/a | Rust route-scoped user media only; broad storage/artifact ownership handoff remains Python/pending |",
+            "without widening into generated-image runtime, media auto-tag/Vision side effects, broad storage/artifact owner handoff, broad `/api` cutover, or Python retirement",
             "storage/artifact ownership remains Python until storage ADR approval",
         )
     }
@@ -465,12 +460,11 @@ def storage_approval_verdict_gates(
             "upload_media_generated_image",
         }
         and isinstance(verdict.get("cleanup_handoff_summary_ref"), str)
-        and any(ch.isalnum() for ch in verdict.get("cleanup_handoff_summary_ref"))
+        and _summary_ref_ready(verdict.get("cleanup_handoff_summary_ref"))
         and isinstance(verdict.get("route_owner_manifest_storage_flip_ref"), str)
-        and any(ch.isalnum() for ch in verdict.get("route_owner_manifest_storage_flip_ref"))
         and _summary_ref_ready(verdict.get("route_owner_manifest_storage_flip_ref"))
         and isinstance(verdict.get("storage_migration_adr_approval_ref"), str)
-        and any(ch.isalnum() for ch in verdict.get("storage_migration_adr_approval_ref"))
+        and _summary_ref_ready(verdict.get("storage_migration_adr_approval_ref"))
         and verdict.get("remaining_preconditions") == []
         and verdict.get("owner_handoff_claimed") is False
     )
@@ -541,14 +535,18 @@ def storage_approval_readiness_gates(
     verdict_validation_ready = _has_all(
         readiness_source,
         "fn has_material_evidence(value: &str) -> bool",
+        "fn storage_approval_dependency_ref_shape_ready(reference: &str) -> bool",
         "has_material_evidence(&verdict.external_storage_approver_identity)",
         'verdict.verdict == "approved"',
         "has_material_evidence(&verdict.verdict_date)",
-        "has_material_evidence(&verdict.cleanup_handoff_summary_ref)",
-        "has_material_evidence(&verdict.route_owner_manifest_storage_flip_ref)",
+        "storage_approval_dependency_ref_shape_ready(",
+        "verdict.cleanup_handoff_summary_ref",
+        "verdict.route_owner_manifest_storage_flip_ref",
         "restore_artifact_summary_ref_shape_ready(",
-        "has_material_evidence(&verdict.storage_migration_adr_approval_ref)",
+        "verdict.storage_migration_adr_approval_ref",
         "storage_approval_verdict_rejects_separator_only_material_refs",
+        "storage_approval_verdict_rejects_placeholder_cleanup_handoff_ref",
+        "storage_approval_verdict_rejects_docs_path_storage_migration_adr_ref",
         "verdict.remaining_preconditions.is_empty()",
         "!verdict.owner_handoff_claimed",
     )

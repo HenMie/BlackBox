@@ -8,34 +8,7 @@ from app.constants import UserRole
 from app.db import async_session
 from app.exceptions import AppError
 from app.models.user import User
-from app.routers import (
-    admin,
-    admin_model_presets,
-    admin_model_task_defaults,
-    auth,
-    backup,
-    calendar,
-    characters,
-    chat_import,
-    conversations,
-    diary,
-    error_reports,
-    internal_candidate_write,
-    media,
-    memory,
-    model_config,
-    model_presets,
-    moments,
-    prompt_schemes,
-    prompts,
-    providers,
-    stickers,
-    token_usage,
-    user_profiles,
-)
-from app.routers import admin_system_settings
 from app.middleware import RequestContextMiddleware, request_id_var, _persist_error_inline
-from app.taskiq_broker import broker
 
 settings = get_settings()
 
@@ -58,32 +31,6 @@ async def app_error_handler(request: Request, exc: AppError):
         status_code=exc.status_code,
         content={"detail": exc.detail},
     )
-
-
-app.include_router(auth.router)
-app.include_router(admin.router)
-app.include_router(admin_model_presets.router)
-app.include_router(admin_model_task_defaults.router)
-app.include_router(admin_system_settings.router)
-app.include_router(backup.router)
-app.include_router(calendar.router)
-app.include_router(characters.router)
-app.include_router(chat_import.router)
-app.include_router(conversations.router)
-app.include_router(diary.router)
-app.include_router(internal_candidate_write.router)
-app.include_router(media.router)
-app.include_router(memory.router)
-app.include_router(moments.router)
-app.include_router(providers.router)
-app.include_router(stickers.router)
-app.include_router(model_config.router)
-app.include_router(model_presets.router)
-app.include_router(prompt_schemes.router)
-app.include_router(prompts.router)
-app.include_router(token_usage.router)
-app.include_router(user_profiles.router)
-app.include_router(error_reports.router)
 
 
 @app.exception_handler(Exception)
@@ -144,15 +91,3 @@ async def ensure_admin():
         if user and user.role != UserRole.ADMIN:
             user.role = UserRole.ADMIN
             await db.commit()
-
-
-@app.on_event("startup")
-async def startup_broker():
-    """Initialize TaskIQ broker connection pool in the server event loop."""
-    await broker.startup()
-
-
-@app.on_event("shutdown")
-async def shutdown_broker():
-    """Gracefully close TaskIQ broker connections."""
-    await broker.shutdown()

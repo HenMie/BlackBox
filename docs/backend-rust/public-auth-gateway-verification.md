@@ -1,7 +1,7 @@
 # Public auth via gateway — manual verification checklist
 
-Date: 2026-04-01  
-Scope: validate that `/api/v1/auth/*` behaves correctly when traffic reaches the app through the **nginx gateway** (`blackbox-gateway`) with `AUTH_API_UPSTREAM` set (default: Rust API).
+Date: 2026-06-14
+Scope: validate that `/api/v1/auth/*` behaves correctly when traffic reaches the app through the **nginx gateway** (`blackbox-gateway`) with `AUTH_API_UPSTREAM` set (default: Rust API) after the Python auth route-family rollback target has been retired.
 
 This checklist is **operational evidence**, not a substitute for Phase 5 formal sign-off documents. Use it after deploy changes or when debugging auth routing.
 
@@ -11,7 +11,7 @@ This checklist is **operational evidence**, not a substitute for Phase 5 formal 
 |------|--------|
 | Stack | `make dev` or full `docker compose` with API, Rust API, gateway, Postgres, Redis, and shared `SECRET_KEY` / `DATABASE_URL` as in `.env.example`. |
 | Gateway | Requests must hit the gateway listener (not only `curl` to `blackbox-api:8000`). Typical compose port is documented in `docker-compose.yml` for `blackbox-gateway`. |
-| Upstream | `docker-entrypoint.sh` exports `AUTH_API_UPSTREAM` (default: Rust API). Confirm `nginx.conf` has `location ^~ /api/v1/auth/` → `proxy_pass http://${AUTH_API_UPSTREAM};` while broader `location /api/` still points to `DEFAULT_API_UPSTREAM` (default Python API). |
+| Upstream | `docker-entrypoint.sh` exports `AUTH_API_UPSTREAM` (default: Rust API). Confirm `nginx.conf` has `location ^~ /api/v1/auth/` → `proxy_pass http://${AUTH_API_UPSTREAM};` while broader `location /api/` still points to `DEFAULT_API_UPSTREAM` (default Rust API). |
 | Frontend dev | Local Next.js (`localhost:3000`) rewrites `/api/*` to `BACKEND_ORIGIN` (default Python `:8000`), **not** through nginx. To test gateway auth from a browser, point the client at the gateway base URL or run the optional E2E with `E2E_GATEWAY_ORIGIN` (see `e2e/tests/auth-gateway.spec.ts`). |
 
 ## Steps (happy path)
@@ -39,40 +39,49 @@ Capture the following in the operator ticket or reviewer packet:
 - status code + concise response note for register, login, refresh, `GET /me`,
   and `PATCH /me`
 - confirmation that the broader public `/api/` default still remained on
-  `DEFAULT_API_UPSTREAM` throughout the exercise
-- whether the bundle was executed with auth on Rust (default hybrid path) or
-  after rollback to the Python auth router
+  `DEFAULT_API_UPSTREAM` throughout the exercise and that `DEFAULT_API_UPSTREAM` now defaults to Rust
+- confirmation that auth was executed on Rust and that there is no Python auth rollback target mounted in the Python FastAPI app
 
 ## Parity spot-check (optional)
 
-With the same database, compare **gateway → Rust** responses to **direct FastAPI** `POST http://blackbox-api:8000/api/v1/auth/login` (or host-mapped port) for the same user. Status codes and token semantics should align; JWTs must verify with the same `SECRET_KEY`.
+With the same database, compare **gateway → Rust** auth responses against the
+accepted compatibility requirements in `docs/backend-rust/auth-compat-gate-notes.md`.
+Do not use direct FastAPI auth as a rollback target: the Python auth router is no
+longer mounted in `backend/app/main.py`.
 
 ## Rollback drill pointer
 
-To send auth traffic back to the Python API at the gateway, set
-`AUTH_API_UPSTREAM` to the Python API upstream (for example
-`blackbox-api:8000` in compose), recreate only the gateway container, then
-rerun the same register-status → register/login/refresh/`GET /me`/`PATCH /me`
-bundle through the gateway. Record the previous/new `AUTH_API_UPSTREAM` values,
-confirm `DEFAULT_API_UPSTREAM` stayed unchanged, and keep the rollback framed as
-the narrow `/api/v1/auth/*` route-family only. Full steps:
-`docs/backend-rust/control-plane-rollback-runbook.md` (section **Auth: public
-`/api/v1/auth` gateway rollback**).
+Auth rollback is no longer a gateway-only flip to Python. The Python auth router
+is no longer mounted, so there is **no Python auth rollback target** for
+`/api/v1/auth/*`. If auth must be rolled back, operators must restore a reviewed
+Python auth route target in code or point `AUTH_API_UPSTREAM` at another approved
+auth service, then rerun the same register-status → register/login/refresh/`GET
+/me`/`PATCH /me` bundle through the gateway. Record the previous/new
+`AUTH_API_UPSTREAM` values, confirm `DEFAULT_API_UPSTREAM` stayed unchanged, and
+keep any fallback framed as the narrow `/api/v1/auth/*` route-family only. Full
+steps: `docs/backend-rust/control-plane-rollback-runbook.md` (section **Auth:
+public `/api/v1/auth` retired Python rollback target**).
 
 ## Truthful boundary
 
-This checklist verifies only the current auth route-family hybrid. It does
-**not** prove broad public `/api` cutover, auth retirement, or Python
-retirement. Rolling auth back by changing `AUTH_API_UPSTREAM` should leave the broader
-`DEFAULT_API_UPSTREAM` public `/api/` default unchanged. The Python auth router in
-`backend/app/routers/auth.py` remains the rollback target.
+This checklist verifies only the current Rust-owned auth route-family with no
+Python auth rollback target. It does **not** prove Python retirement or runtime/storage handoff beyond broad public `/api` default cutover,
+and it does **not** prove Python retirement. It also does **not** prove
+non-auth Python router retirement, storage/artifact handoff, runtime/scheduler
+handoff, or approval/review closure. The Python auth router is no longer mounted.
+Any auth fallback by
+changing `AUTH_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM`
+public `/api/` default unchanged. Rolling auth back by changing `AUTH_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged. `backend/app/main.py` no longer mounts
+`auth.router`, so `backend/app/routers/auth.py` is no longer a mounted
+production/rollback route target.
 
 ## Repo-backed truth-source audit
 
 Run `python3 scripts/audit_backend_rust_auth_hybrid_truth.py --artifacts-dir .omx/artifacts/auth-hybrid-truth-audit`
-to confirm `nginx.conf`, `route-owner-manifest-v0.md`, this checklist,
-`control-plane-rollback-runbook.md`, and `auth-compat-gate-notes.md` still
-agree on the narrow auth hybrid boundary.
+to confirm `nginx.conf`, `docker-entrypoint.sh`, `route-owner-manifest-v0.md`,
+this checklist, `control-plane-rollback-runbook.md`, and
+`auth-compat-gate-notes.md` still agree on the Rust-owned auth route-family and
+no Python auth rollback target.
 
 ## Automated opt-in smoke (pytest)
 

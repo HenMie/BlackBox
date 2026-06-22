@@ -63,20 +63,20 @@ def test_repo_broad_public_api_blocker_truth_audit_is_ready():
         "verification_evidence_ready": True,
         "broad_public_api_blocker_truth_ready": True,
     }
-    assert "default public `/api` surface still lands on python" in summary[
+    assert "default public `/api` surface lands on rust" in summary[
         "conclusion"
     ].lower()
     assert summary["phase_f_readiness"][
         "current_default_public_api_owner"
-    ] == "Python via DEFAULT_API_UPSTREAM"
-    assert summary["phase_f_readiness"]["phase_f_broad_cutover_ready"] is False
-    assert summary["phase_f_readiness"]["leader_only_f3_cutover_allowed_now"] is False
+    ] == "Rust via DEFAULT_API_UPSTREAM"
+    assert summary["phase_f_readiness"]["phase_f_broad_cutover_ready"] is True
+    assert summary["phase_f_readiness"]["leader_only_f3_cutover_allowed_now"] is True
     assert summary["broad_public_api_cutover_current"] == {
-        "broad_public_api_cutover_current_ready": False,
-        "gateway_default_cutover_ready": False,
-        "route_family_owner_transfer_ready": False,
-        "cutover_dependency_chain_ready": False,
-        "broad_public_api_nonclaims_preserved": False,
+        "broad_public_api_cutover_current_ready": True,
+        "gateway_default_cutover_ready": True,
+        "route_family_owner_transfer_ready": True,
+        "cutover_dependency_chain_ready": True,
+        "broad_public_api_nonclaims_preserved": True,
     }
     assert summary["p0_p3_status_current_partial_progress"] == {
         "p0_p3_status_current_partial_progress_ready": False,
@@ -190,10 +190,10 @@ def test_p0_p3_status_partial_progress_is_blocker_context_only():
         "remaining_flow_plan_still_approval_first_only": True,
         "phase_e_g_gap_closure_still_blocked": True,
     }
-    assert summary["phase_f_readiness"]["phase_f_broad_cutover_ready"] is False
+    assert summary["phase_f_readiness"]["phase_f_broad_cutover_ready"] is True
     assert summary["broad_public_api_cutover_current"][
         "broad_public_api_cutover_current_ready"
-    ] is False
+    ] is True
     assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is True
 
 
@@ -230,7 +230,7 @@ def test_p0_p3_status_partial_progress_rejects_f3_cutover_overclaim():
     assert summary["p0_p3_status_current_partial_progress"][
         "p0_p3_status_current_partial_progress_ready"
     ] is False
-    assert summary["phase_f_readiness"]["leader_only_f3_cutover_allowed_now"] is False
+    assert summary["phase_f_readiness"]["leader_only_f3_cutover_allowed_now"] is True
     assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is True
 
 
@@ -274,8 +274,56 @@ def test_broad_public_api_cutover_summary_can_satisfy_current_cutover_only():
         "cutover_dependency_chain_ready": True,
         "broad_public_api_nonclaims_preserved": True,
     }
-    assert summary["phase_f_readiness"]["phase_f_broad_cutover_ready"] is False
-    assert summary["phase_f_readiness"]["leader_only_f3_cutover_allowed_now"] is False
+    assert summary["phase_f_readiness"]["phase_f_broad_cutover_ready"] is True
+    assert summary["phase_f_readiness"]["leader_only_f3_cutover_allowed_now"] is True
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is True
+
+
+def test_broad_public_api_cutover_summary_accepts_current_default_with_downstream_false_gates():
+    module = _load_module()
+    cutover_summary = {
+        "gateway_default_cutover": {
+            "default_api_upstream_flipped_to_rust": True,
+            "evidence_ref": "docker-entrypoint.sh",
+        },
+        "route_family_owner_transfer": {
+            "ready": True,
+            "evidence_ref": "docs/backend-rust/route-owner-manifest-v0.md",
+        },
+        "stop_line": {
+            "broad_api_cutover_current_ready": True,
+            "broad_api_default_owner_current_ready": True,
+            "route_family_owner_transfer_ready": True,
+            "rollback_override_preserved": True,
+            "downstream_false_gates_preserved": True,
+            "runtime_scheduler_handoff_ready": False,
+            "storage_artifact_handoff_ready": False,
+            "approval_review_closure_ready": False,
+            "phase5_completion_ready": False,
+            "python_retirement_ready": False,
+        },
+        "non_claims": [
+            "It does not prove restore/import runtime closeout.",
+            "It does not prove runtime/scheduler handoff.",
+            "It does not prove storage/artifact ownership handoff.",
+            "It does not prove approval/review closure.",
+            "It does not prove Phase 5 decommission.",
+            "It does not prove Python retirement.",
+        ],
+    }
+
+    summary = _summary(module, broad_api_cutover_summary=cutover_summary)
+
+    assert summary["broad_public_api_cutover_current"] == {
+        "broad_public_api_cutover_current_ready": True,
+        "gateway_default_cutover_ready": True,
+        "route_family_owner_transfer_ready": True,
+        "cutover_dependency_chain_ready": True,
+        "broad_public_api_nonclaims_preserved": True,
+    }
+    assert summary["phase_f_readiness"][
+        "current_default_public_api_owner"
+    ] == "Rust via DEFAULT_API_UPSTREAM"
     assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is True
 
 
@@ -328,46 +376,69 @@ def test_phase_f_readiness_matrix_names_current_exceptions_and_python_families()
         "/api/v1/error-reports",
         "/api/v1/usage/tokens",
         "/api/v1/user-profiles",
-        "/api/v1/media metadata list",
+        "/api/v1/media metadata/upload/file-serving/delete",
         "/api/v1/providers/credentials CRUD + official validation",
-        "/api/v1/prompts variables catalog",
-        "/api/v1/model-presets + /api/v1/settings/models read/assignment",
+        "/api/v1/prompts templates/blocks/render-preview + /api/v1/prompt-schemes",
+        "/api/v1/model-presets + /api/v1/settings/models read/write/assignment",
         "/api/v1/characters memory-toggle writes",
-        "/api/v1/characters list/detail + exact DELETE",
+        "/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles",
         "/api/v1/calendar anniversary writes",
         "/api/v1/calendar month/festival reads",
-        "/api/v1/stickers CRUD/search/match except auto-tag",
-        "/api/v1/moments + /api/v1/diary read-only",
-        "/api/v1/conversations read-only",
-        "/api/v1/memory GET reads + vector-clear DELETE",
-        "/api/v1/admin read plus system-settings PATCH, error-log delete, cleanup trigger, and task-default assignment",
+        "/api/v1/stickers route-family",
+        "/api/v1/moments + /api/v1/diary public HTTP route-family",
+        "/api/v1/conversations + chat import Rust-owned route-family",
+        "/api/v1/memory GET reads + vector-clear DELETE + table-scheme CRUD + table-fill generate/apply + table-fill scheme/block writes + auto-config GET/PUT + rebuild control-plane + writeback status polling + health/audit/visibility support + record CRUD/search",
+        "/api/v1/admin read plus system-settings PATCH, admin model-preset CRUD/validate/decrypt, error-log delete, cleanup trigger, and task-default assignment",
         "/api/v1/data backup public-read GET family",
         "/api/v1/data export trigger + download",
         "/api/v1/data backup trigger",
         "/api/v1/data restore trigger",
+        "/api/v1/data import trigger",
     }
-    assert all(
-        row["phase_f_status"] == "exception only; not broad cutover"
-        for row in readiness["hybrid_public_route_exceptions"]
-    )
+    for row in readiness["hybrid_public_route_exceptions"]:
+        if row["route_family"] in {
+            "/api/v1/auth",
+            "/api/v1/error-reports",
+            "/api/v1/usage/tokens",
+            "/api/v1/user-profiles",
+            "/api/v1/providers/credentials CRUD + official validation",
+            "/api/v1/prompts templates/blocks/render-preview + /api/v1/prompt-schemes",
+            "/api/v1/model-presets + /api/v1/settings/models read/write/assignment",
+            "/api/v1/characters memory-toggle writes",
+                "/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles",
+                "/api/v1/media metadata/upload/file-serving/delete",
+                "/api/v1/moments + /api/v1/diary public HTTP route-family",
+                "/api/v1/stickers route-family",
+                "/api/v1/memory GET reads + vector-clear DELETE + table-scheme CRUD + table-fill generate/apply + table-fill scheme/block writes + auto-config GET/PUT + rebuild control-plane + writeback status polling + health/audit/visibility support + record CRUD/search",
+                "/api/v1/admin read plus system-settings PATCH, admin model-preset CRUD/validate/decrypt, error-log delete, cleanup trigger, and task-default assignment",
+                "/api/v1/data backup public-read GET family",
+            }:
+            assert row["phase_f_status"] == (
+                "route-family retired Python rollback target only; not broad cutover"
+            )
+        elif row["route_family"] == "/api/v1/conversations + chat import Rust-owned route-family":
+            assert row["phase_f_status"] == (
+                "route-family retired Python rollback; still not broad cutover"
+            )
+        else:
+            assert row["phase_f_status"] == "exception only; not broad cutover"
 
     python_routes = {
         row["route_family"]
         for row in readiness["remaining_public_python_route_families"]
     }
+    assert "/api/v1/conversations SSE/streaming message send/regeneration" not in python_routes
+    assert "/api/v1/conversations message send/regeneration" not in python_routes
+    assert "/api/v1/admin non-maintenance worker/runtime residual" not in python_routes
     for route in [
-        "/api/v1/conversations chat import/SSE/writes",
-        "/api/v1/characters create/update residual except memory toggles",
-        "/api/v1/memory CRUD/table-scheme/table-fill/rebuild/status/runtime except vector-clear DELETE",
-        "/api/v1/model-presets CRUD writes",
-        "/api/v1/media upload/delete/file-serving + generated-image runtime",
-        "/api/v1/prompts",
-        "/api/v1/admin write/cleanup residual",
-        "/api/v1/moments generation/write/cron + /api/v1/diary generation/cron",
+        "/api/v1/memory runtime residuals: table_fill-all worker runtime/auto_fill_if_due orchestration/writeback finalize/result shaping after public route-family mount retirement",
+        "/api/v1/media generated-image runtime + auto-tag/Vision + broad storage residuals",
+        "/api/v1/moments cron generation/AI-reply-worker/TaskIQ residual + /api/v1/diary cron generation/TaskIQ residual",
     ]:
         assert route in python_routes
     assert "Phase E storage/artifact handoff is not complete" in readiness["blocked_by"]
-    assert "F1/F2/F4 prep only" in readiness["safe_current_phase_f_lane"]
+    assert "Python retirement is not complete" in readiness["blocked_by"]
+    assert "F3 broad /api default owner flip is complete for public ingress" in readiness["safe_current_phase_f_lane"]
 
 
 def test_gateway_missing_default_api_proxy_fails_audit():
@@ -591,16 +662,12 @@ def test_entrypoint_missing_default_public_api_upstream_fails_audit():
     assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
 
 
-def test_python_main_missing_backup_router_mount_fails_audit():
+def test_python_main_readding_backup_router_mount_fails_audit():
     module = _load_module()
     python_main = (REPO_ROOT / "backend/app/main.py").read_text()
     summary = _summary(
         module,
-        python_main=python_main.replace(
-            "app.include_router(backup.router)",
-            "app.include_router(removed_backup.router)",
-            1,
-        ),
+        python_main=python_main + "\napp.include_router(backup.router)\n",
     )
 
     assert summary["stop_line"]["python_main_ready"] is False
@@ -659,7 +726,7 @@ def test_backup_doc_missing_default_api_boundary_fails_audit():
     assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
 
 
-def test_phase5_blockers_missing_broad_public_python_owner_phrase_fails_audit():
+def test_phase5_blockers_missing_broad_public_rust_default_phrase_fails_audit():
     module = _load_module()
     blockers = (
         REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
@@ -667,8 +734,8 @@ def test_phase5_blockers_missing_broad_public_python_owner_phrase_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "Broad public `/api` route ownership still lands on Python",
-            "Public route ownership handled elsewhere",
+            "DEFAULT_API_UPSTREAM now defaults to Rust",
+            "DEFAULT_API_UPSTREAM status is handled elsewhere",
             1,
         ),
     )

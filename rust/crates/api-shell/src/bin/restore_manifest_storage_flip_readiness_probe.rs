@@ -76,13 +76,13 @@ fn sample_restore_manifest_storage_flip_packet() -> RestoreManifestStorageFlipPa
         storage_artifact_owner: "Rust".to_string(),
         rollback_target: "Python".to_string(),
         accepted_evidence_refs: vec![
-            ".omx/artifacts/rust_restore_execution_effects_packet-current/summary.json".to_string(),
-            ".omx/artifacts/same_effects_python_rollback_visibility-current/summary.json"
+            ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json".to_string(),
+            ".omx/artifacts/restore-same-effects-python-rollback-visibility-current/summary.json"
                 .to_string(),
-            ".omx/artifacts/no_dual_consumer_or_duplicate_closeout_after_rollback-current/summary.json"
+            ".omx/artifacts/restore-no-dual-closeout-after-rollback-current/summary.json"
                 .to_string(),
-            ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
-                .to_string(),
+            ".omx/artifacts/restore-external-storage-signoff-current/summary.json".to_string(),
+            ".omx/artifacts/restore-after-effects-rollback-current/summary.json".to_string(),
         ],
         restore_execution_effects_packet_ref:
             ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json".to_string(),
@@ -92,12 +92,11 @@ fn sample_restore_manifest_storage_flip_packet() -> RestoreManifestStorageFlipPa
         no_dual_closeout_observation_ref:
             ".omx/artifacts/restore-no-dual-closeout-after-rollback-current/summary.json"
                 .to_string(),
-        accepted_upload_effect_paths: vec!["uploads/restore/sample.png".to_string()],
+        accepted_upload_effect_paths: vec!["uploads/live-restore-upload.txt".to_string()],
         fallback_reextraction_observed: false,
         orphan_upload_paths_observed: false,
-        approval_ref:
-            ".omx/artifacts/external_storage_signoff_for_restore_transfer-current/summary.json"
-                .to_string(),
+        approval_ref: ".omx/artifacts/restore-external-storage-signoff-current/summary.json"
+            .to_string(),
         audit_command: "python3 scripts/audit_backend_rust_restore_manifest_storage_flip_truth.py"
             .to_string(),
         stop_line: RestoreManifestStorageFlipPacketStopLine {
@@ -208,6 +207,16 @@ mod tests {
         );
         assert!(
             !summary
+                .manifest_flip_packet_checks
+                .candidate_packet_accepted
+        );
+        assert!(
+            summary
+                .manifest_flip_packet_checks
+                .candidate_packet_not_accepted
+        );
+        assert!(
+            !summary
                 .dependency_checks
                 .manifest_flip_dependency_acceptance_ready
         );
@@ -257,7 +266,13 @@ mod tests {
         options.rollback_after_rust_restore_effects_ref =
             ".omx/artifacts/rollback_after_rust_restore_effects-current/summary.json".to_string();
         let summary = materialize_probe_summary(&options);
+        let rollback_row = summary
+            .dependency_rows
+            .iter()
+            .find(|row| row.id == "rollback_after_rust_restore_effects")
+            .expect("rollback-after-effects dependency row should be emitted");
 
+        assert!(rollback_row.ready);
         assert!(
             summary
                 .stop_line

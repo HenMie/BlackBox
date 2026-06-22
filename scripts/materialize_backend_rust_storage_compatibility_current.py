@@ -18,6 +18,12 @@ ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md
 PHASE5_BLOCKERS = REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+STORAGE_COMPATIBILITY_READINESS_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/storage_compatibility_readiness.rs"
+)
+STORAGE_COMPATIBILITY_READINESS_PROBE_RS = (
+    REPO_ROOT / "rust/crates/api-shell/src/bin/storage_compatibility_readiness_probe.rs"
+)
 
 REQUIRED_NON_CLAIMS = [
     "It does not prove storage/artifact ownership handoff.",
@@ -65,6 +71,12 @@ def _build_truth_summary() -> dict[str, Any]:
         phase5_blockers=PHASE5_BLOCKERS.read_text(),
         backend_rust_readme=BACKEND_RUST_README.read_text(),
         verification_evidence=VERIFICATION_EVIDENCE.read_text(),
+        storage_compatibility_readiness_rs=(
+            STORAGE_COMPATIBILITY_READINESS_RS.read_text()
+        ),
+        storage_compatibility_readiness_probe_rs=(
+            STORAGE_COMPATIBILITY_READINESS_PROBE_RS.read_text()
+        ),
         storage_compatibility_summary=None,
     )
 
@@ -114,6 +126,12 @@ def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
             "phase5_blockers": _display(PHASE5_BLOCKERS),
             "backend_rust_readme": _display(BACKEND_RUST_README),
             "verification_evidence": _display(VERIFICATION_EVIDENCE),
+            "storage_compatibility_readiness_rs": _display(
+                STORAGE_COMPATIBILITY_READINESS_RS
+            ),
+            "storage_compatibility_readiness_probe_rs": _display(
+                STORAGE_COMPATIBILITY_READINESS_PROBE_RS
+            ),
         },
         "checks": {
             "truth_summary_ready": truth_ready,

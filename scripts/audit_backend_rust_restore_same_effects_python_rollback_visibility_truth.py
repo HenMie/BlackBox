@@ -210,37 +210,44 @@ def audit_restore_route_rollback_runbook(control_plane_rollback_runbook: str) ->
     }
 
 
-def audit_owner_contract_keeps_same_effects_visibility_missing(
+def audit_owner_contract_keeps_same_effects_visibility_below_handoff(
     *, storage_artifact_handoff_fixture: str, route_owner_manifest: str
 ) -> dict[str, bool]:
     restore = _storage_contract_by_domain(storage_artifact_handoff_fixture, "restore_artifact")
     restore_json = json.dumps(restore, sort_keys=True)
     manifest = _normalize(route_owner_manifest)
     return {
-        "restore_storage_contract_requires_rollback_after_rust_effects_before_handoff": (
+        "restore_storage_contract_keeps_same_effects_visibility_below_handoff": (
             restore.get("handoff_ready") is False
             and restore.get("narrow_acceptance_closed") is False
+            and "restore_executor_live_handoff_evidence"
+            in restore.get("required_missing_gates", [])
+            and "queue_drain_no_dual_consumer_observation"
+            in restore.get("required_missing_gates", [])
             and "rollback_after_rust_restore_effects" in restore.get("required_missing_gates", [])
             and "uploads_extraction_owner_transfer" in restore.get("required_missing_gates", [])
             and "route_owner_manifest_storage_flip" in restore.get("required_missing_gates", [])
             and _has_all(
                 restore_json,
-                "default restore_user_task",
+                "Rust restore-worker default runtime",
+                "Python restore_user_task",
                 "restore_from_backup",
                 "import_user_data",
                 "uploads extraction",
-                "storage/artifact rollback remain Python-owned",
+                "storage/artifact rollback remain below storage handoff",
+                "storage/artifact owner transfer remains below handoff",
             )
         ),
-        "route_owner_manifest_keeps_restore_python_rollback_and_storage_owner": _has_all(
+        "route_owner_manifest_keeps_restore_storage_below_handoff_after_same_effects": _has_all(
             manifest,
             "`/api/v1/data` restore trigger (`POST /restore`)",
-            "Python restore worker still owns running/completed/failed closeout",
-            "Rust restore-start AsyncJob creation; Python restore worker still owns",
-            "Python runtime/closeout owner",
-            "Rollback: point the exact restore-trigger route back to the Python API",
-            "storage/artifact owner handoff",
-            "restore/import writes except trigger (`POST /import`; restore worker/closeout) | Python",
+            "Rust-owned route-family (exact restore trigger exception -> Rust; no mounted Python restore public ingress rollback target)",
+            "Rust for restore-start AsyncJob creation at public ingress; Python owns restore runtime/import closeout below ingress",
+            "Rust emits Python restore_user_task",
+            "No mounted Python POST /api/v1/data/restore rollback target",
+            "restore_user_task remains residual runtime service",
+            "this is not restore runtime, import closeout, uploads extraction, storage/artifact rollback",
+            "restore/import runtime closeout residuals",
         ),
     }
 
@@ -316,12 +323,17 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "not storage/artifact handoff",
             "not broad `/api` restore routing",
         ),
-        "verification_indexes_same_effects_visibility_command_and_false_live_gates": _has_all(
+        "verification_indexes_same_effects_visibility_command_and_current_packet": _has_all(
             evidence_section,
             command,
             "restore_same_effects_python_rollback_visibility_truth_ready=true",
             "same_effects_python_rollback_visibility_shape_ready=true",
             "same_effects_python_rollback_visibility_ready=false",
+            "Current same-effects visibility packet materializer",
+            "current packet sets",
+            "same_effects_python_rollback_visibility_ready=true",
+            "official_restore_worker_image_proof_ready=true",
+            "rust_restore_execution_effects_packet_ready=true",
             "visible paths are computed from the same Python upload root",
             "queued_rebuild_jobs",
             "rust_restore_execution_effects_packet_ready=false",
@@ -330,7 +342,6 @@ def audit_docs(backend_rust_readme: str, verification_evidence: str) -> dict[str
             "storage_artifact_handoff_ready=false",
             "broad_public_api_cutover_ready=false",
             "python_retirement_ready=false",
-            "does **not** prove same-effects Python rollback visibility",
             "does **not** prove rollback after Rust restore effects",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove broad public `/api` cutover",
@@ -589,7 +600,7 @@ def build_summary(
 ) -> dict[str, Any]:
     python_visibility = audit_python_visibility_helpers(python_backup_restore_service)
     rollback_runbook = audit_restore_route_rollback_runbook(control_plane_rollback_runbook)
-    owner_contract = audit_owner_contract_keeps_same_effects_visibility_missing(
+    owner_contract = audit_owner_contract_keeps_same_effects_visibility_below_handoff(
         storage_artifact_handoff_fixture=storage_artifact_handoff_fixture,
         route_owner_manifest=route_owner_manifest,
     )
@@ -615,7 +626,7 @@ def build_summary(
             python_visibility.values()
         ),
         "restore_route_specific_rollback_shape_ready": all(rollback_runbook.values()),
-        "owner_contract_keeps_same_effects_visibility_missing": all(
+        "owner_contract_keeps_same_effects_visibility_below_handoff": all(
             owner_contract.values()
         ),
         "restore_execution_effects_packet_dependency_ready": all(
@@ -632,6 +643,24 @@ def build_summary(
     stop_line["restore_same_effects_python_rollback_visibility_truth_ready"] = all(
         stop_line.values()
     )
+
+    same_effects_ready = live_visibility[
+        "same_effects_python_rollback_visibility_ready"
+    ]
+    non_claims = [
+        "This audit defines the same-effects Python rollback visibility proof shape and can bind the current same-effects packet.",
+        "It does not prove rollback after Rust restore effects.",
+        "It does not prove uploads extraction owner transfer.",
+        "It does not prove restore runtime handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove broad public /api cutover.",
+        "It does not prove Python retirement.",
+    ]
+    if not same_effects_ready:
+        non_claims.insert(
+            1,
+            "It does not prove same-effects Python rollback visibility.",
+        )
 
     return {
         "files": {
@@ -684,9 +713,7 @@ def build_summary(
             # Default is `"same_effects_python_rollback_visibility_ready": False`;
             # a current same-effects packet can flip only the rollback-visibility
             # gate, not rollback-after-effects or storage handoff.
-            "same_effects_python_rollback_visibility_ready": live_visibility[
-                "same_effects_python_rollback_visibility_ready"
-            ],
+            "same_effects_python_rollback_visibility_ready": same_effects_ready,
             "rust_restore_execution_effects_packet_ready": live_visibility[
                 "rust_restore_execution_effects_packet_ready"
             ],
@@ -701,16 +728,7 @@ def build_summary(
             "python_retirement_ready": False,
         },
         "required_live_visibility_packet_fields": required_live_visibility_packet_fields(),
-        "non_claims": [
-            "This audit defines the same-effects Python rollback visibility proof shape only.",
-            "It does not prove same-effects Python rollback visibility.",
-            "It does not prove rollback after Rust restore effects.",
-            "It does not prove uploads extraction owner transfer.",
-            "It does not prove restore runtime handoff.",
-            "It does not prove storage/artifact ownership handoff.",
-            "It does not prove broad public /api cutover.",
-            "It does not prove Python retirement.",
-        ],
+        "non_claims": non_claims,
         "conclusion": (
             "Same-effects Python rollback visibility proof shape is explicit: after a "
             "live Rust restore execution packet exists, rollback evidence must use the "

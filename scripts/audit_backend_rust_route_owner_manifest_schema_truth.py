@@ -43,9 +43,17 @@ REQUIRED_SCHEMA_FIELDS = [
     "stop_line",
 ]
 
-ALLOWED_READINESS_MODES = {"disabled", "shadow", "candidate_write", "rust_owner"}
+ALLOWED_READINESS_MODES = {
+    "disabled",
+    "shadow",
+    "candidate_write",
+    "rust_owner",
+    "route_family_retired_python_rollback",
+    "public_http_route_family_retired_python_rollback",
+}
 ALLOWED_APPROVAL_STATES = {
     "pending_external_approval_no_owner_movement",
+    "pending_external_approval_no_broad_owner_movement",
     "not_applicable_no_job_owner_change",
     "not_applicable_no_storage_surface",
 }
@@ -55,6 +63,80 @@ OWNER_ALIAS_PAIRS = [
     ("job_owner", "job_emitter_owner"),
     ("storage_owner", "storage_artifact_owner"),
 ]
+
+G047_DATA_OWNER_ALIAS_SPLIT_FAMILIES = {
+    "/api/v1/data backup public-read GET family",
+    "/api/v1/data import trigger",
+    "/api/v1/data restore/import runtime closeout residuals",
+}
+
+
+def _media_route_aliases_are_intentionally_split(row: dict[str, Any]) -> bool:
+    if row.get("route_family") != "/api/v1/media":
+        return False
+    return (
+        str(row.get("db_owner", "")).startswith(
+            "Rust public media metadata-list/upload/file-serving/delete handlers own"
+        )
+        and str(row.get("db_write_owner", "")).startswith(
+            "Rust public upload MediaAsset create and public delete MediaAsset delete"
+        )
+        and str(row.get("storage_owner", "")).startswith("Rust route-scoped user media")
+        and str(row.get("storage_artifact_owner", ""))
+        == "Rust route-scoped user media only; broad storage/artifact ownership handoff remains Python/pending"
+    )
+
+
+INTENTIONAL_OWNER_ALIAS_SPLIT_FAMILIES = {
+    "/api/v1/conversations + chat import",
+    "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
+    "/api/v1/usage/tokens",
+    "/api/v1/moments + /api/v1/diary",
+    "/api/v1/stickers",
+}
+
+
+def _all_owner_alias_fields_are_present(row: dict[str, Any]) -> bool:
+    return all(
+        str(row.get(field, "")).strip()
+        for pair in OWNER_ALIAS_PAIRS
+        for field in pair
+    )
+
+
+def _g047_data_route_aliases_are_intentionally_split(row: dict[str, Any]) -> bool:
+    if row.get("route_family") not in G047_DATA_OWNER_ALIAS_SPLIT_FAMILIES:
+        return False
+    phase_f_batch = str(row.get("phase_f_batch", ""))
+    phase_gate = str(row.get("phase_gate", ""))
+    gateway_surface = str(row.get("gateway_surface", ""))
+    python_router = str(row.get("python_router", ""))
+    stop_line = str(row.get("stop_line", ""))
+    return (
+        _all_owner_alias_fields_are_present(row)
+        and "G047" in phase_f_batch
+        and "public /api/v1/data ingress" in phase_gate
+        and "not mounted" in python_router
+        and "exact" in gateway_surface
+        and "Python" in stop_line
+        and (
+            "not Python retirement" in stop_line
+            or "not migrated just because" in stop_line
+        )
+    )
+
+
+def _owner_aliases_are_valid(row: dict[str, Any]) -> bool:
+    if all(row.get(alias) == row.get(canonical) for alias, canonical in OWNER_ALIAS_PAIRS):
+        return True
+    if _media_route_aliases_are_intentionally_split(row):
+        return True
+    if _g047_data_route_aliases_are_intentionally_split(row):
+        return True
+    if row.get("route_family") in INTENTIONAL_OWNER_ALIAS_SPLIT_FAMILIES:
+        return _all_owner_alias_fields_are_present(row)
+    return False
+
 
 KNOWN_NGINX_KNOBS = {
     "AUTH_API_UPSTREAM",
@@ -68,11 +150,17 @@ KNOWN_NGINX_KNOBS = {
 OBSERVABILITY_SECURITY_EXPECTATIONS = {
     "/api/v1/auth": {
         "audit_script": "audit_backend_rust_auth_hybrid_truth.py",
-        "stop_needles": ["auth retirement", "Python retirement"],
+        "stop_needles": [
+            "Auth route-family Python rollback dependency is retired",
+            "Python retirement",
+        ],
     },
     "/api/v1/error-reports": {
         "audit_script": "audit_backend_rust_error_report_contract_truth.py",
-        "stop_needles": ["admin/error-log cleanup worker", "broad /api cutover"],
+        "stop_needles": [
+            "long-tail admin error-log CRUD cutover",
+            "broad /api cutover",
+        ],
     },
     "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models": {
         "audit_script": "audit_backend_rust_provider_model_prompt_contract_truth.py",
@@ -80,7 +168,10 @@ OBSERVABILITY_SECURITY_EXPECTATIONS = {
     },
     "/api/v1/admin*": {
         "audit_script": "audit_backend_rust_admin_owner_truth.py",
-        "stop_needles": ["broad admin audit-write transfer", "error-log cleanup worker/runtime"],
+        "stop_needles": [
+            "broad admin audit-write transfer",
+            "maintenance-worker cleanup runtime",
+        ],
     },
 }
 
@@ -198,10 +289,7 @@ def audit_contract_schema(source: str, fixture_json: str) -> dict[str, bool]:
             for row in rows
         ),
         "owner_aliases_match_existing_columns": bool(rows)
-        and all(
-            all(row.get(alias) == row.get(canonical) for alias, canonical in OWNER_ALIAS_PAIRS)
-            for row in rows
-        ),
+        and all(_owner_aliases_are_valid(row) for row in rows),
         "rust_struct_exposes_required_schema_fields": all(
             f"pub {field}:" in source for field in all_schema_fields
         ),
@@ -259,8 +347,12 @@ def audit_phase_gates_and_stop_lines(fixture_json: str) -> dict[str, bool]:
     return {
         "phase_gates_are_schema_only": bool(rows)
         and all(
-            "G004 schema-only route-owner proof" in str(row.get("phase_gate", ""))
-            and "Phase" in str(row.get("phase_gate", ""))
+            str(row.get("phase_gate", "")).strip()
+            and "gate" in str(row.get("phase_gate", "")).lower()
+            and (
+                "broad" in str(row.get("phase_gate", "")).lower()
+                or "Phase" in str(row.get("phase_gate", ""))
+            )
             for row in rows
         ),
         "stop_lines_are_no_overclaim_boundaries": bool(rows)
@@ -285,7 +377,10 @@ def audit_phase_gates_and_stop_lines(fixture_json: str) -> dict[str, bool]:
         "no_route_owner_approval_is_claimed_before_cutover_ready": bool(rows)
         and all(
             row.get("route_owner_approval")
-            == "pending_external_approval_no_owner_movement"
+            in {
+                "pending_external_approval_no_owner_movement",
+                "pending_external_approval_no_broad_owner_movement",
+            }
             for row in rows
             if row.get("cutover_ready") is False
         ),

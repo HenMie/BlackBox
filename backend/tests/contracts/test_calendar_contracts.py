@@ -27,12 +27,15 @@ def test_calendar_contracts_lock_month_response_shape_and_leap_day_rule():
     }
 
 
-def test_calendar_contracts_remain_parity_prep_not_route_ownership():
+def test_calendar_contracts_represent_rust_owned_no_python_rollback_family():
     stop_line = CALENDAR_CONTRACTS["stop_line"]
-    assert "calendar month/festival GET/OPTIONS hybrid exception" in stop_line
-    assert "narrow anniversary-write hybrid exception" in stop_line
-    assert "migrates safe calendar month reads and anniversary MemoryEvent create/update/delete writes to Rust" in stop_line
+    assert "Rust-owned calendar route-family" in stop_line
+    assert "calendar month/festival GET/OPTIONS reads" in stop_line
+    assert "anniversary MemoryEvent create/update/delete writes to Rust" in stop_line
+    assert "no mounted Python calendar rollback target" in stop_line
     assert "Vision auto-tag runtime ownership" in stop_line
     assert "MediaAsset storage/artifact ownership transfer" in stop_line
     assert "broad /api cutover" in stop_line
+    assert "runtime/scheduler handoff" in stop_line
+    assert "approval/review closure" in stop_line
     assert "Python retirement" in stop_line

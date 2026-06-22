@@ -162,11 +162,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "phase5_keeps_export_restore_storage_python_owned": _has_all(
             current_ownership_truth,
-            "backups, exports, restore side effects, and cleanup authority are still Python-owned",
-            "mixed old/new compatibility evidence now exists",
-            "candidate_write-only path materialization",
-            "before the message-media route requires a database pool",
-            "before the upload-create/upload-delete routes require a database pool",
+            "Generated images, backups, exports, restore side effects, cleanup authority, and broad storage/artifact ownership are still Python-owned/pending",
+            "route-scoped user media upload/delete file effects now land on Rust for the public media gateway exceptions",
+            "generated-image runtime, media auto-tag/Vision side effects, rollback discoverability, archive layout, restore safety, and cleanup authority remain Python-owned/pending",
         )
         and _has_all(
             phase5_blocked_reason,

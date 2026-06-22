@@ -3,6 +3,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DOCKER_COMPOSE = REPO_ROOT / "docker-compose.yml"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+RUST_DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint-rust.sh"
+WEB_DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint-web.sh"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
 DEPLOY_REVIEW = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
 DEPLOY_INVENTORY = REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
@@ -56,6 +58,14 @@ def test_compose_defines_split_runtime_services_and_healthchecks():
         "blackbox-rust-export-worker:",
         "blackbox-rust-backup-worker:",
         "blackbox-rust-backup-cron-scheduler-once:",
+        "blackbox-rust-backup-cron-scheduler:",
+        "blackbox-rust-moments-diary-cron-scheduler-preview:",
+        "blackbox-rust-moments-diary-cron-scheduler-enqueue-once:",
+        "blackbox-rust-moments-diary-cron-scheduler-duplicate-probe:",
+        "blackbox-rust-moments-diary-cron-scheduler:",
+        "blackbox-rust-moments-diary-worker-claim-once:",
+        "blackbox-rust-moments-diary-worker-dispose-once:",
+        "blackbox-rust-moments-diary-worker:",
     ]
     for service in required_services:
         assert service in content
@@ -71,6 +81,21 @@ def test_compose_defines_split_runtime_services_and_healthchecks():
     assert "BLACKBOX_RUNTIME_ROLE: rust-export-worker" in content
     assert "BLACKBOX_RUNTIME_ROLE: rust-backup-worker" in content
     assert "BLACKBOX_RUNTIME_ROLE: rust-backup-cron-scheduler-once" in content
+    assert "BLACKBOX_RUNTIME_ROLE: rust-backup-cron-scheduler" in content
+    assert "BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler-preview" in content
+    assert "BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler-enqueue-once" in content
+    assert "BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler-duplicate-probe" in content
+    assert "BLACKBOX_RUNTIME_ROLE: rust-moments-diary-cron-scheduler" in content
+    assert "BLACKBOX_RUNTIME_ROLE: rust-moments-diary-worker-claim-once" in content
+    assert "BLACKBOX_RUNTIME_ROLE: rust-moments-diary-worker-dispose-once" in content
+    assert "BLACKBOX_RUNTIME_ROLE: rust-moments-diary-worker" in content
+    assert "curl -fsS 'http://127.0.0.1:${RUST_API_PORT:-8080}/health'" in content
+    assert "BLACKBOX_RUST_ROLE=memory-writeback-worker" in content
+    assert "BLACKBOX_RUST_ROLE=memory-rebuild-worker" in content
+    assert "BLACKBOX_RUST_ROLE=export-worker" in content
+    assert "BLACKBOX_RUST_ROLE=backup-worker" in content
+    assert "BLACKBOX_RUST_ROLE=restore-worker" in content
+    assert "BLACKBOX_RUST_ROLE=maintenance-worker" in content
     assert "target: ${BLACKBOX_API_BUILD_TARGET:-api-runtime}" in content
     assert "target: ${BLACKBOX_WORKER_BUILD_TARGET:-worker-runtime}" in content
     assert "target: ${BLACKBOX_SCHEDULER_BUILD_TARGET:-scheduler-runtime}" in content
@@ -97,13 +122,102 @@ def test_compose_defines_split_runtime_services_and_healthchecks():
         "target: ${BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_ONCE_BUILD_TARGET:-"
         "rust-backup-cron-scheduler-once-runtime}" in content
     )
+    assert (
+        "target: ${BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_BUILD_TARGET:-"
+        "rust-backup-cron-scheduler-runtime}" in content
+    )
+    assert (
+        "target: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_BUILD_TARGET:-"
+        "rust-moments-diary-cron-scheduler-preview-runtime}" in content
+    )
+    assert (
+        "target: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_BUILD_TARGET:-"
+        "rust-moments-diary-cron-scheduler-enqueue-once-runtime}" in content
+    )
+    assert (
+        "target: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_BUILD_TARGET:-"
+        "rust-moments-diary-cron-scheduler-duplicate-probe-runtime}" in content
+    )
+    assert (
+        "target: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_BUILD_TARGET:-"
+        "rust-moments-diary-cron-scheduler-runtime}" in content
+    )
+    assert (
+        "target: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_BUILD_TARGET:-"
+        "rust-moments-diary-worker-claim-once-runtime}" in content
+    )
+    assert (
+        "target: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_BUILD_TARGET:-"
+        "rust-moments-diary-worker-dispose-once-runtime}" in content
+    )
+    assert (
+        "target: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_BUILD_TARGET:-"
+        "rust-moments-diary-worker-runtime}" in content
+    )
     assert 'restart: "no"' in content
     assert 'PYTHON_BACKUP_CRON_ENABLED: "false"' in content
+    assert content.count('PYTHON_MOMENTS_CRON_ENABLED: "false"') == 4
+    assert content.count('PYTHON_DIARY_CRON_ENABLED: "false"') == 4
+    assert 'RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED: "true"' in content
+    assert 'RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED: "true"' in content
+    assert "RUST_BACKUP_CRON_SCHEDULER_ENABLED:" in content
+    assert "RUST_BACKUP_CRON_SCHEDULER_INTERVAL_MS:" in content
+    assert "RUST_BACKUP_CRON_SCHEDULER_MAX_ITERATIONS:" in content
+    assert "RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED:" in content
+    assert "RUST_MOMENTS_DIARY_CRON_SCHEDULER_INTERVAL_MS:" in content
+    assert "RUST_MOMENTS_DIARY_CRON_SCHEDULER_MAX_ITERATIONS:" in content
     assert (
         "image: ${BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_ONCE_IMAGE:-"
         "chouann/blackbox-rust-backup-cron-scheduler-once:${BLACKBOX_VERSION:-latest}}"
         in content
     )
+    assert (
+        "image: ${BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_IMAGE:-"
+        "chouann/blackbox-rust-backup-cron-scheduler:${BLACKBOX_VERSION:-latest}}"
+        in content
+    )
+    assert (
+        "image: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_PREVIEW_IMAGE:-"
+        "chouann/blackbox-rust-moments-diary-cron-scheduler-preview:${BLACKBOX_VERSION:-latest}}"
+        in content
+    )
+    assert (
+        "image: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENQUEUE_ONCE_IMAGE:-"
+        "chouann/blackbox-rust-moments-diary-cron-scheduler-enqueue-once:${BLACKBOX_VERSION:-latest}}"
+        in content
+    )
+    assert (
+        "image: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_DUPLICATE_PROBE_IMAGE:-"
+        "chouann/blackbox-rust-moments-diary-cron-scheduler-duplicate-probe:${BLACKBOX_VERSION:-latest}}"
+        in content
+    )
+    assert (
+        "image: ${BLACKBOX_RUST_MOMENTS_DIARY_CRON_SCHEDULER_IMAGE:-"
+        "chouann/blackbox-rust-moments-diary-cron-scheduler:${BLACKBOX_VERSION:-latest}}"
+        in content
+    )
+    assert (
+        "image: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_IMAGE:-"
+        "chouann/blackbox-rust-moments-diary-worker-claim-once:${BLACKBOX_VERSION:-latest}}"
+        in content
+    )
+    assert (
+        "image: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_IMAGE:-"
+        "chouann/blackbox-rust-moments-diary-worker-dispose-once:${BLACKBOX_VERSION:-latest}}"
+        in content
+    )
+    assert (
+        "image: ${BLACKBOX_RUST_MOMENTS_DIARY_WORKER_IMAGE:-"
+        "chouann/blackbox-rust-moments-diary-worker:${BLACKBOX_VERSION:-latest}}"
+        in content
+    )
+    assert content.count('PYTHON_MOMENTS_WORKER_ENABLED: "false"') >= 2
+    assert content.count('PYTHON_DIARY_WORKER_ENABLED: "false"') >= 2
+    assert 'RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED: "true"' in content
+    assert 'RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED: "true"' in content
+    assert "RUST_MOMENTS_DIARY_WORKER_ENABLED:" in content
+    assert "RUST_MOMENTS_DIARY_WORKER_INTERVAL_MS:" in content
+    assert "RUST_MOMENTS_DIARY_WORKER_MAX_ITERATIONS:" in content
 
     assert "image: ${BLACKBOX_API_IMAGE:-chouann/blackbox-api:${BLACKBOX_VERSION:-latest}}" in content
     assert "image: ${BLACKBOX_GATEWAY_IMAGE:-chouann/blackbox-gateway:${BLACKBOX_VERSION:-latest}}" in content
@@ -113,17 +227,32 @@ def test_dockerfile_exposes_independent_runtime_targets():
     content = _read(REPO_ROOT / "Dockerfile")
 
     assert "FROM python:3.12-slim AS runtime-base" in content
+    assert "FROM node:20-bookworm-slim AS web-runtime-base" in content
+    assert "FROM ${RUST_RUNTIME_BASE_IMAGE} AS rust-runtime-base" in content
+    assert content.count('LABEL io.blackbox.runtime-profile="python-rollback"') >= 5
+    assert "COPY docker-entrypoint-web.sh" in content
+    assert 'CMD ["./docker-entrypoint-web.sh"]' in content
+    assert "COPY docker-entrypoint-rust.sh" in content
+    assert 'CMD ["./docker-entrypoint-rust.sh"]' in content
     assert "FROM runtime-base AS api-runtime" in content
     assert "FROM runtime-base AS worker-runtime" in content
     assert "FROM runtime-base AS scheduler-runtime" in content
-    assert "FROM runtime-base AS frontend-runtime" in content
-    assert "FROM runtime-base AS gateway-runtime" in content
-    assert "FROM runtime-base AS rust-api-runtime" in content
-    assert "FROM runtime-base AS rust-memory-writeback-worker-runtime" in content
-    assert "FROM runtime-base AS rust-memory-rebuild-worker-runtime" in content
-    assert "FROM runtime-base AS rust-export-worker-runtime" in content
-    assert "FROM runtime-base AS rust-backup-worker-runtime" in content
-    assert "FROM runtime-base AS rust-backup-cron-scheduler-once-runtime" in content
+    assert "FROM web-runtime-base AS frontend-runtime" in content
+    assert "FROM web-runtime-base AS gateway-runtime" in content
+    assert "FROM rust-runtime-base AS rust-api-runtime" in content
+    assert "FROM rust-runtime-base AS rust-memory-writeback-worker-runtime" in content
+    assert "FROM rust-runtime-base AS rust-memory-rebuild-worker-runtime" in content
+    assert "FROM rust-runtime-base AS rust-export-worker-runtime" in content
+    assert "FROM rust-runtime-base AS rust-backup-worker-runtime" in content
+    assert "FROM rust-runtime-base AS rust-backup-cron-scheduler-once-runtime" in content
+    assert "FROM rust-runtime-base AS rust-backup-cron-scheduler-runtime" in content
+    assert "FROM rust-runtime-base AS rust-moments-diary-cron-scheduler-preview-runtime" in content
+    assert "FROM rust-runtime-base AS rust-moments-diary-cron-scheduler-enqueue-once-runtime" in content
+    assert "FROM rust-runtime-base AS rust-moments-diary-cron-scheduler-duplicate-probe-runtime" in content
+    assert "FROM rust-runtime-base AS rust-moments-diary-cron-scheduler-runtime" in content
+    assert "FROM rust-runtime-base AS rust-moments-diary-worker-claim-once-runtime" in content
+    assert "FROM rust-runtime-base AS rust-moments-diary-worker-dispose-once-runtime" in content
+    assert "FROM rust-runtime-base AS rust-moments-diary-worker-runtime" in content
     assert "COPY rust/crates ./crates" in content
     assert "COPY backend/app/services/prompt_template_defaults.json /app/backend/app/services/prompt_template_defaults.json" in content
     assert "RUN cargo build --release -p blackbox-api-shell" in content
@@ -133,6 +262,65 @@ def test_dockerfile_exposes_independent_runtime_targets():
     assert 'LABEL io.blackbox.runtime-unit="rust-export-worker"' in content
     assert 'LABEL io.blackbox.runtime-unit="rust-backup-worker"' in content
     assert 'LABEL io.blackbox.runtime-unit="rust-backup-cron-scheduler-once"' in content
+    assert 'LABEL io.blackbox.runtime-unit="rust-backup-cron-scheduler"' in content
+    assert 'LABEL io.blackbox.runtime-unit="rust-moments-diary-cron-scheduler-preview"' in content
+    assert 'LABEL io.blackbox.runtime-unit="rust-moments-diary-cron-scheduler-enqueue-once"' in content
+    assert 'LABEL io.blackbox.runtime-unit="rust-moments-diary-cron-scheduler-duplicate-probe"' in content
+    assert 'LABEL io.blackbox.runtime-unit="rust-moments-diary-cron-scheduler"' in content
+    assert 'LABEL io.blackbox.runtime-unit="rust-moments-diary-worker-claim-once"' in content
+    assert 'LABEL io.blackbox.runtime-unit="rust-moments-diary-worker-dispose-once"' in content
+    assert 'LABEL io.blackbox.runtime-unit="rust-moments-diary-worker"' in content
+
+
+def test_web_entrypoint_is_python_free_and_exposes_frontend_gateway_paths():
+    content = _read(WEB_DOCKER_ENTRYPOINT)
+
+    assert "uvicorn" not in content
+    assert "taskiq" not in content
+    assert "alembic" not in content
+    assert "python" not in content
+    assert 'ROLE="${BLACKBOX_RUNTIME_ROLE:-frontend}"' in content
+    assert "run_frontend()" in content
+    assert "run_gateway()" in content
+    assert 'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$RUST_API_UPSTREAM}"' in content
+    assert 'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"' in content
+    assert 'node server.js' in content
+    assert "nginx -g 'daemon off;'" in content
+    for role in ["frontend)", "gateway)"]:
+        assert role in content
+
+
+def test_rust_entrypoint_is_python_free_and_exposes_role_specific_launch_paths():
+    content = _read(RUST_DOCKER_ENTRYPOINT)
+
+    assert "uvicorn" not in content
+    assert "taskiq" not in content
+    assert "alembic" not in content
+    assert "python" not in content
+    assert 'ROLE="${BLACKBOX_RUNTIME_ROLE:-rust-api}"' in content
+    assert "run_rust_api()" in content
+    assert "run_rust_role()" in content
+    assert 'RUST_API_BIND_ADDR="${RUST_API_BIND_ADDR:-0.0.0.0:${RUST_API_PORT:-8080}}"' in content
+    assert 'BLACKBOX_RUST_ROLE="$rust_role"' in content
+    for role in [
+        "rust-api)",
+        "rust-memory-writeback-worker)",
+        "rust-memory-rebuild-worker)",
+        "rust-export-worker)",
+        "rust-backup-worker)",
+        "rust-backup-cron-scheduler-once)",
+        "rust-backup-cron-scheduler)",
+        "rust-moments-diary-cron-scheduler-preview)",
+        "rust-moments-diary-cron-scheduler-enqueue-once)",
+        "rust-moments-diary-cron-scheduler-duplicate-probe)",
+        "rust-moments-diary-cron-scheduler)",
+        "rust-moments-diary-worker-claim-once)",
+        "rust-moments-diary-worker-dispose-once)",
+        "rust-moments-diary-worker)",
+        "rust-restore-worker)",
+        "rust-maintenance-worker)",
+    ]:
+        assert role in content
 
 
 def test_entrypoint_exposes_role_specific_launch_paths():
@@ -150,11 +338,20 @@ def test_entrypoint_exposes_role_specific_launch_paths():
         "rust-export-worker)",
         "rust-backup-worker)",
         "rust-backup-cron-scheduler-once)",
+        "rust-backup-cron-scheduler)",
+        "rust-moments-diary-cron-scheduler-preview)",
+        "rust-moments-diary-cron-scheduler-enqueue-once)",
+        "rust-moments-diary-cron-scheduler-duplicate-probe)",
+        "rust-moments-diary-cron-scheduler)",
+        "rust-moments-diary-worker-claim-once)",
+        "rust-moments-diary-worker-dispose-once)",
+        "rust-moments-diary-worker)",
     ]
     for case in required_cases:
         assert case in content
 
     assert 'ROLE="${BLACKBOX_RUNTIME_ROLE:-all}"' in content
+    assert 'PYTHON_ROLLBACK_ENTRYPOINT="${PYTHON_ROLLBACK_ENTRYPOINT:-1}"' in content
     assert "run_rust_memory_writeback_worker()" in content
     assert "run_rust_memory_rebuild_worker()" in content
     assert 'BLACKBOX_RUST_ROLE="memory-writeback-worker"' in content
@@ -162,7 +359,35 @@ def test_entrypoint_exposes_role_specific_launch_paths():
     assert 'BLACKBOX_RUST_ROLE="export-worker"' in content
     assert 'BLACKBOX_RUST_ROLE="backup-worker"' in content
     assert 'BLACKBOX_RUST_ROLE="backup-cron-scheduler-once"' in content
+    assert 'BLACKBOX_RUST_ROLE="backup-cron-scheduler"' in content
+    assert 'BLACKBOX_RUST_ROLE="moments-diary-cron-scheduler-preview"' in content
+    assert 'BLACKBOX_RUST_ROLE="moments-diary-cron-scheduler-enqueue-once"' in content
+    assert 'BLACKBOX_RUST_ROLE="moments-diary-cron-scheduler-duplicate-probe"' in content
+    assert 'BLACKBOX_RUST_ROLE="moments-diary-cron-scheduler"' in content
     assert "run_rust_backup_cron_scheduler_once()" in content
+    assert "run_rust_backup_cron_scheduler()" in content
+    assert "run_rust_moments_diary_cron_scheduler_preview()" in content
+    assert "run_rust_moments_diary_cron_scheduler_enqueue_once()" in content
+    assert "run_rust_moments_diary_cron_scheduler_duplicate_probe()" in content
+    assert "run_rust_moments_diary_cron_scheduler()" in content
+    assert "run_rust_moments_diary_worker_claim_once()" in content
+    assert "run_rust_moments_diary_worker_dispose_once()" in content
+    assert "run_rust_moments_diary_worker()" in content
+    assert 'RUST_BACKUP_CRON_SCHEDULER_ENABLED="${RUST_BACKUP_CRON_SCHEDULER_ENABLED:-true}"' in content
+    assert 'RUST_BACKUP_CRON_SCHEDULER_INTERVAL_MS="${RUST_BACKUP_CRON_SCHEDULER_INTERVAL_MS:-60000}"' in content
+    assert 'RUST_BACKUP_CRON_SCHEDULER_MAX_ITERATIONS="${RUST_BACKUP_CRON_SCHEDULER_MAX_ITERATIONS:-}"' in content
+    assert 'RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED="${RUST_MOMENTS_DIARY_CRON_ENQUEUE_ENABLED:-true}"' in content
+    assert 'RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED="${RUST_MOMENTS_DIARY_CRON_DUPLICATE_PROBE_ENABLED:-true}"' in content
+    assert 'RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED="${RUST_MOMENTS_DIARY_CRON_SCHEDULER_ENABLED:-true}"' in content
+    assert 'RUST_MOMENTS_DIARY_CRON_SCHEDULER_INTERVAL_MS="${RUST_MOMENTS_DIARY_CRON_SCHEDULER_INTERVAL_MS:-60000}"' in content
+    assert 'RUST_MOMENTS_DIARY_CRON_SCHEDULER_MAX_ITERATIONS="${RUST_MOMENTS_DIARY_CRON_SCHEDULER_MAX_ITERATIONS:-}"' in content
+    assert 'PYTHON_MOMENTS_WORKER_ENABLED="${PYTHON_MOMENTS_WORKER_ENABLED:-false}"' in content
+    assert 'PYTHON_DIARY_WORKER_ENABLED="${PYTHON_DIARY_WORKER_ENABLED:-false}"' in content
+    assert 'RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED="${RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED:-true}"' in content
+    assert 'RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED="${RUST_MOMENTS_DIARY_WORKER_DISPOSE_ONCE_ENABLED:-true}"' in content
+    assert 'RUST_MOMENTS_DIARY_WORKER_ENABLED="${RUST_MOMENTS_DIARY_WORKER_ENABLED:-true}"' in content
+    assert 'RUST_MOMENTS_DIARY_WORKER_INTERVAL_MS="${RUST_MOMENTS_DIARY_WORKER_INTERVAL_MS:-60000}"' in content
+    assert 'RUST_MOMENTS_DIARY_WORKER_MAX_ITERATIONS="${RUST_MOMENTS_DIARY_WORKER_MAX_ITERATIONS:-}"' in content
     assert "PYTHON_BACKUP_CRON_ENABLED" in content
     assert 'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"' in content
     assert "${AUTH_API_UPSTREAM}" in content
@@ -223,13 +448,17 @@ def test_backup_public_read_shadow_switch_is_seeded_in_example_envs():
     assert "BLACKBOX_RUST_EXPORT_WORKER_BUILD_TARGET=rust-export-worker-runtime" in _read(ENV_EXAMPLE)
     assert "RUST_EXPORT_QUEUE_NAME=rust-export-artifact" in _read(ENV_EXAMPLE)
     assert "BLACKBOX_RUST_BACKUP_WORKER_BUILD_TARGET=rust-backup-worker-runtime" in _read(ENV_EXAMPLE)
+    assert "BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_BUILD_TARGET=rust-backup-cron-scheduler-runtime" in _read(ENV_EXAMPLE)
     assert "RUST_BACKUP_QUEUE_NAME=rust-backup-artifact" in _read(ENV_EXAMPLE)
+    assert "RUST_BACKUP_CRON_SCHEDULER_ENABLED=true" in _read(ENV_EXAMPLE)
     assert "BLACKBOX_API_BUILD_TARGET=api-runtime" in _read(ENV_DEV_EXAMPLE)
     assert "BLACKBOX_GATEWAY_BUILD_TARGET=gateway-runtime" in _read(ENV_DEV_EXAMPLE)
     assert "BLACKBOX_RUST_EXPORT_WORKER_BUILD_TARGET=rust-export-worker-runtime" in _read(ENV_DEV_EXAMPLE)
     assert "RUST_EXPORT_QUEUE_NAME=rust-export-artifact" in _read(ENV_DEV_EXAMPLE)
     assert "BLACKBOX_RUST_BACKUP_WORKER_BUILD_TARGET=rust-backup-worker-runtime" in _read(ENV_DEV_EXAMPLE)
+    assert "BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_BUILD_TARGET=rust-backup-cron-scheduler-runtime" in _read(ENV_DEV_EXAMPLE)
     assert "RUST_BACKUP_QUEUE_NAME=rust-backup-artifact" in _read(ENV_DEV_EXAMPLE)
+    assert "RUST_BACKUP_CRON_SCHEDULER_ENABLED=true" in _read(ENV_DEV_EXAMPLE)
 
 
 def test_deploy_split_review_tracks_split_service_reality():
@@ -241,11 +470,19 @@ def test_deploy_split_review_tracks_split_service_reality():
     assert "runtime-base-plus-per-unit-target topology" in content
     assert "runtime units now have independent build targets and release tags" in content
     assert "blackbox-rust-backup-cron-scheduler-once" in content
+    assert "blackbox-rust-backup-cron-scheduler" in content
+    assert "blackbox-rust-moments-diary-cron-scheduler-preview" in content
+    assert "blackbox-rust-moments-diary-cron-scheduler-enqueue-once" in content
+    assert "blackbox-rust-moments-diary-cron-scheduler-duplicate-probe" in content
+    assert "blackbox-rust-moments-diary-cron-scheduler" in content
     assert "one-shot `blackbox-rust-backup-cron-scheduler-once` runtime unit" in content
+    assert "persistent `blackbox-rust-backup-cron-scheduler` runtime unit" in content
+    assert "G068 moments/diary scheduler deploy-unit prep addendum" in content
+    assert "deployable prep evidence only" in content
     assert "deploy-unit-restart-drill-20260331.md" in content
     assert "service-scoped `docker compose ..." in content
     assert "per-service `BLACKBOX_*_IMAGE` overrides" in normalized_content
-    assert "default public `/api/` upstream still points to Python" in content
+    assert "default public `/api/` upstream now defaults to Rust" in content
     assert "chat-message-stream-rollback-drill-20260328.md" in content
     assert "memory-writeback-rollback-drill-20260328.md" in content
     assert "token-usage-rollback-drill-20260328.md" in content
@@ -265,7 +502,21 @@ def test_deploy_unit_inventory_tracks_stage_targeted_runtime_base():
     assert "blackbox-rust-export-worker" in content
     assert "blackbox-rust-backup-worker" in content
     assert "blackbox-rust-backup-cron-scheduler-once" in content
+    assert "blackbox-rust-backup-cron-scheduler" in content
+    assert "blackbox-rust-moments-diary-cron-scheduler-preview" in content
+    assert "blackbox-rust-moments-diary-cron-scheduler-enqueue-once" in content
+    assert "blackbox-rust-moments-diary-cron-scheduler-duplicate-probe" in content
+    assert "blackbox-rust-moments-diary-cron-scheduler" in content
+    assert "blackbox-rust-moments-diary-worker-claim-once" in content
+    assert "blackbox-rust-moments-diary-worker-dispose-once" in content
+    assert "blackbox-rust-moments-diary-worker" in content
     assert "one-shot scheduler lane" in normalized_content
+    assert "persistent scheduler runtime lane" in normalized_content
+    assert "candidate worker drill lane" in normalized_content
+    assert "persistent worker execution-foundation lane" in normalized_content
+    assert "one-shot scheduler prep lane" in normalized_content
+    assert "do not claim old-emitter shutdown" in normalized_content
+    assert "or Python retirement" in content
     assert "BACKUP_READ_API_UPSTREAM" in content
     assert "deploy-unit-restart-drill-20260331.md" in content
     assert "backup public-read shadow lookup traffic is a separate internal" in content
@@ -295,6 +546,11 @@ def test_deploy_unit_restart_drill_records_live_no_deps_restart_evidence():
     assert "blackbox-gateway" in content
     assert "blackbox-rust-export-worker" not in content
     assert "blackbox-rust-backup-cron-scheduler-once" not in content
+    assert "blackbox-rust-backup-cron-scheduler" not in content
+    assert "blackbox-rust-moments-diary-cron-scheduler-preview" not in content
+    assert "blackbox-rust-moments-diary-cron-scheduler-enqueue-once" not in content
+    assert "blackbox-rust-moments-diary-cron-scheduler-duplicate-probe" not in content
+    assert "blackbox-rust-moments-diary-cron-scheduler" not in content
     assert "postgres" in content
     assert "redis" in content
     assert "changed container id" in content
@@ -356,6 +612,14 @@ def test_ci_and_release_publish_each_runtime_unit_separately():
     assert "- rust-export-worker-runtime" in ci
     assert "- rust-backup-worker-runtime" in ci
     assert "- rust-backup-cron-scheduler-once-runtime" in ci
+    assert "- rust-backup-cron-scheduler-runtime" in ci
+    assert "- rust-moments-diary-cron-scheduler-preview-runtime" in ci
+    assert "- rust-moments-diary-cron-scheduler-enqueue-once-runtime" in ci
+    assert "- rust-moments-diary-cron-scheduler-duplicate-probe-runtime" in ci
+    assert "- rust-moments-diary-cron-scheduler-runtime" in ci
+    assert "- rust-moments-diary-worker-claim-once-runtime" in ci
+    assert "- rust-moments-diary-worker-dispose-once-runtime" in ci
+    assert "- rust-moments-diary-worker-runtime" in ci
     assert "target: ${{ matrix.runtime_target }}" in ci
 
     assert "runtime_target: api-runtime" in release
@@ -370,6 +634,22 @@ def test_ci_and_release_publish_each_runtime_unit_separately():
     assert "image_suffix: rust-backup-worker" in release
     assert "runtime_target: rust-backup-cron-scheduler-once-runtime" in release
     assert "image_suffix: rust-backup-cron-scheduler-once" in release
+    assert "runtime_target: rust-backup-cron-scheduler-runtime" in release
+    assert "image_suffix: rust-backup-cron-scheduler" in release
+    assert "runtime_target: rust-moments-diary-cron-scheduler-preview-runtime" in release
+    assert "image_suffix: rust-moments-diary-cron-scheduler-preview" in release
+    assert "runtime_target: rust-moments-diary-cron-scheduler-enqueue-once-runtime" in release
+    assert "image_suffix: rust-moments-diary-cron-scheduler-enqueue-once" in release
+    assert "runtime_target: rust-moments-diary-cron-scheduler-duplicate-probe-runtime" in release
+    assert "image_suffix: rust-moments-diary-cron-scheduler-duplicate-probe" in release
+    assert "runtime_target: rust-moments-diary-cron-scheduler-runtime" in release
+    assert "image_suffix: rust-moments-diary-cron-scheduler" in release
+    assert "runtime_target: rust-moments-diary-worker-claim-once-runtime" in release
+    assert "image_suffix: rust-moments-diary-worker-claim-once" in release
+    assert "runtime_target: rust-moments-diary-worker-dispose-once-runtime" in release
+    assert "image_suffix: rust-moments-diary-worker-dispose-once" in release
+    assert "runtime_target: rust-moments-diary-worker-runtime" in release
+    assert "image_suffix: rust-moments-diary-worker" in release
     assert "images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}" in release
     assert "target: ${{ matrix.runtime_target }}" in release
 
@@ -378,7 +658,7 @@ def test_backend_rust_readme_tracks_current_phase_boundary_truthfully():
     content = _read(BACKEND_RUST_README)
 
     assert "## Current truthful boundary" in content
-    assert "/api/v1/auth` is now a gateway default → Rust hybrid route-family" in content
+    assert "/api/v1/auth` is now a Rust-owned route-family at the gateway" in content
     assert "Phase 4 owner-boundary planning is complete." in content
     assert "Phase 5 decommission is still blocked." in content
     assert "deploy-unit-restart-drill-20260331.md" in content
@@ -445,6 +725,7 @@ def test_runtime_gate_docs_distinguish_approval_ready_from_approved_state():
     job_adr = _read(JOB_SEMANTICS_ADR)
     storage_adr = _read(STORAGE_MIGRATION_ADR)
     auth_gate = _read(AUTH_COMPAT_GATE)
+    normalized_auth_gate = " ".join(auth_gate.split())
 
     assert "approval-ready draft route-owner" in readme
     assert "accepted auth compatibility pre-write gate" in readme
@@ -454,9 +735,10 @@ def test_runtime_gate_docs_distinguish_approval_ready_from_approved_state():
     assert "Status: approval-ready draft" in job_adr
     assert "Status: approval-ready draft" in storage_adr
     assert "Status: accepted pre-write gate notes" in auth_gate
-    assert "accepted as the current auth/session compatibility pre-write" in auth_gate
+    assert "accepted as the current auth/session compatibility gate after" in auth_gate
     assert (
-        "do **not** by themselves approve Phase 5 Python retirement" in auth_gate
+        "They do **not** by themselves approve Phase 5 Python retirement"
+        in normalized_auth_gate
     )
     assert "approval-ready draft job/storage/runbook docs now exist" in deploy_review
     assert "no approved ADR/runbook set for write-owner handoff" in deploy_review
@@ -502,8 +784,9 @@ def test_auth_compat_gate_stays_pre_write_only_until_auth_handoff_is_approved():
         "sign-off for broad write-owner handoff beyond what is already implemented"
         in normalized_auth_gate
     )
-    assert "Password-format upgrades are explicitly **not** allowed as" in auth_gate
-    assert "an early cutover shortcut." in auth_gate
+    assert "Password-format upgrades remain" in auth_gate
+    assert "explicitly **not** allowed as an early shortcut." in auth_gate
+    assert "an early shortcut." in auth_gate
 
 
 def test_current_truthful_boundary_stays_short_of_full_backend_rust_cutover():
@@ -513,17 +796,20 @@ def test_current_truthful_boundary_stays_short_of_full_backend_rust_cutover():
     normalized_deploy_review = " ".join(deploy_review.split())
 
     assert "the approved narrow Phase 3 candidate-write slice is materially implemented" in readme
-    assert "gateway default → Rust hybrid route-family" in readme
+    assert "Rust-owned route-family at the gateway" in readme
     assert (
         "but this is still **not** a full backend-Rust completion, nor a full job runtime cutover"
         in normalized_readme
     )
+    assert "broad_public_api_cutover_ready=true" in normalized_readme
+    assert "do not prove restore/import runtime closeout" in normalized_readme
     assert (
-        "This is the first real public route-family hybrid in the repo; it is **not** broad public `/api` cutover, and it is **not** Python retirement."
+        "do not prove restore/import runtime closeout, storage/artifact ownership handoff"
         in normalized_readme
     )
+    assert "Python retirement remain blocked" in normalized_readme
     assert (
-        "no recorded rollback drill yet proving broad Rust/public traffic can be removed from traffic without image rebuild"
+        "no recorded rollback drill yet proving every remaining runtime/storage blocker can be recovered without image rebuild"
         in normalized_deploy_review
     )
     assert "It is still not ready for broad Rust production-write ownership." in deploy_review
@@ -538,13 +824,13 @@ def test_readme_tracks_auth_hybrid_as_route_family_specific_and_not_broad_cutove
     assert "backend/tests/integration/test_rust_public_auth_contract.py" in readme
     assert "e2e/tests/auth-gateway.spec.ts" in readme
     assert "audit_backend_rust_auth_review_evidence.py" in readme
-    assert "backend/app/routers/auth.py` still remains mounted on the Python app" in readme
+    assert "backend/app/main.py` no longer mounts" in readme
     assert (
-        "the auth hybrid evidence as route-family-specific confidence only, not as approval for broader route-owner expansion or broad public `/api` cutover."
+        "the narrow auth route-family hybrid stays grounded as a rollback-safe exception"
         in normalized_readme
     )
     assert (
-        "The reviewer-facing auth packet/blocker audit is **not** broad public `/api` cutover, **not** auth retirement, **not** live approver sign-off, and **not** Python retirement."
+        "broad public `/api` cutover, live approver sign-off, or retirement claims"
         in normalized_readme
     )
 
@@ -562,15 +848,13 @@ def test_public_auth_gateway_verification_doc_tracks_happy_path_and_replay_guard
     assert "backend/tests/integration/test_rust_public_auth_contract.py" in content
     assert "e2e/tests/auth-gateway.spec.ts" in content
     assert "audit_backend_rust_auth_hybrid_truth.py" in content
-    assert "This checklist verifies only the current auth route-family hybrid." in content
+    assert "This checklist verifies only the current Rust-owned auth route-family" in content
     assert "one-time refresh replay rejection (`401`, `Token has been revoked`)" in content
     assert (
         "unknown-email login rejection (`401` with JSON error detail)" in normalized
     )
-    assert (
-        "does **not** prove broad public `/api` cutover, auth retirement, or Python retirement"
-        in normalized
-    )
+    assert "does **not** prove Python retirement" in normalized
+    assert "non-auth Python router retirement" in normalized
     assert "leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged" in normalized
 
 
@@ -613,8 +897,9 @@ def test_storage_artifact_ownership_stays_python_until_storage_gate_changes():
     normalized_readme = " ".join(readme.split())
     normalized_deploy_review = " ".join(deploy_review.split())
 
+    assert "broad public `/api` ingress now defaults to Rust" in normalized_readme
     assert (
-        "keep broad public `/api/` route ownership, storage/artifact ownership, and Python retirement blocked until those approval and rehearsal gates are satisfied."
+        "storage/artifact ownership, approval/review closure, Rust-only production verification, and Python retirement still blocked"
         in normalized_readme
     )
     assert (
@@ -644,7 +929,7 @@ def test_narrow_memory_writeback_rollback_drill_is_recorded_without_broad_cutove
         in normalized_readme
     )
     assert (
-        "no recorded rollback drill yet proving broad Rust/public traffic can be removed from traffic without image rebuild"
+        "no recorded rollback drill yet proving every remaining runtime/storage blocker can be recovered without image rebuild"
         in normalized_deploy_review
     )
     assert "- rollback completes without image rebuild" in rollback_plan
@@ -666,7 +951,7 @@ def test_narrow_chat_message_stream_rollback_drill_is_recorded_without_broad_cut
     assert "Status: recorded live rollback drill for the narrow `chat_message_stream`" in drill_record
     assert "public `/api/v1/conversations` SSE surface" in drill_record
     assert (
-        "no recorded rollback drill yet proving broad Rust/public traffic can be removed from traffic without image rebuild"
+        "no recorded rollback drill yet proving every remaining runtime/storage blocker can be recovered without image rebuild"
         in normalized_deploy_review
     )
     assert (
@@ -688,7 +973,7 @@ def test_narrow_token_usage_rollback_drill_is_recorded_without_broad_cutover_cla
     assert "Status: recorded live rollback drill for the narrow `token_usage_ledger`" in drill_record
     assert "both sides now perform real `token_usage_ledger` writes" in drill_record
     assert (
-        "no recorded rollback drill yet proving broad Rust/public traffic can be removed from traffic without image rebuild"
+        "no recorded rollback drill yet proving every remaining runtime/storage blocker can be recovered without image rebuild"
         in normalized_deploy_review
     )
     assert (

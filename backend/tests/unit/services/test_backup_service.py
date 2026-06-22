@@ -290,7 +290,7 @@ class TestRustCompatibleExportVisibility:
             "--user-id",
             str(USER_ID),
             "--backup-filename",
-            "rust-mixed-2026-03-31.tar.gz",
+            "2026-03-31.tar.gz",
             "--export-job-id",
             str(RUST_PROBE_EXPORT_JOB_ID),
             "--label",
@@ -2072,7 +2072,7 @@ class TestImportUserData:
             "--user-id",
             str(USER_ID),
             "--backup-filename",
-            "rust-mixed-2026-03-31.tar.gz",
+            "2026-03-31.tar.gz",
             "--export-job-id",
             str(RUST_PROBE_EXPORT_JOB_ID),
             "--label",
@@ -2092,7 +2092,7 @@ class TestImportUserData:
 
         try:
             backup_list = list_backups(USER_ID)
-            assert any(item["filename"] == "rust-mixed-2026-03-31.tar.gz" for item in backup_list)
+            assert any(item["filename"] == "2026-03-31.tar.gz" for item in backup_list)
 
             rust_export_job = _make_job(
                 id=RUST_PROBE_EXPORT_JOB_ID,

@@ -71,6 +71,11 @@ def test_repo_deploy_unit_restartability_truth_audit_is_ready():
         "restartability_dependency_chain_ready": False,
         "restartability_nonclaims_preserved": False,
     }
+    assert summary["checks"]["deploy_unit_inventory"] == {
+        "indexes_restartability_as_service_scoped_only": True,
+        "retains_broker_lifecycle_retirement_line": True,
+        "keeps_inventory_nonclaims_explicit": True,
+    }
 
 
 def _restartability_summary(
@@ -224,6 +229,22 @@ def test_inventory_missing_rust_memory_rebuild_restart_line_fails_audit():
             "- `blackbox-rust-memory-rebuild-worker` can be restarted independently\n"
             "  without changing the Python runtime services or gateway\n",
             "",
+        ),
+    )
+
+    assert summary["stop_line"]["deploy_unit_inventory_ready"] is False
+    assert summary["stop_line"]["deploy_unit_restartability_truth_ready"] is False
+
+
+def test_inventory_missing_broker_lifecycle_retirement_line_fails_audit():
+    module = _load_module()
+    inventory = (REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md").read_text()
+    summary = _summary(
+        module,
+        deploy_unit_inventory=inventory.replace(
+            "  - the API runtime no longer owns broker startup and shutdown lifecycle\n",
+            "",
+            1,
         ),
     )
 

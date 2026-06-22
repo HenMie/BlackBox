@@ -157,19 +157,24 @@ def audit_restart_drill(content: str) -> dict[str, bool]:
 
 
 def audit_inventory(content: str) -> dict[str, bool]:
-    section = _section(content, "## Live restart drill evidence")
-    normalized = _normalize(section)
+    backend_surface = _normalize(_section(content, "### Backend ownership surface"))
+    restart_section = _section(content, "## Live restart drill evidence")
+    normalized_restart_section = _normalize(restart_section)
     return {
         "indexes_restartability_as_service_scoped_only": _has_all(
-            normalized,
+            normalized_restart_section,
             "service-scoped runtime-unit restartability",
             "`blackbox-rust-memory-rebuild-worker` can be restarted independently",
             "stop line: this specific drill predates `blackbox-rust-export-worker` and",
             "`blackbox-rust-backup-worker`; a newer published-tag restart drill now covers those artifact-worker services via `v0.2.12` / `v0.2.13`",
             "dependency services `postgres` and `redis` kept the same container ids across every runtime-only restart step",
         ),
+        "retains_broker_lifecycle_retirement_line": _has_all(
+            backend_surface,
+            "the API runtime no longer owns broker startup and shutdown lifecycle",
+        ),
         "keeps_inventory_nonclaims_explicit": _has_all(
-            normalized,
+            normalized_restart_section,
             "What it does **not** prove:",
             "broad public `/api` route-owner cutover",
             "storage/artifact ownership transfer",

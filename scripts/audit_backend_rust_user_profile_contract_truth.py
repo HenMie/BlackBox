@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 USER_PROFILES_ROUTER = REPO_ROOT / "backend/app/routers/user_profiles.py"
 USER_PROFILE_SCHEMA = REPO_ROOT / "backend/app/schemas/user_profile.py"
 USER_PROFILE_SERVICE = REPO_ROOT / "backend/app/services/user_profile.py"
+PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
 USER_PROFILE_FIXTURE = REPO_ROOT / "backend/tests/fixtures/rust_parity/user_profile_contracts.json"
 USER_PROFILE_CONTRACTS_RS = REPO_ROOT / "rust/crates/api-shell/src/user_profile_contracts.rs"
 RUST_PUBLIC_USER_PROFILES = REPO_ROOT / "rust/crates/api-shell/src/public_api/user_profiles.rs"
@@ -23,8 +24,18 @@ ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 USER_PROFILE_CURRENT_SUMMARY = (
-    REPO_ROOT / ".omx/artifacts/user-profile-current/summary.json"
+    REPO_ROOT / ".omx/artifacts/user-profile-retirement-current/summary.json"
 )
+
+REQUIRED_NON_CLAIMS = [
+    "It does not prove broad public /api cutover.",
+    "It does not prove non-user-profile Python router retirement.",
+    "It does not prove conversations/profile-binding semantics outside this route family.",
+    "It does not prove storage/artifact handoff.",
+    "It does not prove runtime/scheduler handoff.",
+    "It does not prove approval/review closure.",
+    "It does not prove Python retirement.",
+]
 
 
 def now_utc_compact() -> str:
@@ -101,12 +112,15 @@ def _route_row(public_route_family_fixture: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def audit_python_user_profile_truth(*, router: str, schema: str, service: str) -> dict[str, bool]:
+def audit_python_user_profile_reference(
+    *, router: str, schema: str, service: str, python_main: str
+) -> dict[str, bool]:
     normalized_router = _normalize(router)
     normalized_schema = _normalize(schema)
     normalized_service = _normalize(service)
+    normalized_main = _normalize(python_main)
     return {
-        "python_router_remains_rollback_owner": _has_all(
+        "python_router_kept_as_compatibility_reference": _has_all(
             normalized_router,
             'router = APIRouter(prefix="/api/v1/user-profiles", tags=["user-profiles"])',
             "async def create_profile(",
@@ -130,6 +144,10 @@ def audit_python_user_profile_truth(*, router: str, schema: str, service: str) -
             "Cannot delete a profile bound to conversations",
             "Priority: explicit profile_id > user's default profile > fallback from User.username",
             '"username": uname',
+        ),
+        "python_main_unmounts_user_profile_router": (
+            "app.include_router(user_profiles.router)" not in normalized_main
+            and "user_profiles," not in python_main
         ),
     }
 
@@ -161,18 +179,21 @@ def audit_rust_user_profile_contracts(
             "pub fn user_profile_contracts() -> UserProfileContracts",
             "user_profile_contracts_match_shared_truth_source",
             "user_profile_contracts_lock_constraints_and_delete_guards",
-            "existing narrow hybrid CRUD/default exception only",
+            "Rust-owned route-family",
+            "no mounted Python user-profile rollback target",
         )
         and _has_all(
             stop_line,
-            "existing narrow hybrid CRUD/default exception only",
-            "do not migrate calendar/stickers/character CRUD beyond memory toggles/prompt/model families",
-            "conversations/chat ownership",
+            "Rust-owned route-family",
+            "no mounted Python user-profile rollback target",
             "broad /api cutover",
+            "non-user-profile Python router retirement",
+            "conversations/profile-binding semantics outside this route family",
             "storage/artifact handoff",
+            "runtime/scheduler handoff",
             "Python retirement",
         ),
-        "rust_public_handler_still_owns_only_user_profile_prefix": _has_all(
+        "rust_public_handler_owns_user_profile_prefix": _has_all(
             public_user_profiles_rs,
             "pub async fn create_profile(",
             "pub async fn list_profiles(",
@@ -207,47 +228,44 @@ def audit_route_family_boundary(
     row = _route_row(public_route_family_fixture)
     manifest = _normalize(route_owner_manifest)
     return {
-        "matrix_keeps_user_profiles_as_narrow_hybrid_exception": (
+        "matrix_records_user_profiles_as_rust_owned_without_python_rollback": (
             row is not None
-            and row["phase_f_batch"] == "F-A exact-prefix user profile CRUD/default exception"
-            and row["phase_gate"].startswith("G005 per-family flip gate")
-            and "Phase 6 observability/security gate before cutover_ready may become true"
-            in row["phase_gate"]
-            and "Phase 4 user-profile route-family rollback gate" in row["phase_gate"]
-            and row["python_router"] == "backend/app/routers/user_profiles.py"
+            and row["phase_f_batch"]
+            == "user-profile route-family Rust-owned; Python user-profile rollback target retired"
+            and row["phase_gate"].startswith("G025 user-profile route-family retirement gate")
+            and row["python_router"]
+            == "backend/app/routers/user_profiles.py (compatibility/reference only; not mounted)"
             and row["rust_public_surface"]
             == "rust/crates/api-shell/src/public_api/user_profiles.rs"
             and "GET/POST/PATCH/DELETE /api/v1/user-profiles* -> RUST_API_UPSTREAM"
             in row["gateway_surface"]
             and "broad location /api/ remains DEFAULT_API_UPSTREAM" in row["gateway_surface"]
             and row["traffic_owner"]
-            == "hybrid (user profile CRUD/default prefix -> Rust; Python router still mounted)"
+            == "Rust-owned route-family (RUST_API_UPSTREAM exact-prefix exception; no mounted Python user-profile rollback target)"
             and row["db_write_owner"]
-            == "hybrid (Rust public CRUD/default handler; Python rollback router remains mounted)"
+            == "Rust public user-profile CRUD/default handlers; Python user_profiles router not mounted"
             and row["job_emitter_owner"] == "n/a"
             and row["scheduler_owner"] == "n/a"
             and row["storage_artifact_owner"] == "n/a"
-            and row["rollback_target"] == "Python via removing the user-profiles prefix exception"
-            and row["readiness_mode"] == "candidate_write"
-            and row["route_owner_approval"]
-            == "pending_external_approval_no_owner_movement"
+            and row["rollback_target"].startswith("No Python user-profile rollback target")
+            and row["readiness_mode"] == "route_family_retired_python_rollback"
+            and row["route_owner_approval"] == "pending_external_approval_no_owner_movement"
             and row["job_semantics_approval"] == "not_applicable_no_job_owner_change"
             and row["storage_migration_approval"] == "not_applicable_no_storage_surface"
-            and row["shadow_review_approval"]
-            == "pending_external_approval_no_owner_movement"
+            and row["shadow_review_approval"] == "pending_external_approval_no_owner_movement"
             and row["cutover_ready"] is False
-            and "single route-family user profile CRUD/default exception only"
-            in row["parity_status"]
-            and "calendar/stickers/character CRUD beyond memory toggles/prompt/model families remain Python"
-            in row["parity_status"]
-            and "broad /api cutover" in row["stop_line"]
-            and "Python retirement" in row["stop_line"]
+            and "Rust-owned user-profile CRUD/default route-family" in row["parity_status"]
+            and "no mounted Python user-profile rollback target" in row["parity_status"]
+            and "not broad /api cutover" in row["stop_line"]
+            and "not Python retirement" in row["stop_line"]
         ),
-        "manifest_keeps_user_profile_exception_below_broad_cutover": _has_all(
+        "manifest_records_user_profile_retirement_below_broad_cutover": _has_all(
             manifest,
-            "`/api/v1/user-profiles` user profile CRUD/default | hybrid (gateway prefix → Rust)",
-            "Python rollback/direct route owner: `backend/app/routers/user_profiles.py`, `backend/app/services/user_profile.py`",
-            "without widening into calendar/remaining sticker auto-tag and storage/character CRUD beyond memory toggles/prompt/model route-family cutover, conversations/chat ownership, broad `/api` cutover, or Python retirement",
+            "`/api/v1/user-profiles` user profile CRUD/default | Rust-owned route-family (gateway prefix → Rust; no Python user-profile rollback target)",
+            "Python app no longer mounts `backend/app/routers/user_profiles.py`",
+            "restore a reviewed Python user-profile route target or approved user-profile service before rollback",
+            "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "without widening into non-user-profile Python router retirement, conversations/profile-binding semantics outside this route family, storage/artifact handoff, runtime/scheduler handoff, broad `/api` cutover, or Python retirement",
         ),
     }
 
@@ -255,31 +273,32 @@ def audit_route_family_boundary(
 def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) -> dict[str, bool]:
     readme_addendum = _normalize(_section(backend_rust_readme, "## Current execution addendum"))
     verification_section = _normalize(
-        _section(verification_evidence, "## User profile contract truth audit")
+        _section(verification_evidence, "## User profile route-family retirement current evidence")
     )
     command = "audit_backend_rust_user_profile_contract_truth.py"
     return {
-        "readme_indexes_user_profile_contract_nonclaim": _has_all(
+        "readme_indexes_user_profile_retirement_nonclaim": _has_all(
             readme_addendum,
             command,
-            "user-profile CRUD/default Rust contract truth",
-            "existing narrow hybrid `/api/v1/user-profiles` exception",
-            "`/api/v1/user-profiles` public route-family row stays `candidate_write` and `cutover_ready=false`",
-            "pending route-owner and shadow-review approvals",
-            "calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family cutover, conversations/chat ownership, broad public `/api`, storage/artifact handoff, and Python retirement remain outside this slice",
+            "user-profile route-family is Rust-owned with no Python user-profile rollback target",
+            "`backend/app/main.py` no longer mounts `user_profiles.router`",
+            "not broad public `/api` cutover",
+            "not non-user-profile Python router retirement",
+            "not Python retirement",
         ),
-        "verification_evidence_indexes_user_profile_contract_nonclaim": _has_all(
+        "verification_evidence_indexes_user_profile_retirement_nonclaim": _has_all(
             verification_section,
             command,
             "user_profile_contracts.json",
             "rust/crates/api-shell/src/user_profile_contracts.rs",
-            "existing narrow hybrid `/api/v1/user-profiles` CRUD/default exception",
-            "`/api/v1/user-profiles` row remains `readiness_mode=candidate_write` and `cutover_ready=false`",
-            "pending route-owner and shadow-review approvals",
-            "does **not** prove calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family cutover",
-            "does **not** prove conversations/chat ownership transfer",
+            "Rust-owned `/api/v1/user-profiles` CRUD/default route family",
+            "no mounted Python user-profile rollback target",
             "does **not** prove broad public `/api` cutover",
+            "does **not** prove non-user-profile Python router retirement",
+            "does **not** prove conversations/profile-binding semantics outside this route family",
             "does **not** prove storage/artifact handoff",
+            "does **not** prove runtime/scheduler handoff",
+            "does **not** prove approval/review closure",
             "does **not** prove Python retirement",
         ),
     }
@@ -300,55 +319,49 @@ def user_profile_current_summary_gates(
 ) -> dict[str, bool]:
     if not user_profile_summary:
         return {
-            "user_profile_current_ready": False,
-            "crud_default_exception_ready": False,
-            "route_family_boundary_current_ready": False,
-            "approval_boundary_current_ready": False,
+            "user_profile_retirement_current_ready": False,
+            "user_profile_route_family_ready": False,
+            "user_profile_python_rollback_removed_ready": False,
+            "user_profile_review_packet_ready": False,
             "user_profile_dependency_chain_ready": False,
             "user_profile_nonclaims_preserved": False,
         }
 
-    crud_default_ready = _evidence_ref_ready(
-        user_profile_summary.get("crud_default_exception")
+    route_family_ready = _evidence_ref_ready(
+        user_profile_summary.get("user_profile_route_family")
     )
-    route_boundary_ready = _evidence_ref_ready(
-        user_profile_summary.get("route_family_boundary")
+    rollback_removed_ready = _evidence_ref_ready(
+        user_profile_summary.get("python_rollback_removed")
     )
-    approval_boundary_ready = _evidence_ref_ready(
-        user_profile_summary.get("approval_boundary")
+    review_ready = _evidence_ref_ready(
+        user_profile_summary.get("user_profile_review_signoff")
     )
 
     stop_line = user_profile_summary.get("stop_line", {})
     if not isinstance(stop_line, dict):
         stop_line = {}
     dependency_ready = (
-        stop_line.get("user_profile_contract_truth_ready") is True
-        and stop_line.get("broad_api_default_unchanged") is True
-        and stop_line.get("route_owner_shadow_review_pending") is True
+        stop_line.get("user_profile_retirement_ready") is True
+        and stop_line.get("user_profile_route_family_owner_transfer_ready") is True
+        and stop_line.get("user_profile_python_rollback_removed_ready") is True
+        and stop_line.get("user_profile_review_signoff_ready") is True
     )
 
     non_claims = " ".join(user_profile_summary.get("non_claims", []))
-    nonclaims_preserved = (
-        "It does not prove calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family cutover."
-        in non_claims
-        and "It does not prove conversations/chat ownership transfer." in non_claims
-        and "It does not prove broad public /api cutover." in non_claims
-        and "It does not prove storage/artifact handoff." in non_claims
-        and "It does not prove Python retirement." in non_claims
-    )
+    nonclaims_preserved = all(claim in non_claims for claim in REQUIRED_NON_CLAIMS)
     current_ready = (
-        crud_default_ready
-        and route_boundary_ready
-        and approval_boundary_ready
+        route_family_ready
+        and rollback_removed_ready
+        and review_ready
         and dependency_ready
         and nonclaims_preserved
     )
 
     return {
-        "user_profile_current_ready": current_ready,
-        "crud_default_exception_ready": crud_default_ready,
-        "route_family_boundary_current_ready": route_boundary_ready,
-        "approval_boundary_current_ready": approval_boundary_ready,
+        "user_profile_retirement_current_ready": current_ready,
+        "user_profile_route_family_ready": route_family_ready,
+        "user_profile_python_rollback_removed_ready": rollback_removed_ready,
+        "user_profile_review_packet_ready": review_ready,
         "user_profile_dependency_chain_ready": dependency_ready,
         "user_profile_nonclaims_preserved": nonclaims_preserved,
     }
@@ -368,9 +381,14 @@ def build_summary(
     route_owner_manifest: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    python_main: str = "",
     user_profile_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    python_checks = audit_python_user_profile_truth(router=router, schema=schema, service=service)
+    if not python_main:
+        python_main = _read(PYTHON_MAIN)
+    python_checks = audit_python_user_profile_reference(
+        router=router, schema=schema, service=service, python_main=python_main
+    )
     rust_checks = audit_rust_user_profile_contracts(
         fixture=fixture,
         contracts_rs=contracts_rs,
@@ -388,7 +406,7 @@ def build_summary(
     )
     user_profile_current = user_profile_current_summary_gates(user_profile_summary)
     stop_line = {
-        "python_user_profile_truth_ready": all(python_checks.values()),
+        "python_user_profile_reference_ready": all(python_checks.values()),
         "rust_user_profile_contract_ready": all(rust_checks.values()),
         "route_family_boundary_ready": all(boundary_checks.values()),
         "docs_index_ready": all(docs_checks.values()),
@@ -396,6 +414,7 @@ def build_summary(
     stop_line["user_profile_contract_truth_ready"] = all(stop_line.values())
     return {
         "files": {
+            "python_main": display_path(PYTHON_MAIN),
             "user_profiles_router": display_path(USER_PROFILES_ROUTER),
             "user_profile_schema": display_path(USER_PROFILE_SCHEMA),
             "user_profile_service": display_path(USER_PROFILE_SERVICE),
@@ -411,7 +430,7 @@ def build_summary(
             "user_profile_current_summary": display_path(USER_PROFILE_CURRENT_SUMMARY),
         },
         "checks": {
-            "python_user_profile_truth": python_checks,
+            "python_user_profile_reference": python_checks,
             "rust_user_profile_contracts": rust_checks,
             "route_family_boundary": boundary_checks,
             "docs_index": docs_checks,
@@ -420,25 +439,28 @@ def build_summary(
         "user_profile_current": user_profile_current,
         "stop_line": stop_line,
         "non_claims": [
-            "not calendar/stickers/character CRUD beyond memory toggles/prompt/model route-family cutover",
-            "not conversations/chat ownership transfer",
-            "not broad public /api cutover",
-            "not storage/artifact handoff",
-            "not Python retirement",
+            "It does not prove broad public /api cutover.",
+            "It does not prove non-user-profile Python router retirement.",
+            "It does not prove conversations/profile-binding semantics outside this route family.",
+            "It does not prove storage/artifact handoff.",
+            "It does not prove runtime/scheduler handoff.",
+            "It does not prove approval/review closure.",
+            "It does not prove Python retirement.",
         ],
         "conclusion": (
-            "User profile contract truth is explicit and executable for the existing "
-            "narrow hybrid /api/v1/user-profiles CRUD/default exception only. It "
-            "does not authorize other route-family cutover, conversations/chat "
-            "ownership transfer, broad /api cutover, storage/artifact handoff, or "
-            "Python retirement."
+            "User profile route-family contract truth is explicit and executable for "
+            "Rust-owned /api/v1/user-profiles CRUD/default with no mounted Python "
+            "user-profile rollback target. It does not authorize broad public /api "
+            "cutover, non-user-profile Python router retirement, conversations/profile-"
+            "binding semantics outside this route family, storage/artifact handoff, "
+            "runtime/scheduler handoff, approval/review closure, or Python retirement."
         ),
     }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Audit user-profile contract truth without widening public route ownership."
+        description="Audit user-profile route-family retirement truth without widening public route ownership."
     )
     parser.add_argument("--artifacts-dir", type=Path, default=None)
     args = parser.parse_args()
@@ -446,6 +468,7 @@ def main() -> int:
         router=_read(USER_PROFILES_ROUTER),
         schema=_read(USER_PROFILE_SCHEMA),
         service=_read(USER_PROFILE_SERVICE),
+        python_main=_read(PYTHON_MAIN),
         fixture=_read_json(USER_PROFILE_FIXTURE),
         contracts_rs=_read(USER_PROFILE_CONTRACTS_RS),
         public_user_profiles_rs=_read(RUST_PUBLIC_USER_PROFILES),

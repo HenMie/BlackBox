@@ -47,7 +47,8 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
 REQUIRED_NON_CLAIMS = [
     "It does not prove broad Rust admin write/runtime cutover.",
-    "It does not prove Rust admin cleanup runtime migration.",
+    "It does not prove broad Rust admin runtime transfer beyond maintenance cleanup.",
+    "It does not restore a mounted Python admin rollback target.",
     "It does not prove error-log cleanup emitter shutdown.",
     "It does not prove admin/auth boundary merge.",
     "It does not prove broader remaining-domain migration claim.",
@@ -136,16 +137,16 @@ def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
     tests_ready = stop_line.get("tests_ready") is True
 
     broad_api_default_unchanged = gateway_ready and main_app_ready and manifest_ready
-    python_cleanup_runtime_preserved = services_ready and tests_ready
-    residual_admin_writes_python_owned = routers_ready and services_ready and manifest_ready
+    cleanup_runtime_fallback_preserved = services_ready and tests_ready
+    admin_python_rollback_unmounted = main_app_ready and routers_ready and manifest_ready
     dependency_ready = (
         admin_owner_truth_ready
         and broad_api_default_unchanged
-        and python_cleanup_runtime_preserved
-        and residual_admin_writes_python_owned
+        and cleanup_runtime_fallback_preserved
+        and admin_python_rollback_unmounted
     )
     nonclaims_ready = dependency_ready
-    current_ready = gateway_ready and sidecar_ready and python_cleanup_runtime_preserved and dependency_ready
+    current_ready = gateway_ready and sidecar_ready and cleanup_runtime_fallback_preserved and dependency_ready
 
     return {
         "summary_kind": "admin_current",
@@ -178,8 +179,8 @@ def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
             "route_owner_manifest_ready": manifest_ready,
             "tests_ready": tests_ready,
             "broad_api_default_unchanged": broad_api_default_unchanged,
-            "python_cleanup_runtime_preserved": python_cleanup_runtime_preserved,
-            "residual_admin_writes_python_owned": residual_admin_writes_python_owned,
+            "cleanup_runtime_fallback_preserved": cleanup_runtime_fallback_preserved,
+            "admin_python_rollback_unmounted": admin_python_rollback_unmounted,
             "admin_dependency_chain_ready": dependency_ready,
             "admin_nonclaims_preserved": nonclaims_ready,
         },
@@ -198,25 +199,25 @@ def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
             "Rust admin sidecars are bounded to the audited current exception surface.",
         ),
         "cleanup_runtime_boundary": _ready_ref(
-            python_cleanup_runtime_preserved,
+            cleanup_runtime_fallback_preserved,
             _display(ERROR_LOG_SERVICE),
-            "Python error-log cleanup runtime/emitter boundary remains preserved.",
+            "Rust maintenance-worker cleanup runtime is owned narrowly; Python cleanup_error_logs_task remains compatibility/reference fallback only, not a mounted admin rollback route target.",
         ),
         "stop_line": {
             "admin_owner_truth_ready": admin_owner_truth_ready,
             "broad_api_default_unchanged": broad_api_default_unchanged,
-            "python_cleanup_runtime_preserved": python_cleanup_runtime_preserved,
-            "residual_admin_writes_python_owned": residual_admin_writes_python_owned,
+            "cleanup_runtime_fallback_preserved": cleanup_runtime_fallback_preserved,
+            "admin_python_rollback_unmounted": admin_python_rollback_unmounted,
         },
         "non_claims": list(REQUIRED_NON_CLAIMS),
         "current_binding_ready": current_ready,
         "truth_summary_checks": checks,
         "conclusion": (
-            "Admin current evidence is source-bound to the narrow Rust admin sidecar "
-            "exception set with Python fallback. Residual admin writes, authz/audit/"
-            "secret/settings side effects, cleanup runtime/emitter ownership, and "
-            "rollback ownership remain Python-owned; this does not prove broad Rust "
-            "admin write/runtime cutover or Python retirement."
+            "Admin current evidence is source-bound to the Rust-owned admin route-family "
+            "exception set with no mounted Python admin rollback target. Python admin "
+            "routers remain compatibility/reference only, cleanup fallback is not a mounted "
+            "route target, and this does not prove scheduler, non-maintenance runtime, "
+            "storage/artifact handoff, broad /api cutover, or Python retirement."
         ),
     }
 
@@ -225,7 +226,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Materialize admin current evidence without claiming broad admin write/"
-            "runtime cutover, cleanup runtime migration, or Python retirement."
+            "runtime cutover beyond maintenance cleanup, or Python retirement."
         )
     )
     parser.add_argument(

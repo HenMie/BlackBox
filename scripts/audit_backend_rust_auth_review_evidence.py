@@ -100,15 +100,15 @@ def audit_route_owner_approval_packet(content: str) -> dict[str, bool]:
     auth_signoff_row = next(
         row
         for row in signoff_rows
-        if row["Decision item"] == "Auth route-family hybrid closeout"
+        if row["Decision item"] == "Auth route-family Rust-owned closeout"
     )
     return {
         "includes_auth_truth_audit_artifact": (
             auth_artifact_row["Current status"] == "repo-backed truth audit"
-            and "narrow gateway boundary" in auth_artifact_row["Purpose"]
+            and "current auth route-family is Rust-owned" in auth_artifact_row["Purpose"]
             and "`AUTH_API_UPSTREAM` / `DEFAULT_API_UPSTREAM` split"
             in auth_artifact_row["Purpose"]
-            and "Python rollback target" in auth_artifact_row["Purpose"]
+            and "no mounted Python auth rollback target" in auth_artifact_row["Purpose"]
         ),
         "includes_auth_truth_audit_in_evidence_bundle": _has_all(
             auth_signoff_row["Repo-side evidence bundle"],
@@ -120,29 +120,29 @@ def audit_route_owner_approval_packet(content: str) -> dict[str, bool]:
         ),
         "keeps_auth_hybrid_review_narrow": _has_all(
             auth_signoff_row["Current status"],
-            "final retirement expectations are still pending explicit sign-off",
+            "no mounted Python auth rollback target",
         )
         and _has_all(
             auth_signoff_row["Sign-off record to capture"],
-            "rollback expectation",
-            "remaining Python-side stop-lines",
-            "auth retirement boundary",
+            "no-Python-auth-rollback acknowledgement",
+            "remaining non-auth Python stop-lines",
+            "approved Rust-owned auth scope",
         )
-        and "without widening it into broad public `/api` cutover or auth retirement"
+        and "without widening it into broad public `/api` cutover, non-auth Python router retirement, or Python retirement"
         in auth_signoff_row["Exact next action"]
         and _has_all(
             reviewer_ask,
-            "route-family-specific exception",
-            "retains Python rollback target",
+            "Rust-owned auth boundary",
+            "no mounted Python auth rollback target",
             "does not imply broad public `/api` cutover",
-            "auth retirement",
+            "non-auth Python router retirement",
         )
         and _has_all(
             hard_stop,
-            "auth retirement",
-            "auth route-family final retirement / Python auth removal",
+            "no mounted Python auth rollback target",
+            "non-auth Python router retirement",
             "Python retirement / Phase 5 decommission",
-            "its reviewed approval scope and final retirement path are still pending",
+            "its reviewed approval scope is still pending",
         )
         and "Python retirement / Phase 5 decommission" in normalized,
     }
@@ -160,7 +160,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     auth_row = next(
         row
         for row in matrix_rows
-        if row["Blocker"] == "Auth route-family is hybrid, not retired"
+        if row["Blocker"] == "Auth route-family Python rollback dependency is retired"
     )
     return {
         "includes_auth_truth_audit_artifact": "scripts/audit_backend_rust_auth_hybrid_truth.py"
@@ -177,13 +177,13 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             auth_row["Why Phase 5 is still blocked"],
-            "not yet a fully retired Python surface",
-            "Phase 5 completion",
+            "Auth no longer blocks Phase 5 via a Python auth rollback target",
+            "Python retirement proof",
         )
         and _has_all(
             truthful_statement,
-            "route-family-specific confidence only",
-            "not as approval for auth retirement, broader route-owner expansion, or Phase 5 decommission",
+            "Rust-owned auth route-family",
+            "not as approval for broader route-owner expansion, broad public `/api` cutover, non-auth Python router retirement, or Phase 5 decommission",
             "Python retirement is still blocked",
         )
         and _has_all(
@@ -205,13 +205,13 @@ def audit_backend_rust_readme(content: str) -> dict[str, bool]:
             "`phase5-decommission-blockers-20260329.md`",
         ),
         "keeps_auth_review_index_narrow": (
-            "The reviewer-facing auth packet/blocker audit is **not** broad public `/api` cutover, **not** auth retirement, **not** live approver sign-off, and **not** Python retirement."
+            "The reviewer-facing auth packet/blocker audit is **not** broad public `/api` cutover, **not** non-auth Python router retirement, **not** storage/artifact handoff, **not** runtime/scheduler handoff, **not** approval/review closure, and **not** Python retirement."
             in auth_status
         )
         and _has_all(
             normalized,
-            "route-family-specific confidence only",
-            "not as approval for broader route-owner expansion or broad public `/api` cutover",
+            "Rust-owned auth with no Python auth rollback target",
+            "not broad public `/api` cutover",
         ),
     }
 
@@ -234,7 +234,10 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         and _has_all(
             reviewer_audit_section,
             "it does **not** prove broad public `/api` cutover",
-            "it does **not** prove auth retirement",
+            "it does **not** prove non-auth Python router retirement",
+            "it does **not** prove storage/artifact handoff",
+            "it does **not** prove runtime/scheduler handoff",
+            "it does **not** prove approval/review closure",
             "it does **not** prove live approver sign-off",
             "it does **not** prove Python retirement",
         ),
@@ -269,9 +272,10 @@ def build_summary(
         conclusion = (
             "Reviewer-facing auth evidence is now explicit and executable "
             "across the packet, blocker, README index, and verification map: "
-            "the auth hybrid truth audit stays narrow, Python-roll-backable, "
-            "and distinct from broad public `/api` cutover, auth retirement, "
-            "live approver sign-off, or Python retirement."
+            "the compatibility-named auth truth audit stays narrow, Rust-owned, "
+            "and distinct from broad public `/api` cutover, non-auth Python "
+            "router retirement, storage/artifact handoff, runtime/scheduler "
+            "handoff, approval/review closure, or Python retirement."
         )
     else:
         conclusion = (

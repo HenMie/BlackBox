@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 pub const CONVERSATION_CREATE_PREFLIGHT_ROUTE: &str =
     "/_internal/conversations/create-boundary/preflight";
-pub const CONVERSATION_CREATE_PREFLIGHT_STOP_LINE: &str = "Conversation CREATE preflight is non-mutating internal prep only: it validates the create-field allowlist and required character_id boundary, but it does not validate character ownership, does not resolve user_profile_id, does not insert Conversation rows, does not commit or refresh, does not materialize ConversationResponse, does not add a gateway POST exception, does not cut over broad /api, and does not retire Python.";
+pub const CONVERSATION_CREATE_PREFLIGHT_STOP_LINE: &str = "Conversation CREATE preflight is non-mutating internal prep only: it validates the create-field allowlist and required character_id boundary, but the preflight itself does not validate character ownership, does not resolve user_profile_id, does not insert Conversation rows, does not commit or refresh, does not materialize ConversationResponse, does not route gateway traffic, does not cut over chat import/SSE/message writes, does not cut over broad /api, and does not retire Python; public Rust POST ownership lives in public_api::conversations::create_conversation.";
 pub const CONVERSATION_CREATE_ALLOWED_FIELDS: [&str; 3] =
     ["character_id", "title", "user_profile_id"];
 pub const CONVERSATION_CREATE_REQUIRED_FIELDS: [&str; 1] = ["character_id"];
@@ -83,7 +83,7 @@ pub fn preflight_conversation_create(
         create_fields: request.create_fields.clone(),
         allowed_create_fields: CONVERSATION_CREATE_ALLOWED_FIELDS.to_vec(),
         required_fields: CONVERSATION_CREATE_REQUIRED_FIELDS.to_vec(),
-        create_contract: "Python remains owner of user-profile resolution and ownership validation, Conversation construction, db.add/commit/refresh, default status/database defaults, and ConversationResponse materialization after this preflight.",
+        create_contract: "Public Rust create_conversation owns user-profile resolution and ownership validation, Conversation insertion, default active status, and ConversationResponse materialization for the gateway-routed POST path after this non-mutating preflight.",
         stop_line: CONVERSATION_CREATE_PREFLIGHT_STOP_LINE,
     })
 }
@@ -107,10 +107,10 @@ mod tests {
         assert!(
             CONVERSATION_CREATE_PREFLIGHT_STOP_LINE.contains("does not insert Conversation rows")
         );
-        assert!(
-            CONVERSATION_CREATE_PREFLIGHT_STOP_LINE
-                .contains("does not add a gateway POST exception")
-        );
+        assert!(CONVERSATION_CREATE_PREFLIGHT_STOP_LINE.contains("does not route gateway traffic"));
+        assert!(CONVERSATION_CREATE_PREFLIGHT_STOP_LINE.contains(
+            "public Rust POST ownership lives in public_api::conversations::create_conversation"
+        ));
         assert!(CONVERSATION_CREATE_PREFLIGHT_STOP_LINE.contains("does not retire Python"));
     }
 
@@ -131,7 +131,11 @@ mod tests {
         assert!(response.non_mutating);
         assert_eq!(response.create_fields, request.create_fields);
         assert_eq!(response.required_fields, vec!["character_id"]);
-        assert!(response.create_contract.contains("Python remains owner"));
+        assert!(
+            response
+                .create_contract
+                .contains("Public Rust create_conversation owns")
+        );
         assert!(
             response
                 .stop_line

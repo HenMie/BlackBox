@@ -25,6 +25,7 @@ def _load_module():
 def _summary(module, **overrides):
     payload = {
         "stickers_router": (REPO_ROOT / "backend/app/routers/stickers.py").read_text(),
+        "python_main": (REPO_ROOT / "backend/app/main.py").read_text(),
         "sticker_schema": (REPO_ROOT / "backend/app/schemas/sticker.py").read_text(),
         "sticker_service": (REPO_ROOT / "backend/app/services/sticker.py").read_text(),
         "sticker_fixture": module._read_json(module.STICKER_FIXTURE),
@@ -48,16 +49,16 @@ def test_sticker_contract_prep_truth_audit_is_ready_and_nonclaim():
     summary = _summary(module)
 
     assert summary["stop_line"] == {
-        "python_stickers_owner_truth_ready": True,
+        "python_stickers_reference_truth_ready": True,
         "rust_sticker_contract_prep_ready": True,
         "route_family_matrix_boundary_ready": True,
         "docs_index_ready": True,
         "sticker_contract_prep_truth_ready": True,
     }
-    assert "not Vision auto-tag runtime transfer" in summary["non_claims"]
-    assert "not MediaAsset storage/artifact ownership transfer" in summary["non_claims"]
-    assert "Rust now owns the gateway-routed pack/sticker/search/match exceptions" in summary["conclusion"]
-    assert "Python still owns /api/v1/stickers/auto-tag" in summary["conclusion"]
+    assert "not generated-image media runtime ownership" in summary["non_claims"]
+    assert "not broad MediaAsset storage/artifact ownership transfer" in summary["non_claims"]
+    assert "POST/OPTIONS /api/v1/stickers/auto-tag" in summary["conclusion"]
+    assert "Python retirement remain blocked" in summary["conclusion"]
     assert summary["sticker_current"] == {
         "sticker_current_ready": False,
         "crud_search_match_boundary_ready": False,
@@ -82,7 +83,7 @@ def _sticker_summary(
         },
         "autotag_python_boundary": {
             "ready": True,
-            "evidence_ref": "sticker/autotag-python-boundary.json",
+            "evidence_ref": "sticker/autotag-rust-boundary.json",
         },
         "storage_approval_boundary": {
             "ready": True,
@@ -98,9 +99,11 @@ def _sticker_summary(
         },
         "non_claims": non_claims
         or [
-            "not Vision auto-tag runtime transfer",
-            "not MediaAsset storage/artifact ownership transfer",
+            "not generated-image media runtime ownership",
+            "not broad MediaAsset storage/artifact ownership transfer",
             "not broad public /api cutover",
+            "not runtime/scheduler handoff",
+            "not approval/review closure",
             "not Python retirement",
         ],
     }
@@ -155,12 +158,12 @@ def test_sticker_summary_rejects_missing_storage_approval_dependency():
     assert summary["stop_line"]["sticker_contract_prep_truth_ready"] is True
 
 
-def test_sticker_summary_rejects_autotag_overclaim():
+def test_sticker_summary_rejects_storage_or_runtime_overclaim():
     module = _load_module()
     summary = _summary(
         module,
         sticker_summary=_sticker_summary(
-            non_claims=["Sticker evidence proves Vision auto-tag runtime transfer."],
+            non_claims=["Sticker evidence proves broad MediaAsset storage ownership."],
         ),
     )
 
@@ -213,14 +216,14 @@ def test_sticker_contract_prep_rejects_missing_autotag_boundary_in_matrix():
     for row in matrix["contracts"]:
         if row["route_family"] == "/api/v1/stickers":
             row["gateway_surface"] = row["gateway_surface"].replace(
-                "/api/v1/stickers/auto-tag -> DEFAULT_API_UPSTREAM",
-                "/api/v1/stickers/auto-tag -> RUST_API_UPSTREAM",
+                "POST/OPTIONS /api/v1/stickers/auto-tag -> RUST_API_UPSTREAM",
+                "POST/OPTIONS /api/v1/stickers/auto-tag -> DEFAULT_API_UPSTREAM",
             )
             break
     summary = _summary(module, public_route_family_fixture=matrix)
 
     assert summary["checks"]["route_family_matrix"][
-        "matrix_tracks_stickers_crud_search_match_hybrid_with_autotag_boundary"
+        "matrix_tracks_stickers_route_family_retired_python_rollback"
     ] is False
     assert summary["stop_line"]["route_family_matrix_boundary_ready"] is False
 
@@ -240,7 +243,7 @@ def test_sticker_contract_prep_rejects_sticker_cutover_or_approval_in_matrix():
     summary = _summary(module, public_route_family_fixture=matrix)
 
     assert summary["checks"]["route_family_matrix"][
-        "matrix_tracks_stickers_crud_search_match_hybrid_with_autotag_boundary"
+        "matrix_tracks_stickers_route_family_retired_python_rollback"
     ] is False
     assert summary["stop_line"]["route_family_matrix_boundary_ready"] is False
 
@@ -250,8 +253,8 @@ def test_sticker_contract_prep_requires_docs_nonclaim_index():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove Vision auto-tag runtime transfer",
-            "proves Vision auto-tag runtime transfer",
+            "does **not** prove generated-image media runtime ownership",
+            "proves generated-image media runtime ownership",
         ),
     )
 

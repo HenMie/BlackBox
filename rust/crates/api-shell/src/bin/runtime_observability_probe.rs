@@ -539,10 +539,10 @@ mod tests {
                 python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
             }
         );
-        assert_eq!(bundle.state.python_fallback_usage_routes.len(), 19);
-        assert_eq!(bundle.state.python_fallback_usage_route_count, 19);
-        assert_eq!(bundle.state.expected_python_fallback_usage_routes.len(), 19);
-        assert_eq!(bundle.state.expected_python_fallback_usage_route_count, 19);
+        assert_eq!(bundle.state.python_fallback_usage_routes.len(), 4);
+        assert_eq!(bundle.state.python_fallback_usage_route_count, 4);
+        assert_eq!(bundle.state.expected_python_fallback_usage_routes.len(), 4);
+        assert_eq!(bundle.state.expected_python_fallback_usage_route_count, 4);
         assert_eq!(
             bundle.state.unexpected_python_fallback_usage_routes.len(),
             0
@@ -560,7 +560,7 @@ mod tests {
             bundle
                 .state
                 .python_fallback_usage_routes
-                .contains(&"/api/v1/media".to_string())
+                .contains(&"/api/v1/data backup public-read GET family".to_string())
         );
         assert_eq!(bundle.metrics.runtime_mode, "shadow");
         assert_eq!(bundle.metrics.owner_modes.route_owner_mode, "shadow");
@@ -605,10 +605,7 @@ mod tests {
                 .python_fallback_usage,
             "write_owner_and_rollback_target"
         );
-        assert_eq!(
-            bundle.metrics.expected_python_fallback_usage_route_count,
-            19
-        );
+        assert_eq!(bundle.metrics.expected_python_fallback_usage_route_count, 4);
         assert_eq!(
             bundle.metrics.unexpected_python_fallback_usage_route_count,
             0
@@ -726,10 +723,10 @@ mod tests {
                 python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
             }
         );
-        assert_eq!(bundle.state.python_fallback_usage_routes.len(), 19);
-        assert_eq!(bundle.state.python_fallback_usage_route_count, 19);
-        assert_eq!(bundle.state.expected_python_fallback_usage_routes.len(), 19);
-        assert_eq!(bundle.state.expected_python_fallback_usage_route_count, 19);
+        assert_eq!(bundle.state.python_fallback_usage_routes.len(), 4);
+        assert_eq!(bundle.state.python_fallback_usage_route_count, 4);
+        assert_eq!(bundle.state.expected_python_fallback_usage_routes.len(), 4);
+        assert_eq!(bundle.state.expected_python_fallback_usage_route_count, 4);
         assert_eq!(
             bundle.state.unexpected_python_fallback_usage_routes.len(),
             0
@@ -743,7 +740,7 @@ mod tests {
             bundle
                 .state
                 .python_fallback_usage_routes
-                .contains(&"/api/v1/media".to_string())
+                .contains(&"/api/v1/data backup public-read GET family".to_string())
         );
         assert_eq!(bundle.metrics.runtime_mode, "candidate_write");
         assert_eq!(
@@ -784,11 +781,8 @@ mod tests {
                 python_fallback_usage: RUNTIME_PYTHON_FALLBACK_USAGE,
             }
         );
-        assert_eq!(bundle.metrics.python_fallback_usage_route_count, 19);
-        assert_eq!(
-            bundle.metrics.expected_python_fallback_usage_route_count,
-            19
-        );
+        assert_eq!(bundle.metrics.python_fallback_usage_route_count, 4);
+        assert_eq!(bundle.metrics.expected_python_fallback_usage_route_count, 4);
         assert_eq!(
             bundle.metrics.unexpected_python_fallback_usage_route_count,
             0
@@ -963,10 +957,10 @@ mod tests {
                 .as_array()
                 .expect("python_fallback_usage_routes array")
                 .len(),
-            19
+            4
         );
-        assert_eq!(output["python_fallback_usage_route_count"], 19);
-        assert_eq!(output["expected_python_fallback_usage_route_count"], 19);
+        assert_eq!(output["python_fallback_usage_route_count"], 4);
+        assert_eq!(output["expected_python_fallback_usage_route_count"], 4);
         assert_eq!(output["unexpected_python_fallback_usage_route_count"], 0);
         assert_eq!(
             output["unexpected_python_fallback_usage_status"],
@@ -999,8 +993,8 @@ mod tests {
                 "python_fallback_usage": "write_owner_and_rollback_target",
             })
         );
-        assert_eq!(output["python_fallback_usage_route_count"], 19);
-        assert_eq!(output["expected_python_fallback_usage_route_count"], 19);
+        assert_eq!(output["python_fallback_usage_route_count"], 4);
+        assert_eq!(output["expected_python_fallback_usage_route_count"], 4);
         assert_eq!(output["unexpected_python_fallback_usage_route_count"], 0);
         assert_eq!(
             output["unexpected_python_fallback_usage_status"],

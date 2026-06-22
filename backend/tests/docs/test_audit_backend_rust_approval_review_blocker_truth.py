@@ -125,6 +125,29 @@ def test_approval_review_closure_summary_can_satisfy_closure_only():
     assert summary["stop_line"]["approval_review_blocker_truth_ready"] is True
 
 
+def test_approval_review_closure_summary_binds_pending_current_dependencies_only():
+    module = _load_module()
+    summary = _summary(
+        module,
+        approval_review_closure_summary=_approval_review_closure_summary(
+            approval_review_closure_signoff={
+                "ready": False,
+                "approver": "",
+                "verdict": "pending",
+                "evidence_ref": "",
+            },
+        ),
+    )
+
+    assert summary["approval_review_closure_current"] == {
+        "approval_review_closure_current_ready": False,
+        "approved_closure_signoff_ready": False,
+        "approval_review_dependency_chain_ready": True,
+        "approval_review_nonclaims_preserved": True,
+    }
+    assert summary["stop_line"]["approval_review_blocker_truth_ready"] is True
+
+
 def test_approval_review_closure_summary_rejects_missing_approver():
     module = _load_module()
     summary = _summary(

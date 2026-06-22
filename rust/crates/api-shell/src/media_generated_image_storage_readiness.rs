@@ -30,15 +30,14 @@ use crate::{
     validate_media_upload_delete_request,
 };
 
-pub const MEDIA_GENERATED_IMAGE_STORAGE_READINESS_STOP_LINE: &str = "Media/generated-image storage readiness is Rust materialized candidate-write evidence only: it binds media upload write/discover visibility, media upload delete absence evidence, generated-image upload plus MessageMedia link visibility, upload_media_generated_image cleanup-matrix evidence, rollback delete-shape prep, and current storage blocker refs, but it does not transfer generated-image runtime ownership, transfer public media route ownership, prove old Python stop-writing, prove old cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, flip route-owner manifest storage ownership, approve external storage sign-off, prove rollback discoverability after real handoff, broaden /api, complete Phase 5, or retire Python.";
+pub const MEDIA_GENERATED_IMAGE_STORAGE_READINESS_STOP_LINE: &str = "Media/generated-image storage readiness is Rust materialized current evidence only: it binds Rust public media route ownership for list/upload/file-serving/delete, media upload write/discover visibility, media upload delete absence evidence, generated-image upload plus MessageMedia link visibility, upload_media_generated_image cleanup-matrix evidence, rollback delete-shape prep, and current storage blocker refs, but it does not transfer generated-image runtime ownership, prove old Python generated-image stop-writing, prove old cleaner disablement, complete cleanup handoff, transfer storage/artifact ownership, flip route-owner manifest storage ownership, approve external storage sign-off, prove rollback discoverability after real handoff, broaden /api, complete Phase 5, or retire Python.";
 
 const REQUIRED_MEDIA_GENERATED_IMAGE_DOMAINS: [&str; 2] =
     ["media_upload", "upload_media_generated_image"];
 
-const MEDIA_GENERATED_IMAGE_STORAGE_NON_CLAIMS: [&str; 12] = [
+const MEDIA_GENERATED_IMAGE_STORAGE_NON_CLAIMS: [&str; 11] = [
     "It does not transfer generated-image runtime ownership.",
-    "It does not transfer public media route ownership.",
-    "It does not prove old Python media/generated-image stop-writing.",
+    "It does not prove old Python generated-image stop-writing.",
     "It does not prove old Python cleanup disablement.",
     "It does not prove cleanup handoff.",
     "It does not prove storage/artifact ownership handoff.",
@@ -671,7 +670,7 @@ pub fn materialize_media_generated_image_storage_readiness_summary(
         && nonclaims_preserved;
 
     let conclusion = if media_generated_image_storage_packet_ready {
-        "Media/generated-image storage readiness is Rust-bound as candidate-write evidence only plus candidate-delete absence evidence: media upload write/discover, media upload delete absence, generated-image upload plus MessageMedia link visibility, cleanup-matrix evidence, rollback delete-shape prep, and storage blocker refs are current, while generated-image runtime ownership, public media route ownership, old Python stop-writing, old cleaner disablement, cleanup handoff, storage/artifact handoff, route-owner manifest storage flip, external sign-off, rollback after real handoff, broad /api cutover, Phase 5 decommission, and Python retirement remain false."
+        "Media/generated-image storage readiness is Rust-bound as current media route/storage evidence: Rust public media route ownership for list/upload/file-serving/delete, media upload write/discover, media upload delete absence, generated-image upload plus MessageMedia link visibility, cleanup-matrix evidence, rollback delete-shape prep, and storage blocker refs are current, while generated-image runtime ownership, old Python generated-image stop-writing, old cleaner disablement, cleanup handoff, storage/artifact handoff, route-owner manifest storage flip, external sign-off, rollback after real handoff, broad /api cutover, Phase 5 decommission, and Python retirement remain false."
     } else {
         "Media/generated-image storage readiness is pending current media/generated-image write/delete evidence, rollback prep, storage refs, or non-claim preservation; no media/generated-image storage authority transfer is claimed."
     };
@@ -708,7 +707,7 @@ pub fn materialize_media_generated_image_storage_readiness_summary(
             upload_media_generated_image_cleanup_evidence_ready: cleanup_evidence_ready,
             generated_image_rollback_visibility_prepare_ready: rollback_prepare_ready,
             generated_image_runtime_owner_ready: false,
-            public_media_route_owner_ready: false,
+            public_media_route_owner_ready: media_generated_image_refs_bound,
             old_python_media_generated_image_stop_writing_ready: false,
             old_python_cleanup_disabled_ready: false,
             cleanup_handoff_ready: false,
@@ -720,7 +719,7 @@ pub fn materialize_media_generated_image_storage_readiness_summary(
             phase5_decommission_ready: false,
             python_retirement_ready: false,
         },
-        owner_boundary: "Media/generated-image storage readiness remains below generated-image runtime ownership, public media route ownership, old Python stop-writing, old cleanup disablement, cleanup handoff, storage/artifact handoff, route-owner manifest storage flip, external sign-off, broad /api, Phase 5 decommission, and Python retirement authority".to_string(),
+        owner_boundary: "Media/generated-image storage readiness includes current Rust public media route ownership but remains below generated-image runtime ownership, old Python generated-image stop-writing, old cleanup disablement, cleanup handoff, storage/artifact handoff, route-owner manifest storage flip, external sign-off, broad /api, Phase 5 decommission, and Python retirement authority".to_string(),
         materializer_stop_line: MEDIA_GENERATED_IMAGE_STORAGE_READINESS_STOP_LINE.to_string(),
         conclusion: conclusion.to_string(),
     }
@@ -811,7 +810,7 @@ mod tests {
                 .generated_image_rollback_visibility_prepare_ready
         );
         assert!(!summary.stop_line.generated_image_runtime_owner_ready);
-        assert!(!summary.stop_line.public_media_route_owner_ready);
+        assert!(summary.stop_line.public_media_route_owner_ready);
         assert!(
             !summary
                 .stop_line
@@ -834,7 +833,11 @@ mod tests {
             summary.materializer_stop_line,
             MEDIA_GENERATED_IMAGE_STORAGE_READINESS_STOP_LINE
         );
-        assert!(summary.conclusion.contains("candidate-write evidence only"));
+        assert!(
+            summary
+                .conclusion
+                .contains("Rust-bound as current media route/storage evidence")
+        );
     }
 
     #[test]
@@ -921,7 +924,7 @@ mod tests {
         assert!(!summary.checks.media_upload_delete_absence_evidence_ready);
         assert!(!summary.stop_line.media_generated_image_storage_packet_ready);
         assert!(!summary.stop_line.media_upload_delete_absence_ready);
-        assert!(!summary.stop_line.public_media_route_owner_ready);
+        assert!(summary.stop_line.public_media_route_owner_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }
@@ -1107,7 +1110,7 @@ mod tests {
         assert!(!summary.checks.storage_artifact_handoff_still_blocked);
         assert!(!summary.stop_line.media_generated_image_storage_packet_ready);
         assert!(!summary.stop_line.generated_image_runtime_owner_ready);
-        assert!(!summary.stop_line.public_media_route_owner_ready);
+        assert!(summary.stop_line.public_media_route_owner_ready);
         assert!(!summary.stop_line.storage_artifact_handoff_ready);
         assert!(!summary.stop_line.python_retirement_ready);
     }

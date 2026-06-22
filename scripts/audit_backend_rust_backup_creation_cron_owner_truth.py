@@ -19,6 +19,14 @@ SCHEDULER_OWNER_FLIP_GUARD = (
 )
 CANDIDATE_WRITE_RS = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
 MAIN_RS = REPO_ROOT / "rust/crates/api-shell/src/main.rs"
+DOCKERFILE = REPO_ROOT / "Dockerfile"
+DOCKER_COMPOSE = REPO_ROOT / "docker-compose.yml"
+DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint-rust.sh"
+MAKEFILE = REPO_ROOT / "Makefile"
+ENV_EXAMPLE = REPO_ROOT / ".env.example"
+ENV_DEV_EXAMPLE = REPO_ROOT / ".env.dev.example"
+CI_WORKFLOW = REPO_ROOT / ".github/workflows/ci.yml"
+RELEASE_WORKFLOW = REPO_ROOT / ".github/workflows/release.yml"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
@@ -77,6 +85,19 @@ def _normalize(text: str) -> str:
 
 def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
+
+
+def _rust_const_value(content: str, const_name: str) -> str:
+    marker = f"pub const {const_name}: &str ="
+    start = content.find(marker)
+    if start < 0:
+        return ""
+    end = content.find(";\n", start)
+    if end < 0:
+        end = content.find(";", start)
+    if end < 0:
+        return content[start:]
+    return content[start : end + 1]
 
 
 def _section(markdown: str, heading: str) -> str:
@@ -141,9 +162,9 @@ def audit_backup_catalog(content: str) -> dict[str, bool]:
 
 def audit_backend_config(content: str) -> dict[str, bool]:
     return {
-        "backend_config_exposes_default_on_python_backup_cron_gate": _has_all(
+        "backend_config_exposes_default_off_python_backup_cron_gate": _has_all(
             content,
-            "PYTHON_BACKUP_CRON_ENABLED: bool = True",
+            "PYTHON_BACKUP_CRON_ENABLED: bool = False",
         ),
     }
 
@@ -287,6 +308,9 @@ def audit_backup_cron_scheduler_once_source(
     candidate_write_rs: str, main_rs: str
 ) -> dict[str, bool]:
     candidate = _normalize(candidate_write_rs)
+    once_stop_line = _normalize(
+        _rust_const_value(candidate_write_rs, "BACKUP_CRON_SCHEDULER_ONCE_STOP_LINE")
+    )
     once_start = candidate.find("async fn load_active_backup_cron_user_ids(")
     once_end = candidate.find("fn moments_diary_cron_scheduler_skip_reason(")
     scheduler_once_body = (
@@ -325,7 +349,7 @@ def audit_backup_cron_scheduler_once_source(
             "service.start_backup_runtime(&start.request).await",
         ),
         "scheduler_once_stop_line_keeps_nonclaims_explicit": _has_all(
-            candidate,
+            once_stop_line,
             "Phase 2 candidate scheduler lane only",
             "runs only in candidate_write mode",
             "PYTHON_BACKUP_CRON_ENABLED is explicitly disabled",
@@ -346,17 +370,139 @@ def audit_backup_cron_scheduler_once_source(
     }
 
 
+def audit_backup_cron_scheduler_runtime_source(
+    candidate_write_rs: str, main_rs: str
+) -> dict[str, bool]:
+    candidate = _normalize(candidate_write_rs)
+    runtime_stop_line = _normalize(
+        _rust_const_value(candidate_write_rs, "BACKUP_CRON_SCHEDULER_RUNTIME_STOP_LINE")
+    )
+    main = _normalize(main_rs)
+    return {
+        "scheduler_runtime_declares_explicit_gates_and_controls": _has_all(
+            candidate,
+            "pub const BACKUP_CRON_SCHEDULER_RUNTIME_STOP_LINE: &str =",
+            "pub struct BackupCronSchedulerRuntimePlan",
+            "pub struct BackupCronSchedulerRuntimeSummary",
+            "fn backup_cron_scheduler_runtime_skip_reason(",
+            "build_backup_cron_scheduler_runtime_plan_from_env",
+            "RUST_BACKUP_CRON_SCHEDULER_ENABLED",
+            "RUST_BACKUP_CRON_SCHEDULER_INTERVAL_MS",
+            "RUST_BACKUP_CRON_SCHEDULER_MAX_ITERATIONS",
+            "rust_backup_cron_scheduler_not_enabled",
+            "pub async fn run_backup_cron_scheduler(",
+            "run_backup_cron_scheduler_once(config).await",
+        ),
+        "scheduler_runtime_stop_line_keeps_nonclaims_explicit": _has_all(
+            runtime_stop_line,
+            "Phase 2 candidate scheduler runtime unit only",
+            "runs only in candidate_write mode",
+            "PYTHON_BACKUP_CRON_ENABLED=false",
+            "RUST_BACKUP_CRON_SCHEDULER_ENABLED=true",
+            "explicit interval and max-iteration controls",
+            "does not prove Python TaskIQ scheduler shutdown",
+            "global scheduler ownership transfer",
+            "no-dual-scheduler production state",
+            "backup storage/artifact ownership handoff",
+            "old-emitter shutdown beyond the scoped Python backup cron gate",
+            "broad /api cutover",
+            "Phase 5 decommission",
+            "Python retirement",
+        ),
+        "main_exposes_scheduler_runtime_role_without_general_scheduler_worker": _has_all(
+            main,
+            'Some("backup-cron-scheduler")',
+            "run_backup_cron_scheduler(&candidate_config)",
+            "backup cron scheduler runtime should run",
+        )
+        and "scheduler-worker" not in main,
+    }
+
+
+def audit_backup_cron_scheduler_runtime_deploy_units(
+    *,
+    dockerfile: str | None = None,
+    docker_compose: str | None = None,
+    docker_entrypoint: str | None = None,
+    makefile: str | None = None,
+    env_example: str | None = None,
+    env_dev_example: str | None = None,
+    ci_workflow: str | None = None,
+    release_workflow: str | None = None,
+) -> dict[str, bool]:
+    return {
+        "deploy_files_expose_persistent_backup_cron_scheduler_runtime_unit": _has_all(
+            dockerfile,
+            "FROM rust-runtime-base AS rust-backup-cron-scheduler-runtime",
+            'LABEL io.blackbox.runtime-unit="rust-backup-cron-scheduler"',
+            "ENV BLACKBOX_RUNTIME_ROLE=rust-backup-cron-scheduler",
+        )
+        and _has_all(
+            docker_compose,
+            "\n  blackbox-rust-backup-cron-scheduler:\n",
+            "${BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_BUILD_TARGET:-rust-backup-cron-scheduler-runtime}",
+            "${BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_IMAGE:-chouann/blackbox-rust-backup-cron-scheduler:${BLACKBOX_VERSION:-latest}}",
+            "BLACKBOX_RUNTIME_ROLE: rust-backup-cron-scheduler",
+            'PYTHON_BACKUP_CRON_ENABLED: "false"',
+            "RUST_BACKUP_CRON_SCHEDULER_ENABLED: ${RUST_BACKUP_CRON_SCHEDULER_ENABLED:-true}",
+            "RUST_BACKUP_CRON_SCHEDULER_INTERVAL_MS: ${RUST_BACKUP_CRON_SCHEDULER_INTERVAL_MS:-60000}",
+            "RUST_BACKUP_CRON_SCHEDULER_MAX_ITERATIONS: ${RUST_BACKUP_CRON_SCHEDULER_MAX_ITERATIONS:-}",
+            "RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}",
+        )
+        and _has_all(
+            docker_entrypoint,
+            "run_rust_role()",
+            'export BLACKBOX_RUST_ROLE="$rust_role"',
+            "rust-backup-cron-scheduler)",
+            'run_rust_role "backup-cron-scheduler"',
+        ),
+        "dev_and_env_files_expose_persistent_backup_cron_scheduler_controls": _has_all(
+            makefile,
+            "dev-rust-backup-cron-scheduler:",
+            'BLACKBOX_RUST_ROLE="backup-cron-scheduler"',
+            'PYTHON_BACKUP_CRON_ENABLED="false"',
+            'RUST_BACKUP_CRON_SCHEDULER_ENABLED="$${RUST_BACKUP_CRON_SCHEDULER_ENABLED:-true}"',
+            'RUST_BACKUP_CRON_SCHEDULER_INTERVAL_MS="$${RUST_BACKUP_CRON_SCHEDULER_INTERVAL_MS:-60000}"',
+            'RUST_BACKUP_CRON_SCHEDULER_MAX_ITERATIONS="$${RUST_BACKUP_CRON_SCHEDULER_MAX_ITERATIONS:-1}"',
+        )
+        and _has_all(
+            env_example,
+            "BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_BUILD_TARGET=rust-backup-cron-scheduler-runtime",
+            "BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_IMAGE=chouann/blackbox-rust-backup-cron-scheduler:latest",
+            "RUST_BACKUP_CRON_SCHEDULER_ENABLED=true",
+            "RUST_BACKUP_CRON_SCHEDULER_INTERVAL_MS=60000",
+            "RUST_BACKUP_CRON_SCHEDULER_MAX_ITERATIONS=",
+        )
+        and _has_all(
+            env_dev_example,
+            "BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_BUILD_TARGET=rust-backup-cron-scheduler-runtime",
+            "BLACKBOX_RUST_BACKUP_CRON_SCHEDULER_IMAGE=chouann/blackbox-rust-backup-cron-scheduler:latest",
+            "RUST_BACKUP_CRON_SCHEDULER_ENABLED=true",
+            "RUST_BACKUP_CRON_SCHEDULER_INTERVAL_MS=60000",
+            "RUST_BACKUP_CRON_SCHEDULER_MAX_ITERATIONS=",
+        ),
+        "ci_and_release_publish_persistent_backup_cron_scheduler_runtime_unit": _has_all(
+            ci_workflow,
+            "- rust-backup-cron-scheduler-runtime",
+        )
+        and _has_all(
+            release_workflow,
+            "runtime_target: rust-backup-cron-scheduler-runtime",
+            "image_suffix: rust-backup-cron-scheduler",
+        ),
+    }
+
+
 def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
         "route_owner_manifest_keeps_split_backup_producer_boundary_explicit": _has_all(
             normalized,
-            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
-            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger handler; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
-            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust restore-start AsyncJob creation; Python restore worker still owns running/completed/failed closeout) | Rust | Python | Python | Python |",
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | Rust-owned route-family (exact backup trigger exception -> Rust; no mounted Python backup public ingress rollback target) | production | Rust AsyncJob/backup closeout for the narrow runtime lane; Python route is compatibility/reference only and not mounted | Rust for manual and cron backup producer entrypoints when enabled | Python scheduler remains authoritative; Rust has no full scheduler handoff | Python | No mounted Python POST /api/v1/data/backup rollback target; restore reviewed Python route mount or approved backup ingress service before rollback; backup_user_task and backup_cron_task remain residual runtime services |",
+            "Status: Rust-owned exact backup trigger public ingress; retention/cleanup/storage owner chain remains pending below the ingress boundary.",
+            "Stop-line: Backup trigger public ingress is not mounted in Python FastAPI; this is not backup storage/artifact ownership, cleanup ownership, scheduler transfer, broad /api cutover, or Python retirement.",
+            "Nonclaim: Do not widen Rust-owned exact backup trigger ingress into backup storage/artifact ownership, cleanup ownership, scheduler transfer, broad `/api` cutover, or Python retirement.",
             "| backup artifact internal runtime primitive | hybrid exact-match gateway route for public `POST /api/v1/data/backup`; Rust now owns manual + cron backup producer entrypoints while Python still owns broader `/api/v1/data` write traffic | Rust in `candidate_write` mode for backup start + worker execution primitive | Rust for backup job emission | rust | Python | gateway exact-match `POST /api/v1/data/backup` can now land on Rust, cron now delegates to Rust backup start in `candidate_write`, and repo-local Rust archive/list parity exists through `write_storage_archive(...)`; live shipped-worker archive/storage/cleanup owner chain and rollback target remain Python-owned until a later handoff. |",
-            "- scheduler owner = Python",
             "| full cron runtime | blocked on job semantics ADR and scheduler uniqueness proof |",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
         ),
@@ -368,8 +514,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "phase5_blockers_keep_backup_producer_transfer_below_storage_handoff": _has_all(
             normalized,
-            "Job runtime and scheduler ownership still remain partly Python",
-            "`backend/app/taskiq_scheduler.py` still defines the production",
+            "runtime/scheduler handoff is now a completed",
+            "source-bound readiness dependency for the runtime/scheduler lane only",
             "`backend/app/services/backup.py` still exposes Python-owned `@broker.task`",
             "Python `backup_cron_task` now delegates to `create_candidate_backup_start(...)` in `candidate_write` mode rather than calling `create_backup(...)` plus",
             "`cleanup_old_backups_if_enabled(...)` directly, so the repo now proves **manual + cron backup producer transfer**",
@@ -421,6 +567,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`phase3-prereq-execution-plan.md`",
             "so backup creation / cron stays grounded as a split producer/runtime boundary: exact-match public backup trigger plus candidate_write cron producer delegation can land on Rust, with the cron branch now validating the Rust start response identity before reporting success, the default-on `PYTHON_BACKUP_CRON_ENABLED` gate providing an explicit future old-emitter stop-writing control surface, and the Rust backup cron schedule plan is Phase 2 prep only rather than scheduler integration, artifact handoff, or Python retirement; the lease-gated dispatch helper only allows candidate dispatch after an acquired scheduler lease decision, and backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated rather than drifting into backup artifact handoff, scheduler ownership transfer, old-emitter shutdown proof, or Phase 5 decommission claims.",
             "The scheduler owner-flip guard adds an explicit Phase 2 decision gate for backup/moments/diary cron domains that requires job-semantics approval, live scheduler uniqueness proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback behavior, in-flight duplicate policy, and Python rollback target verification before any serial scheduler owner flip; it is not production scheduler integration or scheduler handoff proof.",
+            "This repo-facing audit now also requires the persistent gated Rust backup-cron scheduler runtime unit, but it remains runtime-unit readiness below scheduler owner transfer, not old-emitter shutdown or no-dual-scheduler production proof.",
         ),
         "readme_keeps_backup_creation_cron_nonclaims_explicit": _has_all(
             normalized,
@@ -453,6 +600,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "only allows candidate dispatch after an acquired scheduler lease decision",
             "scheduler owner-flip guard requires job-semantics approval, live scheduler uniqueness proof, old-emitter shutdown proof, no-dual-scheduler evidence, rollback behavior, in-flight duplicate policy, and Python rollback target verification before any serial scheduler owner flip",
             "Backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated",
+            "persistent gated Rust backup-cron scheduler runtime unit",
+            "runtime-unit readiness below scheduler owner transfer",
         ),
         "verification_keeps_backup_creation_cron_stop_line": _has_all(
             section,
@@ -485,6 +634,7 @@ def backup_creation_cron_current_summary_gates(
             "rust_candidate_backup_start_current_ready": False,
             "python_backup_cron_gate_current_ready": False,
             "scheduler_lease_dispatch_plan_current_ready": False,
+            "backup_cron_scheduler_runtime_unit_current_ready": False,
             "backup_creation_cron_dependency_chain_ready": False,
             "backup_creation_cron_nonclaims_preserved": False,
         }
@@ -498,6 +648,9 @@ def backup_creation_cron_current_summary_gates(
     lease_dispatch_ready = _evidence_ref_ready(
         backup_creation_cron_summary.get("scheduler_lease_dispatch_plan")
     )
+    runtime_unit_ready = _evidence_ref_ready(
+        backup_creation_cron_summary.get("backup_cron_scheduler_runtime_unit")
+    )
 
     stop_line = backup_creation_cron_summary.get("stop_line", {})
     if not isinstance(stop_line, dict):
@@ -506,6 +659,8 @@ def backup_creation_cron_current_summary_gates(
         stop_line.get("backup_creation_cron_owner_truth_ready") is True
         and stop_line.get("backup_cron_schedule_ready") is True
         and stop_line.get("scheduler_owner_flip_guard_ready") is True
+        and stop_line.get("backup_cron_scheduler_runtime_ready") is True
+        and stop_line.get("backup_cron_scheduler_runtime_deploy_unit_ready") is True
     )
 
     non_claims = " ".join(backup_creation_cron_summary.get("non_claims", []))
@@ -521,6 +676,7 @@ def backup_creation_cron_current_summary_gates(
         candidate_start_ready
         and python_gate_ready
         and lease_dispatch_ready
+        and runtime_unit_ready
         and dependency_ready
         and nonclaims_preserved
     )
@@ -530,6 +686,7 @@ def backup_creation_cron_current_summary_gates(
         "rust_candidate_backup_start_current_ready": candidate_start_ready,
         "python_backup_cron_gate_current_ready": python_gate_ready,
         "scheduler_lease_dispatch_plan_current_ready": lease_dispatch_ready,
+        "backup_cron_scheduler_runtime_unit_current_ready": runtime_unit_ready,
         "backup_creation_cron_dependency_chain_ready": dependency_ready,
         "backup_creation_cron_nonclaims_preserved": nonclaims_preserved,
     }
@@ -546,6 +703,14 @@ def build_summary(
     scheduler_owner_flip_guard: str,
     candidate_write_rs: str,
     main_rs: str,
+    dockerfile: str | None = None,
+    docker_compose: str | None = None,
+    docker_entrypoint: str | None = None,
+    makefile: str | None = None,
+    env_example: str | None = None,
+    env_dev_example: str | None = None,
+    ci_workflow: str | None = None,
+    release_workflow: str | None = None,
     route_owner_manifest: str,
     phase5_blockers: str,
     phase3_execution_plan: str,
@@ -562,9 +727,39 @@ def build_summary(
     scheduler_owner_flip_guard_checks = audit_scheduler_owner_flip_guard(
         scheduler_owner_flip_guard
     )
+    dockerfile = dockerfile if dockerfile is not None else _read(DOCKERFILE)
+    docker_compose = docker_compose if docker_compose is not None else _read(DOCKER_COMPOSE)
+    docker_entrypoint = (
+        docker_entrypoint if docker_entrypoint is not None else _read(DOCKER_ENTRYPOINT)
+    )
+    makefile = makefile if makefile is not None else _read(MAKEFILE)
+    env_example = env_example if env_example is not None else _read(ENV_EXAMPLE)
+    env_dev_example = (
+        env_dev_example if env_dev_example is not None else _read(ENV_DEV_EXAMPLE)
+    )
+    ci_workflow = ci_workflow if ci_workflow is not None else _read(CI_WORKFLOW)
+    release_workflow = (
+        release_workflow if release_workflow is not None else _read(RELEASE_WORKFLOW)
+    )
     backup_cron_scheduler_once_checks = audit_backup_cron_scheduler_once_source(
         candidate_write_rs,
         main_rs,
+    )
+    backup_cron_scheduler_runtime_checks = audit_backup_cron_scheduler_runtime_source(
+        candidate_write_rs,
+        main_rs,
+    )
+    backup_cron_scheduler_runtime_deploy_checks = (
+        audit_backup_cron_scheduler_runtime_deploy_units(
+            dockerfile=dockerfile,
+            docker_compose=docker_compose,
+            docker_entrypoint=docker_entrypoint,
+            makefile=makefile,
+            env_example=env_example,
+            env_dev_example=env_dev_example,
+            ci_workflow=ci_workflow,
+            release_workflow=release_workflow,
+        )
     )
     manifest_checks = audit_route_owner_manifest(route_owner_manifest)
     phase5_checks = audit_phase5_blockers(phase5_blockers)
@@ -591,6 +786,12 @@ def build_summary(
         "backup_cron_scheduler_once_traceability_ready": backup_cron_scheduler_once_checks[
             "scheduler_once_role_keeps_schedule_key_traceability"
         ],
+        "backup_cron_scheduler_runtime_ready": all(
+            backup_cron_scheduler_runtime_checks.values()
+        ),
+        "backup_cron_scheduler_runtime_deploy_unit_ready": all(
+            backup_cron_scheduler_runtime_deploy_checks.values()
+        ),
         "route_owner_manifest_ready": all(manifest_checks.values()),
         "phase5_blockers_ready": all(phase5_checks.values()),
         "phase3_execution_plan_ready": all(phase3_checks.values()),
@@ -610,6 +811,7 @@ def build_summary(
             "across the Python backup tasks, backup artifact helpers, backend config "
             "gate, TaskIQ scheduler wiring, Rust backup cron schedule prep plan, "
             "scheduler owner-flip guard, guarded backup-cron scheduler-once role, "
+            "gated persistent backup-cron scheduler runtime unit, "
             "route-owner manifest, Phase "
             "5 blocker matrix, Phase 3 execution plan stop-line, README index, and "
             "verification map. The repo now keeps the split boundary explicit: "
@@ -623,7 +825,12 @@ def build_summary(
             "stop-writing control surface, the Rust backup-cron scheduler-once role "
             "runs only when candidate_write is active and PYTHON_BACKUP_CRON_ENABLED "
             "is explicitly disabled, acquires a Rust scheduler lease before "
-            "dispatching candidate backup starts, the scheduler owner-flip guard requires "
+            "dispatching candidate backup starts, the persistent Rust backup-cron "
+            "scheduler runtime unit runs only when candidate_write is active, "
+            "PYTHON_BACKUP_CRON_ENABLED=false, and "
+            "RUST_BACKUP_CRON_SCHEDULER_ENABLED=true, repeatedly invokes that "
+            "lease-gated scheduler-once path with explicit interval and "
+            "max-iteration controls, the scheduler owner-flip guard requires "
             "job-semantics approval, live scheduler uniqueness proof, "
             "old-emitter shutdown proof, no-dual-scheduler evidence, rollback "
             "behavior, in-flight duplicate policy, and Python rollback target "
@@ -653,6 +860,14 @@ def build_summary(
             "scheduler_owner_flip_guard": display_path(SCHEDULER_OWNER_FLIP_GUARD),
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
             "main_rs": display_path(MAIN_RS),
+            "dockerfile": display_path(DOCKERFILE),
+            "docker_compose": display_path(DOCKER_COMPOSE),
+            "docker_entrypoint": display_path(DOCKER_ENTRYPOINT),
+            "makefile": display_path(MAKEFILE),
+            "env_example": display_path(ENV_EXAMPLE),
+            "env_dev_example": display_path(ENV_DEV_EXAMPLE),
+            "ci_workflow": display_path(CI_WORKFLOW),
+            "release_workflow": display_path(RELEASE_WORKFLOW),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "phase3_execution_plan": display_path(PHASE3_EXECUTION_PLAN),
@@ -671,6 +886,8 @@ def build_summary(
             "backup_cron_schedule": backup_cron_schedule_checks,
             "scheduler_owner_flip_guard": scheduler_owner_flip_guard_checks,
             "backup_cron_scheduler_once": backup_cron_scheduler_once_checks,
+            "backup_cron_scheduler_runtime": backup_cron_scheduler_runtime_checks,
+            "backup_cron_scheduler_runtime_deploy": backup_cron_scheduler_runtime_deploy_checks,
             "route_owner_manifest": manifest_checks,
             "phase5_blockers": phase5_checks,
             "phase3_execution_plan": phase3_checks,
@@ -705,6 +922,14 @@ def main() -> int:
         scheduler_owner_flip_guard=_read(SCHEDULER_OWNER_FLIP_GUARD),
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),
         main_rs=_read(MAIN_RS),
+        dockerfile=_read(DOCKERFILE),
+        docker_compose=_read(DOCKER_COMPOSE),
+        docker_entrypoint=_read(DOCKER_ENTRYPOINT),
+        makefile=_read(MAKEFILE),
+        env_example=_read(ENV_EXAMPLE),
+        env_dev_example=_read(ENV_DEV_EXAMPLE),
+        ci_workflow=_read(CI_WORKFLOW),
+        release_workflow=_read(RELEASE_WORKFLOW),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         phase5_blockers=_read(PHASE5_BLOCKERS),
         phase3_execution_plan=_read(PHASE3_EXECUTION_PLAN),

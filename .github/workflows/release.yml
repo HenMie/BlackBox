@@ -11,7 +11,7 @@ permissions:
 env:
   IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/blackbox
   RUNTIME_TARGETS: >-
-    ["api-runtime","worker-runtime","scheduler-runtime","frontend-runtime","gateway-runtime","rust-api-runtime","rust-memory-writeback-worker-runtime","rust-memory-rebuild-worker-runtime","rust-export-worker-runtime","rust-backup-worker-runtime","rust-backup-cron-scheduler-once-runtime"]
+    ["api-runtime","worker-runtime","scheduler-runtime","frontend-runtime","gateway-runtime","rust-api-runtime","rust-memory-writeback-worker-runtime","rust-memory-rebuild-worker-runtime","rust-export-worker-runtime","rust-backup-worker-runtime","rust-backup-cron-scheduler-once-runtime","rust-backup-cron-scheduler-runtime","rust-moments-diary-cron-scheduler-preview-runtime","rust-moments-diary-cron-scheduler-enqueue-once-runtime","rust-moments-diary-cron-scheduler-duplicate-probe-runtime","rust-moments-diary-cron-scheduler-runtime","rust-moments-diary-worker-claim-once-runtime","rust-moments-diary-worker-dispose-once-runtime","rust-moments-diary-worker-runtime"]
 
 jobs:
   # ──────────────────────────────────────────────
@@ -79,6 +79,22 @@ jobs:
             image_suffix: rust-backup-worker
           - runtime_target: rust-backup-cron-scheduler-once-runtime
             image_suffix: rust-backup-cron-scheduler-once
+          - runtime_target: rust-backup-cron-scheduler-runtime
+            image_suffix: rust-backup-cron-scheduler
+          - runtime_target: rust-moments-diary-cron-scheduler-preview-runtime
+            image_suffix: rust-moments-diary-cron-scheduler-preview
+          - runtime_target: rust-moments-diary-cron-scheduler-enqueue-once-runtime
+            image_suffix: rust-moments-diary-cron-scheduler-enqueue-once
+          - runtime_target: rust-moments-diary-cron-scheduler-duplicate-probe-runtime
+            image_suffix: rust-moments-diary-cron-scheduler-duplicate-probe
+          - runtime_target: rust-moments-diary-cron-scheduler-runtime
+            image_suffix: rust-moments-diary-cron-scheduler
+          - runtime_target: rust-moments-diary-worker-claim-once-runtime
+            image_suffix: rust-moments-diary-worker-claim-once
+          - runtime_target: rust-moments-diary-worker-dispose-once-runtime
+            image_suffix: rust-moments-diary-worker-dispose-once
+          - runtime_target: rust-moments-diary-worker-runtime
+            image_suffix: rust-moments-diary-worker
     steps:
       - uses: actions/checkout@v5
 

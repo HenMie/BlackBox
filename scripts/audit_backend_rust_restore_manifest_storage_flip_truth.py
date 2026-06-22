@@ -143,15 +143,19 @@ def audit_route_owner_manifest(route_owner_manifest: str) -> dict[str, bool]:
     return {
         "manifest_keeps_restore_trigger_storage_owner_python_until_flip": _has_all(
             manifest,
-            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust restore-start AsyncJob creation; Python restore worker still owns running/completed/failed closeout) | Rust | Python | Python | Python |",
-            "Python runtime/closeout owner: `backend/app/services/backup.py::restore_user_task`, `backend/app/services/backup_restore.py`, `backend/app/main.py:67`",
-            "without widening into broad `/api` cutover, restore execution handoff, import/status closeout handoff, or storage/artifact owner handoff",
+            "| `/api/v1/data` restore trigger (`POST /restore`) | Rust-owned route-family (exact restore trigger exception -> Rust; no mounted Python restore public ingress rollback target) | production | Rust for restore-start AsyncJob creation at public ingress; Python owns restore runtime/import closeout below ingress | Rust emits Python restore_user_task | Python | Python | No mounted Python POST /api/v1/data/restore rollback target; restore reviewed Python route mount or approved restore ingress service before rollback; restore_user_task remains residual runtime service |",
+            "POST/OPTIONS /api/v1/data/restore -> RUST_API_UPSTREAM",
+            "Python app has no mounted restore public ingress rollback target",
+            "Status: Rust-owned exact restore trigger ingress; restore executor and import closeout remain Python-owned below ingress",
+            "this is not restore runtime, import closeout, uploads extraction, storage/artifact rollback, broad /api cutover, or Python retirement",
         ),
         "manifest_keeps_restore_import_write_family_fully_python_owned": _has_all(
             manifest,
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | Python | production | Python | Python | Python | Python | Python |",
-            "restore execution/import closeout, archive read/write, post-restore follow-up, and storage/artifact rollback remain Python-owned",
-            "even though the exact restore trigger can now land on Rust",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Python for restore/import runtime closeout residuals below public ingress; public /api/v1/data ingress routes are Rust-owned exact exceptions |",
+            "Python for restore runtime/status closeout residuals outside exact Rust public import replacement path",
+            "public /api/v1/data backup/export/restore/import/read ingress routes are exact Rust exceptions",
+            "restore runtime/status closeout, broad archive/import follow-up, and storage/artifact cleanup remain unmigrated below exact Rust public ingress exceptions",
+            "Residual restore/import runtime closeout, archive/import follow-up, and storage/artifact cleanup remain Python-owned below exact Rust public ingress exceptions",
         ),
         "manifest_excluded_section_blocks_backup_export_restore_storage_owner_flip": _has_all(
             manifest,
@@ -177,7 +181,10 @@ def audit_restore_contract_and_handoff(
             and _has_all(
                 restore_json,
                 "route_owner_manifest_storage_flip",
-                "storage/artifact rollback remain Python-owned",
+                "Rust exact-match restore trigger plus Rust restore-worker default runtime",
+                "Python restore_user_task is opt-in rollback compatibility",
+                "storage/artifact owner transfer remains below handoff",
+                "uploads extraction and storage/artifact rollback remain below storage handoff",
             )
         ),
         "restore_handoff_evaluator_requires_manifest_flip_evidence_before_ready": _has_all(
@@ -640,7 +647,8 @@ def restore_manifest_storage_flip_readiness_gates(
         "restore_artifact_summary_ref_shape_ready(&packet.approval_ref)",
         "has_material_evidence(&request.external_storage_signoff_for_restore_transfer_ref)",
         "restore_artifact_summary_ref_shape_ready(",
-        "has_material_evidence(&request.rollback_after_rust_restore_effects_ref)",
+        "has_material_evidence(rollback_after_rust_restore_effects_ref)",
+        "restore_artifact_summary_ref_shape_ready(rollback_after_rust_restore_effects_ref)",
         "dependency_rows_reject_separator_only_refs_without_manifest_or_handoff_claims",
         'contains("audit_backend_rust_restore_manifest_storage_flip_truth.py")',
         "route_owner_manifest_restore_storage_flip_ready",

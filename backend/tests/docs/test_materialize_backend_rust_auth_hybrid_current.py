@@ -25,77 +25,74 @@ def _truth_summary(module):
     return module._build_truth_summary()
 
 
-def test_auth_hybrid_current_materializes_narrow_gateway_boundary_only():
+def test_auth_retirement_current_materializes_rust_owned_auth_without_python_rollback():
     module = _load_module()
 
     summary = module.build_summary(truth_summary=_truth_summary(module))
 
-    assert summary["summary_kind"] == "auth_hybrid_current"
+    assert summary["summary_kind"] == "auth_retirement_current"
     assert summary["current_binding_ready"] is True
     assert all(summary["checks"].values())
-    assert summary["auth_gateway_boundary"]["ready"] is True
-    assert summary["auth_python_rollback_target"]["ready"] is True
-    assert summary["auth_review_packet"]["ready"] is True
+    assert summary["auth_route_family"]["ready"] is True
+    assert summary["python_rollback_removed"]["ready"] is True
+    assert summary["auth_review_signoff"]["ready"] is True
     assert summary["stop_line"] == {
-        "auth_hybrid_truth_ready": True,
-        "broad_api_default_unchanged": True,
-        "auth_python_rollback_target_ready": True,
+        "auth_retirement_ready": True,
+        "auth_route_family_owner_transfer_ready": True,
+        "auth_python_rollback_removed_ready": True,
+        "auth_review_signoff_ready": True,
     }
     assert "It does not prove broad public /api cutover." in summary["non_claims"]
-    assert "It does not prove auth retirement." in summary["non_claims"]
-    assert "It does not prove live approver sign-off." in summary["non_claims"]
-    assert "AUTH_API_UPSTREAM is separate from DEFAULT_API_UPSTREAM" in summary["conclusion"]
+    assert "It does not prove non-auth Python router retirement." in summary["non_claims"]
+    assert "It does not prove approval/review closure." in summary["non_claims"]
+    assert "no longer mounts auth.router" in summary["conclusion"]
 
 
 def test_auth_hybrid_current_rejects_missing_gateway_boundary():
     module = _load_module()
     truth = copy.deepcopy(_truth_summary(module))
-    truth["stop_line"]["gateway_auth_boundary_present"] = False
+    truth["checks"]["gateway_auth_boundary_present"] = False
 
     summary = module.build_summary(truth_summary=truth)
 
     assert summary["current_binding_ready"] is False
     assert summary["checks"]["gateway_auth_boundary_present"] is False
-    assert summary["checks"]["auth_gateway_boundary_current_ready"] is False
-    assert summary["checks"]["broad_api_default_unchanged"] is False
-    assert summary["auth_gateway_boundary"]["ready"] is False
+    assert summary["checks"]["auth_route_family_owner_transfer_ready"] is False
+    assert summary["auth_route_family"]["ready"] is False
 
 
-def test_auth_hybrid_current_rejects_missing_python_rollback_target():
+def test_auth_retirement_current_rejects_mounted_python_auth_rollback_target():
     module = _load_module()
     truth = copy.deepcopy(_truth_summary(module))
-    truth["stop_line"]["runbook_auth_rollback_present"] = False
+    truth["checks"]["python_auth_router_unmounted"] = False
 
     summary = module.build_summary(truth_summary=truth)
 
     assert summary["current_binding_ready"] is False
-    assert summary["checks"]["runbook_auth_rollback_present"] is False
-    assert summary["checks"]["auth_python_rollback_current_ready"] is False
-    assert summary["checks"]["auth_python_rollback_target_ready"] is False
-    assert summary["auth_python_rollback_target"]["ready"] is False
+    assert summary["checks"]["python_auth_router_unmounted"] is False
+    assert summary["checks"]["auth_python_rollback_removed_ready"] is False
+    assert summary["python_rollback_removed"]["ready"] is False
 
 
 def test_auth_hybrid_current_rejects_missing_review_packet():
     module = _load_module()
     truth = copy.deepcopy(_truth_summary(module))
-    truth["stop_line"]["verification_doc_boundary_present"] = False
+    truth["checks"]["verification_evidence_records_auth_retirement_current"] = False
 
     summary = module.build_summary(truth_summary=truth)
 
     assert summary["current_binding_ready"] is False
-    assert summary["checks"]["verification_doc_boundary_present"] is False
+    assert summary["checks"]["verification_evidence_records_auth_retirement_current"] is False
     assert summary["checks"]["auth_review_packet_current_ready"] is False
-    assert summary["auth_review_packet"]["ready"] is False
+    assert summary["auth_review_signoff"]["ready"] is False
 
 
-def test_auth_hybrid_current_rejects_missing_truth_nonclaims():
+def test_auth_retirement_current_rejects_missing_truth_nonclaims():
     module = _load_module()
     truth = copy.deepcopy(_truth_summary(module))
-    truth["stop_line"]["auth_hybrid_truth_audit_ready"] = False
+    truth["non_claims"] = ["It does not prove broad public /api cutover."]
 
     summary = module.build_summary(truth_summary=truth)
 
     assert summary["current_binding_ready"] is False
-    assert summary["checks"]["auth_hybrid_truth_ready"] is False
-    assert summary["checks"]["auth_hybrid_dependency_chain_ready"] is False
-    assert summary["checks"]["auth_hybrid_nonclaims_preserved"] is False
+    assert summary["checks"]["auth_retirement_nonclaims_preserved"] is False

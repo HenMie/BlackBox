@@ -94,7 +94,7 @@ def test_repo_admin_owner_truth_audit_is_ready():
         "verification_evidence_ready": True,
         "admin_owner_truth_ready": True,
     }
-    assert "admin owner-boundary truth is explicit and executable" in summary[
+    assert "admin route-family rollback retirement truth is explicit and executable" in summary[
         "conclusion"
     ].lower()
     assert summary["admin_current"] == {
@@ -125,19 +125,20 @@ def _admin_summary(
         },
         "cleanup_runtime_boundary": {
             "ready": True,
-            "evidence_ref": "admin/python-cleanup-runtime-boundary.json",
+            "evidence_ref": "admin/cleanup-runtime-fallback-boundary.json",
         },
         "stop_line": stop_line
         or {
             "admin_owner_truth_ready": True,
             "broad_api_default_unchanged": True,
-            "python_cleanup_runtime_preserved": True,
-            "residual_admin_writes_python_owned": True,
+            "cleanup_runtime_fallback_preserved": True,
+            "admin_python_rollback_unmounted": True,
         },
         "non_claims": non_claims
         or [
             "It does not prove broad Rust admin write/runtime cutover.",
-            "It does not prove Rust admin cleanup runtime migration.",
+            "It does not prove broad Rust admin runtime transfer beyond maintenance cleanup.",
+            "It does not restore a mounted Python admin rollback target.",
             "It does not prove error-log cleanup emitter shutdown.",
             "It does not prove admin/auth boundary merge.",
             "It does not prove broader remaining-domain migration claim.",
@@ -160,7 +161,7 @@ def test_admin_summary_can_satisfy_current_gateway_sidecars_only():
         "admin_nonclaims_preserved": True,
     }
     assert summary["stop_line"]["admin_owner_truth_ready"] is True
-    assert "candidate_write mode skips" in summary["conclusion"]
+    assert "compatibility/reference fallback" in summary["conclusion"]
 
 
 def test_admin_summary_rejects_missing_gateway_evidence():
@@ -177,7 +178,7 @@ def test_admin_summary_rejects_missing_gateway_evidence():
     assert summary["stop_line"]["admin_owner_truth_ready"] is True
 
 
-def test_admin_summary_rejects_missing_cleanup_runtime_dependency():
+def test_admin_summary_rejects_missing_cleanup_fallback_dependency():
     module = _load_module()
     summary = _summary(
         module,
@@ -185,8 +186,8 @@ def test_admin_summary_rejects_missing_cleanup_runtime_dependency():
             stop_line={
                 "admin_owner_truth_ready": True,
                 "broad_api_default_unchanged": True,
-                "python_cleanup_runtime_preserved": False,
-                "residual_admin_writes_python_owned": True,
+                "cleanup_runtime_fallback_preserved": False,
+                "admin_python_rollback_unmounted": True,
             },
         ),
     )
@@ -196,13 +197,13 @@ def test_admin_summary_rejects_missing_cleanup_runtime_dependency():
     assert summary["stop_line"]["admin_owner_truth_ready"] is True
 
 
-def test_admin_summary_rejects_cleanup_runtime_overclaim():
+def test_admin_summary_rejects_broad_runtime_overclaim():
     module = _load_module()
     summary = _summary(
         module,
         admin_summary=_admin_summary(
             non_claims=[
-                "Admin sidecar evidence proves Rust admin cleanup runtime migration."
+                "Admin sidecar evidence proves broad Rust admin runtime transfer beyond maintenance cleanup."
             ],
         ),
     )
@@ -230,12 +231,12 @@ def test_missing_rust_admin_sidecar_registration_fails_audit():
     assert summary["stop_line"]["rust_admin_sidecars_ready"] is False
     assert summary["stop_line"]["admin_owner_truth_ready"] is False
 
-def test_main_app_missing_admin_router_mount_fails_audit():
+def test_main_app_restored_admin_router_mount_fails_audit():
     module = _load_module()
     main_app = (REPO_ROOT / "backend/app/main.py").read_text()
     summary = _summary(
         module,
-        main_app=main_app.replace("app.include_router(admin.router)\n", "", 1),
+        main_app=f"{main_app}\napp.include_router(admin.router)\n",
     )
 
     assert summary["stop_line"]["main_app_ready"] is False
@@ -258,14 +259,14 @@ def test_router_missing_cleanup_schedule_fails_audit():
     assert summary["stop_line"]["admin_owner_truth_ready"] is False
 
 
-def test_backend_config_missing_cleanup_emitter_gate_fails_audit():
+def test_backend_config_reenables_cleanup_emitter_gate_fails_audit():
     module = _load_module()
     config = (REPO_ROOT / "backend/app/config.py").read_text()
     summary = _summary(
         module,
         backend_config=config.replace(
-            "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED: bool = True",
             "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED: bool = False",
+            "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED: bool = True",
             1,
         ),
     )
@@ -290,7 +291,7 @@ def test_router_missing_cleanup_emitter_gate_fails_audit():
     assert summary["stop_line"]["admin_owner_truth_ready"] is False
 
 
-def test_service_missing_python_cleanup_task_nuance_fails_audit():
+def test_service_missing_python_cleanup_fallback_nuance_fails_audit():
     module = _load_module()
     error_log_service = (REPO_ROOT / "backend/app/services/error_log.py").read_text()
     summary = _summary(
@@ -372,13 +373,13 @@ def test_nginx_missing_admin_gateway_exception_fails_audit():
     assert summary["stop_line"]["admin_owner_truth_ready"] is False
 
 
-def test_route_owner_manifest_missing_hybrid_admin_row_fails_audit():
+def test_route_owner_manifest_missing_rust_owned_admin_row_fails_audit():
     module = _load_module()
     manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "`/api/v1/admin*` admin read surfaces + system-settings PATCH + error-log delete + cleanup trigger + task-default assignment exceptions + write/cleanup residual",
+            "Rust-owned route-family (RUST_API_UPSTREAM exact/regex exceptions; no mounted Python admin rollback target)",
             "`/api/v1/admin*` admin surfaces",
             1,
         ),
@@ -396,7 +397,7 @@ def test_phase3_execution_plan_missing_nonclaim_fails_audit():
     summary = _summary(
         module,
         phase3_execution_plan=execution_plan.replace(
-            "no Rust admin cleanup runtime migration",
+            "no broad Rust admin runtime transfer beyond maintenance cleanup",
             "Rust admin cleanup runtime migrated",
             1,
         ),
@@ -430,7 +431,7 @@ def test_verification_missing_nonclaim_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove Rust admin cleanup runtime migration",
+            "Python cleanup_error_logs_task remains compatibility/reference fallback only, not a mounted admin rollback route target",
             "does **not** prove runtime state",
             1,
         ),

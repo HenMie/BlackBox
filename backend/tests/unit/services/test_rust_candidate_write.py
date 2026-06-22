@@ -5099,27 +5099,14 @@ async def test_memory_rebuild_start_orchestration_calls_generic_control_plane_up
 
 
 @pytest.mark.asyncio
-async def test_memory_rebuild_start_orchestration_gates_table_fill_before_python_control_plane():
-    gate_response = MagicMock()
-    gate_response.is_success = True
-    gate_response.json.return_value = {
-        "mode": "table_fill",
-        "rust_runtime_start_allowed": False,
-        "python_control_plane_required": True,
-        "reason": "table_fill runtime start remains Python-owned",
-        "stop_line": "candidate_write may start the Rust runtime for vectors mode only",
-    }
-    start_response = MagicMock()
-    start_response.is_success = True
-    start_response.json.return_value = {
-        "character_id": str(CHAR_ID),
-        "mode": "table_fill",
-        "start_from": 0,
-    }
-    client = AsyncMock()
-    client.post = AsyncMock(side_effect=[gate_response, start_response])
-    client.__aenter__ = AsyncMock(return_value=client)
-    client.__aexit__ = AsyncMock(return_value=False)
+async def test_memory_rebuild_start_orchestration_routes_table_fill_to_rust_runtime_start():
+    client = _successful_async_client(
+        {
+            "job_id": str(JOB_ID),
+            "status": "pending",
+            "mode": "table_fill",
+        }
+    )
 
     with patch(
         "app.services.rust_candidate_write.httpx.AsyncClient",
@@ -5136,25 +5123,19 @@ async def test_memory_rebuild_start_orchestration_gates_table_fill_before_python
         )
 
     assert payload == {
-        "character_id": str(CHAR_ID),
+        "job_id": str(JOB_ID),
+        "status": "pending",
         "mode": "table_fill",
-        "start_from": 0,
     }
-    assert client.post.await_args_list[0].args == (
-        "http://rust-control-plane.internal:58080/_internal/candidate-write/memory-rebuild-runtime/start-gate",
-    )
-    assert client.post.await_args_list[0].kwargs == {"json": {"mode": "table_fill"}}
-    assert client.post.await_args_list[1].args == (
-        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/start-orchestration",
-    )
-    assert client.post.await_args_list[1].kwargs == {
-        "json": {
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/candidate-write/memory-rebuild-runtime/start",
+        json={
             "user_id": str(USER_ID),
             "character_id": str(CHAR_ID),
             "mode": "table_fill",
             "start_from": None,
-        }
-    }
+        },
+    )
 
 
 @pytest.mark.asyncio

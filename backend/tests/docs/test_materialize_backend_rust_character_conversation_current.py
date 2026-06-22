@@ -54,12 +54,13 @@ def test_character_conversation_current_materializes_current_boundaries_only():
         "route_owner_manifest_schema_truth_ready": True,
         "broad_api_default_unchanged": True,
     }
-    assert "not gateway-routed chat import ownership transfer" in summary["non_claims"]
+    assert "not table_fill/all runtime ownership" in summary["non_claims"]
     assert (
-        "not conversation/message send/write/regeneration or SSE ownership transfer"
+        "not table_fill/all runtime ownership"
         in summary["non_claims"]
     )
-    assert "Python-owned write/SSE boundary" in summary["conclusion"]
+    assert "character list/detail/create/update/exact DELETE" in summary["conclusion"]
+    assert "branch-switch, message edit/delete, delete-from, and chat-import Rust public ownership" in summary["conclusion"]
 
 
 def test_character_conversation_current_rejects_missing_character_gateway_boundary():
@@ -133,7 +134,7 @@ def test_character_conversation_current_rejects_sse_overclaim():
     summary = _summary(
         module,
         non_claims=[
-            "Character/conversation evidence proves conversation/message send/write/regeneration or SSE ownership transfer."
+            "Character/conversation evidence proves conversation/streaming message send/regeneration or SSE ownership transfer."
         ],
     )
 

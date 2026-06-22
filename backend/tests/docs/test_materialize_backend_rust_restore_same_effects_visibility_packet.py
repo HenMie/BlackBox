@@ -129,3 +129,39 @@ def test_visibility_packet_rejects_non_python_rollback_target(tmp_path):
     )
 
     assert packet["stop_line"]["same_effects_python_rollback_visibility_ready"] is False
+
+
+def test_visibility_packet_missing_dependency_records_blocker(tmp_path):
+    module = _load_module()
+    uploads_dir = tmp_path / "missing-uploads"
+
+    packet = module.build_missing_dependency_packet(
+        execution_summary=_execution_summary(
+            rust_restore_execution_effects_packet_ready=False
+        ),
+        uploads_dir=uploads_dir,
+        python_rollback_route_target="python-api route-specific restore rollback",
+        source_ref="restore-execution/summary.json",
+        missing_inputs=[
+            "execution_packet_json:rust_restore_execution_effects_packet_ready=false",
+            f"uploads_dir:{uploads_dir}",
+        ],
+    )
+
+    assert packet["source_status"]["ready"] is False
+    assert packet["checks"] == {
+        "execution_packet_ready": False,
+        "uploads_dir_exists": False,
+        "python_rollback_target_disclosed": True,
+    }
+    assert packet["stop_line"] == {
+        "official_restore_worker_image_proof_ready": True,
+        "rust_restore_execution_effects_packet_ready": False,
+        "same_effects_python_rollback_visibility_ready": False,
+    }
+    assert packet["visibility_packet"]["python_visible_upload_paths"] == []
+    assert any(
+        "Missing ready execution packet or visible staged uploads keeps same_effects_python_rollback_visibility_ready=false"
+        in claim
+        for claim in packet["non_claims"]
+    )

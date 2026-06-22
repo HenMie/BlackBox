@@ -104,7 +104,7 @@ def test_repo_public_route_family_matrix_truth_audit_is_ready():
         "verification_evidence_ready": True,
         "public_route_family_matrix_truth_ready": True,
     }
-    assert "phase 4 prep only" in summary["conclusion"].lower()
+    assert "after broad /api rust-default cutover" in summary["conclusion"].lower()
     assert summary["route_family_owner_transfer_current"] == {
         "route_family_owner_transfer_current_ready": False,
         "all_route_families_transfer_ready": False,
@@ -166,7 +166,7 @@ def test_route_family_owner_transfer_summary_can_satisfy_future_transfer_only():
         "route_family_nonclaims_preserved": True,
     }
     assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is True
-    assert "phase 4 prep only" in summary["conclusion"].lower()
+    assert "after broad /api rust-default cutover" in summary["conclusion"].lower()
 
 
 def test_route_family_owner_transfer_summary_rejects_missing_family_evidence():
@@ -263,7 +263,7 @@ def test_fixture_missing_restore_runtime_stop_line_fails_audit():
     summary = _summary(
         module,
         public_route_family_fixture=fixture.replace(
-            "Exact restore trigger ingress is not restore runtime",
+            "Restore/import runtime closeout residuals are not migrated just because public /api/v1/data ingress is no longer mounted in Python FastAPI and exact backup/export/restore/import triggers can land on Rust.",
             "Exact restore trigger details are tracked elsewhere",
             1,
         ),
@@ -576,13 +576,12 @@ def test_adding_rust_public_media_write_route_fails_audit():
     assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
-def test_adding_rust_public_diary_or_moments_write_route_fails_audit():
+def test_adding_unsupported_rust_public_diary_or_moments_route_fails_audit():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     for route in (
         '\n.route("/api/v1/diary/generate", post(diary::get_diary_by_date))\n',
         '\n.route("/api/v1/moments/generate", post(moments::get_moments_feed))\n',
-        '\n.route("/api/v1/moments/{moment_id}/like", post(moments::list_interactions))\n',
     ):
         summary = _summary(module, rust_public_api_mod=public_mod + route)
 
@@ -590,16 +589,13 @@ def test_adding_rust_public_diary_or_moments_write_route_fails_audit():
         assert summary["stop_line"]["public_route_family_matrix_truth_ready"] is False
 
 
-def test_python_main_removing_conversations_mount_fails_audit():
+def test_python_main_readding_conversations_mount_fails_audit():
     module = _load_module()
     python_main = (REPO_ROOT / "backend/app/main.py").read_text()
+    assert "app.include_router(conversations.router)" not in python_main
     summary = _summary(
         module,
-        python_main=python_main.replace(
-            "app.include_router(conversations.router)",
-            "app.include_router(removed_conversations.router)",
-            1,
-        ),
+        python_main=python_main + "\napp.include_router(conversations.router)\n",
     )
 
     assert summary["stop_line"]["python_gateway_truth_ready"] is False

@@ -78,6 +78,9 @@ def _summary(module, **overrides):
             REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
         ).read_text(),
         "app_rs": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        "observability_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/observability.rs"
+        ).read_text(),
         "main_rs": (REPO_ROOT / "rust/crates/api-shell/src/main.rs").read_text(),
         "taskiq_broker": (REPO_ROOT / "backend/app/taskiq_broker.py").read_text(),
         "taskiq_scheduler": (REPO_ROOT / "backend/app/taskiq_scheduler.py").read_text(),
@@ -109,6 +112,10 @@ def _summary(module, **overrides):
         ).read_text(),
         "env_example": (REPO_ROOT / ".env.example").read_text(),
         "env_dev_example": (REPO_ROOT / ".env.dev.example").read_text(),
+        "dockerfile": (REPO_ROOT / "Dockerfile").read_text(),
+        "docker_compose": (REPO_ROOT / "docker-compose.yml").read_text(),
+        "docker_entrypoint": (REPO_ROOT / "docker-entrypoint-rust.sh").read_text(),
+        "makefile": (REPO_ROOT / "Makefile").read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -136,6 +143,8 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
         "rust_parity_surface_ready": True,
         "python_taskiq_runtime_truth_ready": True,
         "env_examples_ready": True,
+        "maintenance_worker_runtime_wiring_ready": True,
+        "moments_diary_worker_drill_runtime_wiring_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
         "runtime_job_queue_contract_truth_ready": True,
@@ -152,6 +161,12 @@ def test_repo_runtime_job_queue_contract_truth_audit_is_ready():
         "runtime_job_queue_dependency_chain_ready": False,
         "runtime_job_queue_nonclaims_preserved": False,
     }
+    assert summary["details"]["runtime_job_queue_contract_catalog"][
+        "scoped_rust_owned_runtime_lanes_record_rollback_policy_and_target"
+    ] is True
+    assert summary["details"]["moments_diary_worker_contracts"][
+        "worker_contracts_bind_closeout_readiness_to_manual_generation_primitives"
+    ] is True
 
 
 def test_runtime_job_queue_contract_probe_is_checked_as_executable_evidence():
@@ -187,6 +202,46 @@ def test_runtime_job_queue_contract_probe_missing_round_trip_gate_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contracts_probe_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
+
+def test_runtime_job_queue_contract_truth_requires_maintenance_runtime_role_wiring():
+    module = _load_module()
+    compose = (REPO_ROOT / "docker-compose.yml").read_text()
+    summary = _summary(
+        module,
+        docker_compose=compose.replace(
+            "      BLACKBOX_RUST_ROLE: maintenance-worker\n",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["maintenance_worker_runtime_wiring_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_runtime_job_queue_contract_truth_requires_moments_diary_worker_drill_deploy_wiring():
+    module = _load_module()
+    compose = (REPO_ROOT / "docker-compose.yml").read_text()
+    summary = _summary(
+        module,
+        docker_compose=compose.replace(
+            'RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED: "true"',
+            'RUST_MOMENTS_DIARY_WORKER_CLAIM_ONCE_ENABLED: "false"',
+            1,
+        ),
+    )
+
+    assert (
+        summary["details"]["moments_diary_worker_drill_runtime_wiring"][
+            "compose_exposes_moments_diary_worker_drill_services_with_stop_consuming_gates"
+        ]
+        is False
+    )
+    assert (
+        summary["stop_line"]["moments_diary_worker_drill_runtime_wiring_ready"]
+        is False
+    )
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
 def _runtime_job_queue_handoff_summary(
@@ -353,7 +408,6 @@ def test_verification_evidence_missing_runtime_job_queue_probe_reference_fails_a
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
-
 def test_fixture_missing_in_flight_policy_fails_audit():
     module = _load_module()
     fixture = (
@@ -372,6 +426,27 @@ def test_fixture_missing_in_flight_policy_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_catalog_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
+
+def test_fixture_missing_scoped_rust_runtime_rollback_target_fails_audit():
+    module = _load_module()
+    fixture = (
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/runtime_job_queue_contracts.json"
+    ).read_text()
+    summary = _summary(
+        module,
+        runtime_job_queue_fixture=fixture.replace(
+            "Python memory_writeback_finalize_task opt-in rollback fallback",
+            "Python finalize rollback notes",
+            1,
+        ),
+    )
+
+    assert summary["details"]["runtime_job_queue_contract_catalog"][
+        "scoped_rust_owned_runtime_lanes_record_rollback_policy_and_target"
+    ] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_catalog_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
 def test_fixture_missing_scheduler_handoff_stop_line_fails_audit():
@@ -626,7 +701,6 @@ def test_scheduler_handoff_source_requires_material_no_dual_evidence_ref():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
-
 def test_scheduler_handoff_source_missing_explicit_rollback_target_strategy_fails_audit():
     module = _load_module()
     source = (
@@ -750,7 +824,6 @@ def test_table_fill_handoff_source_missing_explicit_rollback_strategy_fails_audi
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
-
 def test_table_fill_handoff_source_missing_explicit_rollback_target_strategy_fails_audit():
     module = _load_module()
     source = (
@@ -801,7 +874,7 @@ def test_source_missing_dual_completion_field_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
-def test_fixture_missing_restore_python_runtime_stop_line_fails_audit():
+def test_fixture_missing_restore_rust_default_stop_line_fails_audit():
     module = _load_module()
     fixture = (
         REPO_ROOT
@@ -810,7 +883,7 @@ def test_fixture_missing_restore_python_runtime_stop_line_fails_audit():
     summary = _summary(
         module,
         runtime_job_queue_fixture=fixture.replace(
-            "Default exact restore trigger ingress remains Python restore runtime unless RUST_RESTORE_EXECUTOR_ENABLED is explicitly enabled",
+            "default exact restore trigger emits rust.restore.execute",
             "restore trigger details are elsewhere",
             1,
         ),
@@ -826,8 +899,8 @@ def test_backend_config_missing_backup_export_restore_emitter_gate_fails_audit()
     summary = _summary(
         module,
         backend_config=config.replace(
-            "PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED: bool = True",
             "PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED: bool = False",
+            "PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED: bool = True",
             1,
         ),
     )
@@ -842,8 +915,8 @@ def test_backend_config_missing_moments_emitter_gate_fails_audit():
     summary = _summary(
         module,
         backend_config=config.replace(
-            "PYTHON_MOMENTS_EMITTER_ENABLED: bool = True",
             "PYTHON_MOMENTS_EMITTER_ENABLED: bool = False",
+            "PYTHON_MOMENTS_EMITTER_ENABLED: bool = True",
             1,
         ),
     )
@@ -852,14 +925,14 @@ def test_backend_config_missing_moments_emitter_gate_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
-def test_backend_config_missing_error_log_cleanup_worker_gate_fails_audit():
+def test_backend_config_reenables_error_log_cleanup_worker_gate_fails_audit():
     module = _load_module()
     config = (REPO_ROOT / "backend/app/config.py").read_text()
     summary = _summary(
         module,
         backend_config=config.replace(
-            "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED: bool = True",
             "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED: bool = False",
+            "PYTHON_ERROR_LOG_CLEANUP_WORKER_ENABLED: bool = True",
             1,
         ),
     )
@@ -868,14 +941,14 @@ def test_backend_config_missing_error_log_cleanup_worker_gate_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
-def test_backend_config_missing_error_log_cleanup_emitter_gate_fails_audit():
+def test_backend_config_reenables_error_log_cleanup_emitter_gate_fails_audit():
     module = _load_module()
     config = (REPO_ROOT / "backend/app/config.py").read_text()
     summary = _summary(
         module,
         backend_config=config.replace(
-            "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED: bool = True",
             "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED: bool = False",
+            "PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED: bool = True",
             1,
         ),
     )
@@ -964,6 +1037,42 @@ def test_runtime_metrics_missing_python_runtime_gate_metrics_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
+def test_runtime_metrics_missing_memory_writeback_split_gate_target_fails_audit():
+    module = _load_module()
+    observability_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/observability.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        observability_rs=observability_rs.replace(
+            "memory_writeback_execute_rollback_fallback",
+            "memory_writeback_execute_removed",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_parity_surface_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_runtime_metrics_missing_memory_rebuild_vectors_gate_target_fails_audit():
+    module = _load_module()
+    observability_rs = (
+        REPO_ROOT / "rust/crates/api-shell/src/observability.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        observability_rs=observability_rs.replace(
+            "memory_rebuild_vectors_rollback_fallback",
+            "memory_rebuild_vectors_removed",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_parity_surface_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
 def test_candidate_write_handoff_evaluator_missing_worker_gate_fails_audit():
     module = _load_module()
     app_rs = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
@@ -980,14 +1089,14 @@ def test_candidate_write_handoff_evaluator_missing_worker_gate_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
-def test_backend_config_missing_memory_writeback_worker_gate_fails_audit():
+def test_backend_config_missing_memory_writeback_split_gates_fails_audit():
     module = _load_module()
     config = (REPO_ROOT / "backend/app/config.py").read_text()
     summary = _summary(
         module,
         backend_config=config.replace(
-            "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED: bool = True",
-            "PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED: bool = False",
+            "PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED: bool = False",
+            "PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED: bool = True",
             1,
         ),
     )
@@ -996,14 +1105,30 @@ def test_backend_config_missing_memory_writeback_worker_gate_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
-def test_backend_config_missing_memory_rebuild_worker_gate_fails_audit():
+def test_backend_config_reenables_memory_rebuild_worker_gate_fails_audit():
     module = _load_module()
     config = (REPO_ROOT / "backend/app/config.py").read_text()
     summary = _summary(
         module,
         backend_config=config.replace(
-            "PYTHON_MEMORY_REBUILD_WORKER_ENABLED: bool = True",
             "PYTHON_MEMORY_REBUILD_WORKER_ENABLED: bool = False",
+            "PYTHON_MEMORY_REBUILD_WORKER_ENABLED: bool = True",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_backend_config_reenables_memory_rebuild_vectors_gate_fails_audit():
+    module = _load_module()
+    config = (REPO_ROOT / "backend/app/config.py").read_text()
+    summary = _summary(
+        module,
+        backend_config=config.replace(
+            "PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED: bool = False",
+            "PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED: bool = True",
             1,
         ),
     )
@@ -1018,8 +1143,8 @@ def test_backend_config_missing_memory_rebuild_emitter_gate_fails_audit():
     summary = _summary(
         module,
         backend_config=config.replace(
-            "PYTHON_MEMORY_REBUILD_EMITTER_ENABLED: bool = True",
             "PYTHON_MEMORY_REBUILD_EMITTER_ENABLED: bool = False",
+            "PYTHON_MEMORY_REBUILD_EMITTER_ENABLED: bool = True",
             1,
         ),
     )
@@ -1028,14 +1153,14 @@ def test_backend_config_missing_memory_rebuild_emitter_gate_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
-def test_backend_config_missing_backup_export_restore_worker_gates_fails_audit():
+def test_backend_config_reenables_backup_export_worker_gate_fails_audit():
     module = _load_module()
     config = (REPO_ROOT / "backend/app/config.py").read_text()
     summary = _summary(
         module,
         backend_config=config.replace(
-            "PYTHON_EXPORT_WORKER_ENABLED: bool = True",
             "PYTHON_EXPORT_WORKER_ENABLED: bool = False",
+            "PYTHON_EXPORT_WORKER_ENABLED: bool = True",
             1,
         ),
     )
@@ -1050,8 +1175,8 @@ def test_backend_config_missing_moments_diary_worker_gates_fails_audit():
     summary = _summary(
         module,
         backend_config=config.replace(
-            "PYTHON_MOMENTS_WORKER_ENABLED: bool = True",
             "PYTHON_MOMENTS_WORKER_ENABLED: bool = False",
+            "PYTHON_MOMENTS_WORKER_ENABLED: bool = True",
             1,
         ),
     )
@@ -1116,6 +1241,7 @@ def test_rag_writeback_missing_python_worker_gate_fails_audit():
         rag_writeback_service=rag_writeback.replace(
             "if not settings.PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED:",
             "if False:",
+            1,
         ),
     )
 
@@ -1123,13 +1249,45 @@ def test_rag_writeback_missing_python_worker_gate_fails_audit():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
-def test_memory_rebuild_missing_python_worker_gate_fails_audit():
+def test_rag_writeback_missing_python_finalize_worker_gate_fails_audit():
+    module = _load_module()
+    rag_writeback = (REPO_ROOT / "backend/app/services/rag/writeback.py").read_text()
+    summary = _summary(
+        module,
+        rag_writeback_service=rag_writeback.replace(
+            "if not settings.PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED:",
+            "if False:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_memory_rebuild_missing_python_vectors_worker_gate_fails_audit():
     module = _load_module()
     memory_rebuild = (REPO_ROOT / "backend/app/services/memory_rebuild.py").read_text()
     summary = _summary(
         module,
         memory_rebuild_service=memory_rebuild.replace(
-            "if not settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED:",
+            "not settings.PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED",
+            "False",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_taskiq_runtime_truth_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
+
+
+def test_memory_rebuild_missing_python_table_fill_worker_gate_fails_audit():
+    module = _load_module()
+    memory_rebuild = (REPO_ROOT / "backend/app/services/memory_rebuild.py").read_text()
+    summary = _summary(
+        module,
+        memory_rebuild_service=memory_rebuild.replace(
+            "settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED",
             "if False:",
             1,
         ),
@@ -1984,7 +2142,6 @@ def test_worker_handoff_evidence_requires_material_old_owner_filter_refs():
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
-
 def test_worker_handoff_evidence_missing_explicit_rollback_strategy_fails_audit():
     module = _load_module()
     evidence = (
@@ -2004,7 +2161,6 @@ def test_worker_handoff_evidence_missing_explicit_rollback_strategy_fails_audit(
     ] is False
     assert summary["stop_line"]["worker_handoff_evidence_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
-
 
 
 def test_worker_handoff_evidence_missing_explicit_rollback_target_strategy_fails_audit():
@@ -2104,7 +2260,6 @@ def test_error_log_cleanup_handoff_evidence_requires_material_python_filter_refs
     ] is False
     assert summary["stop_line"]["error_log_cleanup_handoff_evidence_ready"] is False
     assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
-
 
 
 def test_error_log_cleanup_handoff_evidence_missing_explicit_rollback_target_strategy_fails_audit():
@@ -2297,6 +2452,30 @@ def test_moments_diary_worker_contract_runtime_integration_fails_audit():
         is False
     )
     assert summary["stop_line"]["moments_diary_worker_contracts_source_ready"] is False
+
+
+def test_moments_diary_worker_contract_missing_closeout_readiness_binding_fails_audit():
+    module = _load_module()
+    contracts = (
+        REPO_ROOT / "rust/crates/api-shell/src/moments_diary_worker_contracts.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        moments_diary_worker_contracts_rs=contracts.replace(
+            "pub fn materialize_moments_diary_worker_closeout_readiness",
+            "pub fn materialize_moments_diary_worker_closeout_removed",
+            1,
+        ),
+    )
+
+    assert (
+        summary["details"]["moments_diary_worker_contracts"][
+            "worker_contracts_bind_closeout_readiness_to_manual_generation_primitives"
+        ]
+        is False
+    )
+    assert summary["stop_line"]["moments_diary_worker_contracts_source_ready"] is False
+    assert summary["stop_line"]["runtime_job_queue_contract_truth_ready"] is False
 
 
 def test_app_missing_runtime_queue_parity_surface_fails_audit():

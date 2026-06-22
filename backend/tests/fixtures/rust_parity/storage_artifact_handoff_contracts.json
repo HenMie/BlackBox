@@ -30,9 +30,9 @@
     {
       "domain": "restore_artifact",
       "artifact_class": "restore/import/uploads extraction",
-      "current_owner": "Rust exact-match restore trigger plus flag-gated Rust restore-worker candidate; Python remains default restore runtime until live handoff proof",
-      "rust_landed_scope": "restore-start job-emitter, archive preflight, closeout-plan, readability/import/profile/normalization/preflight/stage prep, flag-gated Rust restore-worker candidate, Python no-dual-consumer skip guard, Python old-consumer shutdown guard, and restore handoff evidence proof-gate",
-      "python_owned_stop_line": "default restore_user_task, restore_from_backup, import_user_data, archive/import closeout, uploads extraction, and storage/artifact rollback remain Python-owned until RUST_RESTORE_EXECUTOR_ENABLED plus live drain/no-dual-consumer/rollback evidence closes the handoff gate",
+      "current_owner": "Rust exact-match restore trigger plus Rust restore-worker default runtime; Python restore_user_task is opt-in rollback compatibility and storage/artifact owner transfer remains below handoff",
+      "rust_landed_scope": "restore-start job-emitter, Rust restore-worker default runtime, archive preflight, closeout-plan, readability/import/profile/normalization/preflight/stage prep, Python restore_user_task default-disabled no-dual/old-consumer shutdown guard, and restore handoff evidence proof-gate",
+      "python_owned_stop_line": "Python restore_user_task, restore_from_backup, and import_user_data remain rollback/reference paths only; uploads extraction and storage/artifact rollback remain below storage handoff until live drain/no-dual-consumer/rollback evidence, external sign-off, and manifest flip close the handoff gate",
       "required_missing_gates": [
         "restore_executor_live_handoff_evidence",
         "python_old_restore_consumer_shutdown_proof",
@@ -50,13 +50,11 @@
     {
       "domain": "upload_media_generated_image",
       "artifact_class": "uploads/media/generated images",
-      "current_owner": "Python-mounted /api/v1/media route and generated-image runtime; Rust candidate_write helpers remain below route-family ownership",
-      "rust_landed_scope": "storage-path materializer, file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite, lookup-gated serve/delete, generated-image link-failure rollback prep, and generated-image rollback visibility prepare evidence",
-      "python_owned_stop_line": "Python still owns public upload/list/serve/delete fallback, MIME/dangerous-extension gate, generated-image storage, MediaAsset/MessageMedia route-family ownership, and rollback target",
+      "current_owner": "Rust-owned /api/v1/media list/upload/file-serving/delete route family plus generated-image write/link prep; generated-image runtime and broad storage/artifact owner transfer remain below handoff",
+      "rust_landed_scope": "Rust public media route ownership for list/upload/file-serving/delete, storage-path materializer, file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite, lookup-gated serve/delete, generated-image link-failure rollback prep, and generated-image rollback visibility prepare evidence",
+      "python_owned_stop_line": "Python generated-image runtime/storage side effects remain rollback/reference paths only; generated-image storage handoff, cleanup handoff, external sign-off, and route-owner manifest storage flip remain below storage/artifact handoff",
       "required_missing_gates": [
-        "public_media_route_owner_flip",
-        "byte_level_mime_detection_handoff",
-        "media_asset_message_media_owner_transfer",
+        "generated_image_runtime_owner_transfer",
         "generated_image_storage_handoff",
         "rollback_visibility_after_media_handoff",
         "external_storage_signoff_verdict",

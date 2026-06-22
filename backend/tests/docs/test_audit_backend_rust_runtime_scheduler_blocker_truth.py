@@ -75,6 +75,12 @@ def test_repo_runtime_scheduler_blocker_truth_audit_is_ready():
         "runtime/scheduler blocker wording consistency is now explicit and executable"
         in summary["conclusion"].lower()
     )
+    assert summary["checks"]["moments_diary_cron_audit"][
+        "keeps_moments_diary_cron_lane_python_owned"
+    ] is True
+    assert summary["checks"]["backup_creation_cron_audit"][
+        "keeps_backup_cron_runtime_unit_below_owner_transfer"
+    ] is True
 
 
 def _runtime_scheduler_summary(module, *, domain_overrides=None, non_claims=None):
@@ -174,8 +180,8 @@ def test_phase5_blocker_missing_top_level_runtime_scheduler_audit_reference_fail
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py",
-            "removed_runtime_scheduler_blocker_truth.py",
+            "scripts/materialize_backend_rust_runtime_scheduler_handoff_current.py",
+            "removed_runtime_scheduler_handoff_current.py",
             1,
         ),
     )
@@ -192,7 +198,7 @@ def test_phase5_blocker_missing_runtime_scheduler_top_level_statement_fails_audi
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "The job-runtime/scheduler blocker now also points back to executable\n  `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency\n  audit only: it keeps the landed Phase C memory-runtime / internal-read\n  parity, backup creation / cron, moments/diary cron, and table-fill /\n  auto-fill blocker wording synchronized\n  across the blocker matrix, sub-audits, README, and verification map, and\n  does not by itself directly prove live runtime ownership in broker,\n  scheduler, or worker implementation files.",
+            "The runtime/scheduler handoff now points back to executable G100 current",
             "runtime scheduler truth is tracked elsewhere.",
             1,
         ),
@@ -300,8 +306,26 @@ def test_backup_creation_cron_audit_missing_scheduler_owner_flip_guard_fails_aud
     summary = _summary(
         module,
         backup_creation_cron_audit=audit.replace(
-            '"dispatching candidate backup starts, the scheduler owner-flip guard requires "',
+            '"max-iteration controls, the scheduler owner-flip guard requires "',
             '"scheduler owner gate tracked elsewhere"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backup_creation_cron_audit_ready"] is False
+    assert summary["stop_line"]["runtime_scheduler_blocker_truth_ready"] is False
+
+
+def test_backup_creation_cron_audit_missing_runtime_unit_gate_fails_audit():
+    module = _load_module()
+    audit = (
+        REPO_ROOT / "scripts/audit_backend_rust_backup_creation_cron_owner_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        backup_creation_cron_audit=audit.replace(
+            '"RUST_BACKUP_CRON_SCHEDULER_ENABLED=true, repeatedly invokes that "',
+            '"backup cron runtime gate tracked elsewhere"',
             1,
         ),
     )

@@ -961,7 +961,7 @@ async def start_rebuild(
     db: AsyncSession = Depends(get_db),
 ):
     """Start a memory rebuild job with atomic concurrency guard."""
-    if rust_candidate_write_enabled() and body.mode == "vectors":
+    if rust_candidate_write_enabled():
         try:
             payload = await orchestrate_candidate_memory_rebuild_start(
                 user_id=user.id,

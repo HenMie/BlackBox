@@ -1,17 +1,37 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::{
     Json,
-    extract::{Path, Query, State},
+    extract::{Multipart, Path, Query, State},
+    http::{HeaderName, StatusCode, header},
+    response::{IntoResponse, Response},
 };
-use chrono::{DateTime, Utc};
-use serde::Deserialize;
-use serde_json::Value;
+use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
 use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AuthUser};
-use crate::app::AppState;
+use crate::{
+    CandidateMessageContentRequest, CandidateTextGenerateRequest,
+    ConversationBranchSwitchPreflightError, ConversationBranchSwitchPreflightRequest,
+    ConversationChatImportPreflightError, ConversationChatImportPreflightRequest,
+    ConversationCreatePreflightRequest, ConversationDeletePreflightError,
+    ConversationDeletePreflightRequest, ConversationMessageBatchDeletePreflightError,
+    ConversationMessageBatchDeletePreflightRequest, ConversationMessageDeletePreflightError,
+    ConversationMessageDeletePreflightRequest, ConversationMessageEditPreflightError,
+    ConversationMessageEditPreflightRequest, ConversationMessageRegeneratePreflightError,
+    ConversationMessageRegeneratePreflightRequest, ConversationMessageSendPreflightError,
+    ConversationMessageSendPreflightRequest, ConversationUpdatePreflightError,
+    ConversationUpdatePreflightRequest, app::AppState, preflight_conversation_branch_switch,
+    preflight_conversation_chat_import, preflight_conversation_create,
+    preflight_conversation_delete, preflight_conversation_message_batch_delete,
+    preflight_conversation_message_delete, preflight_conversation_message_edit,
+    preflight_conversation_message_regenerate, preflight_conversation_message_send,
+    preflight_conversation_update,
+};
+use blackbox_runtime_kernel::MemoryWritebackCommand;
 
 #[derive(Debug, Deserialize, Default)]
 pub struct ConversationsQuery {
@@ -30,6 +50,153 @@ pub struct BranchesQuery {
     pub parent_id: Option<Uuid>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ConversationCreateRequest {
+    pub character_id: Uuid,
+    #[serde(default)]
+    pub title: NullablePatchField<String>,
+    #[serde(default)]
+    pub user_profile_id: NullablePatchField<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ConversationUpdateRequest {
+    #[serde(default)]
+    pub title: NullablePatchField<String>,
+    #[serde(default)]
+    pub status: NullablePatchField<String>,
+    #[serde(default)]
+    pub user_profile_id: NullablePatchField<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BranchSwitchRequest {
+    pub message_id: Uuid,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MessageEditRequest {
+    pub content: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MessageCreateRequest {
+    pub content: Option<String>,
+    pub parent_id: Option<Uuid>,
+    pub sticker_id: Option<Uuid>,
+    #[serde(default)]
+    pub media_asset_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BatchDeleteFromHereRequest {
+    pub message_id: Uuid,
+}
+
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+pub struct BatchDeleteResultResponse {
+    pub deleted_count: u64,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct ChatImportQuery {
+    #[serde(rename = "format")]
+    pub import_format: String,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct ChatImportResponse {
+    pub imported_count: usize,
+    pub skipped_count: usize,
+    pub source_format: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone)]
+struct ImportedChatMessage {
+    role: String,
+    content: String,
+    created_at: DateTime<Utc>,
+    thinking: Option<String>,
+    metadata: Value,
+    swipe_alternatives: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+struct ImportExistingMessage {
+    id: Uuid,
+    created_at: DateTime<Utc>,
+    parent_id: Option<Uuid>,
+    regen_group_id: Option<Uuid>,
+    content: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct ImportPersistMessage {
+    id: Uuid,
+    role: String,
+    content: String,
+    created_at: DateTime<Utc>,
+    parent_id: Option<Uuid>,
+    regen_group_id: Option<Uuid>,
+    is_active: bool,
+    thinking: Option<String>,
+    metadata: Value,
+}
+
+#[derive(Debug, Clone)]
+struct ImportRegenSibling {
+    id: Uuid,
+    regen_group_id: Uuid,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ChatImportMergePlan {
+    new_active_messages: Vec<ImportPersistMessage>,
+    swipe_extra_messages: Vec<ImportPersistMessage>,
+    existing_parent_updates: Vec<(Uuid, Option<Uuid>)>,
+    existing_regen_sibling_parent_updates: Vec<(Uuid, Option<Uuid>)>,
+    skipped_count: usize,
+}
+
+#[derive(Debug, Clone)]
+struct ActiveChainItem {
+    id: Uuid,
+    created_at: DateTime<Utc>,
+    parent_id: Option<Uuid>,
+    regen_group_id: Option<Uuid>,
+    is_existing: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ChatImportMergeStats {
+    imported_count: usize,
+    skipped_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub enum NullablePatchField<T> {
+    #[default]
+    Missing,
+    Null,
+    Value(T),
+}
+
+impl<'de, T> Deserialize<'de> for NullablePatchField<T>
+where
+    T: Deserialize<'de>,
+{
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Option::<T>::deserialize(deserializer).map(|value| match value {
+            Some(value) => Self::Value(value),
+            None => Self::Null,
+        })
+    }
+}
+
 #[derive(Debug, Clone)]
 struct ConversationRow {
     id: Uuid,
@@ -45,6 +212,11 @@ struct ConversationRow {
 }
 
 #[derive(Debug, Clone)]
+struct UserProfileBinding {
+    id: Uuid,
+}
+
+#[derive(Debug, Clone)]
 struct MessageRow {
     id: Uuid,
     created_at: DateTime<Utc>,
@@ -57,6 +229,33 @@ struct MessageRow {
     is_deleted: bool,
     thinking: Option<String>,
     metadata: Option<Value>,
+}
+
+#[derive(Debug, Clone)]
+struct OwnedMessageRow {
+    message: MessageRow,
+    character_id: Uuid,
+}
+
+#[derive(Debug, Clone)]
+struct ConversationStreamContext {
+    id: Uuid,
+    character_id: Uuid,
+    user_profile_id: Uuid,
+    memory_write_enabled: bool,
+    memory_write_visible_in_chat: bool,
+}
+
+#[derive(Debug, Clone)]
+struct StickerAttachment {
+    media_asset_id: Uuid,
+    metadata: Value,
+}
+
+#[derive(Debug, Clone)]
+struct MessagePromptRow {
+    role: String,
+    content: String,
 }
 
 #[derive(Debug, Clone)]
@@ -153,6 +352,102 @@ fn conversation_detail_query() -> &'static str {
      WHERE c.id = $1 AND c.user_id = $2 LIMIT 1"
 }
 
+fn create_conversation_query() -> &'static str {
+    "WITH inserted AS ( \
+       INSERT INTO conversations (id, user_id, character_id, title, status, user_profile_id) \
+       VALUES ($1, $2, $3, $4, 'active', $5) \
+       RETURNING id, created_at, updated_at, character_id, title, status, user_profile_id, user_id \
+     ) \
+     SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
+       c.user_profile_id, up.username AS user_profile_name, NULL::TEXT AS last_message_content, \
+       0::BIGINT AS message_count \
+     FROM inserted c \
+     JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id"
+}
+
+fn update_conversation_returning_select_suffix() -> &'static str {
+    " RETURNING id, created_at, updated_at, character_id, title, status, user_profile_id, user_id \
+     ) \
+     SELECT c.id, c.created_at, c.updated_at, c.character_id, c.title, c.status, \
+       c.user_profile_id, up.username AS user_profile_name, NULL::TEXT AS last_message_content, \
+       COALESCE(mc.message_count, 0)::BIGINT AS message_count \
+     FROM updated c \
+     JOIN user_profiles up ON up.id = c.user_profile_id AND up.user_id = c.user_id \
+     LEFT JOIN LATERAL ( \
+       SELECT COUNT(*)::BIGINT AS message_count FROM messages m \
+       WHERE m.conversation_id = c.id AND m.is_deleted = FALSE \
+     ) mc ON TRUE"
+}
+
+fn conversation_delete_inventory_query() -> &'static str {
+    "SELECT c.character_id, m.id AS message_id \
+     FROM conversations c \
+     LEFT JOIN messages m ON m.conversation_id = c.id AND m.is_deleted = FALSE \
+     WHERE c.id = $1 AND c.user_id = $2"
+}
+
+fn delete_conversation_query() -> &'static str {
+    "DELETE FROM conversations WHERE id = $1 AND user_id = $2"
+}
+
+fn memory_health_stale_insert_query() -> &'static str {
+    "INSERT INTO memory_audit_log \
+     (id, user_id, character_id, table_name, record_id, source, change_patch, source_message_ids) \
+     VALUES ($1, $2, $3, $4, $5, 'message_delete_stale', $6, $7)"
+}
+
+fn delete_vectors_by_message_ids_query() -> &'static str {
+    "DELETE FROM chat_memory_vectors \
+     WHERE user_id = $1 \
+       AND source_message_ids IS NOT NULL \
+       AND source_message_ids ?| $2::text[]"
+}
+
+fn table_memory_cleanup_tables() -> &'static [&'static str] {
+    &[
+        "memory_characters",
+        "memory_tasks",
+        "memory_chat_summaries",
+        "memory_events",
+        "memory_generic",
+    ]
+}
+
+fn table_memory_delete_all_source_ids_query(table_name: &str) -> String {
+    format!(
+        "DELETE FROM {table_name} \
+         WHERE user_id = $1 \
+           AND character_id = $2 \
+           AND source_message_ids IS NOT NULL \
+           AND jsonb_typeof(source_message_ids) = 'array' \
+           AND source_message_ids ?| $3::text[] \
+           AND NOT EXISTS ( \
+             SELECT 1 FROM jsonb_array_elements_text(source_message_ids) AS source_id(value) \
+             WHERE NOT (source_id.value = ANY($3::text[])) \
+           )"
+    )
+}
+
+fn table_memory_remove_deleted_source_ids_query(table_name: &str) -> String {
+    format!(
+        "UPDATE {table_name} \
+         SET source_message_ids = ( \
+           SELECT COALESCE(jsonb_agg(source_id.value), '[]'::jsonb) \
+           FROM jsonb_array_elements_text(source_message_ids) AS source_id(value) \
+           WHERE NOT (source_id.value = ANY($3::text[])) \
+         ) \
+         WHERE user_id = $1 \
+           AND character_id = $2 \
+           AND source_message_ids IS NOT NULL \
+           AND jsonb_typeof(source_message_ids) = 'array' \
+           AND source_message_ids ?| $3::text[] \
+           AND EXISTS ( \
+             SELECT 1 FROM jsonb_array_elements_text(source_message_ids) AS source_id(value) \
+             WHERE NOT (source_id.value = ANY($3::text[])) \
+           )"
+    )
+}
+
 fn message_page_base_query() -> &'static str {
     "SELECT id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
      is_active, is_deleted, thinking, metadata \
@@ -160,11 +455,706 @@ fn message_page_base_query() -> &'static str {
      WHERE conversation_id = "
 }
 
+fn owned_message_base_query() -> &'static str {
+    "SELECT m.id, m.created_at, m.conversation_id, m.parent_id, m.regen_group_id, \
+     m.role, m.content, m.is_active, m.is_deleted, m.thinking, m.metadata, \
+     c.character_id \
+     FROM messages m \
+     JOIN conversations c ON c.id = m.conversation_id \
+     WHERE m.id = $1 AND c.user_id = $2 AND m.is_deleted = FALSE \
+     LIMIT 1"
+}
+
+fn conversation_stream_context_query() -> &'static str {
+    "SELECT c.id, c.character_id, c.user_profile_id, \
+       COALESCE(ch.memory_write_enabled, FALSE) AS memory_write_enabled, \
+       COALESCE(ch.memory_write_visible_in_chat, FALSE) AS memory_write_visible_in_chat \
+     FROM conversations c \
+     LEFT JOIN ai_characters ch ON ch.id = c.character_id \
+     WHERE c.id = $1 AND c.user_id = $2 LIMIT 1"
+}
+
+fn message_send_insert_user_query() -> &'static str {
+    "INSERT INTO messages \
+       (id, conversation_id, parent_id, role, content, is_active, is_deleted, metadata) \
+     VALUES ($1, $2, $3, 'user', $4, TRUE, FALSE, $5) \
+     RETURNING id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
+       is_active, is_deleted, thinking, metadata"
+}
+
+fn message_media_insert_query() -> &'static str {
+    "INSERT INTO message_media (id, message_id, media_asset_id, display_order) \
+     VALUES ($1, $2, $3, $4)"
+}
+
+fn sticker_attachment_query() -> &'static str {
+    "SELECT s.media_asset_id, s.tags \
+     FROM stickers s \
+     JOIN sticker_packs sp ON sp.id = s.pack_id \
+     WHERE s.id = $1 AND sp.user_id = $2 LIMIT 1"
+}
+
+fn message_history_prompt_rows_query() -> &'static str {
+    "SELECT role, COALESCE(content, '') AS content \
+     FROM messages \
+     WHERE conversation_id = $1 AND is_active = TRUE AND is_deleted = FALSE \
+     ORDER BY created_at"
+}
+
+fn regenerate_group_update_query() -> &'static str {
+    "UPDATE messages SET regen_group_id = $1 WHERE id = $2"
+}
+
+fn deactivate_original_message_query() -> &'static str {
+    "UPDATE messages SET is_active = FALSE WHERE id = $1"
+}
+
+fn update_message_content_query() -> &'static str {
+    "UPDATE messages \
+     SET content = $1 \
+     WHERE id = $2 \
+     RETURNING id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
+       is_active, is_deleted, thinking, metadata"
+}
+
+fn soft_delete_message_query() -> &'static str {
+    "UPDATE messages SET is_deleted = TRUE WHERE id = $1 AND is_deleted = FALSE"
+}
+
+fn batch_delete_inventory_query() -> &'static str {
+    "SELECT id FROM messages \
+     WHERE conversation_id = $1 AND is_deleted = FALSE AND created_at >= $2"
+}
+
+fn batch_delete_update_query() -> &'static str {
+    "UPDATE messages \
+     SET is_deleted = TRUE \
+     WHERE conversation_id = $1 AND is_deleted = FALSE AND created_at >= $2"
+}
+
+const MAX_IMPORT_SIZE_BYTES: usize = 50 * 1024 * 1024;
+const MAX_IMPORT_MESSAGES: usize = 10_000;
+const MAX_SWIPE_ALTERNATIVES: usize = 50;
+
+fn chat_import_existing_active_messages_query() -> &'static str {
+    "SELECT id, created_at, parent_id, regen_group_id, content \
+     FROM messages \
+     WHERE conversation_id = $1 AND is_deleted = FALSE AND is_active = TRUE \
+     ORDER BY created_at"
+}
+
+fn chat_import_regen_siblings_query() -> &'static str {
+    "SELECT id, regen_group_id \
+     FROM messages \
+     WHERE conversation_id = $1 \
+       AND regen_group_id = ANY($2::uuid[]) \
+       AND is_deleted = FALSE \
+       AND is_active = FALSE"
+}
+
+fn chat_import_insert_message_query() -> &'static str {
+    "INSERT INTO messages \
+       (id, conversation_id, parent_id, regen_group_id, role, content, is_active, is_deleted, metadata, thinking, created_at) \
+     VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE, $8, $9, $10)"
+}
+
+fn chat_import_update_parent_query() -> &'static str {
+    "UPDATE messages SET parent_id = $1 WHERE id = $2"
+}
+
+fn activate_message_query() -> &'static str {
+    "UPDATE messages \
+     SET is_active = TRUE \
+     WHERE id = $1 \
+     RETURNING id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
+       is_active, is_deleted, thinking, metadata"
+}
+
 fn message_branches_base_query() -> &'static str {
     "SELECT id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
      is_active, is_deleted, thinking, metadata \
      FROM messages \
      WHERE conversation_id = "
+}
+
+fn normalized_import_format(value: &str) -> String {
+    value.trim().to_ascii_lowercase()
+}
+
+fn parse_import_datetime(value: &str) -> Result<DateTime<Utc>, ApiError> {
+    if value.chars().all(|ch| ch.is_ascii_digit()) && value.len() >= 10 {
+        let millis = value
+            .parse::<i64>()
+            .map_err(|_| ApiError::bad_request(format!("Invalid numeric timestamp: {value:?}")))?;
+        return DateTime::<Utc>::from_timestamp_millis(millis)
+            .ok_or_else(|| ApiError::bad_request(format!("Invalid numeric timestamp: {value:?}")));
+    }
+
+    let normalized = value.replace('Z', "+00:00");
+    if let Ok(parsed) = DateTime::parse_from_rfc3339(&normalized) {
+        return Ok(parsed.with_timezone(&Utc));
+    }
+    if let Ok(naive) = NaiveDateTime::parse_from_str(&normalized, "%Y-%m-%dT%H:%M:%S%.f") {
+        return Ok(Utc.from_utc_datetime(&naive));
+    }
+    if let Ok(naive) = NaiveDateTime::parse_from_str(&normalized, "%Y-%m-%d %H:%M:%S%.f") {
+        return Ok(Utc.from_utc_datetime(&naive));
+    }
+    if let Ok(date) = NaiveDate::parse_from_str(&normalized, "%Y-%m-%d")
+        && let Some(naive) = date.and_hms_opt(0, 0, 0)
+    {
+        return Ok(Utc.from_utc_datetime(&naive));
+    }
+
+    Err(ApiError::bad_request(format!(
+        "Invalid datetime: {value:?}"
+    )))
+}
+
+fn trim_json_string(value: Option<&Value>) -> Option<String> {
+    value
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn parse_sillytavern_import(raw: &[u8]) -> Result<(Vec<ImportedChatMessage>, usize), ApiError> {
+    let text = std::str::from_utf8(raw)
+        .map_err(|err| ApiError::bad_request(format!("Invalid UTF-8: {err}")))?
+        .trim_start_matches('\u{feff}');
+    let lines = text.lines().collect::<Vec<_>>();
+    if lines.is_empty() {
+        return Err(ApiError::bad_request("Empty JSONL file"));
+    }
+
+    let mut imported = Vec::new();
+    let mut skipped = 0usize;
+    for line in lines.into_iter().skip(1) {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let obj: Value = serde_json::from_str(line)
+            .map_err(|err| ApiError::bad_request(format!("Invalid JSON on line: {err}")))?;
+
+        if obj
+            .get("is_system")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            skipped += 1;
+            continue;
+        }
+
+        let Some(content) = trim_json_string(obj.get("mes")) else {
+            skipped += 1;
+            continue;
+        };
+
+        let role = if obj.get("is_user").and_then(Value::as_bool).unwrap_or(false) {
+            "user"
+        } else {
+            "assistant"
+        }
+        .to_string();
+
+        let Some(send_date) = obj.get("send_date").and_then(Value::as_str) else {
+            skipped += 1;
+            continue;
+        };
+        let created_at = parse_import_datetime(send_date)?;
+
+        let extra = obj.get("extra").and_then(Value::as_object);
+        let thinking = extra
+            .and_then(|extra| trim_json_string(extra.get("reasoning")))
+            .filter(|value| !value.is_empty());
+        let mut metadata = serde_json::Map::new();
+        metadata.insert("source".to_string(), json!("sillytavern"));
+        if let Some(model) = extra.and_then(|extra| extra.get("model")).cloned()
+            && !model.is_null()
+        {
+            metadata.insert("model".to_string(), model);
+        }
+
+        let swipe_id = obj
+            .get("swipe_id")
+            .and_then(Value::as_u64)
+            .and_then(|value| usize::try_from(value).ok())
+            .unwrap_or(0);
+        let swipe_alternatives = obj
+            .get("swipes")
+            .and_then(Value::as_array)
+            .map(|swipes| {
+                swipes
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(idx, value)| {
+                        if idx == swipe_id {
+                            return None;
+                        }
+                        trim_json_string(Some(value))
+                    })
+                    .take(MAX_SWIPE_ALTERNATIVES)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+
+        imported.push(ImportedChatMessage {
+            role,
+            content,
+            created_at,
+            thinking,
+            metadata: Value::Object(metadata),
+            swipe_alternatives,
+        });
+
+        if imported.len() >= MAX_IMPORT_MESSAGES {
+            break;
+        }
+    }
+
+    Ok((imported, skipped))
+}
+
+fn parse_lobehub_import(raw: &[u8]) -> Result<(Vec<ImportedChatMessage>, usize), ApiError> {
+    let text = std::str::from_utf8(raw)
+        .map_err(|err| ApiError::bad_request(format!("Invalid UTF-8: {err}")))?
+        .trim_start_matches('\u{feff}');
+    let data: Value = serde_json::from_str(text)
+        .map_err(|err| ApiError::bad_request(format!("Invalid JSON: {err}")))?;
+
+    let version = data.get("version").cloned().unwrap_or(Value::Null);
+    if version.as_str() != Some("2.0") {
+        return Err(ApiError::bad_request(format!(
+            "Unsupported LobeHub export version: {version:?}. Only v2.0 is supported."
+        )));
+    }
+    let messages = data
+        .get("messages")
+        .and_then(Value::as_array)
+        .ok_or_else(|| ApiError::bad_request("Missing or invalid 'messages' array"))?;
+
+    let mut imported = Vec::new();
+    let mut skipped = 0usize;
+    for obj in messages {
+        let role_str = obj.get("role").and_then(Value::as_str).unwrap_or("");
+        if role_str == "system" || role_str == "tool" {
+            skipped += 1;
+            continue;
+        }
+        if role_str == "assistant"
+            && obj.get("tools").is_some()
+            && trim_json_string(obj.get("content")).is_none()
+        {
+            skipped += 1;
+            continue;
+        }
+        if role_str != "user" && role_str != "assistant" {
+            skipped += 1;
+            continue;
+        }
+        let Some(content) = trim_json_string(obj.get("content")) else {
+            skipped += 1;
+            continue;
+        };
+        let Some(created_at_str) = obj.get("createdAt").and_then(Value::as_str) else {
+            skipped += 1;
+            continue;
+        };
+        let created_at = parse_import_datetime(created_at_str)?;
+
+        let thinking = match obj.get("reasoning") {
+            Some(Value::Object(reasoning)) => trim_json_string(reasoning.get("content")),
+            Some(Value::String(reasoning)) => {
+                let trimmed = reasoning.trim();
+                (!trimmed.is_empty()).then(|| trimmed.to_string())
+            }
+            _ => None,
+        };
+        let mut metadata = serde_json::Map::new();
+        metadata.insert("source".to_string(), json!("lobehub"));
+        if let Some(model) = obj.get("model").cloned()
+            && !model.is_null()
+        {
+            metadata.insert("model".to_string(), model);
+        }
+        if let Some(provider) = obj.get("provider").cloned()
+            && !provider.is_null()
+        {
+            metadata.insert("provider".to_string(), provider);
+        }
+
+        imported.push(ImportedChatMessage {
+            role: role_str.to_string(),
+            content,
+            created_at,
+            thinking,
+            metadata: Value::Object(metadata),
+            swipe_alternatives: Vec::new(),
+        });
+
+        if imported.len() >= MAX_IMPORT_MESSAGES {
+            break;
+        }
+    }
+
+    Ok((imported, skipped))
+}
+
+fn expected_import_extension(import_format: &str) -> Option<&'static str> {
+    match import_format {
+        "sillytavern" => Some(".jsonl"),
+        "lobehub" => Some(".json"),
+        _ => None,
+    }
+}
+
+async fn read_chat_import_multipart_file(
+    mut multipart: Multipart,
+) -> Result<(String, Vec<u8>), ApiError> {
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|err| ApiError::bad_request(format!("Invalid multipart upload: {err}")))?
+    {
+        if field.name() != Some("file") {
+            continue;
+        }
+
+        let filename = field.file_name().unwrap_or("").to_ascii_lowercase();
+        let mut raw = Vec::new();
+        while let Some(chunk) = field
+            .chunk()
+            .await
+            .map_err(|err| ApiError::bad_request(format!("Invalid multipart upload: {err}")))?
+        {
+            raw.extend_from_slice(&chunk);
+            if raw.len() > MAX_IMPORT_SIZE_BYTES {
+                return Err(ApiError::bad_request(
+                    "File too large. Maximum size is 50 MB",
+                ));
+            }
+        }
+        return Ok((filename, raw));
+    }
+
+    Err(ApiError::unprocessable("Field required"))
+}
+
+fn parse_imported_messages(
+    import_format: &str,
+    raw: &[u8],
+) -> Result<(Vec<ImportedChatMessage>, usize), ApiError> {
+    match import_format {
+        "sillytavern" => parse_sillytavern_import(raw),
+        "lobehub" => parse_lobehub_import(raw),
+        _ => Err(ApiError::bad_request("Unsupported import format")),
+    }
+}
+
+fn map_chat_import_preflight_error(err: ConversationChatImportPreflightError) -> ApiError {
+    match err {
+        ConversationChatImportPreflightError::ConversationNotFound => {
+            ApiError::not_found("Conversation not found")
+        }
+        ConversationChatImportPreflightError::InvalidFormat(_)
+        | ConversationChatImportPreflightError::InvalidFilename { .. }
+        | ConversationChatImportPreflightError::FileTooLarge
+        | ConversationChatImportPreflightError::InvalidFileSize => {
+            ApiError::bad_request(err.public_message())
+        }
+        ConversationChatImportPreflightError::Database(_) => {
+            ApiError::internal("Failed to preflight conversation chat import")
+        }
+    }
+}
+
+fn import_existing_message_from_pg(row: sqlx::postgres::PgRow) -> ImportExistingMessage {
+    ImportExistingMessage {
+        id: row.get("id"),
+        created_at: row.get("created_at"),
+        parent_id: row.get("parent_id"),
+        regen_group_id: row.get("regen_group_id"),
+        content: row.get("content"),
+    }
+}
+
+fn import_regen_sibling_from_pg(row: sqlx::postgres::PgRow) -> Option<ImportRegenSibling> {
+    row.get::<Option<Uuid>, _>("regen_group_id")
+        .map(|regen_group_id| ImportRegenSibling {
+            id: row.get("id"),
+            regen_group_id,
+        })
+}
+
+fn plan_chat_import_merge(
+    existing: &[ImportExistingMessage],
+    regen_siblings: &[ImportRegenSibling],
+    imported: Vec<ImportedChatMessage>,
+) -> ChatImportMergePlan {
+    if imported.is_empty() {
+        return ChatImportMergePlan::default();
+    }
+
+    let existing_fingerprints = existing
+        .iter()
+        .filter_map(|message| {
+            message
+                .content
+                .as_deref()
+                .map(str::trim)
+                .filter(|content| !content.is_empty())
+                .map(|content| (content.to_string(), message.created_at))
+        })
+        .collect::<HashSet<_>>();
+
+    let mut unique_imported = Vec::new();
+    let mut skipped_count = 0usize;
+    for message in imported {
+        if existing_fingerprints.contains(&(message.content.trim().to_string(), message.created_at))
+        {
+            skipped_count += 1;
+        } else {
+            unique_imported.push(message);
+        }
+    }
+
+    if unique_imported.is_empty() {
+        return ChatImportMergePlan {
+            skipped_count,
+            ..ChatImportMergePlan::default()
+        };
+    }
+
+    let mut timestamp_counter = HashMap::<DateTime<Utc>, i64>::new();
+    for message in existing {
+        timestamp_counter.insert(message.created_at, 1);
+    }
+    for message in &mut unique_imported {
+        let base_ts = message.created_at;
+        let offset = timestamp_counter.get(&base_ts).copied().unwrap_or(0);
+        if offset > 0 {
+            message.created_at = base_ts + Duration::microseconds(offset);
+        }
+        timestamp_counter.insert(base_ts, offset + 1);
+    }
+
+    let mut new_active_messages = Vec::new();
+    let mut swipe_extra_messages = Vec::new();
+    for message in unique_imported {
+        let active_id = Uuid::new_v4();
+        let regen_group_id = (!message.swipe_alternatives.is_empty()).then(Uuid::new_v4);
+        new_active_messages.push(ImportPersistMessage {
+            id: active_id,
+            role: message.role.clone(),
+            content: message.content.clone(),
+            created_at: message.created_at,
+            parent_id: None,
+            regen_group_id,
+            is_active: true,
+            thinking: message.thinking.clone(),
+            metadata: message.metadata.clone(),
+        });
+
+        if let Some(regen_group_id) = regen_group_id {
+            for alt_content in message.swipe_alternatives {
+                swipe_extra_messages.push(ImportPersistMessage {
+                    id: Uuid::new_v4(),
+                    role: message.role.clone(),
+                    content: alt_content,
+                    created_at: message.created_at,
+                    parent_id: None,
+                    regen_group_id: Some(regen_group_id),
+                    is_active: false,
+                    thinking: None,
+                    metadata: message.metadata.clone(),
+                });
+            }
+        }
+    }
+
+    let sibling_map = regen_siblings.iter().fold(
+        HashMap::<Uuid, Vec<Uuid>>::new(),
+        |mut sibling_map, sibling| {
+            sibling_map
+                .entry(sibling.regen_group_id)
+                .or_default()
+                .push(sibling.id);
+            sibling_map
+        },
+    );
+    let mut active_chain = existing
+        .iter()
+        .map(|message| ActiveChainItem {
+            id: message.id,
+            created_at: message.created_at,
+            parent_id: message.parent_id,
+            regen_group_id: message.regen_group_id,
+            is_existing: true,
+        })
+        .chain(new_active_messages.iter().map(|message| ActiveChainItem {
+            id: message.id,
+            created_at: message.created_at,
+            parent_id: message.parent_id,
+            regen_group_id: message.regen_group_id,
+            is_existing: false,
+        }))
+        .collect::<Vec<_>>();
+    active_chain.sort_by_key(|message| message.created_at);
+
+    let mut existing_parent_updates = Vec::new();
+    let mut existing_regen_sibling_parent_updates = Vec::new();
+    let mut new_parent_map = HashMap::<Uuid, Option<Uuid>>::new();
+    let mut previous_id = None;
+    for message in active_chain {
+        let next_parent_id = previous_id;
+        if message.is_existing {
+            if message.parent_id != next_parent_id {
+                existing_parent_updates.push((message.id, next_parent_id));
+                if let Some(regen_group_id) = message.regen_group_id
+                    && let Some(sibling_ids) = sibling_map.get(&regen_group_id)
+                {
+                    existing_regen_sibling_parent_updates
+                        .extend(sibling_ids.iter().copied().map(|id| (id, next_parent_id)));
+                }
+            }
+        } else {
+            new_parent_map.insert(message.id, next_parent_id);
+        }
+        previous_id = Some(message.id);
+    }
+
+    for message in &mut new_active_messages {
+        message.parent_id = new_parent_map.get(&message.id).copied().flatten();
+    }
+    let swipe_parent_map = new_active_messages
+        .iter()
+        .filter_map(|message| {
+            message
+                .regen_group_id
+                .map(|regen_group_id| (regen_group_id, message.parent_id))
+        })
+        .collect::<HashMap<_, _>>();
+    for message in &mut swipe_extra_messages {
+        if let Some(regen_group_id) = message.regen_group_id {
+            message.parent_id = swipe_parent_map.get(&regen_group_id).copied().flatten();
+        }
+    }
+
+    new_active_messages.sort_by_key(|message| message.created_at);
+    swipe_extra_messages.sort_by_key(|message| message.created_at);
+
+    ChatImportMergePlan {
+        new_active_messages,
+        swipe_extra_messages,
+        existing_parent_updates,
+        existing_regen_sibling_parent_updates,
+        skipped_count,
+    }
+}
+
+async fn insert_import_message(
+    transaction: &mut sqlx::Transaction<'_, Postgres>,
+    conversation_id: Uuid,
+    message: &ImportPersistMessage,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(chat_import_insert_message_query())
+        .bind(message.id)
+        .bind(conversation_id)
+        .bind(message.parent_id)
+        .bind(message.regen_group_id)
+        .bind(&message.role)
+        .bind(&message.content)
+        .bind(message.is_active)
+        .bind(&message.metadata)
+        .bind(&message.thinking)
+        .bind(message.created_at)
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
+async fn apply_chat_import_merge_plan(
+    transaction: &mut sqlx::Transaction<'_, Postgres>,
+    conversation_id: Uuid,
+    plan: &ChatImportMergePlan,
+) -> Result<ChatImportMergeStats, sqlx::Error> {
+    for message in &plan.new_active_messages {
+        insert_import_message(transaction, conversation_id, message).await?;
+    }
+    for message in &plan.swipe_extra_messages {
+        insert_import_message(transaction, conversation_id, message).await?;
+    }
+    for (message_id, parent_id) in plan
+        .existing_parent_updates
+        .iter()
+        .chain(plan.existing_regen_sibling_parent_updates.iter())
+    {
+        sqlx::query(chat_import_update_parent_query())
+            .bind(parent_id)
+            .bind(message_id)
+            .execute(&mut **transaction)
+            .await?;
+    }
+
+    Ok(ChatImportMergeStats {
+        imported_count: plan.new_active_messages.len() + plan.swipe_extra_messages.len(),
+        skipped_count: plan.skipped_count,
+    })
+}
+
+async fn merge_imported_into_conversation(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    imported: Vec<ImportedChatMessage>,
+) -> Result<ChatImportMergeStats, ApiError> {
+    if imported.is_empty() {
+        return Ok(ChatImportMergeStats {
+            imported_count: 0,
+            skipped_count: 0,
+        });
+    }
+
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to start chat import transaction"))?;
+    let existing = sqlx::query(chat_import_existing_active_messages_query())
+        .bind(conversation_id)
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load existing conversation messages"))?
+        .into_iter()
+        .map(import_existing_message_from_pg)
+        .collect::<Vec<_>>();
+    let existing_regen_group_ids = existing
+        .iter()
+        .filter_map(|message| message.regen_group_id)
+        .collect::<Vec<_>>();
+    let regen_siblings = if existing_regen_group_ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query(chat_import_regen_siblings_query())
+            .bind(conversation_id)
+            .bind(&existing_regen_group_ids)
+            .fetch_all(&mut *transaction)
+            .await
+            .map_err(|_| ApiError::internal("Failed to load conversation regen siblings"))?
+            .into_iter()
+            .filter_map(import_regen_sibling_from_pg)
+            .collect::<Vec<_>>()
+    };
+
+    let plan = plan_chat_import_merge(&existing, &regen_siblings, imported);
+    let stats = apply_chat_import_merge_plan(&mut transaction, conversation_id, &plan)
+        .await
+        .map_err(|_| ApiError::internal("Failed to merge chat import into conversation"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to commit chat import"))?;
+    Ok(stats)
 }
 
 fn conversation_row_from_pg(row: sqlx::postgres::PgRow) -> ConversationRow {
@@ -206,6 +1196,14 @@ fn media_row_from_pg(row: sqlx::postgres::PgRow) -> MessageMediaRow {
         mime_type: row.get("mime_type"),
         filename: row.get("filename"),
         display_order: row.get("display_order"),
+    }
+}
+
+fn owned_message_row_from_pg(row: sqlx::postgres::PgRow) -> OwnedMessageRow {
+    let character_id = row.get("character_id");
+    OwnedMessageRow {
+        message: message_row_from_pg(row),
+        character_id,
     }
 }
 
@@ -259,6 +1257,95 @@ fn response_from_media_row(row: MessageMediaRow) -> MediaAttachmentResponse {
     }
 }
 
+fn profile_binding_from_pg(row: sqlx::postgres::PgRow) -> UserProfileBinding {
+    UserProfileBinding { id: row.get("id") }
+}
+
+fn validate_title(title: &str) -> Result<(), ApiError> {
+    if title.chars().count() > 200 {
+        return Err(ApiError::unprocessable(
+            "String should have at most 200 characters",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_status(status: &str) -> Result<(), ApiError> {
+    if matches!(status, "active" | "archived") {
+        Ok(())
+    } else {
+        Err(ApiError::unprocessable(
+            "String should match pattern '^(active|archived)$'",
+        ))
+    }
+}
+
+fn conversation_create_fields(body: &ConversationCreateRequest) -> Vec<String> {
+    let mut fields = vec!["character_id".to_string()];
+    if !matches!(body.title, NullablePatchField::Missing) {
+        fields.push("title".to_string());
+    }
+    if !matches!(body.user_profile_id, NullablePatchField::Missing) {
+        fields.push("user_profile_id".to_string());
+    }
+    fields
+}
+
+fn conversation_update_fields(body: &ConversationUpdateRequest) -> Vec<String> {
+    let mut fields = Vec::new();
+    if !matches!(body.title, NullablePatchField::Missing) {
+        fields.push("title".to_string());
+    }
+    if !matches!(body.status, NullablePatchField::Missing) {
+        fields.push("status".to_string());
+    }
+    if !matches!(body.user_profile_id, NullablePatchField::Missing) {
+        fields.push("user_profile_id".to_string());
+    }
+    fields
+}
+
+fn nullable_string_value(field: &NullablePatchField<String>) -> Option<String> {
+    match field {
+        NullablePatchField::Missing | NullablePatchField::Null => None,
+        NullablePatchField::Value(value) => Some(value.clone()),
+    }
+}
+
+fn nullable_uuid_value(field: &NullablePatchField<Uuid>) -> Option<Uuid> {
+    match field {
+        NullablePatchField::Missing | NullablePatchField::Null => None,
+        NullablePatchField::Value(value) => Some(*value),
+    }
+}
+
+async fn resolve_user_profile_for_conversation(
+    pool: &PgPool,
+    user_id: Uuid,
+    requested_profile_id: Option<Uuid>,
+) -> Result<UserProfileBinding, ApiError> {
+    let row = if let Some(profile_id) = requested_profile_id {
+        sqlx::query("SELECT id FROM user_profiles WHERE id = $1 AND user_id = $2 LIMIT 1")
+            .bind(profile_id)
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to resolve user profile"))?
+            .ok_or_else(|| ApiError::bad_request("Invalid user_profile_id"))?
+    } else {
+        sqlx::query(
+            "SELECT id FROM user_profiles WHERE user_id = $1 \
+             ORDER BY is_default DESC, created_at ASC LIMIT 1",
+        )
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to resolve user profile"))?
+        .ok_or_else(|| ApiError::bad_request("At least one user profile is required"))?
+    };
+    Ok(profile_binding_from_pg(row))
+}
+
 fn bounded_message_limit(limit: Option<i64>) -> i64 {
     limit.unwrap_or(50).clamp(1, 100)
 }
@@ -273,7 +1360,24 @@ fn parse_before_cursor(before: Option<&str>) -> Result<Option<DateTime<Utc>>, Ap
         .transpose()
 }
 
+fn validate_message_edit_content(content: &str) -> Result<(), ApiError> {
+    if content.is_empty() {
+        return Err(ApiError::unprocessable(
+            "String should have at least 1 character",
+        ));
+    }
+    Ok(())
+}
+
 fn push_branch_parent_filter(builder: &mut QueryBuilder<'_, Postgres>, parent_id: Option<Uuid>) {
+    if let Some(parent_id) = parent_id {
+        builder.push(" AND parent_id = ").push_bind(parent_id);
+    } else {
+        builder.push(" AND parent_id IS NULL");
+    }
+}
+
+fn push_sibling_parent_filter(builder: &mut QueryBuilder<'_, Postgres>, parent_id: Option<Uuid>) {
     if let Some(parent_id) = parent_id {
         builder.push(" AND parent_id = ").push_bind(parent_id);
     } else {
@@ -332,6 +1436,313 @@ pub async fn get_conversation(
     response_from_conversation_row(conversation_row_from_pg(row)).map(Json)
 }
 
+pub async fn create_conversation(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<ConversationCreateRequest>,
+) -> Result<(StatusCode, Json<ConversationResponse>), ApiError> {
+    if let NullablePatchField::Value(title) = &body.title {
+        validate_title(title)?;
+    }
+    preflight_conversation_create(&ConversationCreatePreflightRequest {
+        user_id: user.id,
+        create_fields: conversation_create_fields(&body),
+    })
+    .map_err(|err| ApiError::unprocessable(err.public_message()))?;
+
+    let pool = db_pool(&state)?;
+    let profile = resolve_user_profile_for_conversation(
+        pool,
+        user.id,
+        nullable_uuid_value(&body.user_profile_id),
+    )
+    .await?;
+    let row = sqlx::query(create_conversation_query())
+        .bind(Uuid::new_v4())
+        .bind(user.id)
+        .bind(body.character_id)
+        .bind(nullable_string_value(&body.title))
+        .bind(profile.id)
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to create conversation"))?;
+
+    response_from_conversation_row(conversation_row_from_pg(row))
+        .map(|response| (StatusCode::CREATED, Json(response)))
+}
+
+pub async fn update_conversation(
+    Path(conversation_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<ConversationUpdateRequest>,
+) -> Result<Json<ConversationResponse>, ApiError> {
+    if let NullablePatchField::Value(title) = &body.title {
+        validate_title(title)?;
+    }
+    if let NullablePatchField::Value(status) = &body.status {
+        validate_status(status)?;
+    }
+    if matches!(body.user_profile_id, NullablePatchField::Null) {
+        return Err(ApiError::bad_request("user_profile_id cannot be null"));
+    }
+
+    let pool = db_pool(&state)?;
+    let update_fields = conversation_update_fields(&body);
+    preflight_conversation_update(
+        pool,
+        &ConversationUpdatePreflightRequest {
+            user_id: user.id,
+            conversation_id,
+            update_fields,
+        },
+    )
+    .await
+    .map_err(|err| match err {
+        ConversationUpdatePreflightError::NotFound => ApiError::not_found("Conversation not found"),
+        ConversationUpdatePreflightError::InvalidField(_) => {
+            ApiError::unprocessable(err.public_message())
+        }
+        ConversationUpdatePreflightError::Database(_) => {
+            ApiError::internal("Failed to preflight conversation update")
+        }
+    })?;
+
+    let next_profile_id = match body.user_profile_id {
+        NullablePatchField::Value(profile_id) => Some(
+            resolve_user_profile_for_conversation(pool, user.id, Some(profile_id))
+                .await?
+                .id,
+        ),
+        NullablePatchField::Missing => None,
+        NullablePatchField::Null => unreachable!("null user_profile_id rejected before DB"),
+    };
+
+    if matches!(
+        (&body.title, &body.status, next_profile_id),
+        (
+            NullablePatchField::Missing,
+            NullablePatchField::Missing,
+            None
+        )
+    ) {
+        let row = sqlx::query(conversation_detail_query())
+            .bind(conversation_id)
+            .bind(user.id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to load conversation"))?
+            .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
+        return response_from_conversation_row(conversation_row_from_pg(row)).map(Json);
+    }
+
+    let mut builder: QueryBuilder<'_, Postgres> =
+        QueryBuilder::new("WITH updated AS ( UPDATE conversations SET ");
+    let mut separated = builder.separated(", ");
+    match &body.title {
+        NullablePatchField::Missing => {}
+        NullablePatchField::Null => {
+            separated.push("title = NULL");
+        }
+        NullablePatchField::Value(title) => {
+            separated.push("title = ").push_bind(title);
+        }
+    }
+    match &body.status {
+        NullablePatchField::Missing => {}
+        NullablePatchField::Null => {
+            separated.push("status = NULL");
+        }
+        NullablePatchField::Value(status) => {
+            separated.push("status = ").push_bind(status);
+        }
+    }
+    if let Some(profile_id) = next_profile_id {
+        separated.push("user_profile_id = ").push_bind(profile_id);
+    }
+    separated.push("updated_at = NOW()");
+    builder
+        .push(" WHERE id = ")
+        .push_bind(conversation_id)
+        .push(" AND user_id = ")
+        .push_bind(user.id)
+        .push(update_conversation_returning_select_suffix());
+
+    let row = builder
+        .build()
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to update conversation"))?
+        .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
+
+    response_from_conversation_row(conversation_row_from_pg(row)).map(Json)
+}
+
+async fn load_conversation_delete_inventory(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    user_id: Uuid,
+) -> Result<(Uuid, Vec<Uuid>), ApiError> {
+    let rows = sqlx::query(conversation_delete_inventory_query())
+        .bind(conversation_id)
+        .bind(user_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load conversation delete inventory"))?;
+
+    let first = rows
+        .first()
+        .ok_or_else(|| ApiError::not_found("Conversation not found"))?;
+    let character_id: Uuid = first.get("character_id");
+    let message_ids = rows
+        .into_iter()
+        .filter_map(|row| row.get::<Option<Uuid>, _>("message_id"))
+        .collect::<Vec<_>>();
+
+    Ok((character_id, message_ids))
+}
+
+async fn mark_memory_health_stale_after_conversation_delete(
+    pool: &PgPool,
+    user_id: Uuid,
+    character_id: Uuid,
+    message_ids: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    if message_ids.is_empty() {
+        return Ok(());
+    }
+
+    let source_message_ids = message_ids.iter().map(Uuid::to_string).collect::<Vec<_>>();
+    let change_patch = json!({
+        "status": "stale",
+        "reason": "message_deleted",
+        "message_count": source_message_ids.len(),
+    });
+    let source_message_ids_json = json!(source_message_ids);
+
+    for table_name in ["world_anchor", "mental_state", "chat_summaries"] {
+        sqlx::query(memory_health_stale_insert_query())
+            .bind(Uuid::new_v4())
+            .bind(user_id)
+            .bind(character_id)
+            .bind(table_name)
+            .bind(character_id)
+            .bind(&change_patch)
+            .bind(&source_message_ids_json)
+            .execute(pool)
+            .await?;
+    }
+
+    Ok(())
+}
+
+async fn delete_vectors_by_message_ids(
+    pool: &PgPool,
+    user_id: Uuid,
+    message_ids: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    if message_ids.is_empty() {
+        return Ok(());
+    }
+
+    let source_message_ids = message_ids.iter().map(Uuid::to_string).collect::<Vec<_>>();
+    sqlx::query(delete_vectors_by_message_ids_query())
+        .bind(user_id)
+        .bind(&source_message_ids)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+async fn cleanup_table_memory_by_message_ids(
+    pool: &PgPool,
+    user_id: Uuid,
+    character_id: Uuid,
+    message_ids: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    if message_ids.is_empty() {
+        return Ok(());
+    }
+
+    let source_message_ids = message_ids.iter().map(Uuid::to_string).collect::<Vec<_>>();
+    for table_name in table_memory_cleanup_tables() {
+        sqlx::query(&table_memory_delete_all_source_ids_query(table_name))
+            .bind(user_id)
+            .bind(character_id)
+            .bind(&source_message_ids)
+            .execute(pool)
+            .await?;
+        sqlx::query(&table_memory_remove_deleted_source_ids_query(table_name))
+            .bind(user_id)
+            .bind(character_id)
+            .bind(&source_message_ids)
+            .execute(pool)
+            .await?;
+    }
+
+    Ok(())
+}
+
+async fn best_effort_conversation_delete_cleanup(
+    pool: &PgPool,
+    user_id: Uuid,
+    character_id: Uuid,
+    message_ids: &[Uuid],
+) {
+    if message_ids.is_empty() {
+        return;
+    }
+
+    let _ = mark_memory_health_stale_after_conversation_delete(
+        pool,
+        user_id,
+        character_id,
+        message_ids,
+    )
+    .await;
+    let _ = delete_vectors_by_message_ids(pool, user_id, message_ids).await;
+    let _ = cleanup_table_memory_by_message_ids(pool, user_id, character_id, message_ids).await;
+}
+
+pub async fn delete_conversation(
+    Path(conversation_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    preflight_conversation_delete(
+        pool,
+        &ConversationDeletePreflightRequest {
+            user_id: user.id,
+            conversation_id,
+        },
+    )
+    .await
+    .map_err(|err| match err {
+        ConversationDeletePreflightError::NotFound => ApiError::not_found("Conversation not found"),
+        ConversationDeletePreflightError::Database(_) => {
+            ApiError::internal("Failed to preflight conversation delete")
+        }
+    })?;
+
+    let (character_id, message_ids) =
+        load_conversation_delete_inventory(pool, conversation_id, user.id).await?;
+    let deleted = sqlx::query(delete_conversation_query())
+        .bind(conversation_id)
+        .bind(user.id)
+        .execute(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete conversation"))?
+        .rows_affected();
+
+    if deleted == 0 {
+        return Err(ApiError::not_found("Conversation not found"));
+    }
+
+    best_effort_conversation_delete_cleanup(pool, user.id, character_id, &message_ids).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn ensure_conversation_owned(
     pool: &PgPool,
     conversation_id: Uuid,
@@ -378,6 +1789,608 @@ async fn load_message_media(
             .push(response_from_media_row(row));
     }
     Ok(media_map)
+}
+
+async fn load_owned_message(
+    pool: &PgPool,
+    user_id: Uuid,
+    message_id: Uuid,
+) -> Result<OwnedMessageRow, ApiError> {
+    sqlx::query(owned_message_base_query())
+        .bind(message_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load message"))?
+        .map(owned_message_row_from_pg)
+        .ok_or_else(|| ApiError::not_found("Message not found"))
+}
+
+async fn enrich_message(pool: &PgPool, row: MessageRow) -> Result<MessageResponse, ApiError> {
+    let mut media_map = load_message_media(pool, &[row.id]).await?;
+    let media = media_map.remove(&row.id).unwrap_or_default();
+    Ok(response_from_message_row(row, media))
+}
+
+async fn deactivate_sibling_messages(
+    pool: &PgPool,
+    parent_id: Option<Uuid>,
+    conversation_id: Uuid,
+    keep_active_id: Uuid,
+) -> Result<(), ApiError> {
+    let mut builder: QueryBuilder<'_, Postgres> =
+        QueryBuilder::new("UPDATE messages SET is_active = FALSE WHERE conversation_id = ");
+    builder.push_bind(conversation_id);
+    push_sibling_parent_filter(&mut builder, parent_id);
+    builder
+        .push(" AND id != ")
+        .push_bind(keep_active_id)
+        .push(" AND is_active = TRUE");
+
+    builder
+        .build()
+        .execute(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to deactivate sibling messages"))?;
+    Ok(())
+}
+
+async fn collect_batch_delete_message_ids(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    anchor_created_at: DateTime<Utc>,
+) -> Result<Vec<Uuid>, ApiError> {
+    sqlx::query_scalar(batch_delete_inventory_query())
+        .bind(conversation_id)
+        .bind(anchor_created_at)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to collect conversation messages for delete"))
+}
+
+fn map_branch_switch_preflight_error(err: ConversationBranchSwitchPreflightError) -> ApiError {
+    match err {
+        ConversationBranchSwitchPreflightError::NotFound => {
+            ApiError::not_found("Message not found")
+        }
+        ConversationBranchSwitchPreflightError::Database(_) => {
+            ApiError::internal("Failed to preflight conversation branch switch")
+        }
+    }
+}
+
+fn map_message_edit_preflight_error(err: ConversationMessageEditPreflightError) -> ApiError {
+    match err {
+        ConversationMessageEditPreflightError::NotFound => ApiError::not_found("Message not found"),
+        ConversationMessageEditPreflightError::InvalidField(_) => {
+            ApiError::unprocessable("Invalid conversation message edit field")
+        }
+        ConversationMessageEditPreflightError::Database(_) => {
+            ApiError::internal("Failed to preflight conversation message edit")
+        }
+    }
+}
+
+fn map_message_delete_preflight_error(err: ConversationMessageDeletePreflightError) -> ApiError {
+    match err {
+        ConversationMessageDeletePreflightError::NotFound => {
+            ApiError::not_found("Message not found")
+        }
+        ConversationMessageDeletePreflightError::Database(_) => {
+            ApiError::internal("Failed to preflight conversation message delete")
+        }
+    }
+}
+
+fn map_message_batch_delete_preflight_error(
+    err: ConversationMessageBatchDeletePreflightError,
+) -> ApiError {
+    match err {
+        ConversationMessageBatchDeletePreflightError::NotFound => {
+            ApiError::not_found("Message not found")
+        }
+        ConversationMessageBatchDeletePreflightError::Database(_) => {
+            ApiError::internal("Failed to preflight conversation message batch delete")
+        }
+    }
+}
+
+fn map_message_send_preflight_error(err: ConversationMessageSendPreflightError) -> ApiError {
+    match err {
+        ConversationMessageSendPreflightError::ConversationNotFound => {
+            ApiError::not_found("Conversation not found")
+        }
+        ConversationMessageSendPreflightError::MissingContentOrAttachment => {
+            ApiError::bad_request("Either content, sticker_id, or media_asset_ids is required")
+        }
+        ConversationMessageSendPreflightError::ParentNotFound => {
+            ApiError::bad_request("parent_id not found in this conversation")
+        }
+        ConversationMessageSendPreflightError::MediaAssetsNotFound => {
+            ApiError::bad_request("Media assets not found")
+        }
+        ConversationMessageSendPreflightError::StickerNotFound => {
+            ApiError::not_found("Sticker not found")
+        }
+        ConversationMessageSendPreflightError::Database(_) => {
+            ApiError::internal("Failed to preflight conversation message send")
+        }
+    }
+}
+
+fn map_message_regenerate_preflight_error(
+    err: ConversationMessageRegeneratePreflightError,
+) -> ApiError {
+    match err {
+        ConversationMessageRegeneratePreflightError::NotFound => {
+            ApiError::not_found("Message not found")
+        }
+        ConversationMessageRegeneratePreflightError::InvalidRole => {
+            ApiError::bad_request("Can only regenerate assistant messages")
+        }
+        ConversationMessageRegeneratePreflightError::MissingParentPointer => {
+            ApiError::bad_request("Cannot regenerate: no parent message found")
+        }
+        ConversationMessageRegeneratePreflightError::MissingParentMessage => {
+            ApiError::bad_request("Cannot regenerate: parent message not found")
+        }
+        ConversationMessageRegeneratePreflightError::Database(_) => {
+            ApiError::internal("Failed to preflight conversation message regenerate")
+        }
+    }
+}
+
+fn validate_message_create_request(body: &MessageCreateRequest) -> Result<(), ApiError> {
+    if body.content.as_deref().is_some_and(str::is_empty) {
+        return Err(ApiError::unprocessable(
+            "String should have at least 1 character",
+        ));
+    }
+    Ok(())
+}
+
+fn message_create_has_content_or_attachment(body: &MessageCreateRequest) -> bool {
+    body.content.is_some() || body.sticker_id.is_some() || !body.media_asset_ids.is_empty()
+}
+
+fn stream_context_from_pg(row: sqlx::postgres::PgRow) -> ConversationStreamContext {
+    ConversationStreamContext {
+        id: row.get("id"),
+        character_id: row.get("character_id"),
+        user_profile_id: row.get("user_profile_id"),
+        memory_write_enabled: row.get("memory_write_enabled"),
+        memory_write_visible_in_chat: row.get("memory_write_visible_in_chat"),
+    }
+}
+
+async fn load_conversation_stream_context(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    user_id: Uuid,
+) -> Result<ConversationStreamContext, ApiError> {
+    sqlx::query(conversation_stream_context_query())
+        .bind(conversation_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load conversation"))?
+        .map(stream_context_from_pg)
+        .ok_or_else(|| ApiError::not_found("Conversation not found"))
+}
+
+async fn resolve_sticker_attachment(
+    pool: &PgPool,
+    sticker_id: Option<Uuid>,
+    user_id: Uuid,
+) -> Result<Option<StickerAttachment>, ApiError> {
+    let Some(sticker_id) = sticker_id else {
+        return Ok(None);
+    };
+    let row = sqlx::query(sticker_attachment_query())
+        .bind(sticker_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load sticker"))?
+        .ok_or_else(|| ApiError::not_found("Sticker not found"))?;
+    let tags: String = row.get("tags");
+    Ok(Some(StickerAttachment {
+        media_asset_id: row.get("media_asset_id"),
+        metadata: json!({
+            "sticker_id": sticker_id.to_string(),
+            "sticker_tags": tags,
+        }),
+    }))
+}
+
+async fn attach_message_media(
+    pool: &PgPool,
+    message_id: Uuid,
+    media_asset_ids: impl IntoIterator<Item = Uuid>,
+) -> Result<(), ApiError> {
+    for (idx, media_asset_id) in media_asset_ids.into_iter().enumerate() {
+        let display_order =
+            i32::try_from(idx).map_err(|_| ApiError::bad_request("Too many media assets"))?;
+        sqlx::query(message_media_insert_query())
+            .bind(Uuid::new_v4())
+            .bind(message_id)
+            .bind(media_asset_id)
+            .bind(display_order)
+            .execute(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to attach message media"))?;
+    }
+    Ok(())
+}
+
+async fn insert_user_message_for_send(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    body: &MessageCreateRequest,
+    sticker: Option<&StickerAttachment>,
+) -> Result<MessageRow, ApiError> {
+    let metadata = sticker.map(|sticker| sticker.metadata.clone());
+    let row = sqlx::query(message_send_insert_user_query())
+        .bind(Uuid::new_v4())
+        .bind(conversation_id)
+        .bind(body.parent_id)
+        .bind(&body.content)
+        .bind(&metadata)
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to create message"))?;
+    let user_message = message_row_from_pg(row);
+
+    let media_asset_ids = sticker
+        .map(|sticker| sticker.media_asset_id)
+        .into_iter()
+        .chain(body.media_asset_ids.iter().copied())
+        .collect::<Vec<_>>();
+    attach_message_media(pool, user_message.id, media_asset_ids).await?;
+
+    if body.parent_id.is_some() {
+        deactivate_sibling_messages(pool, body.parent_id, conversation_id, user_message.id).await?;
+    }
+
+    Ok(user_message)
+}
+
+async fn insert_assistant_message_direct(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    parent_id: Uuid,
+    regen_group_id: Option<Uuid>,
+) -> Result<MessageRow, ApiError> {
+    let row = sqlx::query(
+        "INSERT INTO messages \
+         (id, conversation_id, parent_id, regen_group_id, role, content, is_active, is_deleted) \
+         VALUES ($1, $2, $3, $4, 'assistant', '', TRUE, FALSE) \
+         RETURNING id, created_at, conversation_id, parent_id, regen_group_id, role, content, \
+           is_active, is_deleted, thinking, metadata",
+    )
+    .bind(Uuid::new_v4())
+    .bind(conversation_id)
+    .bind(parent_id)
+    .bind(regen_group_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to create assistant message"))?;
+    let assistant = message_row_from_pg(row);
+    deactivate_sibling_messages(pool, Some(parent_id), conversation_id, assistant.id).await?;
+    Ok(assistant)
+}
+
+async fn load_prompt_history(
+    pool: &PgPool,
+    conversation_id: Uuid,
+) -> Result<Vec<MessagePromptRow>, ApiError> {
+    let rows = sqlx::query(message_history_prompt_rows_query())
+        .bind(conversation_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load conversation messages"))?;
+    Ok(rows
+        .into_iter()
+        .map(|row| MessagePromptRow {
+            role: row.get("role"),
+            content: row.get("content"),
+        })
+        .collect())
+}
+
+async fn count_message_media(pool: &PgPool, message_id: Uuid) -> Result<i64, ApiError> {
+    sqlx::query_scalar("SELECT COUNT(*)::BIGINT FROM message_media WHERE message_id = $1")
+        .bind(message_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load message media count"))
+}
+
+async fn build_chat_generation_prompt(
+    pool: &PgPool,
+    context: &ConversationStreamContext,
+    parent_message: &MessageRow,
+) -> Result<String, ApiError> {
+    let history = load_prompt_history(pool, context.id).await?;
+    let mut lines = vec![
+        "Continue the conversation as the assistant.".to_string(),
+        "Preserve the established tone and respond to the latest user turn.".to_string(),
+        String::new(),
+        "[Conversation]".to_string(),
+    ];
+    for message in history {
+        let content = message.content.trim();
+        if content.is_empty() {
+            continue;
+        }
+        lines.push(format!("[{}] {}", message.role, content));
+    }
+
+    let parent_content = parent_message.content.as_deref().unwrap_or("").trim();
+    if parent_content.is_empty() {
+        let media_count = count_message_media(pool, parent_message.id).await?;
+        if media_count > 0 {
+            lines.push("[latest_user_input] User sent media or a sticker attachment.".to_string());
+        }
+    }
+
+    Ok(lines.join("\n").trim().to_string())
+}
+
+fn sse_frame(seq: &mut u64, event: &str, data: Value) -> String {
+    *seq += 1;
+    let data = serde_json::to_string(&data).unwrap_or_else(|_| "{}".to_string());
+    format!("id: {seq}\nevent: {event}\ndata: {data}\n\n")
+}
+
+fn sse_response(frames: String) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/event-stream; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+            (HeaderName::from_static("x-accel-buffering"), "no"),
+        ],
+        frames,
+    )
+        .into_response()
+}
+
+fn token_usage_event_from_text_response(response: &crate::CandidateTextGenerateResponse) -> Value {
+    json!({
+        "provider": response.provider,
+        "model": response.model,
+        "prompt_tokens": response.prompt_tokens,
+        "cache_write_prompt_tokens": response.cache_write_prompt_tokens,
+        "cache_read_prompt_tokens": response.cache_read_prompt_tokens,
+        "completion_tokens": response.completion_tokens,
+        "total_tokens": response.total_tokens,
+        "estimated_cost": response.estimated_cost,
+    })
+}
+
+fn prompt_inspect_event(
+    assistant_message_id: Uuid,
+    prompt: &str,
+    generation: &crate::CandidateTextGenerateResponse,
+) -> Value {
+    let token_estimate = prompt.split_whitespace().count();
+    json!({
+        "message_id": assistant_message_id.to_string(),
+        "model_info": {
+            "provider": generation.provider,
+            "model": generation.model,
+            "base_url": null,
+            "temperature": 0.7,
+            "max_tokens": 4096,
+            "token_estimate_mode": "rust_prompt_whitespace_estimate",
+            "token_estimate_source": "blackbox-api-shell",
+            "token_estimate_reason": "Rust public conversation SSE cutover uses candidate text generation with a conservative prompt estimate"
+        },
+        "sections": [{
+            "key": "template_messages",
+            "content": prompt,
+            "char_count": prompt.chars().count(),
+            "token_estimate": token_estimate,
+            "message_count": 1
+        }],
+        "messages": [{
+            "role": "user",
+            "content": prompt,
+            "token_estimate": token_estimate
+        }],
+        "total_token_estimate": token_estimate
+    })
+}
+
+async fn persist_assistant_content_direct(
+    pool: &PgPool,
+    assistant_message_id: Uuid,
+    content: &str,
+) -> Result<(), ApiError> {
+    sqlx::query("UPDATE messages SET content = $1 WHERE id = $2")
+        .bind(content)
+        .bind(assistant_message_id)
+        .execute(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to persist assistant message content"))?;
+    Ok(())
+}
+
+async fn materialize_chat_sse_response(
+    state: &AppState,
+    pool: &PgPool,
+    user_id: Uuid,
+    context: ConversationStreamContext,
+    parent_message: MessageRow,
+    regen_group_id: Option<Uuid>,
+) -> Result<Response, ApiError> {
+    let mut seq = 0_u64;
+    let mut frames = String::new();
+
+    let candidate_write = state.candidate_write.clone();
+    let assistant = if let Some(service) = candidate_write.as_ref() {
+        match service
+            .create_message_start(&crate::CandidateMessageStartRequest {
+                conversation_id: context.id,
+                parent_id: parent_message.id,
+                regen_group_id,
+            })
+            .await
+        {
+            Ok(start) => MessageRow {
+                id: start.message_id,
+                created_at: Utc::now(),
+                conversation_id: start.conversation_id,
+                parent_id: Some(parent_message.id),
+                regen_group_id: start.regen_group_id,
+                role: "assistant".to_string(),
+                content: Some(String::new()),
+                is_active: true,
+                is_deleted: false,
+                thinking: None,
+                metadata: None,
+            },
+            Err(_) => {
+                insert_assistant_message_direct(pool, context.id, parent_message.id, regen_group_id)
+                    .await?
+            }
+        }
+    } else {
+        insert_assistant_message_direct(pool, context.id, parent_message.id, regen_group_id).await?
+    };
+
+    let mut start_data = json!({
+        "message_id": assistant.id.to_string(),
+        "conversation_id": context.id.to_string(),
+        "role": "assistant",
+    });
+    if let Some(regen_group_id) = regen_group_id {
+        start_data["regen_group_id"] = json!(regen_group_id.to_string());
+    }
+    frames.push_str(&sse_frame(&mut seq, "message_start", start_data));
+
+    let Some(service) = candidate_write.as_ref() else {
+        frames.push_str(&sse_frame(
+            &mut seq,
+            "error",
+            json!({
+                "message_id": assistant.id.to_string(),
+                "error": "candidate write service is not configured",
+            }),
+        ));
+        frames.push_str(&sse_frame(
+            &mut seq,
+            "done",
+            json!({ "message_id": assistant.id.to_string() }),
+        ));
+        return Ok(sse_response(frames));
+    };
+
+    let prompt = build_chat_generation_prompt(pool, &context, &parent_message).await?;
+    let prompt = if prompt.trim().is_empty() {
+        "Continue the conversation as the assistant.".to_string()
+    } else {
+        prompt
+    };
+
+    match service
+        .generate_text(&CandidateTextGenerateRequest {
+            user_id,
+            conversation_id: Some(context.id),
+            task_type: "main_chat".to_string(),
+            prompt: prompt.clone(),
+            max_tokens: 4096,
+            temperature: 0.7,
+        })
+        .await
+    {
+        Ok(generation) => {
+            frames.push_str(&sse_frame(
+                &mut seq,
+                "prompt_inspect",
+                prompt_inspect_event(assistant.id, &prompt, &generation),
+            ));
+
+            let persist_result = service
+                .persist_chat_message_content(&CandidateMessageContentRequest {
+                    assistant_message_id: assistant.id,
+                    final_content: generation.content.clone(),
+                    thinking: None,
+                    metadata: Some(json!({
+                        "prompt_inspect": {
+                            "total_token_estimate": prompt.split_whitespace().count(),
+                            "model_info": {
+                                "provider": generation.provider,
+                                "model": generation.model,
+                                "base_url": null,
+                            },
+                        },
+                    })),
+                })
+                .await;
+            if persist_result.is_err() {
+                persist_assistant_content_direct(pool, assistant.id, &generation.content).await?;
+            }
+
+            if !generation.content.is_empty() {
+                frames.push_str(&sse_frame(
+                    &mut seq,
+                    "content_chunk",
+                    json!({
+                        "message_id": assistant.id.to_string(),
+                        "content": generation.content,
+                    }),
+                ));
+            }
+
+            if context.memory_write_enabled && !generation.content.trim().is_empty() {
+                let command = MemoryWritebackCommand {
+                    user_id,
+                    character_id: context.character_id,
+                    conversation_id: context.id,
+                    user_profile_id: Some(context.user_profile_id),
+                    message_ids: vec![parent_message.id, assistant.id],
+                };
+                if let Ok(status) = service
+                    .enqueue_memory_writeback(&command, assistant.id)
+                    .await
+                    && context.memory_write_visible_in_chat
+                {
+                    frames.push_str(&sse_frame(
+                        &mut seq,
+                        "memory_update",
+                        json!({
+                            "message_id": status.message_id.to_string(),
+                            "status": status.status,
+                        }),
+                    ));
+                }
+            }
+
+            frames.push_str(&sse_frame(
+                &mut seq,
+                "token_usage",
+                token_usage_event_from_text_response(&generation),
+            ));
+        }
+        Err(err) => {
+            frames.push_str(&sse_frame(
+                &mut seq,
+                "error",
+                json!({
+                    "message_id": assistant.id.to_string(),
+                    "error": err.to_string(),
+                }),
+            ));
+        }
+    }
+
+    frames.push_str(&sse_frame(
+        &mut seq,
+        "done",
+        json!({ "message_id": assistant.id.to_string() }),
+    ));
+    Ok(sse_response(frames))
 }
 
 pub async fn list_messages(
@@ -439,6 +2452,42 @@ pub async fn list_messages(
     }))
 }
 
+pub async fn send_message(
+    Path(conversation_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<MessageCreateRequest>,
+) -> Result<Response, ApiError> {
+    validate_message_create_request(&body)?;
+    let pool = db_pool(&state)?;
+    preflight_conversation_message_send(
+        pool,
+        &ConversationMessageSendPreflightRequest {
+            user_id: user.id,
+            conversation_id,
+            parent_id: body.parent_id,
+            has_content: body.content.is_some(),
+            sticker_id: body.sticker_id,
+            media_asset_ids: body.media_asset_ids.clone(),
+        },
+    )
+    .await
+    .map_err(map_message_send_preflight_error)?;
+
+    if !message_create_has_content_or_attachment(&body) {
+        return Err(ApiError::bad_request(
+            "Either content, sticker_id, or media_asset_ids is required",
+        ));
+    }
+
+    let context = load_conversation_stream_context(pool, conversation_id, user.id).await?;
+    let sticker = resolve_sticker_attachment(pool, body.sticker_id, user.id).await?;
+    let user_message =
+        insert_user_message_for_send(pool, conversation_id, &body, sticker.as_ref()).await?;
+
+    materialize_chat_sse_response(&state, pool, user.id, context, user_message, None).await
+}
+
 pub async fn list_branches(
     Path(conversation_id): Path<Uuid>,
     Query(query): Query<BranchesQuery>,
@@ -476,9 +2525,268 @@ pub async fn list_branches(
     Ok(Json(messages))
 }
 
+pub async fn regenerate_message(
+    Path(message_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Response, ApiError> {
+    let pool = db_pool(&state)?;
+    preflight_conversation_message_regenerate(
+        pool,
+        &ConversationMessageRegeneratePreflightRequest {
+            user_id: user.id,
+            message_id,
+        },
+    )
+    .await
+    .map_err(map_message_regenerate_preflight_error)?;
+
+    let original = load_owned_message(pool, user.id, message_id).await?;
+    if original.message.role != "assistant" {
+        return Err(ApiError::bad_request(
+            "Can only regenerate assistant messages",
+        ));
+    }
+    let Some(parent_id) = original.message.parent_id else {
+        return Err(ApiError::bad_request(
+            "Cannot regenerate: no parent message found",
+        ));
+    };
+    let parent = load_owned_message(pool, user.id, parent_id).await?;
+    if parent.message.conversation_id != original.message.conversation_id {
+        return Err(ApiError::bad_request(
+            "Cannot regenerate: parent message not found",
+        ));
+    }
+
+    let regen_group_id = original.message.regen_group_id.unwrap_or_else(Uuid::new_v4);
+    if original.message.regen_group_id.is_none() {
+        sqlx::query(regenerate_group_update_query())
+            .bind(regen_group_id)
+            .bind(message_id)
+            .execute(pool)
+            .await
+            .map_err(|_| ApiError::internal("Failed to assign regenerate group"))?;
+    }
+    sqlx::query(deactivate_original_message_query())
+        .bind(message_id)
+        .execute(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to deactivate original message"))?;
+
+    let context =
+        load_conversation_stream_context(pool, original.message.conversation_id, user.id).await?;
+    materialize_chat_sse_response(
+        &state,
+        pool,
+        user.id,
+        context,
+        parent.message,
+        Some(regen_group_id),
+    )
+    .await
+}
+
+pub async fn switch_branch(
+    Path(conversation_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<BranchSwitchRequest>,
+) -> Result<Json<MessageResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    ensure_conversation_owned(pool, conversation_id, user.id).await?;
+    let owned = load_owned_message(pool, user.id, body.message_id).await?;
+    if owned.message.conversation_id != conversation_id {
+        return Err(ApiError::bad_request(
+            "Message does not belong to this conversation",
+        ));
+    }
+
+    preflight_conversation_branch_switch(
+        pool,
+        &ConversationBranchSwitchPreflightRequest {
+            user_id: user.id,
+            conversation_id,
+            message_id: body.message_id,
+        },
+    )
+    .await
+    .map_err(map_branch_switch_preflight_error)?;
+
+    deactivate_sibling_messages(
+        pool,
+        owned.message.parent_id,
+        conversation_id,
+        owned.message.id,
+    )
+    .await?;
+    let row = sqlx::query(activate_message_query())
+        .bind(owned.message.id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to switch conversation branch"))?
+        .ok_or_else(|| ApiError::not_found("Message not found"))?;
+
+    enrich_message(pool, message_row_from_pg(row))
+        .await
+        .map(Json)
+}
+
+pub async fn edit_message(
+    Path(message_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<MessageEditRequest>,
+) -> Result<Json<MessageResponse>, ApiError> {
+    validate_message_edit_content(&body.content)?;
+    let pool = db_pool(&state)?;
+    preflight_conversation_message_edit(
+        pool,
+        &ConversationMessageEditPreflightRequest {
+            user_id: user.id,
+            message_id,
+            update_fields: vec!["content".to_string()],
+        },
+    )
+    .await
+    .map_err(map_message_edit_preflight_error)?;
+
+    let row = sqlx::query(update_message_content_query())
+        .bind(body.content)
+        .bind(message_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to edit message"))?
+        .ok_or_else(|| ApiError::not_found("Message not found"))?;
+
+    enrich_message(pool, message_row_from_pg(row))
+        .await
+        .map(Json)
+}
+
+pub async fn delete_message(
+    Path(message_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let owned = load_owned_message(pool, user.id, message_id).await?;
+    preflight_conversation_message_delete(
+        pool,
+        &ConversationMessageDeletePreflightRequest {
+            user_id: user.id,
+            conversation_id: owned.message.conversation_id,
+            message_id,
+        },
+    )
+    .await
+    .map_err(map_message_delete_preflight_error)?;
+
+    let updated = sqlx::query(soft_delete_message_query())
+        .bind(message_id)
+        .execute(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete message"))?
+        .rows_affected();
+    if updated == 0 {
+        return Err(ApiError::not_found("Message not found"));
+    }
+
+    best_effort_conversation_delete_cleanup(pool, user.id, owned.character_id, &[message_id]).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn delete_messages_from(
+    Path(conversation_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<BatchDeleteFromHereRequest>,
+) -> Result<Json<BatchDeleteResultResponse>, ApiError> {
+    let pool = db_pool(&state)?;
+    ensure_conversation_owned(pool, conversation_id, user.id).await?;
+    let anchor = load_owned_message(pool, user.id, body.message_id).await?;
+    if anchor.message.conversation_id != conversation_id {
+        return Err(ApiError::bad_request(
+            "Message does not belong to this conversation",
+        ));
+    }
+
+    preflight_conversation_message_batch_delete(
+        pool,
+        &ConversationMessageBatchDeletePreflightRequest {
+            user_id: user.id,
+            conversation_id,
+            anchor_message_id: body.message_id,
+        },
+    )
+    .await
+    .map_err(map_message_batch_delete_preflight_error)?;
+
+    let deleted_msg_ids =
+        collect_batch_delete_message_ids(pool, conversation_id, anchor.message.created_at).await?;
+    let deleted_count = sqlx::query(batch_delete_update_query())
+        .bind(conversation_id)
+        .bind(anchor.message.created_at)
+        .execute(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete conversation messages"))?
+        .rows_affected();
+
+    best_effort_conversation_delete_cleanup(pool, user.id, anchor.character_id, &deleted_msg_ids)
+        .await;
+
+    Ok(Json(BatchDeleteResultResponse { deleted_count }))
+}
+
+pub async fn import_chat_history(
+    Path(conversation_id): Path<Uuid>,
+    Query(query): Query<ChatImportQuery>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    multipart: Multipart,
+) -> Result<Json<ChatImportResponse>, ApiError> {
+    let import_format = normalized_import_format(&query.import_format);
+    if expected_import_extension(&import_format).is_none() {
+        return Err(ApiError::bad_request("Unsupported import format"));
+    }
+
+    let pool = db_pool(&state)?;
+    let (filename, raw) = read_chat_import_multipart_file(multipart).await?;
+    let file_size_bytes =
+        i64::try_from(raw.len()).map_err(|_| ApiError::bad_request("Invalid import file size"))?;
+
+    preflight_conversation_chat_import(
+        pool,
+        &ConversationChatImportPreflightRequest {
+            user_id: user.id,
+            conversation_id,
+            import_format: import_format.clone(),
+            filename,
+            file_size_bytes,
+        },
+    )
+    .await
+    .map_err(map_chat_import_preflight_error)?;
+
+    let (imported, parse_skipped_count) = parse_imported_messages(&import_format, &raw)?;
+    let merge_stats = merge_imported_into_conversation(pool, conversation_id, imported).await?;
+    let total_skipped = parse_skipped_count + merge_stats.skipped_count;
+
+    Ok(Json(ChatImportResponse {
+        imported_count: merge_stats.imported_count,
+        skipped_count: total_skipped,
+        source_format: import_format.clone(),
+        message: format!(
+            "Successfully imported {} messages from {}",
+            merge_stats.imported_count, import_format
+        ),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{
+        Json,
         extract::{Path, Query, State},
         http::StatusCode,
     };
@@ -488,12 +2796,28 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        BranchesQuery, ConversationRow, ConversationsQuery, MessageMediaRow, MessageRow,
-        MessagesQuery, bounded_message_limit, conversation_detail_query, get_conversation,
-        list_branches, list_conversations, list_conversations_base_query, list_messages,
-        message_branches_base_query, message_page_base_query, parse_before_cursor,
-        push_branch_parent_filter, response_from_conversation_row, response_from_media_row,
-        response_from_message_row,
+        BatchDeleteFromHereRequest, BranchSwitchRequest, BranchesQuery, ConversationCreateRequest,
+        ConversationRow, ConversationUpdateRequest, ConversationsQuery, ImportExistingMessage,
+        ImportRegenSibling, ImportedChatMessage, MessageEditRequest, MessageMediaRow, MessageRow,
+        MessagesQuery, NullablePatchField, activate_message_query, batch_delete_inventory_query,
+        batch_delete_update_query, bounded_message_limit,
+        chat_import_existing_active_messages_query, chat_import_insert_message_query,
+        chat_import_regen_siblings_query, chat_import_update_parent_query,
+        conversation_create_fields, conversation_delete_inventory_query, conversation_detail_query,
+        conversation_update_fields, create_conversation, create_conversation_query,
+        delete_conversation, delete_conversation_query, delete_message, delete_messages_from,
+        delete_vectors_by_message_ids_query, edit_message, expected_import_extension,
+        get_conversation, list_branches, list_conversations, list_conversations_base_query,
+        list_messages, memory_health_stale_insert_query, message_branches_base_query,
+        message_page_base_query, normalized_import_format, nullable_string_value,
+        nullable_uuid_value, owned_message_base_query, parse_before_cursor, parse_import_datetime,
+        parse_lobehub_import, parse_sillytavern_import, plan_chat_import_merge,
+        push_branch_parent_filter, push_sibling_parent_filter, response_from_conversation_row,
+        response_from_media_row, response_from_message_row, soft_delete_message_query,
+        switch_branch, table_memory_cleanup_tables, table_memory_delete_all_source_ids_query,
+        table_memory_remove_deleted_source_ids_query, update_conversation,
+        update_conversation_returning_select_suffix, update_message_content_query,
+        validate_message_edit_content,
     };
     use crate::{app::AppState, conversation_read_contracts, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -655,6 +2979,385 @@ mod tests {
         assert_eq!(err.detail, "Invalid cursor format");
     }
 
+    #[test]
+    fn conversation_create_fields_match_python_exclude_unset_for_optional_nulls() {
+        let character_id = "00000000-0000-0000-0000-000000000001";
+        let omitted: ConversationCreateRequest =
+            serde_json::from_value(json!({ "character_id": character_id }))
+                .expect("omitted optional fields should parse");
+        assert_eq!(conversation_create_fields(&omitted), vec!["character_id"]);
+        assert_eq!(omitted.title, NullablePatchField::Missing);
+        assert_eq!(omitted.user_profile_id, NullablePatchField::Missing);
+
+        let explicit_nulls: ConversationCreateRequest = serde_json::from_value(json!({
+            "character_id": character_id,
+            "title": null,
+            "user_profile_id": null
+        }))
+        .expect("explicit null optional fields should parse");
+        assert_eq!(
+            conversation_create_fields(&explicit_nulls),
+            vec!["character_id", "title", "user_profile_id"]
+        );
+        assert_eq!(explicit_nulls.title, NullablePatchField::Null);
+        assert_eq!(explicit_nulls.user_profile_id, NullablePatchField::Null);
+        assert_eq!(nullable_string_value(&explicit_nulls.title), None);
+        assert_eq!(nullable_uuid_value(&explicit_nulls.user_profile_id), None);
+
+        let profile_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000050").expect("uuid should parse");
+        let values: ConversationCreateRequest = serde_json::from_value(json!({
+            "character_id": character_id,
+            "title": "A new chat",
+            "user_profile_id": profile_id
+        }))
+        .expect("value optional fields should parse");
+        assert_eq!(
+            conversation_create_fields(&values),
+            vec!["character_id", "title", "user_profile_id"]
+        );
+        assert_eq!(
+            nullable_string_value(&values.title).as_deref(),
+            Some("A new chat")
+        );
+        assert_eq!(
+            nullable_uuid_value(&values.user_profile_id),
+            Some(profile_id)
+        );
+    }
+
+    #[test]
+    fn conversation_update_fields_distinguish_missing_null_and_value() {
+        let omitted: ConversationUpdateRequest =
+            serde_json::from_value(json!({})).expect("empty patch should parse");
+        assert!(conversation_update_fields(&omitted).is_empty());
+        assert_eq!(omitted.title, NullablePatchField::Missing);
+        assert_eq!(omitted.status, NullablePatchField::Missing);
+        assert_eq!(omitted.user_profile_id, NullablePatchField::Missing);
+
+        let explicit_nulls: ConversationUpdateRequest = serde_json::from_value(json!({
+            "title": null,
+            "user_profile_id": null
+        }))
+        .expect("null patch should parse");
+        assert_eq!(
+            conversation_update_fields(&explicit_nulls),
+            vec!["title", "user_profile_id"]
+        );
+        assert_eq!(explicit_nulls.title, NullablePatchField::Null);
+        assert_eq!(explicit_nulls.user_profile_id, NullablePatchField::Null);
+
+        let values: ConversationUpdateRequest = serde_json::from_value(json!({
+            "status": "archived"
+        }))
+        .expect("value patch should parse");
+        assert_eq!(conversation_update_fields(&values), vec!["status"]);
+        assert_eq!(
+            values.status,
+            NullablePatchField::Value("archived".to_string())
+        );
+    }
+
+    #[test]
+    fn conversation_write_queries_stay_scoped_to_conversation_create_update_only() {
+        let joined = format!(
+            "{} {}",
+            create_conversation_query(),
+            update_conversation_returning_select_suffix()
+        );
+
+        assert!(joined.contains("INSERT INTO conversations"));
+        assert!(joined.contains("'active'"));
+        assert!(joined.contains("RETURNING id, created_at, updated_at"));
+        assert!(joined.contains("COUNT(*)::BIGINT AS message_count"));
+        assert!(!joined.contains("DELETE"));
+        assert!(!joined.contains("INSERT INTO messages"));
+        assert!(!joined.contains("UPDATE messages"));
+        assert!(!joined.contains("branches/switch"));
+        assert!(!joined.contains("regenerate"));
+    }
+
+    #[test]
+    fn conversation_delete_queries_stay_scoped_and_collect_non_deleted_inventory() {
+        let inventory_query = conversation_delete_inventory_query();
+        let delete_query = delete_conversation_query();
+
+        assert!(inventory_query.contains("FROM conversations c"));
+        assert!(inventory_query.contains("LEFT JOIN messages m"));
+        assert!(inventory_query.contains("m.is_deleted = FALSE"));
+        assert!(inventory_query.contains("c.id = $1"));
+        assert!(inventory_query.contains("c.user_id = $2"));
+        assert_eq!(
+            delete_query,
+            "DELETE FROM conversations WHERE id = $1 AND user_id = $2"
+        );
+        assert!(!delete_query.contains("DELETE FROM messages"));
+        assert!(!delete_query.contains("UPDATE messages"));
+    }
+
+    #[test]
+    fn conversation_delete_cleanup_queries_match_python_best_effort_scope() {
+        let joined = format!(
+            "{} {} {} {} {}",
+            memory_health_stale_insert_query(),
+            delete_vectors_by_message_ids_query(),
+            table_memory_cleanup_tables().join(" "),
+            table_memory_delete_all_source_ids_query("memory_characters"),
+            table_memory_remove_deleted_source_ids_query("memory_characters")
+        );
+
+        assert!(joined.contains("memory_audit_log"));
+        assert!(joined.contains("'message_delete_stale'"));
+        assert!(joined.contains("source_message_ids"));
+        assert!(joined.contains("DELETE FROM chat_memory_vectors"));
+        assert!(joined.contains("source_message_ids ?| $2::text[]"));
+        assert!(joined.contains("memory_characters"));
+        assert!(joined.contains("memory_tasks"));
+        assert!(joined.contains("memory_chat_summaries"));
+        assert!(joined.contains("memory_events"));
+        assert!(joined.contains("memory_generic"));
+        assert!(joined.contains("jsonb_array_elements_text"));
+        assert!(joined.contains("source_message_ids ?| $3::text[]"));
+        assert!(!joined.contains("messages SET is_deleted"));
+        assert!(!joined.contains("branches/switch"));
+        assert!(!joined.contains("regenerate"));
+    }
+
+    #[test]
+    fn conversation_non_streaming_message_mutation_queries_match_python_scope() {
+        let joined = format!(
+            "{} {} {} {} {} {}",
+            owned_message_base_query(),
+            update_message_content_query(),
+            soft_delete_message_query(),
+            batch_delete_inventory_query(),
+            batch_delete_update_query(),
+            activate_message_query()
+        );
+
+        assert!(joined.contains("JOIN conversations c"));
+        assert!(joined.contains("c.user_id = $2"));
+        assert!(joined.contains("m.is_deleted = FALSE"));
+        assert!(joined.contains("SET content = $1"));
+        assert!(joined.contains("SET is_deleted = TRUE"));
+        assert!(joined.contains("created_at >= $2"));
+        assert!(joined.contains("SET is_active = TRUE"));
+        assert!(joined.contains("RETURNING id, created_at, conversation_id"));
+        assert!(!joined.contains("INSERT INTO messages"));
+        assert!(!joined.contains("regenerate"));
+    }
+
+    #[test]
+    fn chat_import_format_and_queries_match_python_contract_scope() {
+        assert_eq!(normalized_import_format(" SillyTavern "), "sillytavern");
+        assert_eq!(expected_import_extension("sillytavern"), Some(".jsonl"));
+        assert_eq!(expected_import_extension("lobehub"), Some(".json"));
+        assert_eq!(expected_import_extension("unknown"), None);
+
+        let joined = format!(
+            "{} {} {} {}",
+            chat_import_existing_active_messages_query(),
+            chat_import_regen_siblings_query(),
+            chat_import_insert_message_query(),
+            chat_import_update_parent_query()
+        );
+        assert!(joined.contains("is_deleted = FALSE"));
+        assert!(joined.contains("is_active = TRUE"));
+        assert!(joined.contains("is_active = FALSE"));
+        assert!(joined.contains("INSERT INTO messages"));
+        assert!(joined.contains("UPDATE messages SET parent_id = $1"));
+        assert!(joined.contains("metadata"));
+        assert!(joined.contains("thinking"));
+        assert!(!joined.contains("stream_chat_response"));
+        assert!(!joined.contains("regenerate"));
+    }
+
+    #[test]
+    fn chat_import_datetime_parser_matches_python_supported_shapes() {
+        assert_eq!(
+            parse_import_datetime("1738885605200")
+                .expect("numeric timestamp")
+                .timestamp_millis(),
+            1_738_885_605_200
+        );
+        assert_eq!(
+            parse_import_datetime("2026-01-01T00:00:00Z")
+                .expect("rfc3339 timestamp")
+                .to_rfc3339(),
+            "2026-01-01T00:00:00+00:00"
+        );
+        assert_eq!(
+            parse_import_datetime("2026-01-01T00:00:00")
+                .expect("naive timestamp")
+                .to_rfc3339(),
+            "2026-01-01T00:00:00+00:00"
+        );
+        assert!(parse_import_datetime("not-a-date").is_err());
+    }
+
+    #[test]
+    fn parse_sillytavern_import_preserves_skips_thinking_metadata_and_swipes() {
+        let raw = br#"{"user_name":"me"}
+{"is_system":true,"mes":"system","send_date":"2026-01-01T00:00:00Z"}
+{"is_user":true,"mes":" hello ","send_date":"2026-01-01T00:00:01Z"}
+{"is_user":false,"mes":" answer ","send_date":"2026-01-01T00:00:02Z","extra":{"reasoning":" think ","model":"gpt"},"swipe_id":1,"swipes":["alt one"," answer ","alt two"]}
+{"is_user":false,"mes":"   ","send_date":"2026-01-01T00:00:03Z"}
+"#;
+        let (messages, skipped) = parse_sillytavern_import(raw).expect("sillytavern parse");
+
+        assert_eq!(skipped, 2);
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].role, "user");
+        assert_eq!(messages[0].content, "hello");
+        assert_eq!(messages[1].role, "assistant");
+        assert_eq!(messages[1].content, "answer");
+        assert_eq!(messages[1].thinking.as_deref(), Some("think"));
+        assert_eq!(
+            messages[1].metadata,
+            json!({"source": "sillytavern", "model": "gpt"})
+        );
+        assert_eq!(
+            messages[1].swipe_alternatives,
+            vec!["alt one".to_string(), "alt two".to_string()]
+        );
+    }
+
+    #[test]
+    fn parse_lobehub_import_preserves_skips_reasoning_and_metadata() {
+        let raw = br#"{
+  "version": "2.0",
+  "messages": [
+    {"role":"system","content":"ignored","createdAt":"2026-01-01T00:00:00Z"},
+    {"role":"assistant","tools":[{"name":"search"}],"content":"","createdAt":"2026-01-01T00:00:01Z"},
+    {"role":"user","content":" hi ","createdAt":"2026-01-01T00:00:02Z"},
+    {"role":"assistant","content":" ok ","createdAt":"2026-01-01T00:00:03Z","reasoning":{"content":" chain "},"model":"model-a","provider":"openai"}
+  ]
+}"#;
+        let (messages, skipped) = parse_lobehub_import(raw).expect("lobehub parse");
+
+        assert_eq!(skipped, 2);
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].role, "user");
+        assert_eq!(messages[0].content, "hi");
+        assert_eq!(messages[1].role, "assistant");
+        assert_eq!(messages[1].thinking.as_deref(), Some("chain"));
+        assert_eq!(
+            messages[1].metadata,
+            json!({"source": "lobehub", "model": "model-a", "provider": "openai"})
+        );
+    }
+
+    #[test]
+    fn chat_import_merge_plan_dedupes_offsets_swipes_and_repairs_parent_chain() {
+        let e1 =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000101").expect("uuid should parse");
+        let e2 =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000102").expect("uuid should parse");
+        let regen_group =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000201").expect("uuid should parse");
+        let regen_sibling =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000202").expect("uuid should parse");
+        let existing = vec![
+            ImportExistingMessage {
+                id: e1,
+                created_at: ts("2026-01-01T00:00:00Z"),
+                parent_id: None,
+                regen_group_id: Some(regen_group),
+                content: Some("hello".to_string()),
+            },
+            ImportExistingMessage {
+                id: e2,
+                created_at: ts("2026-01-01T00:00:03Z"),
+                parent_id: Some(e1),
+                regen_group_id: None,
+                content: Some("tail".to_string()),
+            },
+        ];
+        let imported = vec![
+            ImportedChatMessage {
+                role: "user".to_string(),
+                content: "hello".to_string(),
+                created_at: ts("2026-01-01T00:00:00Z"),
+                thinking: None,
+                metadata: json!({"source": "sillytavern"}),
+                swipe_alternatives: Vec::new(),
+            },
+            ImportedChatMessage {
+                role: "assistant".to_string(),
+                content: "middle".to_string(),
+                created_at: ts("2026-01-01T00:00:00Z"),
+                thinking: Some("thought".to_string()),
+                metadata: json!({"source": "sillytavern", "model": "gpt"}),
+                swipe_alternatives: vec!["middle alt".to_string()],
+            },
+        ];
+
+        let plan = plan_chat_import_merge(
+            &existing,
+            &[ImportRegenSibling {
+                id: regen_sibling,
+                regen_group_id: regen_group,
+            }],
+            imported,
+        );
+
+        assert_eq!(plan.skipped_count, 1);
+        assert_eq!(plan.new_active_messages.len(), 1);
+        assert_eq!(plan.swipe_extra_messages.len(), 1);
+        let active = &plan.new_active_messages[0];
+        assert_eq!(
+            active.created_at,
+            ts("2026-01-01T00:00:00Z") + chrono::Duration::microseconds(1)
+        );
+        assert_eq!(active.parent_id, Some(e1));
+        assert!(active.regen_group_id.is_some());
+        assert!(active.is_active);
+        let swipe = &plan.swipe_extra_messages[0];
+        assert_eq!(swipe.content, "middle alt");
+        assert_eq!(swipe.parent_id, Some(e1));
+        assert_eq!(swipe.regen_group_id, active.regen_group_id);
+        assert!(!swipe.is_active);
+        assert_eq!(plan.existing_parent_updates, vec![(e2, Some(active.id))]);
+        assert!(plan.existing_regen_sibling_parent_updates.is_empty());
+    }
+
+    #[test]
+    fn branch_switch_sibling_deactivation_matches_python_parent_filter() {
+        let conversation_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse");
+        let keep_active_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000060").expect("uuid should parse");
+        let parent_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000061").expect("uuid should parse");
+
+        let mut root_builder: QueryBuilder<'_, Postgres> =
+            QueryBuilder::new("UPDATE messages SET is_active = FALSE WHERE conversation_id = ");
+        root_builder.push_bind(conversation_id);
+        push_sibling_parent_filter(&mut root_builder, None);
+        root_builder.push(" AND id != ").push_bind(keep_active_id);
+        let root_sql = root_builder.sql();
+        assert!(root_sql.contains("parent_id IS NULL"));
+        assert!(root_sql.contains("id !="));
+
+        let mut child_builder: QueryBuilder<'_, Postgres> =
+            QueryBuilder::new("UPDATE messages SET is_active = FALSE WHERE conversation_id = ");
+        child_builder.push_bind(conversation_id);
+        push_sibling_parent_filter(&mut child_builder, Some(parent_id));
+        child_builder.push(" AND id != ").push_bind(keep_active_id);
+        let child_sql = child_builder.sql();
+        assert!(child_sql.contains("parent_id ="));
+        assert!(child_sql.contains("id !="));
+    }
+
+    #[test]
+    fn message_edit_content_validation_rejects_empty_before_db() {
+        let err = validate_message_edit_content("").expect_err("empty content should fail");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "String should have at least 1 character");
+        assert!(validate_message_edit_content("hello").is_ok());
+    }
+
     #[tokio::test]
     async fn list_conversations_valid_request_reaches_db_pool_boundary() {
         let err = list_conversations(
@@ -664,6 +3367,126 @@ mod tests {
         )
         .await
         .expect_err("valid request should reach db pool boundary while sidecar has no db pool");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn create_conversation_valid_request_reaches_db_pool_boundary() {
+        let err = create_conversation(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(ConversationCreateRequest {
+                character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001")
+                    .expect("uuid should parse"),
+                title: NullablePatchField::Value("New Conversation".to_string()),
+                user_profile_id: NullablePatchField::Missing,
+            }),
+        )
+        .await
+        .expect_err("valid create should reach db pool boundary while sidecar has no db pool");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn create_conversation_rejects_long_title_before_db_pool_boundary() {
+        let err = create_conversation(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(ConversationCreateRequest {
+                character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000001")
+                    .expect("uuid should parse"),
+                title: NullablePatchField::Value("x".repeat(201)),
+                user_profile_id: NullablePatchField::Missing,
+            }),
+        )
+        .await
+        .expect_err("long title should fail before DB access");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "String should have at most 200 characters");
+    }
+
+    #[tokio::test]
+    async fn update_conversation_valid_request_reaches_db_pool_boundary() {
+        let err = update_conversation(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(ConversationUpdateRequest {
+                title: NullablePatchField::Value("Renamed".to_string()),
+                status: NullablePatchField::Missing,
+                user_profile_id: NullablePatchField::Missing,
+            }),
+        )
+        .await
+        .expect_err("valid update should reach db pool boundary while sidecar has no db pool");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn update_conversation_rejects_invalid_status_before_db_pool_boundary() {
+        let err = update_conversation(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(ConversationUpdateRequest {
+                title: NullablePatchField::Missing,
+                status: NullablePatchField::Value("deleted".to_string()),
+                user_profile_id: NullablePatchField::Missing,
+            }),
+        )
+        .await
+        .expect_err("invalid status should fail before DB access");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            err.detail,
+            "String should match pattern '^(active|archived)$'"
+        );
+    }
+
+    #[tokio::test]
+    async fn update_conversation_rejects_null_user_profile_before_db_pool_boundary() {
+        let err = update_conversation(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(ConversationUpdateRequest {
+                title: NullablePatchField::Missing,
+                status: NullablePatchField::Missing,
+                user_profile_id: NullablePatchField::Null,
+            }),
+        )
+        .await
+        .expect_err("null user_profile_id should fail before DB access");
+
+        assert_eq!(err.status, StatusCode::BAD_REQUEST);
+        assert_eq!(err.detail, "user_profile_id cannot be null");
+    }
+
+    #[tokio::test]
+    async fn delete_conversation_valid_request_reaches_db_pool_boundary() {
+        let err = delete_conversation(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid delete should reach db pool boundary while sidecar has no db pool");
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
@@ -716,6 +3539,100 @@ mod tests {
         .expect_err(
             "valid branch list request should reach db pool boundary while sidecar has no db pool",
         );
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn switch_branch_valid_request_reaches_db_pool_boundary() {
+        let err = switch_branch(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(BranchSwitchRequest {
+                message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000060")
+                    .expect("uuid should parse"),
+            }),
+        )
+        .await
+        .expect_err("valid branch switch should reach db pool boundary");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn edit_message_valid_request_reaches_db_pool_boundary() {
+        let err = edit_message(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000060").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(MessageEditRequest {
+                content: "edited".to_string(),
+            }),
+        )
+        .await
+        .expect_err("valid message edit should reach db pool boundary");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn edit_message_rejects_empty_content_before_db_pool_boundary() {
+        let err = edit_message(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000060").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(MessageEditRequest {
+                content: String::new(),
+            }),
+        )
+        .await
+        .expect_err("empty message edit should fail before DB access");
+
+        assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "String should have at least 1 character");
+    }
+
+    #[tokio::test]
+    async fn delete_message_valid_request_reaches_db_pool_boundary() {
+        let err = delete_message(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000060").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid message delete should reach db pool boundary");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn delete_messages_from_valid_request_reaches_db_pool_boundary() {
+        let err = delete_messages_from(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000010").expect("uuid should parse"),
+            ),
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(BatchDeleteFromHereRequest {
+                message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000060")
+                    .expect("uuid should parse"),
+            }),
+        )
+        .await
+        .expect_err("valid delete-from should reach db pool boundary");
 
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");

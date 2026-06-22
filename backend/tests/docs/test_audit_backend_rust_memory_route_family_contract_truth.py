@@ -34,6 +34,7 @@ def _summary(module, **overrides):
         "rust_public_api_mod": (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text(),
         "memory_public_api_rs": (REPO_ROOT / "rust/crates/api-shell/src/public_api/memory.rs").read_text(),
         "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
+        "python_main": (REPO_ROOT / "backend/app/main.py").read_text(),
         "memory_router": (REPO_ROOT / "backend/app/routers/memory.py").read_text(),
         "retrieve_fixture": (REPO_ROOT / "backend/tests/fixtures/rust_parity/memory_retrieve_contracts.json").read_text(),
         "table_fill_fixture": (REPO_ROOT / "backend/tests/fixtures/rust_parity/memory_table_fill_http_error_contracts.json").read_text(),
@@ -61,18 +62,7 @@ def _summary(module, **overrides):
 def test_memory_route_family_contract_truth_audit_is_ready_and_nonclaim():
     module = _load_module()
     summary = _summary(module)
-    expected_non_claims = [
-        "not full public /api/v1/memory route-family cutover",
-        "not memory CRUD/table-scheme/table-fill public route ownership transfer beyond vector-clear DELETE",
-        "not table-scheme default materialization/demotion transfer",
-        "not table-fill default scheme creation/legacy block patch transfer",
-        "not table_fill/all memory rebuild runtime migration",
-        "not writeback status/SSE/result-shaping follow-up transfer",
-        "not scheduler ownership transfer",
-        "not broad public /api cutover",
-        "not storage/artifact ownership handoff",
-        "not Python retirement",
-    ]
+    expected_non_claims = ["not auto_fill_if_due orchestration transfer", "not table_fill/all memory rebuild worker/start compatibility migration", "not table-fill default scheme creation/legacy block patch transfer", "not table_fill/all memory rebuild runtime migration", "not writeback finalize/result shaping transfer", "not scheduler/worker ownership transfer", "not broad public /api cutover", "not storage/artifact ownership handoff", "not approval/review closure", "not Python retirement"]
 
     assert summary["stop_line"] == {
         "contract_fixture_ready": True,
@@ -82,10 +72,10 @@ def test_memory_route_family_contract_truth_audit_is_ready_and_nonclaim():
         "docs_index_ready": True,
         "memory_route_family_contract_truth_ready": True,
     }
-    assert "memory get/options reads plus exact vector-clear delete hybrid-routed to rust" in summary["conclusion"].lower()
+    assert "memory get/options reads plus exact vector-clear delete, table-scheme crud, table-fill generate/apply, table-fill scheme/block writes, auto-fill config get/put, memory rebuild estimate/start/active/status/cancel control-plane routes, writeback status polling and writeback-progress sse routes, health/audit/visibility support routes, and memory record crud/search/ai-update rust-owned with no mounted python memory rollback target" in summary["conclusion"].lower()
     assert "table_fill/all" in summary["conclusion"].lower()
     assert summary["non_claims"] == expected_non_claims
-    assert "full public /api/v1/memory route-family cutover" not in summary["conclusion"].lower()
+    assert "broad /api fallback is rollback evidence" not in summary["conclusion"].lower()
     assert "table_fill/all memory rebuild runtime migration" not in summary["conclusion"].lower()
     assert "python retirement" not in summary["conclusion"].lower()
     assert summary["memory_route_family_current"] == {
@@ -128,14 +118,12 @@ def _memory_route_family_summary(
         },
         "non_claims": non_claims
         or [
-            "It does not prove full public /api/v1/memory route-family cutover.",
-            (
-                "It does not prove memory CRUD/table-scheme/table-fill public "
-                "route ownership transfer beyond vector-clear DELETE."
-            ),
+            "It does not prove auto_fill_if_due orchestration transfer.",
+            "It does not prove table-fill default scheme creation/legacy block patch transfer.",
             "It does not prove table_fill/all memory rebuild runtime migration.",
             "It does not prove broad public /api cutover.",
             "It does not prove storage/artifact ownership handoff.",
+            "It does not prove approval/review closure.",
             "It does not prove Python retirement.",
         ],
     }
@@ -207,10 +195,7 @@ def test_memory_route_family_summary_rejects_memory_route_cutover_overclaim():
         module,
         memory_route_family_summary=_memory_route_family_summary(
             non_claims=[
-                (
-                    "Memory route-family evidence proves full public "
-                    "/api/v1/memory route-family cutover."
-                )
+            "Memory route-family evidence proves auto_fill_if_due orchestration transfer."
             ],
         ),
     )
@@ -249,10 +234,10 @@ def test_memory_route_family_contract_truth_rejects_memory_public_write_route_mo
         "rust_memory_vector_public_handlers_are_gateway_routed_and_guarded"
     ] is False
     assert summary["checks"]["memory_public_hybrid_gateway"][
-        "rust_memory_table_scheme_list_gateway_route_is_existing_rows_only_and_guarded"
+            "rust_memory_table_scheme_crud_gateway_route_is_materializing_and_guarded"
     ] is False
     assert summary["checks"]["memory_public_hybrid_gateway"][
-        "rust_memory_table_fill_scheme_list_gateway_route_is_existing_rows_only_and_guarded"
+        "rust_memory_table_fill_scheme_write_gateway_routes_are_custom_only_and_guarded"
     ] is False
     assert summary["stop_line"]["memory_public_hybrid_gateway_ready"] is False
 
@@ -268,10 +253,10 @@ def test_memory_route_family_contract_truth_rejects_missing_db_boundary_guard():
             "rust_memory_vector_public_handlers_are_gateway_routed_and_guarded"
         ),
         "list_table_schemes_valid_request_reaches_db_pool_boundary": (
-            "rust_memory_table_scheme_list_gateway_route_is_existing_rows_only_and_guarded"
+            "rust_memory_table_scheme_crud_gateway_route_is_materializing_and_guarded"
         ),
-        "list_table_fill_schemes_valid_request_reaches_db_pool_boundary": (
-            "rust_memory_table_fill_scheme_list_gateway_route_is_existing_rows_only_and_guarded"
+        "table_fill_scheme_block_write_handlers_validate_then_reach_db_pool_boundary": (
+            "rust_memory_table_fill_scheme_write_gateway_routes_are_custom_only_and_guarded"
         ),
     }
 
@@ -297,10 +282,10 @@ def test_memory_route_family_contract_truth_rejects_missing_response_shape_guard
             "rust_memory_vector_public_handlers_are_gateway_routed_and_guarded"
         ),
         "table_scheme_public_handler_prep_matches_python_response_shape": (
-            "rust_memory_table_scheme_list_gateway_route_is_existing_rows_only_and_guarded"
+            "rust_memory_table_scheme_crud_gateway_route_is_materializing_and_guarded"
         ),
         "table_fill_scheme_public_handler_prep_matches_python_response_shape": (
-            "rust_memory_table_fill_scheme_list_gateway_route_is_existing_rows_only_and_guarded"
+            "rust_memory_table_fill_scheme_write_gateway_routes_are_custom_only_and_guarded"
         ),
     }
 
@@ -325,11 +310,11 @@ def test_memory_route_family_contract_truth_rejects_missing_read_only_query_guar
         "memory_vector_public_handler_prep_names_read_only_query_shape": (
             "rust_memory_vector_public_handlers_are_gateway_routed_and_guarded"
         ),
-        "table_scheme_public_handler_prep_is_existing_rows_read_only_query_shape": (
-            "rust_memory_table_scheme_list_gateway_route_is_existing_rows_only_and_guarded"
+        "table_scheme_public_handler_covers_default_materialization_and_crud_query_shape": (
+            "rust_memory_table_scheme_crud_gateway_route_is_materializing_and_guarded"
         ),
-        "table_fill_scheme_public_handler_prep_is_existing_rows_read_only_query_shape": (
-            "rust_memory_table_fill_scheme_list_gateway_route_is_existing_rows_only_and_guarded"
+        "table_fill_scheme_public_write_queries_match_python_tables": (
+            "rust_memory_table_fill_scheme_write_gateway_routes_are_custom_only_and_guarded"
         ),
     }
 
@@ -338,7 +323,7 @@ def test_memory_route_family_contract_truth_rejects_missing_read_only_query_guar
             module,
             memory_public_api_rs=memory_rs.replace(
                 sentinel,
-                "memory_read_only_query_guard_removed",
+                "memory_table_scheme_crud_query_guard_removed",
                 1,
             ),
         )
@@ -355,8 +340,8 @@ def test_memory_route_family_contract_truth_rejects_contract_surface_cutover_dri
     summary = _summary(
         module,
         contracts_rs=contracts_rs.replace(
-            "memory_route_family_contracts_keep_f_d_hybrid_below_full_cutover",
-            "memory_route_family_contracts_claim_f_d_public_cutover",
+            "memory_route_family_contracts_record_rust_owned_public_memory_without_python_mount",
+            "memory_route_family_contracts_claim_mounted_python_memory_rollback",
             1,
         ),
     )
@@ -373,8 +358,8 @@ def test_memory_route_family_contract_truth_rejects_missing_route_owner_manifest
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/memory` memory vectors/table-schemes + CRUD/rebuild/writeback residual | hybrid (gateway exact/regex GET/DELETE/OPTIONS vector-clear pilot + GET/OPTIONS reads → Rust)",
-            "| `/api/v1/memory` memory vectors/table-schemes + CRUD/rebuild/writeback residual | Rust",
+            "| `/api/v1/memory` memory public route-family | Rust-owned route-family (gateway exact/regex memory exceptions → Rust; no mounted Python memory rollback target)",
+            "| `/api/v1/memory` memory public route-family | Rust",
             1,
         ),
     )

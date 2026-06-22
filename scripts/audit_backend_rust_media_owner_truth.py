@@ -734,22 +734,26 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     excluded_reasons = {row["Domain"]: row["Reason"] for row in excluded_rows}
     media_evidence = media_row["Evidence"]
     return {
-        "manifest_keeps_media_python_mounted_with_candidate_helpers": (
-            media_row["Traffic owner"] == "hybrid (gateway exact-match GET/OPTIONS → Rust)"
-            and media_row["Traffic mode"] == "production metadata-list exception with candidate_write internal helpers"
-            and "Rust metadata-list read plus direct upload/delete sidecars and candidate_write MediaAsset upload/delete helpers and list/lookup truth"
+        "manifest_records_media_route_family_retired_python_rollback": (
+            media_row["Traffic owner"]
+            == "Rust-owned route-family (gateway exact/UUID media list/upload/file-serving/delete exceptions → Rust; no mounted Python media rollback target)"
+            and media_row["Traffic mode"]
+            == "production media list/upload/file-serving/delete route-family retirement with generated-image/runtime residuals"
+            and "Rust public upload MediaAsset create and public delete MediaAsset delete"
             in media_row["DB write owner"]
-            and "Python production public writes/file-serving/generated-image runtime"
+            and "Python generated-image runtime, media auto-tag/Vision side effects, and residual broad storage-backed flows remain outside this slice"
             in media_row["DB write owner"]
-            and media_row["Job emitter owner"] == "Python"
+            and media_row["Job emitter owner"]
+            == "Python/generated-image pipeline and media auto-tag/Vision side effects"
             and (
                 media_row["Storage / artifact owner"]
-                == "Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; no storage handoff)"
+                == "Rust route-scoped user media only; broad storage/artifact ownership handoff remains Python/pending"
             )
-            and media_row["Rollback target"] == "Python"
+            and media_row["Rollback target"] == "n/a"
             and _has_all(
                 media_evidence,
-                "backend/app/main.py:73",
+                "backend/app/main.py` no longer imports or includes `media.router`",
+                "not mounted: `backend/app/routers/media.py`",
                 "backend/app/routers/media.py",
                 "backend/app/services/media.py",
                 "backend/app/services/image_gen.py",
@@ -757,13 +761,14 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
                 "rust/crates/api-shell/src/media_asset.rs",
                 "rust/crates/api-shell/src/media_upload.rs",
                 "rust/crates/api-shell/src/media_storage_path.rs",
-                "exact `GET/OPTIONS /api/v1/media` → `RUST_API_UPSTREAM` metadata-list exception",
-                "non-GET/OPTIONS fallback to `DEFAULT_API_UPSTREAM`",
-                "direct sidecar POST `/api/v1/media/upload` multipart upload capability",
-                "GET and DELETE `/api/v1/media/{media_id}` file-serving/delete route registration",
+                "`GET/OPTIONS /api/v1/media`, `POST/OPTIONS /api/v1/media/upload`, and UUID `GET/DELETE/OPTIONS /api/v1/media/{media_id}` → `RUST_API_UPSTREAM`",
+                "generated-image runtime routes and broader `/api/` remain on `DEFAULT_API_UPSTREAM`",
+                "POST `/api/v1/media/upload` multipart upload handler",
+                "GET and DELETE `/api/v1/media/{media_id}` file-serving/delete handlers",
                 "rust/crates/api-shell/src/public_api/media.rs",
                 "rust/crates/api-shell/src/public_api/mod.rs",
-                "no Rust media upload/delete/file-serving production route owner",
+                "no mounted Python media rollback target remains",
+                "generated-image runtime, media auto-tag/Vision side effects, broad storage/artifact handoff, schedulers/workers, broad `/api`, and Python retirement remain pending",
             )
         ),
         "manifest_keeps_media_excluded_from_phase3": (
@@ -778,19 +783,20 @@ def audit_public_route_family_contract(fixture_json: str) -> dict[str, bool]:
     media_row = next(row for row in rows if row["route_family"] == "/api/v1/media")
     media_context = json.dumps(media_row, sort_keys=True)
     return {
-        "media_route_family_row_keeps_shadow_noncutover_contract": (
+        "media_route_family_row_records_retired_python_rollback_contract": (
             media_row["phase_f_batch"]
-            == "F-E/F-F media metadata-list exact exception; Rust sidecar upload, file-serving, and delete registrations are live below gateway owner transfer, while upload/delete remain Python-owned at the gateway boundary"
+            == "G038 media public upload/list/file-serving/delete route-family Rust-owned; generated-image runtime and broad storage/artifact handoff remain Python-owned"
             and _has_all(
                 media_row["phase_gate"],
-                "Phase 2 runtime/scheduler gate required before any job or scheduler owner change",
-                "Phase 5 storage/artifact split gate before media-family completion",
-                "Phase 6 observability/security gate before cutover_ready may become true",
+                "generated-image runtime",
+                "broad storage/artifact ownership",
+                "Python retirement",
             )
-            and media_row["readiness_mode"] == "shadow"
+            and media_row["readiness_mode"]
+            == "route_family_retired_python_rollback"
             and media_row["cutover_ready"] is False
             and media_row["route_owner_approval"]
-            == "pending_external_approval_no_owner_movement"
+            == "pending_external_approval_no_broad_owner_movement"
             and media_row["job_semantics_approval"]
             == "pending_external_approval_no_owner_movement"
             and media_row["storage_migration_approval"]
@@ -798,24 +804,24 @@ def audit_public_route_family_contract(fixture_json: str) -> dict[str, bool]:
             and media_row["shadow_review_approval"]
             == "pending_external_approval_no_owner_movement"
         ),
-        "media_route_family_row_keeps_python_owners_and_rollback": _has_all(
+        "media_route_family_row_keeps_generated_image_residual_nonclaims": _has_all(
             media_context,
-            "GET/OPTIONS /api/v1/media -> RUST_API_UPSTREAM exact-match",
-            "/api/v1/media/{media_id}, /api/v1/media/upload, DELETE /api/v1/media/{media_id}, and broad location /api/ remain DEFAULT_API_UPSTREAM",
-            "Python production public writes; Rust metadata-list read only; Rust direct upload/delete sidecars and candidate media helpers remain below route-family ownership",
+            "GET/OPTIONS /api/v1/media, POST/OPTIONS /api/v1/media/upload, and GET/DELETE/OPTIONS /api/v1/media/{media_id} UUID routes -> RUST_API_UPSTREAM",
+            "generated-image runtime routes and broad location /api/ remain DEFAULT_API_UPSTREAM",
+            "Python app has no mounted media rollback target",
+            "Rust public upload MediaAsset create and public delete MediaAsset delete",
             "Python/generated-image pipeline",
-            '"storage_artifact_owner": "Python"',
-            "Python via removing the exact /api/v1/media nginx exception or routing it to DEFAULT_API_UPSTREAM",
-            "no Rust media upload/delete/file-serving production route owner",
-            "direct Rust upload/file-serving/delete route registrations below gateway owner transfer only",
+            "media auto-tag/Vision side effects",
+            '"storage_artifact_owner": "Rust route-scoped user media only; broad storage/artifact ownership handoff remains Python/pending"',
+            "No Python media rollback target; restore reviewed Python media route target or approved media service before rollback",
+            "gateway-routed Rust media metadata-list/upload/file-serving/delete route-family is Rust-owned with no mounted Python media rollback target",
         ),
         "media_route_family_row_keeps_route_complete_stop_line": _has_all(
             media_row["stop_line"],
-            "direct Rust upload/file-serving/delete sidecar registrations are not gateway media upload/serve/delete route ownership",
-            "unauthenticated /api/v1/media/{media_id} file-serving handoff",
-            "generated-image storage",
-            "storage/artifact handoff",
-            "route-family-complete /api/v1/media cutover",
+            "not generated-image runtime ownership",
+            "not media auto-tag/Vision side-effect ownership",
+            "not broad storage/artifact handoff",
+            "not route-family-complete /api/v1/media cutover for generated-image/runtime paths",
             "broad /api cutover",
             "Python retirement",
         ),
@@ -832,7 +838,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "phase5_keeps_storage_and_cleanup_python_owned": _has_all(
             storage_row["Current ownership truth"],
-            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep, generated-image rollback visibility prepare evidence as prep-only delete-request materialization, direct Rust public upload sidecar common image/pdf/video/audio byte-signature resolution before the DB boundary, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, the generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool, and the Rust upload-composite dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 guard, paired PNG/JPEG/GIF/WebP dimension metadata consistency guard, common image/pdf/video/audio byte-signature mismatch guard, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+            "Generated images, backups, exports, restore side effects, cleanup authority, and broad storage/artifact ownership are still Python-owned/pending even though route-scoped user media upload/delete file effects now land on Rust for the public media gateway exceptions",
         )
         and _has_all(
             storage_row["Exact repo evidence"],
@@ -873,8 +879,9 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`backend/app/models/media.py`",
             "`backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json`",
             "Rust",
-            "`/api/v1/media` public route-family row stays `shadow` and `cutover_ready=false`",
-            "pending route-owner, job-semantics, storage-migration, and shadow-review approvals",
+            "`/api/v1/media` public route-family row is `route_family_retired_python_rollback` with `cutover_ready=false`",
+            "gateway-routed Rust media metadata-list/upload/file-serving/delete is now a no-mounted-Python-rollback route family",
+            "pending broad route-owner, job-semantics, storage-migration, and shadow-review approvals",
             "Python byte-level MIME / dangerous-extension validation still gating production/candidate_write upload composites before Rust, while the direct Rust public upload sidecar now resolves common image/pdf/video/audio byte signatures before the DB boundary",
             "metadata guard + storage-path materialization plus internal file write/delete/visibility, MediaAsset create/delete/list/lookup prep, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep plus Rust dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 guard, paired PNG/JPEG/GIF/WebP dimension metadata consistency guard, common image/pdf/video/audio byte-signature mismatch guard, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch",
             "generated-image link-failure rollback of the just-created Rust upload composite asset/file",
@@ -888,11 +895,11 @@ def audit_readme(content: str) -> dict[str, bool]:
             normalized,
             "The media/image owner-boundary truth audit is **not** image job runtime ownership handoff",
             "**not** generated-image `MediaAsset` / `MessageMedia` ownership handoff",
-            "**not** route-family-complete public-route-wired `MediaAsset` ownership",
-            "**not** media upload/delete/file-serving ownership handoff",
+            "**not** media auto-tag/Vision side-effect ownership",
+            "**not** broad storage/artifact ownership handoff",
             "**not** `MessageMedia` ownership",
             "**not** generated-image storage ownership transfer",
-            "**not** route-family-complete public media cutover",
+            "**not** route-family-complete public media cutover for generated-image/runtime paths",
             "**not** Phase 5 decommission",
             "**not** Python retirement",
         ),
@@ -917,8 +924,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "Python byte-level MIME / dangerous-extension validation still gating production/candidate_write upload composites before Rust, while the direct Rust public upload sidecar now resolves common image/pdf/video/audio byte signatures before the DB boundary",
             "candidate_write metadata guard + storage-path materialization plus internal file write/delete/visibility, MediaAsset create/delete/list/lookup prep, MessageMedia link with same-user owner gate prep plus display-order validation before the message-media route requires a database pool, upload create/delete composite prep plus generated-image rollback visibility prepare evidence as prep-only delete-request materialization plus Rust dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 guard, paired PNG/JPEG/GIF/WebP dimension metadata consistency guard, common image/pdf/video/audio byte-signature mismatch guard, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, candidate_write public list/lookup Rust truth with owner guard plus Rust lookup+visibility-gated serve and Rust lookup-gated delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch with same-user owner gate enforcement and display-order validation before the message-media route requires a database pool plus generated-image link-failure rollback of the just-created Rust upload composite asset/file as prep only",
             "generated-image rollback visibility prepare evidence as prep-only delete-request materialization",
-            "`/api/v1/media` row remains `readiness_mode=shadow` and `cutover_ready=false`",
-            "pending route-owner, job-semantics, storage-migration, and shadow-review approvals",
+            "`/api/v1/media` row is `readiness_mode=route_family_retired_python_rollback` and `cutover_ready=false`",
+            "gateway-routed Rust media metadata-list/upload/file-serving/delete as a no-mounted-Python-rollback route family",
+            "pending broad route-owner, job-semantics, storage-migration, and shadow-review approvals",
             "generated-image link-failure rollback of the just-created Rust upload composite asset/file",
             "declared common image/pdf/video/audio MIME unknown-signature guard",
             "checksum/content SHA-256 guard",
@@ -927,11 +935,11 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             section,
             "does **not** prove image job runtime ownership handoff",
             "does **not** prove generated-image `MediaAsset` / `MessageMedia` ownership handoff",
-            "does **not** prove route-family-complete public-route-wired `MediaAsset` ownership",
-            "does **not** prove media upload/delete/file-serving ownership handoff",
+            "does **not** prove media auto-tag/Vision side-effect ownership",
+            "does **not** prove broad storage/artifact ownership handoff",
             "does **not** prove `MessageMedia` ownership",
             "does **not** prove generated-image storage ownership transfer",
-            "does **not** prove route-family-complete public media cutover",
+            "does **not** prove route-family-complete public media cutover for generated-image/runtime paths",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
         ),
@@ -984,9 +992,11 @@ def media_current_summary_gates(media_summary: dict[str, Any] | None) -> dict[st
         "It does not prove image job runtime ownership handoff." in non_claims
         and "It does not prove generated-image MediaAsset / MessageMedia ownership handoff."
         in non_claims
-        and "It does not prove media upload/delete/file-serving ownership handoff."
+        and "It does not prove media auto-tag/Vision side-effect ownership."
         in non_claims
-        and "It does not prove route-family-complete public media cutover."
+        and "It does not prove broad storage/artifact ownership handoff."
+        in non_claims
+        and "It does not prove route-family-complete public media cutover for generated-image/runtime paths."
         in non_claims
         and "It does not prove Phase 5 decommission." in non_claims
         and "It does not prove Python retirement." in non_claims
@@ -1076,11 +1086,12 @@ def build_summary(
             "Media/image owner-boundary truth is now explicit and executable across "
             "the Python chat/image runtime path, media route/storage helpers, route-owner "
             "manifest, public route-family matrix row, Phase 5 blocker matrix, README index, and verification map. "
-            "The repo keeps image job runtime, generated-image `MediaAsset` / `MessageMedia`, "
-            "the exact GET/OPTIONS `/api/v1/media` metadata-list route can land on Rust while upload/delete/file-serving and generated-image ownership stay on Python; candidate_write list/lookup uses Rust truth with owner guard, serve is Rust lookup+visibility-gated, and delete is Rust lookup-gated only; "
-            "Python byte-level MIME detection and dangerous-extension validation still gate production/candidate_write upload composites before Rust, while the direct Rust public upload sidecar resolves common image/pdf/video/audio byte signatures before the DB boundary below gateway owner transfer, and the Rust upload/delete composite helpers add independent dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 matching, paired PNG/JPEG/GIF/WebP dimension metadata consistency, bounded upload byte-signature mismatch plus declared common image/pdf/video/audio MIME unknown-signature guard for common PNG complete IHDR chunk boundary/JPEG SOF/GIF complete logical screen/WebP sized primary chunks/AVIF/PDF version line header plus known sized MP4 video ftyp boxes/M4A sized ftyp box/WebM EBML-sized DocType/Ogg page header plus laced payload/MP3 ID3v2 declared payload/MPEG frame-length/AAC ADTS frame header/WAV RIFF-sized fmt chunk/FLAC STREAMINFO block payload signatures, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, "
-            "candidate_write public list/lookup can use Rust MediaAsset truth with owner guard below route-family handoff while serve now uses Rust MediaAsset lookup plus Rust file visibility as the metadata/visibility gate while delete uses Rust MediaAsset lookup as the metadata/ownership gate, including regression coverage that successful serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read and missing/user-mismatched delete stops at the Rust lookup ownership gate before composite delete, "
-            "while the user-upload and generated-image candidate_write branches can exercise the Rust "
+            "The repo keeps image job runtime, generated-image `MediaAsset` / `MessageMedia`, media auto-tag/Vision side effects, and broad storage/artifact ownership on Python/pending residual lanes while gateway-routed Rust media metadata-list/upload/file-serving/delete route-family handles route-scoped user media with no mounted Python media rollback target; "
+            "the exact GET/OPTIONS `/api/v1/media`, POST/OPTIONS `/api/v1/media/upload`, and UUID GET/DELETE/OPTIONS `/api/v1/media/{media_id}` routes land on Rust without a mounted Python media rollback target while generated-image/runtime routes, auto-tag/Vision side effects, broad storage/artifact handoff, broad `/api`, and Python retirement stay pending; "
+            "Rust public upload/delete own route-scoped user media file effects and MediaAsset create/delete, and Rust public file-serving/list owns MediaAsset lookup/read truth, while generated-image/runtime residuals remain Python-owned; "
+            "Python byte-level MIME detection and dangerous-extension validation still gate generated-image/candidate_write residual upload composites before Rust, while the Rust public upload path resolves common image/pdf/video/audio byte signatures before the DB boundary, and the Rust upload/delete composite helpers add independent dangerous-extension / allowed MIME-prefix rechecks, checksum/content SHA-256 matching, paired PNG/JPEG/GIF/WebP dimension metadata consistency, bounded upload byte-signature mismatch plus declared common image/pdf/video/audio MIME unknown-signature guard for common PNG complete IHDR chunk boundary/JPEG SOF/GIF complete logical screen/WebP sized primary chunks/AVIF/PDF version line header plus known sized MP4 video ftyp boxes/M4A sized ftyp box/WebM EBML-sized DocType/Ogg page header plus laced payload/MP3 ID3v2 declared payload/MPEG frame-length/AAC ADTS frame header/WAV RIFF-sized fmt chunk/FLAC STREAMINFO block payload signatures, and same-user public-route candidate upload/delete gates before the upload-create/upload-delete routes require a database pool, "
+            "candidate_write public list/lookup can use Rust MediaAsset truth with owner guard while serve now uses Rust MediaAsset lookup plus Rust file visibility as the metadata/visibility gate while delete uses Rust MediaAsset lookup as the metadata/ownership gate, including regression coverage that successful serve gates the Rust lookup storage path through Rust visibility before Python FileResponse without a Python DB metadata read and missing/user-mismatched delete stops at the Rust lookup ownership gate before composite delete, "
+            "while the generated-image candidate_write branches can exercise the Rust "
             "file+MediaAsset upload composite helper and use its returned asset payload without a Python DB visibility read, the user-upload candidate_write delete-composite prep branch can exercise the Rust file+MediaAsset delete composite helper, the generated-image candidate_write branch can exercise the Rust MessageMedia link prep helper with Rust same-user owner gate enforcement and display-order validation before the message-media route requires a database pool below handoff, and generated-image link-failure rollback plus generated-image rollback visibility prepare evidence materialize deletion of the just-created Rust upload composite asset/file below handoff, while the Rust metadata guard + storage-path "
             "materializer plus response identity/path/byte-count validation across internal file write and response identity/path-match validation across delete/visibility, MediaAsset create/delete/list/lookup, MessageMedia link, "
             "and upload create/delete composite helpers still stay below broader media/image handoff."

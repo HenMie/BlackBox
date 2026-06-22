@@ -46,7 +46,8 @@ use crate::candidate_write::{
     CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
     CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
     CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryVectorStoreRequest,
-    CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackEmbedRequest,
+    CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackDueAutoFillFoundationRequest,
+    CandidateMemoryWritebackDueAutoFillFoundationResponse, CandidateMemoryWritebackEmbedRequest,
     CandidateMemoryWritebackEmbedResponse, CandidateMemoryWritebackEnqueueRequest,
     CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
     CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
@@ -572,6 +573,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/memory-writeback-execute",
             post(candidate_write_memory_writeback_execute),
+        )
+        .route(
+            "/_internal/candidate-write/memory-writeback/due-auto-fill-foundation",
+            post(candidate_write_memory_writeback_due_auto_fill_foundation),
         )
         .route(
             "/_internal/candidate-write/memory-table-fill-parse",
@@ -1685,6 +1690,24 @@ async fn candidate_write_memory_writeback_execute(
         .map_err(map_candidate_write_error)
 }
 
+async fn candidate_write_memory_writeback_due_auto_fill_foundation(
+    State(state): State<AppState>,
+    Json(request): Json<CandidateMemoryWritebackDueAutoFillFoundationRequest>,
+) -> Result<
+    Json<CandidateMemoryWritebackDueAutoFillFoundationResponse>,
+    (StatusCode, Json<ErrorPayload>),
+> {
+    let service = state
+        .candidate_write
+        .clone()
+        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
+    service
+        .execute_memory_writeback_due_auto_fill_foundation(&request)
+        .await
+        .map(Json)
+        .map_err(map_candidate_write_error)
+}
+
 async fn candidate_write_memory_table_fill_parse(
     State(state): State<AppState>,
     Json(request): Json<MemoryTableFillParseRequest>,
@@ -1759,7 +1782,7 @@ async fn candidate_write_memory_table_fill_finalize_plan(
         ));
     }
     let mut plan = table_fill_finalize_plan(&request);
-    plan.stop_line = "Memory table-fill finalize plan through candidate_write is Phase D internal progress-shape primitive only: it materializes Rust-side done/auto-fill progress/result semantics for Python finalize follow-up, but it does not run auto_fill_if_due, enqueue table_fill/all rebuild jobs, replace Python memory_writeback_finalize_task, migrate table_fill/all runtime ownership, or retire Python.".to_string();
+    plan.stop_line = "Memory table-fill finalize plan through candidate_write is Phase D internal progress-shape primitive only: it materializes Rust-side done/auto-fill progress/result semantics used by the Rust memory-writeback due-case runtime and Python rollback compatibility path, but it does not enqueue table_fill/all rebuild jobs, migrate table_fill/all runtime ownership, or retire Python.".to_string();
     Ok(Json(plan))
 }
 
@@ -3995,21 +4018,24 @@ mod tests {
         CandidateCleanupQuarantineRollbackDrillResponse, CandidateCleanupRetentionExecuteRequest,
         CandidateCleanupRetentionExecuteResponse, CandidateCleanupRetentionPreviewRequest,
         CandidateCleanupRetentionPreviewResponse, CandidateExportStartRequest,
-        CandidateExportStartResponse, CandidateMemoryCompressionRequest,
+        CandidateExportStartResponse, CandidateImportExecuteRequest,
+        CandidateImportExecuteResponse, CandidateMemoryCompressionRequest,
         CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
         CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
         CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryUpdateEvent,
         CandidateMemoryVectorRecordRequest, CandidateMemoryVectorStoreRequest,
-        CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackEmbedRequest,
-        CandidateMemoryWritebackEmbedResponse, CandidateMemoryWritebackExecuteRequest,
-        CandidateMemoryWritebackExecuteResponse, CandidateMemoryWritebackPrepareRequest,
-        CandidateMemoryWritebackPrepareResponse, CandidateMemoryWritebackProgressRequest,
-        CandidateMemoryWritebackProgressResponse, CandidateMemoryWritebackStatus,
-        CandidateMessageContentRequest, CandidateMessageContentResponse,
-        CandidateMessageStartRequest, CandidateMessageStartResponse, CandidateRestoreStartRequest,
-        CandidateRestoreStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
-        CandidateTokenLedgerEntry, CandidateTokenUsageEvent, CandidateWriteError,
-        CandidateWritePort, RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
+        CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackDueAutoFillFoundationRequest,
+        CandidateMemoryWritebackDueAutoFillFoundationResponse,
+        CandidateMemoryWritebackEmbedRequest, CandidateMemoryWritebackEmbedResponse,
+        CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
+        CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
+        CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
+        CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
+        CandidateMessageContentResponse, CandidateMessageStartRequest,
+        CandidateMessageStartResponse, CandidateRestoreStartRequest, CandidateRestoreStartResponse,
+        CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
+        CandidateTokenUsageEvent, CandidateWriteError, CandidateWritePort,
+        RESTORE_ARCHIVE_FILENAME_BASENAME_ERROR,
         cleanup_quarantine_rollback_drill_response_from_reports,
         cleanup_retention_execute_response_from_report,
     };
@@ -4042,6 +4068,7 @@ mod tests {
         ModelPresetCanonicalizeRequest, ModelPresetRequestFilterRequest,
         ProviderModelPolicyLookupRequest, ProviderValidationPlanRequest,
         RestoreStartMaterializeRequest, SettingsModelPresetValidationRequest,
+        table_fill_finalize_plan,
     };
     use crate::{
         BACKUP_ARTIFACT_CLEANUP_EVIDENCE_STOP_LINE, BackupArtifactCleanupEvidenceContract,
@@ -4713,6 +4740,41 @@ mod tests {
             })
         }
 
+        async fn execute_memory_writeback_due_auto_fill_foundation(
+            &self,
+            request: &CandidateMemoryWritebackDueAutoFillFoundationRequest,
+        ) -> Result<CandidateMemoryWritebackDueAutoFillFoundationResponse, CandidateWriteError>
+        {
+            let auto_fill_error = request.prompt.contains("apply-error");
+            Ok(CandidateMemoryWritebackDueAutoFillFoundationResponse {
+                thought: Some("stub due auto-fill foundation".to_string()),
+                instruction_count: 1,
+                applied_count: usize::from(!auto_fill_error),
+                apply_error_count: usize::from(auto_fill_error),
+                embedding_candidate_count: usize::from(!auto_fill_error),
+                embedding_attempted: !auto_fill_error,
+                finalize_plan: table_fill_finalize_plan(&MemoryTableFillFinalizeInput {
+                    execute_status: request.execute_status.clone(),
+                    chunks_stored: request.chunks_stored.try_into().unwrap_or(u32::MAX),
+                    error: request.error.clone(),
+                    auto_fill_updated: !auto_fill_error,
+                    auto_fill_error,
+                    progress_message_id: request.progress_message_id,
+                }),
+                primitive_sequence: vec![
+                    "candidate_text_generate:table_fill".to_string(),
+                    "memory_table_fill_parse".to_string(),
+                    "memory_table_fill_apply".to_string(),
+                    "memory_table_fill_embedding_optional".to_string(),
+                    "memory_table_fill_finalize_plan".to_string(),
+                ],
+                runtime_owner:
+                    "rust memory-writeback-worker due auto-fill runtime; Python finalize is opt-in rollback only"
+                        .to_string(),
+                stop_line: crate::candidate_write::CANDIDATE_MEMORY_WRITEBACK_DUE_AUTO_FILL_FOUNDATION_STOP_LINE.to_string(),
+            })
+        }
+
         async fn parse_memory_table_fill_response(
             &self,
             request: &MemoryTableFillParseRequest,
@@ -4861,6 +4923,21 @@ mod tests {
                 status: "pending".to_string(),
                 message: "Restore job started. Your data will be read-only during restore."
                     .to_string(),
+            })
+        }
+
+        async fn execute_import_upload(
+            &self,
+            _request: &CandidateImportExecuteRequest,
+            _storage_path: &str,
+        ) -> Result<CandidateImportExecuteResponse, CandidateWriteError> {
+            Ok(CandidateImportExecuteResponse {
+                job_id: "00000000-0000-0000-0000-000000000324".to_string(),
+                status: "ok".to_string(),
+                message: Some("Import (replace) completed".to_string()),
+                queued_rebuild_jobs: vec![],
+                warnings: vec![],
+                error: None,
             })
         }
 
@@ -5239,11 +5316,11 @@ mod tests {
             payload.observability_dimensions.python_fallback_usage,
             RUNTIME_PYTHON_FALLBACK_USAGE
         );
-        assert_eq!(payload.python_fallback_usage_routes.len(), 19);
+        assert_eq!(payload.python_fallback_usage_routes.len(), 4);
         assert!(
             payload
                 .python_fallback_usage_routes
-                .contains(&"/api/v1/media".to_string())
+                .contains(&"/api/v1/data backup public-read GET family".to_string())
         );
         assert_eq!(payload.candidate_domains, candidate_write_domain_names());
         assert_eq!(payload.ownership_surfaces.len(), 9);
@@ -5312,11 +5389,11 @@ mod tests {
             payload.observability_dimensions.python_fallback_usage,
             RUNTIME_PYTHON_FALLBACK_USAGE
         );
-        assert_eq!(payload.python_fallback_usage_routes.len(), 19);
+        assert_eq!(payload.python_fallback_usage_routes.len(), 4);
         assert!(
             payload
                 .python_fallback_usage_routes
-                .contains(&"/api/v1/media".to_string())
+                .contains(&"/api/v1/data backup public-read GET family".to_string())
         );
         let backup_restore_followup = payload
             .ownership_surfaces
@@ -5399,24 +5476,32 @@ mod tests {
             restore_trigger.queue,
             default_job_queue_names.task_queue_name
         );
-        assert_eq!(
-            restore_trigger.consumer_owner,
-            "python TaskIQ restore worker"
+        assert!(
+            restore_trigger
+                .consumer_owner
+                .contains("PYTHON_RESTORE_WORKER_ENABLED=false")
         );
         assert_eq!(
             restore_trigger.idempotency_key,
-            "TaskIQ task payload with user_id + filename; Rust executor candidate uses job_id + filename only when explicitly enabled"
+            "TaskIQ task payload with user_id + filename for rollback; default Rust restore executor uses job_id + filename"
         );
-        assert_eq!(restore_trigger.visibility_timeout, "TaskIQ/Redis semantics");
-        assert_eq!(restore_trigger.dead_letter, "not proven in Rust runtime");
         assert_eq!(
-            restore_trigger.rollback_target,
-            "Python POST /api/v1/data/restore router and restore_user_task"
+            restore_trigger.visibility_timeout,
+            "TaskIQ/Redis rollback semantics"
+        );
+        assert_eq!(
+            restore_trigger.dead_letter,
+            "not proven in Rust runtime for Python rollback lane"
+        );
+        assert!(
+            restore_trigger
+                .rollback_target
+                .contains("PYTHON_RESTORE_WORKER_ENABLED=true")
         );
         assert!(
             restore_trigger
                 .stop_line
-                .contains("RUST_RESTORE_EXECUTOR_ENABLED")
+                .contains("default exact restore trigger emits rust.restore.execute")
         );
         assert_eq!(
             restore_artifact.queue,
@@ -5425,15 +5510,22 @@ mod tests {
         assert_eq!(restore_artifact.task_name, "rust.restore.execute");
         assert_eq!(
             restore_artifact.producer_owner,
-            "rust exact-match restore trigger only when RUST_RESTORE_EXECUTOR_ENABLED=true"
+            "rust exact-match restore trigger default path through RUST_RESTORE_EXECUTOR_ENABLED=true"
         );
-        assert_eq!(
-            restore_artifact.consumer_owner,
-            "rust restore-worker candidate path"
+        assert!(
+            restore_artifact
+                .consumer_owner
+                .contains("rust restore-worker default runtime")
         );
-        assert_eq!(
-            restore_artifact.status_owner,
-            "rust AsyncJob restore closeout plus Rust vector-rebuild follow-up enqueue"
+        assert!(
+            restore_artifact
+                .consumer_owner
+                .contains("PYTHON_RESTORE_WORKER_ENABLED=false")
+        );
+        assert!(
+            restore_artifact.status_owner.contains(
+                "rust AsyncJob restore closeout plus Rust vector-rebuild follow-up enqueue"
+            )
         );
         assert_eq!(restore_artifact.idempotency_key, "job_id + filename");
         assert_eq!(
@@ -5444,14 +5536,15 @@ mod tests {
             restore_artifact.dead_letter,
             "rust-restore-artifact-dead-letter receives failed envelopes after 3 attempts; restore storage/artifact handoff and live rollback are still not proven"
         );
-        assert_eq!(
-            restore_artifact.rollback_target,
-            "Python restore_user_task and Python POST /api/v1/data/restore router"
+        assert!(
+            restore_artifact
+                .rollback_target
+                .contains("PYTHON_RESTORE_WORKER_ENABLED=true")
         );
         assert!(
             restore_artifact
                 .stop_line
-                .contains("flag-gated Rust worker path")
+                .contains("Rust restore-worker owns the default restore artifact execute runtime")
         );
         assert_eq!(scheduler.producer_owner, "python TaskIQ scheduler");
         assert!(
@@ -5561,11 +5654,16 @@ mod tests {
         assert!(
             moments
                 .consumer_owner
+                .contains("rust moments-diary-worker closeout runtime")
+        );
+        assert!(
+            moments
+                .consumer_owner
                 .contains("Python moment_publish_task")
         );
         assert_eq!(
             moments.status_owner,
-            "future Rust AIMoment/AIMomentInteraction closeout contract; Python remains current closeout owner"
+            "Rust closeout runtime writes AIMoment closeout through the source-bound moment_publish path and AIMomentInteraction actor_type='ai' closeout through the source-bound moment_ai_reply path; Python remains rollback/current until shutdown and no-dual proof"
         );
         assert_eq!(
             moments.idempotency_key,
@@ -5573,34 +5671,50 @@ mod tests {
         );
         assert_eq!(
             moments.visibility_timeout,
-            "300000 ms Rust moments worker visibility window contract"
+            "Rust moments-diary-worker closeout runtime claims with a 300000 ms processing lease, requeues expired processing payloads before each claim, clears processing-deadline state on success ack for source-bound closeouts, and clears processing-deadline state on retry/dead-letter disposition"
         );
         assert_eq!(
             moments.retry_policy,
-            "3-attempt Rust moments worker contract with retry delay; no live worker promotion proven"
+            "gated Rust moments-diary-worker closeout runtime success-acks moment_publish only after Rust generation/write/vector closeout completes and success-acks moment_ai_reply only after Rust reply generation plus deterministic AIMomentInteraction actor_type='ai' insert/idempotency closeout completes; closeout failures still use 3-attempt retry/dead-letter disposition"
         );
         assert_eq!(
             moments.dead_letter,
             format!(
-                "{} receives failed envelopes after 3 attempts; live stop-consuming handoff not proven",
+                "{} receives failed moment_publish or moment_ai_reply closeout envelopes after 3 attempts; live Python worker shutdown and production closeout handoff are not proven",
                 default_job_queue_names.moments_dead_letter_queue_name
             )
         );
         assert_eq!(
             moments.in_flight_rollback_policy,
-            "drain: future active Rust moments envelopes must finish/retry/dead-letter before Python moment_publish_task or moment_ai_reply_task rollback handles new jobs"
+            "drain: active Rust moments closeout-runtime envelopes must finish success ack or retry/dead-letter disposition before Python moment_publish_task rollback/current path or moment_ai_reply_task current path handles new jobs"
         );
         assert_eq!(
             moments.dual_completion_window,
-            "forbidden: Python moment_publish_task/moment_ai_reply_task and a future Rust moments worker must not both create or close out the same AIMoment/AIMomentInteraction identity"
+            "forbidden: Python moment_publish_task/moment_ai_reply_task and Rust moments-diary-worker closeout runtime must not both close out the same AIMoment/AIMomentInteraction identity; Rust success ack is allowed only after source-bound moment_publish or deterministic moment_ai_reply closeout"
         );
         assert_eq!(
             moments.rollback_target,
-            "Python moment_publish_task / moment_ai_reply_task"
+            "Python moment_publish_task / moment_ai_reply_task remain production rollback/current closeout path"
         );
-        assert!(moments.stop_line.contains("not LLM generation"));
+        assert!(
+            moments
+                .stop_line
+                .contains("success-ack only after Rust closeout completes")
+        );
+        assert!(moments.stop_line.contains("moment_ai_reply"));
+        assert!(moments.stop_line.contains("not Python worker shutdown"));
+        assert!(
+            moments
+                .stop_line
+                .contains("not no-dual-consumer production proof")
+        );
         assert_eq!(diary.queue, default_job_queue_names.diary_queue_name);
         assert!(diary.producer_owner.contains("not production-wired"));
+        assert!(
+            diary
+                .consumer_owner
+                .contains("rust moments-diary-worker closeout runtime")
+        );
         assert!(
             diary
                 .consumer_owner
@@ -5608,7 +5722,7 @@ mod tests {
         );
         assert_eq!(
             diary.status_owner,
-            "future Rust AIDiaryEntry closeout contract; Python remains current closeout owner"
+            "Rust closeout runtime writes AIDiaryEntry/vector closeout through the source-bound diary_generation path; Python remains rollback/current until worker shutdown and no-dual proof are proven"
         );
         assert_eq!(
             diary.idempotency_key,
@@ -5616,29 +5730,47 @@ mod tests {
         );
         assert_eq!(
             diary.visibility_timeout,
-            "300000 ms Rust diary worker visibility window contract"
+            "Rust moments-diary-worker closeout runtime claims with a 300000 ms processing lease, requeues expired processing payloads before each claim, clears processing-deadline state on success ack for source-bound closeouts, and clears processing-deadline state on retry/dead-letter disposition"
         );
         assert_eq!(
             diary.retry_policy,
-            "3-attempt Rust diary worker contract with retry delay; no live worker promotion proven"
+            "gated Rust moments-diary-worker closeout runtime success-acks diary_generation only after Rust generation/write/vector closeout completes; failed closeout uses 3-attempt retry/dead-letter disposition and no success ack is allowed before closeout"
         );
         assert_eq!(
             diary.dead_letter,
             format!(
-                "{} receives failed envelopes after 3 attempts; live stop-consuming handoff not proven",
+                "{} receives failed diary_generation closeout envelopes after 3 attempts; live Python worker shutdown and production closeout handoff are not proven",
                 default_job_queue_names.diary_dead_letter_queue_name
             )
         );
         assert_eq!(
             diary.in_flight_rollback_policy,
-            "drain: future active Rust diary envelopes must finish/retry/dead-letter before Python diary_generation_task rollback handles new jobs"
+            "drain: active Rust diary closeout-runtime envelopes must finish success ack or retry/dead-letter disposition before Python diary_generation_task rollback/current path handles new jobs"
         );
         assert_eq!(
             diary.dual_completion_window,
-            "forbidden: Python diary_generation_task and a future Rust diary worker must not both create or close out the same user_id/character_id/target_date diary identity"
+            "forbidden: Python diary_generation_task and Rust moments-diary-worker closeout runtime must not both close out the same user_id/character_id/target_date diary identity; Rust success ack is allowed only after source-bound diary_generation closeout"
         );
-        assert_eq!(diary.rollback_target, "Python diary_generation_task");
-        assert!(diary.stop_line.contains("not LLM generation"));
+        assert_eq!(
+            diary.rollback_target,
+            "Python diary_generation_task remains production rollback/current closeout path"
+        );
+        assert!(
+            diary
+                .stop_line
+                .contains("success-ack only after Rust closeout completes")
+        );
+        assert!(
+            diary
+                .stop_line
+                .contains("not top-level worker/runtime handoff")
+        );
+        assert!(diary.stop_line.contains("not Python worker shutdown"));
+        assert!(
+            diary
+                .stop_line
+                .contains("not no-dual-consumer production proof")
+        );
         assert_eq!(
             maintenance.queue,
             default_job_queue_names.error_log_cleanup_queue_name
@@ -5647,7 +5779,7 @@ mod tests {
         assert!(
             maintenance
                 .consumer_owner
-                .contains("Rust maintenance worker")
+                .contains("Rust maintenance-worker runtime")
         );
         assert_eq!(
             maintenance.idempotency_key,
@@ -5659,12 +5791,12 @@ mod tests {
         );
         assert_eq!(
             maintenance.retry_policy,
-            "Rust candidate worker has processing-queue ack plus 3-attempt retry/dead-letter message contract; live operational promotion still not proven"
+            "Rust maintenance-worker runtime has processing-queue ack plus 3-attempt retry/dead-letter message contract; live old-consumer shutdown/no-dual-consumer production proof still not proven"
         );
         assert_eq!(
             maintenance.dead_letter,
             format!(
-                "{} queue receives failed envelopes after 3 attempts; live operational promotion still not proven",
+                "{} queue receives failed envelopes after 3 attempts; live old-consumer shutdown/no-dual-consumer production proof still not proven",
                 default_job_queue_names.error_log_cleanup_dead_letter_queue_name
             )
         );
@@ -5678,7 +5810,7 @@ mod tests {
         );
         assert_eq!(
             maintenance.rollback_target,
-            "Python admin cleanup route and Python TaskIQ worker"
+            "Python admin cleanup route and Python cleanup_error_logs_task opt-in rollback fallback"
         );
         assert!(maintenance.stop_line.contains("broad admin ownership"));
         assert_eq!(
@@ -5689,27 +5821,55 @@ mod tests {
             restore_artifact.queue,
             default_job_queue_names.restore_queue_name
         );
-        assert_eq!(table_fill.consumer_owner, "python TaskIQ worker");
+        assert!(
+            table_fill
+                .consumer_owner
+                .contains("rust memory-rebuild-worker table_fill/all runtime")
+        );
+        assert!(
+            table_fill
+                .consumer_owner
+                .contains("PYTHON_MEMORY_REBUILD_WORKER_ENABLED=false")
+        );
         assert_eq!(
             table_fill.idempotency_key,
-            "Python active-job/advisory-lock guard before enqueue"
+            "active-job/advisory-lock guard before enqueue; queue payload carries job_id"
         );
-        assert_eq!(table_fill.visibility_timeout, "TaskIQ/Redis semantics");
-        assert_eq!(table_fill.dead_letter, "not proven in Rust runtime");
-        assert!(table_fill.stop_line.contains("table_fill/all"));
+        assert_eq!(
+            table_fill.visibility_timeout,
+            "none; Redis BRPOP removes the item when consumed"
+        );
+        assert_eq!(
+            table_fill.dead_letter,
+            "none; AsyncJob failed status is the current failure surface"
+        );
+        assert!(
+            table_fill
+                .rollback_target
+                .contains("PYTHON_MEMORY_REBUILD_WORKER_ENABLED=true")
+        );
+        assert!(
+            table_fill
+                .stop_line
+                .contains("Rust memory-rebuild-worker owns table_fill/all default")
+        );
+        assert!(
+            table_fill
+                .stop_line
+                .contains("not full scheduler/runtime handoff")
+        );
         assert_eq!(
             table_fill_handoff.task_name,
             "rust.memory_rebuild.table_fill_handoff.evaluate"
         );
-        assert_eq!(
-            table_fill_handoff.rollback_target,
-            "Python memory_rebuild_task table_fill/all branch remains current production and rollback path"
-        );
         assert!(
             table_fill_handoff
-                .stop_line
-                .contains("does not migrate table-fill runtime ownership")
+                .rollback_target
+                .contains("PYTHON_MEMORY_REBUILD_WORKER_ENABLED=true")
         );
+        assert!(table_fill_handoff.stop_line.contains(
+            "source-bound owner-flip evidence for already Rust-owned table_fill/all runtime"
+        ));
     }
 
     #[test]
@@ -5734,19 +5894,13 @@ mod tests {
             .iter()
             .find(|contract| contract.route_family == "/api/v1/characters memory-toggle writes")
             .expect("character memory-toggle route-family contract should exist");
-        let character_read = contracts
-            .iter()
-            .find(|contract| {
-                contract.route_family == "/api/v1/characters list/detail + exact DELETE"
-            })
-            .expect("character read-only route-family contract should exist");
-        let character_remaining = contracts
+        let character_crud = contracts
             .iter()
             .find(|contract| {
                 contract.route_family
-                    == "/api/v1/characters create/update residual except memory toggles"
+                    == "/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles"
             })
-            .expect("remaining character CRUD route-family contract should exist");
+            .expect("character CRUD route-family contract should exist");
         let calendar_month_reads = contracts
             .iter()
             .find(|contract| contract.route_family == "/api/v1/calendar month/festival reads")
@@ -5768,9 +5922,23 @@ mod tests {
             .find(|contract| contract.route_family == "/api/v1/media")
             .expect("media route-family contract should exist");
 
-        assert!(auth.traffic_owner.starts_with("hybrid"));
+        assert_eq!(
+            auth.traffic_owner,
+            "Rust-owned route-family (AUTH_API_UPSTREAM defaults to Rust; no mounted Python auth rollback target)"
+        );
+        assert_eq!(
+            auth.rollback_target,
+            "No Python auth rollback target; restore reviewed Python auth route target or approved auth service before rollback"
+        );
         assert!(!auth.cutover_ready);
-        assert!(error_reports.traffic_owner.starts_with("hybrid"));
+        assert_eq!(
+            error_reports.traffic_owner,
+            "Rust-owned route-family (ERROR_REPORTS_API_UPSTREAM exact exception -> Rust; no mounted Python error-report rollback target)"
+        );
+        assert_eq!(
+            error_reports.rollback_target,
+            "No Python error-report rollback target; restore reviewed Python error-report route target or approved error-report service before rollback"
+        );
         assert_eq!(error_reports.storage_artifact_owner, "n/a");
         assert!(
             error_reports
@@ -5780,34 +5948,72 @@ mod tests {
         assert!(
             error_reports
                 .stop_line
-                .contains("not long-tail CRUD cutover")
+                .contains("not long-tail admin error-log CRUD cutover")
         );
-        assert!(user_profiles.traffic_owner.starts_with("hybrid"));
+        assert_eq!(
+            user_profiles.traffic_owner,
+            "Rust-owned route-family (RUST_API_UPSTREAM exact-prefix exception; no mounted Python user-profile rollback target)"
+        );
+        assert_eq!(
+            user_profiles.rollback_target,
+            "No Python user-profile rollback target; restore reviewed Python user-profile route target or approved user-profile service before rollback"
+        );
         assert_eq!(user_profiles.storage_artifact_owner, "n/a");
         assert!(user_profiles.gateway_surface.contains("RUST_API_UPSTREAM"));
-        assert!(user_profiles.stop_line.contains("not calendar/stickers"));
-        assert!(character_memory_toggle.traffic_owner.starts_with("hybrid"));
+        assert!(user_profiles.stop_line.contains("not broad /api cutover"));
+        assert!(
+            user_profiles
+                .stop_line
+                .contains("not non-user-profile Python router retirement")
+        );
+        assert!(
+            character_memory_toggle
+                .traffic_owner
+                .starts_with("Rust-owned route-family")
+        );
         assert_eq!(character_memory_toggle.storage_artifact_owner, "n/a");
         assert!(
             character_memory_toggle
                 .gateway_surface
                 .contains("RUST_API_UPSTREAM")
         );
+        assert!(character_memory_toggle.stop_line.contains(
+            "character CRUD is Rust-owned in the paired row with no mounted Python rollback target"
+        ));
         assert!(
-            character_memory_toggle
-                .stop_line
-                .contains("character list/detail reads are tracked")
+            character_crud
+                .traffic_owner
+                .starts_with("Rust-owned route-family")
         );
-        assert!(character_read.traffic_owner.starts_with("hybrid"));
-        assert_eq!(character_read.storage_artifact_owner, "n/a");
-        assert!(character_read.gateway_surface.contains("RUST_API_UPSTREAM"));
-        assert_eq!(character_remaining.traffic_owner, "Python");
         assert!(
-            character_remaining
-                .stop_line
-                .contains("character create/update writes")
+            character_crud
+                .traffic_owner
+                .contains("no mounted Python characters rollback target")
         );
-        assert!(calendar_month_reads.traffic_owner.starts_with("hybrid"));
+        assert!(
+            character_crud
+                .rollback_target
+                .starts_with("No Python characters rollback target")
+        );
+        assert_eq!(character_crud.storage_artifact_owner, "n/a");
+        assert!(character_crud.gateway_surface.contains("RUST_API_UPSTREAM"));
+        assert!(character_crud.gateway_surface.contains(
+            "character create/update/exact DELETE are Rust-owned among character writes"
+        ));
+        assert!(character_crud.stop_line.contains(
+            "memory-write side-effect ownership beyond character row/default auto-fill config setup"
+        ));
+        assert!(
+            calendar_month_reads
+                .traffic_owner
+                .starts_with("Rust-owned route-family")
+        );
+        assert!(calendar_month_reads.python_router.contains("not mounted"));
+        assert!(
+            calendar_month_reads
+                .rollback_target
+                .starts_with("No Python calendar rollback target")
+        );
         assert_eq!(calendar_month_reads.storage_artifact_owner, "n/a");
         assert!(
             calendar_month_reads
@@ -5816,44 +6022,80 @@ mod tests {
         );
         assert!(
             calendar_month_reads
-                .stop_line
-                .contains("not Vision auto-tag runtime ownership")
+                .gateway_surface
+                .contains("no mounted calendar rollback target")
         );
-        assert!(stickers.traffic_owner.starts_with("hybrid"));
+        assert!(
+            calendar_month_reads
+                .stop_line
+                .contains("Python rollback dependency is retired")
+        );
+        assert!(
+            stickers
+                .traffic_owner
+                .starts_with("Rust-owned route-family")
+        );
         assert!(stickers.gateway_surface.contains("RUST_API_UPSTREAM"));
-        assert!(stickers.gateway_surface.contains("DEFAULT_API_UPSTREAM"));
+        assert!(
+            stickers
+                .gateway_surface
+                .contains("no mounted sticker rollback target")
+        );
         assert!(
             stickers
                 .stop_line
-                .contains("/api/v1/stickers/auto-tag remains Python-owned")
+                .contains("Python rollback dependency is retired")
         );
         assert_eq!(restore_trigger.storage_artifact_owner, "Python");
         assert!(restore_trigger.stop_line.contains("not restore runtime"));
         assert_eq!(
             memory.traffic_owner,
-            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads plus exact vector-clear DELETE -> Rust; other memory writes/rebuild/status/runtime stay Python)"
+            "Rust-owned route-family (RUST_API_UPSTREAM exact/regex memory exceptions; no mounted Python memory rollback target; auto_fill_if_due, table_fill/all worker runtime execution, writeback finalize/result shaping, scheduler/worker handoff, and broad /api stay Python-owned/nonclaims)"
         );
         assert!(memory.stop_line.contains("table_fill/all"));
-        assert!(media.traffic_owner.starts_with("hybrid"));
+        assert!(media.traffic_owner.starts_with("Rust-owned route-family"));
+        assert!(
+            media
+                .traffic_owner
+                .contains("no mounted Python media rollback target")
+        );
         assert_eq!(
             media.phase_f_batch,
-            "F-E/F-F media metadata-list exact exception; Rust sidecar upload, file-serving, and delete registrations are live below gateway owner transfer, while upload/delete remain Python-owned at the gateway boundary"
+            "G038 media public upload/list/file-serving/delete route-family Rust-owned; generated-image runtime and broad storage/artifact handoff remain Python-owned"
         );
         assert!(
             media
                 .phase_gate
-                .contains("Phase 5 storage/artifact split gate")
+                .contains("G038 media route-family rollback retirement gate")
         );
-        assert_eq!(media.python_router, "backend/app/routers/media.py");
+        assert_eq!(
+            media.python_router,
+            "backend/app/routers/media.py (compatibility/reference only; not mounted)"
+        );
+        assert!(
+            media
+                .rust_public_surface
+                .contains("gateway-routed Rust GET/OPTIONS /api/v1/media metadata-list handler")
+        );
+        assert!(
+            media
+                .rust_public_surface
+                .contains("POST/OPTIONS /api/v1/media/upload multipart upload handler")
+        );
         assert!(
             media.rust_public_surface.contains(
-                "direct Rust sidecar POST /api/v1/media/upload multipart upload capability"
+                "GET/DELETE/OPTIONS /api/v1/media/{media_id} file-serving/delete handlers"
             )
         );
-        assert_eq!(media.readiness_mode, "shadow");
+        assert!(
+            media
+                .rust_public_surface
+                .contains("Python media router is compatibility/reference only and not mounted")
+        );
+        assert_eq!(media.readiness_mode, "route_family_retired_python_rollback");
         assert_eq!(
             media.route_owner_approval,
-            "pending_external_approval_no_owner_movement"
+            "pending_external_approval_no_broad_owner_movement"
         );
         assert_eq!(
             media.job_semantics_approval,
@@ -5873,28 +6115,40 @@ mod tests {
         );
         assert_eq!(
             media.gateway_surface,
-            "GET/OPTIONS /api/v1/media -> RUST_API_UPSTREAM exact-match with non-GET/OPTIONS fallback to DEFAULT_API_UPSTREAM; /api/v1/media/{media_id}, /api/v1/media/upload, DELETE /api/v1/media/{media_id}, and broad location /api/ remain DEFAULT_API_UPSTREAM"
+            "GET/OPTIONS /api/v1/media, POST/OPTIONS /api/v1/media/upload, and GET/DELETE/OPTIONS /api/v1/media/{media_id} UUID routes -> RUST_API_UPSTREAM with non-allowed-method fallback to DEFAULT_API_UPSTREAM; generated-image runtime routes and broad location /api/ remain DEFAULT_API_UPSTREAM; Python app has no mounted media rollback target"
         );
         assert_eq!(
             media.db_owner,
-            "Python production public writes; Rust metadata-list read only; Rust direct upload/delete sidecars and candidate media helpers remain below route-family ownership"
+            "Rust public media metadata-list/upload/file-serving/delete handlers own route-scoped user MediaAsset read/create/delete and file-serving lookup; Python generated-image runtime, media auto-tag/Vision side effects, and residual broad storage-backed flows remain outside this slice"
         );
         assert_eq!(
             media.db_write_owner,
-            "Python production public writes; Rust metadata-list read only; Rust direct upload/delete sidecars and candidate media helpers remain below route-family ownership"
+            "Rust public upload MediaAsset create and public delete MediaAsset delete; Python generated-image runtime, media auto-tag/Vision side effects, and residual broad storage-backed flows remain outside this slice"
         );
-        assert_eq!(media.job_owner, "Python/generated-image pipeline");
-        assert_eq!(media.job_emitter_owner, "Python/generated-image pipeline");
-        assert_eq!(media.storage_artifact_owner, "Python");
-        assert_eq!(media.storage_owner, "Python");
+        assert_eq!(
+            media.job_owner,
+            "Python/generated-image pipeline and media auto-tag/Vision side effects"
+        );
+        assert_eq!(
+            media.job_emitter_owner,
+            "Python/generated-image pipeline and media auto-tag/Vision side effects"
+        );
+        assert_eq!(
+            media.storage_artifact_owner,
+            "Rust route-scoped user media only; broad storage/artifact ownership handoff remains Python/pending"
+        );
+        assert_eq!(
+            media.storage_owner,
+            "Rust route-scoped user media upload/delete file effects; Python generated-image/runtime, backup/export/restore artifacts, cleanup authority, and broad storage handoff remain"
+        );
         assert_eq!(
             media.rollback_target,
-            "Python via removing the exact /api/v1/media nginx exception or routing it to DEFAULT_API_UPSTREAM"
+            "No Python media rollback target; restore reviewed Python media route target or approved media service before rollback"
         );
         assert!(
             media
                 .parity_status
-                .contains("metadata-list hybrid exception")
+                .contains("Rust-owned with no mounted Python media rollback target")
         );
         assert!(!media.cutover_ready);
         assert!(media.stop_line.contains("storage/artifact handoff"));
@@ -5905,22 +6159,28 @@ mod tests {
                     == "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
             })
             .expect("provider/model/prompt route-family contract should exist");
-        assert!(provider.traffic_owner.starts_with("hybrid"));
+        assert_eq!(
+            provider.traffic_owner,
+            "Rust-owned route-family (RUST_API_UPSTREAM exact/regex exceptions; no mounted Python provider/model/prompt/settings rollback target)"
+        );
         assert!(
             provider
                 .gateway_surface
                 .contains("/api/v1/prompts/variables")
         );
         assert!(provider.gateway_surface.contains("DEFAULT_API_UPSTREAM"));
-        assert!(
-            provider
-                .stop_line
-                .contains("not full provider/prompt/model/settings write ownership transfer")
+        assert_eq!(
+            provider.readiness_mode,
+            "route_family_retired_python_rollback"
+        );
+        assert_eq!(
+            provider.rollback_target,
+            "No Python provider/model/prompt/settings rollback target; restore reviewed Python route targets or approved service before rollback"
         );
         assert!(
             provider
                 .stop_line
-                .contains("public HTTPS-only custom base_url validation")
+                .contains("not admin model-preset/admin task-default widening")
         );
     }
 
@@ -5932,23 +6192,35 @@ mod tests {
         assert_eq!(contracts.len(), 1);
         let memory = &contracts[0];
         assert_eq!(memory.route_family, "/api/v1/memory");
-        assert!(memory.phase_f_batch.starts_with("F-D "));
+        assert!(
+            memory
+                .phase_f_batch
+                .contains("Python memory FastAPI mount retired")
+        );
         assert_eq!(
             memory.traffic_owner,
-            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads plus exact vector-clear DELETE -> Rust; other memory writes/rebuild/status/runtime stay Python)"
+            "Rust-owned route-family (RUST_API_UPSTREAM exact/regex memory exceptions; no mounted Python memory rollback target; auto_fill_if_due, table_fill/all worker runtime execution, writeback finalize/result shaping, scheduler/worker handoff, and broad /api stay Python-owned/nonclaims)"
         );
         assert_eq!(
             memory.db_write_owner,
-            "hybrid (Rust exact DELETE /api/v1/memory/vectors/{character_id} vector-clear handler; Python rollback/direct-service owner for clear_character_vectors and all other public memory writes; Rust read-only vector/table-scheme/table-fill-scheme responses plus approved memory writeback and vectors-only rebuild internals)"
+            "Rust public memory handlers own vector-clear DELETE, table-scheme create/update/delete/duplicate/default materialization, table-fill generate/apply prompt/context loading, parser/application response shaping, token ledger best effort, audit rows, best-effort structured-memory embedding side effects, table-fill scheme create/update/delete/duplicate plus block create/update/delete/reorder for custom schemes, auto-fill config GET/PUT row read/upsert, memory rebuild estimate/active/status lookup and vectors-mode AsyncJob enqueue/cancel through candidate write, health/audit/visibility support reads/upsert plus health rebuild_clear audit emission, memory record list/search/create/update/AI-update/delete with stale structured embeddings cleared to NULL and user/AI audit rows, writeback status polling Redis snapshot reads, and writeback-progress SSE Redis snapshot/PubSub streaming. Python memory code remains compatibility/service code for direct helpers such as clear_character_vectors, auto_fill_if_due orchestration, table_fill/all worker runtime execution/orchestration, and writeback finalize/result shaping; it is not a mounted public memory rollback target."
         );
         assert_eq!(memory.scheduler_owner, "Python");
         assert!(!memory.cutover_ready);
-        assert!(memory.stop_line.contains("Memory hybrid routes"));
-        assert!(memory.stop_line.contains("table_fill/all runtime"));
         assert!(
             memory
                 .stop_line
-                .contains("writeback status/SSE/result-shaping follow-up")
+                .contains("Memory public route-family Python rollback dependency is retired")
+        );
+        assert!(
+            memory
+                .stop_line
+                .contains("table_fill/all worker runtime execution")
+        );
+        assert!(
+            memory
+                .stop_line
+                .contains("writeback finalize/result shaping follow-up")
         );
         assert!(
             payload
@@ -6094,10 +6366,10 @@ mod tests {
                 .as_array()
                 .expect("python_fallback_usage_routes array")
                 .len(),
-            19
+            4
         );
-        assert_eq!(json["python_fallback_usage_route_count"], 19);
-        assert_eq!(json["expected_python_fallback_usage_route_count"], 19);
+        assert_eq!(json["python_fallback_usage_route_count"], 4);
+        assert_eq!(json["expected_python_fallback_usage_route_count"], 4);
         assert_eq!(json["unexpected_python_fallback_usage_route_count"], 0);
         assert_eq!(
             json["unexpected_python_fallback_usage_status"],
@@ -6112,7 +6384,7 @@ mod tests {
                 .as_array()
                 .expect("expected_python_fallback_usage_routes array")
                 .len(),
-            19
+            4
         );
         assert_eq!(
             json["unexpected_python_fallback_usage_routes"]
@@ -6126,7 +6398,7 @@ mod tests {
                 .as_array()
                 .expect("python_fallback_usage_routes array")
                 .iter()
-                .any(|route| route == "/api/v1/media")
+                .any(|route| route == "/api/v1/data backup public-read GET family")
         );
         let route_family_readiness = json["route_family_readiness"]
             .as_array()
@@ -6143,15 +6415,20 @@ mod tests {
             backup_trigger["rollback_target"],
             "Python POST /api/v1/data/backup, backup_user_task, and backup_cron_task"
         );
-        assert_eq!(media["readiness"], "shadow");
-        assert_eq!(media["storage_owner"], "Python");
+        assert_eq!(media["readiness"], "candidate_write");
+        assert!(
+            media["storage_owner"]
+                .as_str()
+                .expect("media storage owner")
+                .contains("Rust route-scoped user media upload/delete file effects")
+        );
         assert_eq!(
             media["traffic_owner"],
-            "hybrid (metadata-list exact GET/OPTIONS -> Rust; Python router still owns upload/delete/file-serving/generated-image runtime)"
+            "Rust-owned route-family (gateway exact/UUID media list/upload/file-serving/delete exceptions -> Rust; no mounted Python media rollback target)"
         );
         assert_eq!(
             media["rollback_target"],
-            "Python via removing the exact /api/v1/media nginx exception or routing it to DEFAULT_API_UPSTREAM"
+            "No Python media rollback target; restore reviewed Python media route target or approved media service before rollback"
         );
         assert_eq!(
             json,
@@ -6249,9 +6526,9 @@ mod tests {
                 .as_array()
                 .expect("route_family_readiness array")
                 .len(),
-            21
+            20
         );
-        assert_eq!(json["python_fallback_usage_route_count"], 19);
+        assert_eq!(json["python_fallback_usage_route_count"], 4);
         assert_eq!(
             json["observability_dimensions"],
             serde_json::to_value(runtime_observability_dimensions())
@@ -6334,7 +6611,7 @@ mod tests {
             json["observability_dimensions"]["python_fallback_usage"],
             RUNTIME_PYTHON_FALLBACK_USAGE
         );
-        assert_eq!(json["expected_python_fallback_usage_route_count"], 19);
+        assert_eq!(json["expected_python_fallback_usage_route_count"], 4);
         assert_eq!(json["unexpected_python_fallback_usage_route_count"], 0);
         assert_eq!(
             json["unexpected_python_fallback_usage_status"],
@@ -6574,7 +6851,7 @@ mod tests {
             json["observability_dimensions"]["python_fallback_usage"],
             RUNTIME_PYTHON_FALLBACK_USAGE
         );
-        assert_eq!(json["expected_python_fallback_usage_route_count"], 19);
+        assert_eq!(json["expected_python_fallback_usage_route_count"], 4);
         assert_eq!(json["unexpected_python_fallback_usage_route_count"], 0);
         assert_eq!(
             json["unexpected_python_fallback_usage_status"],
@@ -6585,8 +6862,8 @@ mod tests {
             RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE
         );
         assert_eq!(json["route_family_counts"]["disabled"], 1);
-        assert_eq!(json["route_family_counts"]["shadow"], 6);
-        assert_eq!(json["route_family_counts"]["candidate_write"], 14);
+        assert_eq!(json["route_family_counts"]["shadow"], 2);
+        assert_eq!(json["route_family_counts"]["candidate_write"], 17);
         assert_eq!(json["route_family_counts"]["rust_owner"], 0);
         assert_eq!(json["ownership_surface_counts"]["python"], 0);
         assert_eq!(json["ownership_surface_counts"]["rust"], 9);
@@ -6693,6 +6970,43 @@ mod tests {
         );
     }
 
+    async fn assert_public_import_trigger_route_is_registered() {
+        let storage_root =
+            std::env::temp_dir().join(format!("blackbox-router-import-{}", Uuid::new_v4()));
+        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+        state.storage_path = storage_root.to_str().expect("utf8 path").to_string();
+        let app = build_router(state);
+        let boundary = "blackbox-router-import-boundary";
+        let body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"incoming.tar.gz\"\r\nContent-Type: application/gzip\r\n\r\narchive bytes\r\n--{boundary}--\r\n"
+        );
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/v1/data/import")
+                    .header("authorization", "Bearer test-token")
+                    .header(
+                        "content-type",
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(
+            json,
+            serde_json::json!({ "detail": "candidate write service is not configured" })
+        );
+        let _ = fs::remove_dir_all(storage_root);
+    }
+
     async fn assert_public_export_download_route_is_registered() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app
@@ -6792,6 +7106,11 @@ mod tests {
     #[tokio::test]
     async fn router_registers_public_restore_trigger_route() {
         assert_public_restore_trigger_route_is_registered().await;
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_import_trigger_route() {
+        assert_public_import_trigger_route_is_registered().await;
     }
 
     #[tokio::test]
@@ -7002,6 +7321,26 @@ mod tests {
         .await;
         assert_public_sidecar_route_requires_db(
             Method::POST,
+            "/api/v1/model-presets",
+            Body::from(
+                r#"{"name":"User Chat","provider":"openai","api_key":"sk-test","model_name":"gpt-4o-mini","preset_type":"text"}"#,
+            ),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::PATCH,
+            &format!("/api/v1/model-presets/{preset_id}"),
+            Body::from(r#"{"name":"Updated User Chat"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::DELETE,
+            &format!("/api/v1/model-presets/{preset_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
             &format!("/api/v1/model-presets/{preset_id}/validate"),
             Body::empty(),
         )
@@ -7027,9 +7366,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_registers_public_memory_read_sidecar_routes() {
+    async fn router_registers_public_memory_sidecar_routes() {
         let character_id = "00000000-0000-0000-0000-000000000901";
         let vector_id = "00000000-0000-0000-0000-000000000902";
+        let scheme_id = "00000000-0000-0000-0000-000000000903";
         assert_public_sidecar_route_requires_db(
             Method::GET,
             &format!("/api/v1/memory/vectors/{character_id}?limit=20&offset=0"),
@@ -7057,9 +7397,45 @@ mod tests {
         )
         .await;
         assert_public_sidecar_route_requires_db(
+            Method::POST,
+            "/api/v1/memory/table-schemes",
+            Body::from(r#"{"name":"Custom","tables":{}}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::PATCH,
+            &format!("/api/v1/memory/table-schemes/{scheme_id}"),
+            Body::from(r#"{"name":"Updated"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::DELETE,
+            &format!("/api/v1/memory/table-schemes/{scheme_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/memory/table-schemes/{scheme_id}/duplicate"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
             Method::GET,
             "/api/v1/memory/table-fill/schemes",
             Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::GET,
+            &format!("/api/v1/memory/table-fill/auto-config/{character_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::PUT,
+            &format!("/api/v1/memory/table-fill/auto-config/{character_id}"),
+            Body::from(r#"{"enabled":true,"context_depth":3,"update_frequency":1}"#),
         )
         .await;
     }
@@ -7137,6 +7513,18 @@ mod tests {
         )
         .await;
         assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/moments/{moment_id}/like"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/moments/{moment_id}/comment"),
+            Body::from(r#"{"content":"Nice moment"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
             Method::GET,
             &format!("/api/v1/moments/{moment_id}/interactions"),
             Body::empty(),
@@ -7174,6 +7562,39 @@ mod tests {
         .await;
 
         assert_public_sidecar_route_requires_db(
+            Method::POST,
+            "/api/v1/admin/model-presets",
+            Body::from(
+                r#"{"name":"Default Chat","provider":"openai","api_key":"sk-test","model_name":"gpt-4o-mini","preset_type":"text"}"#,
+            ),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::PATCH,
+            &format!("/api/v1/admin/model-presets/{preset_id}"),
+            Body::from(r#"{"name":"Updated Chat"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::DELETE,
+            &format!("/api/v1/admin/model-presets/{preset_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/admin/model-presets/{preset_id}/validate"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/admin/model-presets/{preset_id}/decrypt"),
+            Body::empty(),
+        )
+        .await;
+
+        assert_public_sidecar_route_requires_db(
             Method::PATCH,
             "/api/v1/admin/model-task-defaults/main_chat",
             Body::from(format!(r#"{{"model_preset_id":"{preset_id}"}}"#)),
@@ -7200,9 +7621,21 @@ mod tests {
         assert_public_sidecar_route_requires_db(Method::GET, "/api/v1/characters", Body::empty())
             .await;
         assert_public_sidecar_route_requires_db(
+            Method::POST,
+            "/api/v1/characters",
+            Body::from(r#"{"name":"Rust Character"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
             Method::GET,
             &format!("/api/v1/characters/{character_id}"),
             Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::PATCH,
+            &format!("/api/v1/characters/{character_id}"),
+            Body::from(r#"{"name":"Rust Character v2"}"#),
         )
         .await;
         assert_public_sidecar_route_requires_db(
@@ -7220,7 +7653,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn router_registers_public_conversation_read_sidecar_routes() {
+    async fn router_registers_public_conversation_sidecar_routes() {
         let conversation_id = "00000000-0000-0000-0000-000000000d01";
         for path in [
             "/api/v1/conversations?status_filter=active",
@@ -7230,6 +7663,32 @@ mod tests {
         ] {
             assert_public_sidecar_route_requires_db(Method::GET, path, Body::empty()).await;
         }
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            "/api/v1/conversations",
+            Body::from(
+                r#"{"character_id":"00000000-0000-0000-0000-000000000c01","title":"New chat"}"#,
+            ),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::PATCH,
+            &format!("/api/v1/conversations/{conversation_id}"),
+            Body::from(r#"{"title":"Updated chat"}"#),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::DELETE,
+            &format!("/api/v1/conversations/{conversation_id}"),
+            Body::empty(),
+        )
+        .await;
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            &format!("/api/v1/conversations/{conversation_id}/import?format=sillytavern"),
+            Body::empty(),
+        )
+        .await;
     }
 
     #[tokio::test]
@@ -7328,52 +7787,14 @@ mod tests {
             Body::empty(),
         )
         .await;
-    }
-
-    #[tokio::test]
-    async fn router_registers_public_sticker_auto_tag_guard_route() {
-        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .method(Method::POST)
-                    .uri("/api/v1/stickers/auto-tag")
-                    .header("content-type", "application/json")
-                    .body(Body::from(
-                        r#"{"media_asset_id":"00000000-0000-0000-0000-000000000402","locale":"zh-CN"}"#,
-                    ))
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
-        let bytes = to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("body bytes");
-        let json: Value = serde_json::from_slice(&bytes).expect("json body");
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "current_owner": "python",
-                "detail": "Vision auto-tag generation remains Python-owned for stickers",
-                "non_claims": [
-                    "not Vision auto-tag runtime transfer",
-                    "not MediaAsset storage/artifact ownership transfer",
-                    "not broad public /api cutover",
-                    "not Python retirement"
-                ],
-                "required_gates": [
-                    "Vision runtime owner transfer",
-                    "MediaAsset storage/artifact owner transfer",
-                    "route-owner approval",
-                    "job-semantics approval",
-                    "storage-migration approval",
-                    "shadow-review approval"
-                ],
-                "rollback_target": "DEFAULT_API_UPSTREAM / Python sticker auto-tag route",
-                "rust_route_scope": "guard-only; no Vision request, provider call, media read, tag generation, DB write, or storage/artifact ownership"
-            })
-        );
+        assert_public_sidecar_route_requires_db(
+            Method::POST,
+            "/api/v1/stickers/auto-tag",
+            Body::from(
+                r#"{"media_asset_id":"00000000-0000-0000-0000-000000000402","locale":"zh-CN"}"#,
+            ),
+        )
+        .await;
     }
 
     #[tokio::test]
@@ -7640,7 +8061,15 @@ mod tests {
         );
         assert_eq!(
             json["hybrid_candidate_domain_owner_chain"]["candidate_domains"][0]["traffic_owner"],
-            "python"
+            "rust public conversation/chat-import route-family"
+        );
+        assert_eq!(
+            json["hybrid_candidate_domain_owner_chain"]["candidate_domains"][1]["domain"],
+            "token_usage_ledger"
+        );
+        assert_eq!(
+            json["hybrid_candidate_domain_owner_chain"]["candidate_domains"][1]["rollback_target"],
+            "n/a"
         );
         assert_eq!(
             json["hybrid_candidate_domain_owner_chain"]["candidate_domains"][2]["domain"],
@@ -7701,11 +8130,23 @@ mod tests {
             .find(|contract| contract["domain"] == "memory_rebuild_table_fill_handoff_evidence")
             .expect("memory_rebuild_table_fill_handoff_evidence queue contract should exist");
         assert_eq!(
-            restore_trigger_queue["consumer_owner"],
-            "python TaskIQ restore worker"
+            restore_trigger_queue["task_name"],
+            "app.services.backup:restore_user_task"
+        );
+        assert!(
+            restore_trigger_queue["consumer_owner"]
+                .as_str()
+                .expect("consumer owner should be string")
+                .contains("PYTHON_RESTORE_WORKER_ENABLED=false")
         );
         assert_eq!(restore_artifact_queue["queue"], "rust-restore-artifact");
         assert_eq!(restore_artifact_queue["task_name"], "rust.restore.execute");
+        assert!(
+            restore_artifact_queue["consumer_owner"]
+                .as_str()
+                .expect("consumer owner should be string")
+                .contains("rust restore-worker default runtime")
+        );
         assert_eq!(scheduler_queue["producer_owner"], "python TaskIQ scheduler");
         assert_eq!(
             scheduler_lock_queue["task_name"],
@@ -7730,10 +8171,14 @@ mod tests {
             .iter()
             .find(|contract| contract["route_family"] == "/api/v1/memory")
             .expect("memory route-family contract should exist");
+        assert_eq!(
+            route_family_auth["traffic_owner"],
+            "Rust-owned route-family (AUTH_API_UPSTREAM defaults to Rust; no mounted Python auth rollback target)"
+        );
         assert_eq!(route_family_auth["cutover_ready"], false);
         assert_eq!(
             route_family_memory["traffic_owner"],
-            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads plus exact vector-clear DELETE -> Rust; other memory writes/rebuild/status/runtime stay Python)"
+            "Rust-owned route-family (RUST_API_UPSTREAM exact/regex memory exceptions; no mounted Python memory rollback target; auto_fill_if_due, table_fill/all worker runtime execution, writeback finalize/result shaping, scheduler/worker handoff, and broad /api stay Python-owned/nonclaims)"
         );
         let storage_artifact_contracts = json["storage_artifact_handoff_contracts"]["contracts"]
             .as_array()
@@ -7975,7 +8420,7 @@ mod tests {
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][0]["traffic_owner"],
-            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; public model-preset validation and settings assignment PATCH are tracked on the model/settings surface; prompt/model residual writes stay Python)"
+            "Rust-owned route-family (RUST_API_UPSTREAM exact/regex exceptions; no mounted Python provider/model/prompt/settings rollback target)"
         );
         assert_eq!(
             json["provider_model_prompt_contracts"]["surfaces"][0]["rust_public_router"],
@@ -7998,7 +8443,7 @@ mod tests {
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][1]["route_family"],
-            "/api/v1/characters list/detail + exact DELETE + create/update residual except memory toggles"
+            "/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles"
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][2]["route_family"],
@@ -8010,7 +8455,7 @@ mod tests {
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][1]["rust_public_router"],
-            "GET /api/v1/characters plus GET/DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; exact DELETE is gateway-routed to Rust"
+            "GET/POST /api/v1/characters plus GET/PATCH/DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; create/update/exact DELETE are gateway-routed to Rust"
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][2]["rust_public_router"],
@@ -8046,7 +8491,7 @@ mod tests {
             json["character_conversation_contracts"]["conversation_delete_boundary"]["stop_line"]
                 .as_str()
                 .unwrap()
-                .contains("not gateway-routed DELETE ownership")
+                .contains("gateway-routed Rust DELETE ownership")
         );
         assert_eq!(
             json["character_conversation_contracts"]["character_delete_boundary"]["cascade_tables"]
@@ -8060,14 +8505,15 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|claim| claim == "not gateway-routed conversation PATCH ownership transfer")
+                .any(|claim| claim
+                    == "not chat import/SSE/message write/regeneration/branch-switch ownership")
         );
         assert!(
             json["character_conversation_contracts"]["non_claims"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|claim| claim == "not gateway-routed conversation DELETE ownership transfer")
+                .any(|claim| claim == "not broad public /api cutover")
         );
         assert!(
             json["character_conversation_contracts"]["non_claims"]
@@ -8547,14 +8993,14 @@ mod tests {
         assert_eq!(json["surfaces"][0]["route_family"], "/api/v1/memory");
         assert_eq!(
             json["surfaces"][0]["traffic_owner"],
-            "hybrid (memory vector/table-scheme/table-fill-scheme GET/OPTIONS reads plus exact vector-clear DELETE -> Rust; other memory writes/rebuild/status/runtime stay Python)"
+            "Rust-owned route-family (RUST_API_UPSTREAM exact/regex memory exceptions; no mounted Python memory rollback target; auto_fill_if_due, table_fill/all worker runtime execution, writeback finalize/result shaping, scheduler/worker handoff, and broad /api stay Python-owned/nonclaims)"
         );
         assert_eq!(json["surfaces"][0]["scheduler_owner"], "Python");
         assert!(
             json["surfaces"][0]["stop_line"]
                 .as_str()
                 .unwrap()
-                .contains("table_fill/all runtime")
+                .contains("table_fill/all worker runtime execution")
         );
         assert!(
             json["non_claims"]
@@ -8769,7 +9215,7 @@ mod tests {
         );
         assert_eq!(
             json["surfaces"][0]["traffic_owner"],
-            "hybrid (provider credential list/detail/create/delete/official-validation -> Rust; public model-preset validation and settings assignment PATCH are tracked on the model/settings surface; prompt/model residual writes stay Python)"
+            "Rust-owned route-family (RUST_API_UPSTREAM exact/regex exceptions; no mounted Python provider/model/prompt/settings rollback target)"
         );
         assert_eq!(json["surfaces"][0]["cutover_ready"], false);
         assert_eq!(
@@ -8788,8 +9234,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|claim| claim
-                    == "not public /api/v1/model-presets or /api/v1/settings/models full cutover beyond model/settings GET/OPTIONS reads, model-preset validation POST, and settings assignment PATCH exception")
+                .any(|claim| claim == "not full Python retirement")
         );
     }
 
@@ -8818,7 +9263,7 @@ mod tests {
             json["stop_line"]
                 .as_str()
                 .unwrap()
-                .contains("rollback-scoped /api/v1/stickers CRUD/search/match hybrid")
+                .contains("Rust-owned /api/v1/stickers route-family")
         );
     }
 
@@ -8850,7 +9295,7 @@ mod tests {
             json["stop_line"]
                 .as_str()
                 .unwrap()
-                .contains("narrow hybrid")
+                .contains("no mounted Python user-profile rollback target")
         );
     }
 
@@ -8877,14 +9322,11 @@ mod tests {
         assert_eq!(json["constraints"]["default_level"], "error");
         assert_eq!(
             json["persistence"]["cleanup_owner"],
-            "Python cleanup_error_logs_task worker remains separate"
+            "Rust maintenance-worker cleanup runtime owns cleanup; Python cleanup_error_logs_task remains compatibility/reference only and is not a mounted public error-report rollback route target"
         );
-        assert!(
-            json["stop_line"]
-                .as_str()
-                .unwrap()
-                .contains("exact-match frontend create exception only")
-        );
+        let stop_line = json["stop_line"].as_str().unwrap();
+        assert!(stop_line.contains("Rust-owned exact frontend create route-family only"));
+        assert!(stop_line.contains("not a mounted public error-report rollback route target"));
     }
 
     #[tokio::test]
@@ -8910,12 +9352,18 @@ mod tests {
             json["operations"][0]["operation"],
             "POST /api/v1/characters create"
         );
-        assert_eq!(json["operations"][0]["traffic_owner"], "Python");
+        assert_eq!(
+            json["operations"][0]["traffic_owner"],
+            "Rust-owned route-family (POST/OPTIONS /api/v1/characters -> Rust; no mounted Python characters rollback target)"
+        );
         assert_eq!(
             json["operations"][1]["operation"],
             "PATCH /api/v1/characters/{character_id} update"
         );
-        assert!(json["operations"][1]["rust_public_router"].is_null());
+        assert_eq!(
+            json["operations"][1]["rust_public_router"],
+            "PATCH /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs"
+        );
         assert!(
             json["non_claims"]
                 .as_array()
@@ -9001,12 +9449,10 @@ mod tests {
         assert_eq!(json["create_allowed"], serde_json::json!(true));
         assert_eq!(json["non_mutating"], serde_json::json!(true));
         assert_eq!(json["required_fields"], serde_json::json!(["name"]));
-        assert!(
-            json["stop_line"]
-                .as_str()
-                .expect("stop_line string")
-                .contains("does not add a gateway POST exception")
-        );
+        let stop_line = json["stop_line"].as_str().expect("stop_line string");
+        assert!(stop_line.contains("before Rust public create"));
+        assert!(stop_line.contains("does not cut over broad /api"));
+        assert!(stop_line.contains("does not retire Python"));
     }
 
     #[tokio::test]
@@ -9128,7 +9574,7 @@ mod tests {
             json["stop_line"]
                 .as_str()
                 .expect("stop_line string")
-                .contains("does not add gateway POST/PATCH/DELETE exceptions")
+                .contains("does not itself own gateway routing")
         );
     }
 
@@ -9228,7 +9674,7 @@ mod tests {
             json["stop_line"]
                 .as_str()
                 .expect("stop_line string")
-                .contains("does not add a gateway POST exception")
+                .contains("does not route gateway traffic")
         );
     }
 
@@ -9936,7 +10382,7 @@ mod tests {
         );
         assert_eq!(
             json["surfaces"][1]["route_family"],
-            "/api/v1/characters list/detail + exact DELETE + create/update residual except memory toggles"
+            "/api/v1/characters list/detail + exact DELETE + create/update writes except memory toggles"
         );
         assert_eq!(
             json["surfaces"][2]["route_family"],
@@ -9944,15 +10390,15 @@ mod tests {
         );
         assert_eq!(
             json["surfaces"][0]["traffic_owner"],
-            "hybrid (memory-toggle path regex exception -> Rust; Python router still mounted)"
+            "Rust-owned route-family (memory-toggle path regex exception -> Rust; no mounted Python characters rollback target)"
         );
         assert_eq!(
             json["surfaces"][0]["rust_public_router"],
-            "PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs"
+            "PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs; Python characters router is not mounted"
         );
         assert_eq!(
             json["surfaces"][1]["rust_public_router"],
-            "GET /api/v1/characters plus GET/DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; exact DELETE is gateway-routed to Rust"
+            "GET/POST /api/v1/characters plus GET/PATCH/DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; create/update/exact DELETE are gateway-routed to Rust; Python characters router is not mounted"
         );
         assert_eq!(
             json["character_delete_boundary"]["rust_sidecar_query"],
@@ -9978,11 +10424,11 @@ mod tests {
             json["conversation_delete_boundary"]["stop_line"]
                 .as_str()
                 .unwrap()
-                .contains("not gateway-routed DELETE ownership")
+                .contains("gateway-routed Rust DELETE ownership")
         );
         assert_eq!(
             json["surfaces"][2]["rust_public_router"],
-            "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs"
+            "GET/POST/OPTIONS /api/v1/conversations, GET/PATCH/DELETE/OPTIONS /api/v1/conversations/{conversation_id}, GET/POST/OPTIONS /api/v1/conversations/{conversation_id}/messages, GET/OPTIONS /api/v1/conversations/{conversation_id}/branches, POST/OPTIONS /api/v1/conversations/{conversation_id}/branches/switch, PATCH/DELETE/OPTIONS /api/v1/conversations/messages/{message_id}, POST/OPTIONS /api/v1/conversations/messages/{message_id}/regenerate, POST/OPTIONS /api/v1/conversations/{conversation_id}/messages/delete-from, and POST/OPTIONS /api/v1/conversations/{conversation_id}/import in rust/crates/api-shell/src/public_api/mod.rs; Python conversations/chat_import routers are not mounted"
         );
         assert!(
             json["surfaces"][2]["rust_internal_helpers"]
@@ -15077,13 +15523,25 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["mode"], "table_fill");
-        assert_eq!(json["rust_runtime_start_allowed"], false);
-        assert_eq!(json["python_control_plane_required"], true);
+        assert_eq!(json["rust_runtime_start_allowed"], true);
+        assert_eq!(json["python_control_plane_required"], false);
         assert!(
             json["stop_line"]
                 .as_str()
                 .expect("stop line")
-                .contains("old-emitter shutdown proof")
+                .contains("now allows")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("table_fill")
+        );
+        assert!(
+            json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("rollback compatibility")
         );
     }
 
@@ -15499,6 +15957,61 @@ mod tests {
         .expect("json");
         assert_eq!(execute_json["status"], "ok");
         assert_eq!(execute_json["chunks_stored"], 1);
+
+        let due_auto_fill_body =
+            serde_json::to_string(&CandidateMemoryWritebackDueAutoFillFoundationRequest {
+                user_id: Uuid::parse_str("00000000-0000-0000-0000-000000000333")
+                    .expect("uuid should parse"),
+                character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000555")
+                    .expect("uuid should parse"),
+                conversation_id: Uuid::parse_str("00000000-0000-0000-0000-000000000444")
+                    .expect("uuid should parse"),
+                message_ids: vec![
+                    Uuid::parse_str("00000000-0000-0000-0000-000000000777")
+                        .expect("uuid should parse"),
+                    Uuid::parse_str("00000000-0000-0000-0000-000000000888")
+                        .expect("uuid should parse"),
+                ],
+                progress_message_id: Some(
+                    Uuid::parse_str("00000000-0000-0000-0000-000000000888")
+                        .expect("uuid should parse"),
+                ),
+                execute_status: "ok".to_string(),
+                chunks_stored: 1,
+                error: None,
+                prompt: "fill table from due writeback".to_string(),
+                max_tokens: 1024,
+                temperature: 0.4,
+                parser_context: MemoryTableFillResponseParserContext::default(),
+                chat_summary_metadata: Map::new(),
+            })
+            .expect("due auto-fill foundation body should serialize");
+        let due_auto_fill_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/memory-writeback/due-auto-fill-foundation")
+                    .header("content-type", "application/json")
+                    .body(Body::from(due_auto_fill_body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(due_auto_fill_response.status(), StatusCode::OK);
+        let due_auto_fill_json: Value = serde_json::from_slice(
+            &to_bytes(due_auto_fill_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(due_auto_fill_json["finalize_plan"]["result_status"], "ok");
+        assert!(
+            due_auto_fill_json["stop_line"]
+                .as_str()
+                .expect("stop line")
+                .contains("keeps Python memory_writeback_finalize_task opt-in rollback only")
+        );
 
         let mut table_index_map = std::collections::BTreeMap::new();
         table_index_map.insert(0, "tasks".to_string());

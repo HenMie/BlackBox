@@ -166,6 +166,77 @@ def build_packet(
     }
 
 
+def build_missing_dependency_packet(
+    *,
+    execution_summary: dict[str, Any] | None,
+    uploads_dir: Path,
+    python_rollback_route_target: str,
+    source_ref: str,
+    missing_inputs: list[str],
+) -> dict[str, Any]:
+    execution_stop = _stop_line(execution_summary or {})
+    execution = _execution_packet(execution_summary or {})
+    staged_upload_files = execution.get("staged_upload_files")
+    if not isinstance(staged_upload_files, list):
+        staged_upload_files = []
+    queued_rebuild_jobs = execution.get("queued_rebuild_jobs")
+    if not isinstance(queued_rebuild_jobs, list):
+        queued_rebuild_jobs = []
+    return {
+        "generated_at": _now_utc(),
+        "packet_kind": "restore_same_effects_python_rollback_visibility_packet",
+        "source_ref": source_ref,
+        "source_status": {
+            "ready": False,
+            "missing_inputs": missing_inputs,
+            "blocker": (
+                "Same-effects visibility cannot be proven until a ready live "
+                "restore execution-effects packet and visible Python uploads root exist."
+            ),
+        },
+        "python_uploads_dir": str(uploads_dir),
+        "checks": {
+            "execution_packet_ready": execution_stop.get(
+                "rust_restore_execution_effects_packet_ready"
+            )
+            is True,
+            "uploads_dir_exists": uploads_dir.exists(),
+            "python_rollback_target_disclosed": "python"
+            in python_rollback_route_target.lower(),
+        },
+        "stop_line": {
+            "official_restore_worker_image_proof_ready": execution_stop.get(
+                "official_restore_worker_image_proof_ready"
+            )
+            is True,
+            "rust_restore_execution_effects_packet_ready": execution_stop.get(
+                "rust_restore_execution_effects_packet_ready"
+            )
+            is True,
+            "same_effects_python_rollback_visibility_ready": False,
+        },
+        "visibility_packet": {
+            "user_id": execution.get("user_id") if isinstance(execution.get("user_id"), str) else "",
+            "job_id": execution.get("job_id") if isinstance(execution.get("job_id"), str) else "",
+            "filename": execution.get("filename") if isinstance(execution.get("filename"), str) else "",
+            "staged_upload_files": staged_upload_files,
+            "replaced_existing_uploads": execution.get("replaced_existing_uploads") is True,
+            "queued_rebuild_jobs": queued_rebuild_jobs,
+            "python_rollback_route_target": python_rollback_route_target,
+            "python_visible_upload_paths": [],
+            "fallback_reextraction_observed": False,
+            "orphan_upload_paths_observed": False,
+        },
+        "non_claims": REQUIRED_NONCLAIMS
+        + [
+            "It does not prove public restore trigger enqueue routing.",
+            "It does not prove broad /api restore routing.",
+            "It does not prove final rollback-after-effects acceptance.",
+            "Missing ready execution packet or visible staged uploads keeps same_effects_python_rollback_visibility_ready=false.",
+        ],
+    }
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
@@ -180,15 +251,57 @@ def parse_args() -> argparse.Namespace:
         default="python-api route-specific restore-trigger rollback target",
     )
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument(
+        "--allow-missing-source",
+        action="store_true",
+        help=(
+            "Write a blocked current packet when the execution packet or uploads "
+            "root is missing/not ready instead of failing before materialization."
+        ),
+    )
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
-    source_path = _resolve_json_path(args.execution_packet_json)
+    source_path = (
+        args.execution_packet_json
+        if args.execution_packet_json.is_absolute()
+        else REPO_ROOT / args.execution_packet_json
+    )
+    try:
+        source_path = _resolve_json_path(args.execution_packet_json)
+        if not source_path.exists():
+            raise FileNotFoundError(source_path)
+        execution_summary = _read_json(source_path)
+    except FileNotFoundError:
+        if not args.allow_missing_source:
+            raise
+        execution_summary = None
     output = args.output if args.output.is_absolute() else REPO_ROOT / args.output
+    missing_inputs: list[str] = []
+    if execution_summary is None:
+        missing_inputs.append(f"execution_packet_json:{_display(source_path)}")
+    elif _stop_line(execution_summary).get("rust_restore_execution_effects_packet_ready") is not True:
+        missing_inputs.append(
+            "execution_packet_json:rust_restore_execution_effects_packet_ready=false"
+        )
+    if not args.uploads_dir.exists():
+        missing_inputs.append(f"uploads_dir:{args.uploads_dir}")
+    if missing_inputs and args.allow_missing_source:
+        packet = build_missing_dependency_packet(
+            execution_summary=execution_summary,
+            uploads_dir=args.uploads_dir,
+            python_rollback_route_target=args.python_rollback_route_target,
+            source_ref=_display(source_path),
+            missing_inputs=missing_inputs,
+        )
+        _write_json(output, packet)
+        print(f"[restore-same-effects-visibility-packet] wrote {_display(output)}")
+        print(json.dumps(packet["stop_line"], indent=2, ensure_ascii=False))
+        return 0
     packet = build_packet(
-        execution_summary=_read_json(args.execution_packet_json),
+        execution_summary=execution_summary or {},
         uploads_dir=args.uploads_dir,
         python_rollback_route_target=args.python_rollback_route_target,
         source_ref=_display(source_path),

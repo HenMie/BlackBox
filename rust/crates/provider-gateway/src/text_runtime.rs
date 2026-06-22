@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use reqwest::Client;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 use thiserror::Error;
 use uuid::Uuid;
@@ -66,6 +66,12 @@ pub struct ExecutedTextRuntime {
     pub response: TextRuntimeResponse,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextRuntimeImage {
+    pub media_type: String,
+    pub data: String,
+}
+
 #[derive(Debug, Error)]
 pub enum TextRuntimeError {
     #[error("adapter {0} does not support text generation")]
@@ -127,9 +133,8 @@ fn canonicalize_stored_preset_type(raw: &str, provider: &str, model_name: &str) 
             PRESET_TYPE_IMAGE_GENERATION
         }
         PRESET_TYPE_RERANK | "reranker" | "memory_rerank" => PRESET_TYPE_RERANK,
-        PRESET_TYPE_TEXT | "chat" | "llm" | "main_chat" | "table_fill" | "memory_query" => {
-            infer_preset_type_from_provider_model(provider, model_name)
-        }
+        PRESET_TYPE_TEXT | "chat" | "llm" | "main_chat" | "table_fill" | "memory_query"
+        | "vision" => infer_preset_type_from_provider_model(provider, model_name),
         _ => infer_preset_type_from_provider_model(provider, model_name),
     }
 }
@@ -563,6 +568,55 @@ fn claude_generate_url(base_url: Option<&str>) -> String {
     )
 }
 
+fn image_data_url(image: &TextRuntimeImage) -> String {
+    format!("data:{};base64,{}", image.media_type, image.data)
+}
+
+fn openai_messages_payload(prompt: &str, images: &[TextRuntimeImage]) -> serde_json::Value {
+    if images.is_empty() {
+        return serde_json::json!([{"role": "user", "content": prompt}]);
+    }
+    let mut content = vec![serde_json::json!({"type": "text", "text": prompt})];
+    content.extend(images.iter().map(|image| {
+        serde_json::json!({
+            "type": "image_url",
+            "image_url": {"url": image_data_url(image)}
+        })
+    }));
+    serde_json::json!([{"role": "user", "content": content}])
+}
+
+fn gemini_parts_payload(prompt: &str, images: &[TextRuntimeImage]) -> serde_json::Value {
+    let mut parts = vec![serde_json::json!({"text": prompt})];
+    parts.extend(images.iter().map(|image| {
+        serde_json::json!({
+            "inlineData": {
+                "mimeType": image.media_type,
+                "data": image.data,
+            }
+        })
+    }));
+    serde_json::Value::Array(parts)
+}
+
+fn claude_messages_payload(prompt: &str, images: &[TextRuntimeImage]) -> serde_json::Value {
+    if images.is_empty() {
+        return serde_json::json!([{"role": "user", "content": prompt}]);
+    }
+    let mut content = vec![serde_json::json!({"type": "text", "text": prompt})];
+    content.extend(images.iter().map(|image| {
+        serde_json::json!({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": image.media_type,
+                "data": image.data,
+            }
+        })
+    }));
+    serde_json::json!([{"role": "user", "content": content}])
+}
+
 async fn parse_http_error(response: reqwest::Response) -> TextRuntimeError {
     let status = response.status().as_u16();
     let body = response
@@ -579,11 +633,22 @@ pub async fn execute_text_runtime(
     max_tokens: u32,
     temperature: f64,
 ) -> Result<ExecutedTextRuntime, TextRuntimeServiceError> {
+    execute_text_runtime_with_images(client, resolved, prompt, &[], max_tokens, temperature).await
+}
+
+pub async fn execute_text_runtime_with_images(
+    client: &Client,
+    resolved: ResolvedTextRuntime,
+    prompt: &str,
+    images: &[TextRuntimeImage],
+    max_tokens: u32,
+    temperature: f64,
+) -> Result<ExecutedTextRuntime, TextRuntimeServiceError> {
     let response = match resolved.adapter_kind {
         AdapterKind::OfficialOpenAi | AdapterKind::OpenAiCompat => {
             let mut payload = serde_json::json!({
                 "model": resolved.model,
-                "messages": [{"role": "user", "content": prompt}],
+                "messages": openai_messages_payload(prompt, images),
                 "temperature": temperature,
             });
             if resolved.adapter_kind == AdapterKind::OfficialOpenAi {
@@ -636,7 +701,7 @@ pub async fn execute_text_runtime(
                 .json(&serde_json::json!({
                     "contents": [{
                         "role": "user",
-                        "parts": [{"text": prompt}]
+                        "parts": gemini_parts_payload(prompt, images)
                     }],
                     "generationConfig": {
                         "temperature": temperature,
@@ -685,7 +750,7 @@ pub async fn execute_text_runtime(
                 .header("anthropic-version", CLAUDE_API_VERSION)
                 .json(&serde_json::json!({
                     "model": resolved.model,
-                    "messages": [{"role": "user", "content": prompt}],
+                    "messages": claude_messages_payload(prompt, images),
                     "temperature": temperature,
                     "top_p": 1.0,
                     "max_tokens": max_tokens,
@@ -738,7 +803,10 @@ pub async fn execute_text_runtime(
 mod tests {
     use uuid::Uuid;
 
-    use super::{TextRuntimePricing, TextRuntimeRequest, resolve_text_runtime_request};
+    use super::{
+        TextRuntimeImage, TextRuntimePricing, TextRuntimeRequest, claude_messages_payload,
+        gemini_parts_payload, openai_messages_payload, resolve_text_runtime_request,
+    };
     use crate::model_policy::AdapterKind;
 
     fn sample_request(
@@ -805,5 +873,43 @@ mod tests {
             err,
             super::TextRuntimeServiceError::ModelPolicy(_)
         ));
+    }
+
+    #[test]
+    fn resolve_text_runtime_allows_vision_task_for_text_preset() {
+        let resolved = resolve_text_runtime_request(
+            sample_request("openai", "gpt-4o", "vision", None),
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            false,
+        )
+        .expect("vision should use text-capable model policy");
+
+        assert_eq!(resolved.adapter_kind, AdapterKind::OfficialOpenAi);
+        assert_eq!(resolved.api_key, "sk-test");
+    }
+
+    #[test]
+    fn vision_payloads_encode_base64_image_for_supported_adapters() {
+        let images = [TextRuntimeImage {
+            media_type: "image/png".to_string(),
+            data: "iVBORw0KGgo=".to_string(),
+        }];
+
+        let openai = openai_messages_payload("describe", &images);
+        assert_eq!(openai[0]["content"][0]["text"], "describe");
+        assert_eq!(
+            openai[0]["content"][1]["image_url"]["url"],
+            "data:image/png;base64,iVBORw0KGgo="
+        );
+
+        let gemini = gemini_parts_payload("describe", &images);
+        assert_eq!(gemini[0]["text"], "describe");
+        assert_eq!(gemini[1]["inlineData"]["mimeType"], "image/png");
+        assert_eq!(gemini[1]["inlineData"]["data"], "iVBORw0KGgo=");
+
+        let claude = claude_messages_payload("describe", &images);
+        assert_eq!(claude[0]["content"][0]["text"], "describe");
+        assert_eq!(claude[0]["content"][1]["source"]["type"], "base64");
+        assert_eq!(claude[0]["content"][1]["source"]["media_type"], "image/png");
     }
 }

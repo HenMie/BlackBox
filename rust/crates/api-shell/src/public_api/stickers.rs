@@ -3,9 +3,15 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
+use blackbox_provider_gateway::{
+    ExecutedTextRuntime, Pricing, SqlxTextRuntimeResolver, TextRuntimeImage, TextRuntimeResolver,
+    TextRuntimeServiceError, execute_text_runtime_with_images, resolve_text_runtime_request,
+};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::{PgPool, Row};
+use std::path::PathBuf;
 use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AuthUser};
@@ -113,22 +119,17 @@ pub struct AutoTagRequest {
     pub locale: String,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct AutoTagResponse {
+    pub tags: Vec<String>,
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 pub struct StickerMatchResult {
     pub sticker_id: Uuid,
     pub media_asset_id: Uuid,
     pub tags: String,
     pub score: f64,
-}
-
-#[derive(Debug, Serialize, PartialEq, Eq)]
-pub struct StickerAutoTagOwnershipGuard {
-    pub detail: &'static str,
-    pub current_owner: &'static str,
-    pub rust_route_scope: &'static str,
-    pub rollback_target: &'static str,
-    pub required_gates: Vec<&'static str>,
-    pub non_claims: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone)]
@@ -152,6 +153,24 @@ struct StickerRow {
 #[derive(Debug, Clone)]
 struct MediaAssetRow {
     file_size: i64,
+    mime_type: String,
+    storage_path: String,
+}
+
+#[derive(Debug, Clone)]
+struct TokenUsageLedgerWrite {
+    user_id: Uuid,
+    conversation_id: Option<Uuid>,
+    model_preset_id: Option<Uuid>,
+    provider: String,
+    model: String,
+    task_type: String,
+    prompt_tokens: u32,
+    cache_write_prompt_tokens: u32,
+    cache_read_prompt_tokens: u32,
+    completion_tokens: u32,
+    total_tokens: u32,
+    estimated_cost: f64,
 }
 
 fn default_locale() -> String {
@@ -202,29 +221,6 @@ fn validate_sticker_file_size(file_size: i64) -> Result<(), ApiError> {
         });
     }
     Ok(())
-}
-
-fn auto_tag_ownership_guard() -> StickerAutoTagOwnershipGuard {
-    StickerAutoTagOwnershipGuard {
-        detail: "Vision auto-tag generation remains Python-owned for stickers",
-        current_owner: "python",
-        rust_route_scope: "guard-only; no Vision request, provider call, media read, tag generation, DB write, or storage/artifact ownership",
-        rollback_target: "DEFAULT_API_UPSTREAM / Python sticker auto-tag route",
-        required_gates: vec![
-            "Vision runtime owner transfer",
-            "MediaAsset storage/artifact owner transfer",
-            "route-owner approval",
-            "job-semantics approval",
-            "storage-migration approval",
-            "shadow-review approval",
-        ],
-        non_claims: vec![
-            "not Vision auto-tag runtime transfer",
-            "not MediaAsset storage/artifact ownership transfer",
-            "not broad public /api cutover",
-            "not Python retirement",
-        ],
-    }
 }
 
 fn response_from_pack(row: StickerPackRow) -> StickerPackResponse {
@@ -309,17 +305,173 @@ async fn get_owned_media_asset_row(
     media_asset_id: Uuid,
     user_id: Uuid,
 ) -> Result<MediaAssetRow, ApiError> {
-    let row =
-        sqlx::query("SELECT file_size FROM media_assets WHERE id = $1 AND user_id = $2 LIMIT 1")
-            .bind(media_asset_id)
-            .bind(user_id)
-            .fetch_optional(pool)
-            .await
-            .map_err(|_| ApiError::internal("Failed to load media asset"))?
-            .ok_or_else(|| ApiError::not_found("Media asset not found"))?;
+    let row = sqlx::query(
+        "SELECT file_size, mime_type, storage_path \
+             FROM media_assets WHERE id = $1 AND user_id = $2 LIMIT 1",
+    )
+    .bind(media_asset_id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load media asset"))?
+    .ok_or_else(|| ApiError::not_found("Media asset not found"))?;
     Ok(MediaAssetRow {
         file_size: row.get("file_size"),
+        mime_type: row.get("mime_type"),
+        storage_path: row.get("storage_path"),
     })
+}
+
+fn locale_instruction(locale: &str) -> &'static str {
+    match locale {
+        "zh-CN" => "请用中文生成标签。",
+        "en" => "Generate tags in English.",
+        _ => "Generate tags in English.",
+    }
+}
+
+fn auto_tag_prompt(locale: &str) -> String {
+    format!(
+        "Describe this sticker image with 5-10 short tags (single words or short phrases) \
+         that capture its visual content, emotion, and possible usage scenarios. \
+         Return ONLY a comma-separated list of tags, nothing else. {} \
+         Example output: happy, cat, waving, greeting, cute",
+        locale_instruction(locale)
+    )
+}
+
+fn parse_auto_tag_response(raw: &str) -> Vec<String> {
+    let normalized = raw
+        .trim()
+        .trim_matches('"')
+        .trim_matches('\'')
+        .replace('\n', ",");
+    let mut seen = std::collections::HashSet::new();
+    let mut tags = Vec::new();
+    for tag in normalized.split(',').map(str::trim) {
+        if tag.is_empty() || tag.chars().count() > 50 {
+            continue;
+        }
+        let key = tag.to_lowercase();
+        if seen.insert(key) {
+            tags.push(tag.to_string());
+        }
+    }
+    tags
+}
+
+fn normalize_cache_prompt_tokens(
+    prompt_tokens: u32,
+    cache_write_prompt_tokens: u32,
+    cache_read_prompt_tokens: u32,
+) -> (u32, u32) {
+    if prompt_tokens == 0 {
+        return (0, 0);
+    }
+    let normalized_write = cache_write_prompt_tokens.min(prompt_tokens);
+    let remaining_prompt = prompt_tokens.saturating_sub(normalized_write);
+    let normalized_read = cache_read_prompt_tokens.min(remaining_prompt);
+    (normalized_write, normalized_read)
+}
+
+fn calculate_estimated_cost(
+    prompt_tokens: u32,
+    cache_write_prompt_tokens: u32,
+    cache_read_prompt_tokens: u32,
+    completion_tokens: u32,
+    pricing: &Pricing,
+) -> f64 {
+    let (normalized_write, normalized_read) = normalize_cache_prompt_tokens(
+        prompt_tokens,
+        cache_write_prompt_tokens,
+        cache_read_prompt_tokens,
+    );
+    let regular_prompt_tokens = prompt_tokens
+        .saturating_sub(normalized_write)
+        .saturating_sub(normalized_read);
+    let prompt_cost = (f64::from(regular_prompt_tokens) * pricing.input_price_per_million
+        + f64::from(normalized_write) * pricing.cache_write_input_price_per_million
+        + f64::from(normalized_read) * pricing.cache_read_input_price_per_million)
+        / 1_000_000.0;
+    let completion_cost =
+        (f64::from(completion_tokens) * pricing.output_price_per_million) / 1_000_000.0;
+    prompt_cost + completion_cost
+}
+
+fn token_i32(value: u32, field: &str) -> Result<i32, ApiError> {
+    i32::try_from(value).map_err(|_| ApiError::internal(format!("{field} is out of range")))
+}
+
+fn token_usage_from_text_execution(
+    user_id: Uuid,
+    execution: &ExecutedTextRuntime,
+) -> TokenUsageLedgerWrite {
+    let pricing = &execution.resolved.pricing;
+    let estimated_cost = calculate_estimated_cost(
+        execution.response.prompt_tokens,
+        execution.response.cache_write_prompt_tokens,
+        execution.response.cache_read_prompt_tokens,
+        execution.response.completion_tokens,
+        &pricing.pricing,
+    );
+    TokenUsageLedgerWrite {
+        user_id,
+        conversation_id: None,
+        model_preset_id: pricing.model_preset_id,
+        provider: execution.response.provider.clone(),
+        model: execution.response.model.clone(),
+        task_type: "vision".to_string(),
+        prompt_tokens: execution.response.prompt_tokens,
+        cache_write_prompt_tokens: execution.response.cache_write_prompt_tokens,
+        cache_read_prompt_tokens: execution.response.cache_read_prompt_tokens,
+        completion_tokens: execution.response.completion_tokens,
+        total_tokens: execution.response.total_tokens,
+        estimated_cost,
+    }
+}
+
+async fn insert_token_usage(pool: &PgPool, usage: &TokenUsageLedgerWrite) -> Result<(), ApiError> {
+    sqlx::query(
+        "INSERT INTO token_usage_ledger \
+         (id, user_id, conversation_id, model_preset_id, provider, model, task_type, \
+          prompt_tokens, cache_write_prompt_tokens, cache_read_prompt_tokens, \
+          completion_tokens, total_tokens, estimated_cost, has_split_cache_tokens) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, TRUE)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(usage.user_id)
+    .bind(usage.conversation_id)
+    .bind(usage.model_preset_id)
+    .bind(&usage.provider)
+    .bind(&usage.model)
+    .bind(&usage.task_type)
+    .bind(token_i32(usage.prompt_tokens, "prompt_tokens")?)
+    .bind(token_i32(
+        usage.cache_write_prompt_tokens,
+        "cache_write_prompt_tokens",
+    )?)
+    .bind(token_i32(
+        usage.cache_read_prompt_tokens,
+        "cache_read_prompt_tokens",
+    )?)
+    .bind(token_i32(usage.completion_tokens, "completion_tokens")?)
+    .bind(token_i32(usage.total_tokens, "total_tokens")?)
+    .bind(usage.estimated_cost)
+    .execute(pool)
+    .await
+    .map(|_| ())
+    .map_err(|_| ApiError::internal("Failed to record token usage"))
+}
+
+fn is_missing_vision_runtime_config(err: &TextRuntimeServiceError) -> bool {
+    matches!(
+        err,
+        TextRuntimeServiceError::MissingProfile(_, _)
+            | TextRuntimeServiceError::MissingPreset(_)
+            | TextRuntimeServiceError::MissingCredential { .. }
+            | TextRuntimeServiceError::InvalidPresetType { .. }
+            | TextRuntimeServiceError::ModelPolicy(_)
+    )
 }
 
 fn escaped_like_pattern(query: &str) -> String {
@@ -582,14 +734,64 @@ pub async fn delete_sticker(
 }
 
 pub async fn auto_tag(
+    State(state): State<AppState>,
+    user: AuthUser,
     Json(body): Json<AutoTagRequest>,
-) -> Result<(StatusCode, Json<StickerAutoTagOwnershipGuard>), ApiError> {
+) -> Result<Json<AutoTagResponse>, ApiError> {
     validate_auto_tag_locale(&body.locale)?;
-    let _ = body.media_asset_id;
-    Ok((
-        StatusCode::NOT_IMPLEMENTED,
-        Json(auto_tag_ownership_guard()),
-    ))
+    let pool = db_pool(&state)?;
+    let asset = get_owned_media_asset_row(pool, body.media_asset_id, user.id).await?;
+    if !asset.mime_type.starts_with("image/") {
+        return Err(ApiError::bad_request("Media asset is not an image"));
+    }
+
+    let image_path = PathBuf::from(&state.storage_path).join(&asset.storage_path);
+    let image_bytes = match tokio::fs::read(image_path).await {
+        Ok(bytes) => bytes,
+        Err(_) => return Ok(Json(AutoTagResponse { tags: Vec::new() })),
+    };
+    let image = TextRuntimeImage {
+        media_type: asset.mime_type,
+        data: BASE64_STANDARD.encode(image_bytes),
+    };
+    let resolver = SqlxTextRuntimeResolver::new(pool.clone());
+    let runtime_request = match resolver.resolve_for_user_task(user.id, "vision").await {
+        Ok(request) => request,
+        Err(err) if is_missing_vision_runtime_config(&err) => {
+            return Ok(Json(AutoTagResponse { tags: Vec::new() }));
+        }
+        Err(_) => return Err(ApiError::internal("Failed to resolve vision model")),
+    };
+    let encryption_key_b64 = state
+        .encryption_key_b64
+        .as_deref()
+        .ok_or_else(|| ApiError::internal("ENCRYPTION_KEY is not configured"))?;
+    let resolved = match resolve_text_runtime_request(
+        runtime_request,
+        encryption_key_b64,
+        state.openai_compat_litellm_enabled,
+    ) {
+        Ok(resolved) => resolved,
+        Err(err) if is_missing_vision_runtime_config(&err) => {
+            return Ok(Json(AutoTagResponse { tags: Vec::new() }));
+        }
+        Err(_) => return Err(ApiError::internal("Failed to resolve vision runtime")),
+    };
+    let execution = execute_text_runtime_with_images(
+        &reqwest::Client::new(),
+        resolved,
+        &auto_tag_prompt(&body.locale),
+        &[image],
+        200,
+        0.3,
+    )
+    .await
+    .map_err(|_| ApiError::internal("Sticker auto-tag generation failed"))?;
+    let usage = token_usage_from_text_execution(user.id, &execution);
+    let _ = insert_token_usage(pool, &usage).await;
+    Ok(Json(AutoTagResponse {
+        tags: parse_auto_tag_response(&execution.response.content),
+    }))
 }
 
 pub async fn search_stickers(
@@ -656,9 +858,10 @@ mod tests {
     use super::{
         AutoTagRequest, NullablePatchField, StickerCreate, StickerMatchQuery, StickerPackCreate,
         StickerPackUpdate, StickerRow, StickerSearchQuery, StickerUpdate, add_sticker, auto_tag,
-        auto_tag_ownership_guard, best_sticker_match, compute_match_score, create_pack,
+        auto_tag_prompt, best_sticker_match, compute_match_score, create_pack,
         escaped_like_pattern, get_pack, list_packs, match_sticker, next_cover_url,
-        next_sticker_tags, search_stickers, update_pack, validate_sticker_file_size,
+        next_sticker_tags, parse_auto_tag_response, search_stickers, update_pack,
+        validate_sticker_file_size,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -897,40 +1100,53 @@ mod tests {
         assert_eq!(err.detail, "database pool not configured");
     }
 
-    #[tokio::test]
-    async fn auto_tag_remains_python_owned_guard() {
-        let (status, Json(guard)) = auto_tag(Json(AutoTagRequest {
-            media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000817")
-                .expect("uuid should parse"),
-            locale: "zh-CN".to_string(),
-        }))
-        .await
-        .expect("auto-tag should return structured guard");
-        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
-        assert_eq!(guard, auto_tag_ownership_guard());
-        assert_eq!(guard.current_owner, "python");
-        assert!(
-            guard
-                .rust_route_scope
-                .contains("no Vision request, provider call, media read")
+    #[test]
+    fn auto_tag_prompt_uses_locale_specific_instruction() {
+        assert!(auto_tag_prompt("zh-CN").contains("请用中文生成标签"));
+        assert!(auto_tag_prompt("en").contains("Generate tags in English"));
+        assert!(auto_tag_prompt("zh-CN").contains("comma-separated list"));
+    }
+
+    #[test]
+    fn auto_tag_parser_deduplicates_and_ignores_invalid_tags() {
+        let tags = parse_auto_tag_response(
+            "\"happy, cat\nHappy, , a very very very very very very very very very long tag, waving\"",
         );
-        assert!(
-            guard
-                .non_claims
-                .contains(&"not MediaAsset storage/artifact ownership transfer")
-        );
+        assert_eq!(tags, vec!["happy", "cat", "waving"]);
     }
 
     #[tokio::test]
-    async fn auto_tag_guard_validates_locale_before_owner_response() {
-        let err = auto_tag(Json(AutoTagRequest {
-            media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000817")
-                .expect("uuid should parse"),
-            locale: "fr".to_string(),
-        }))
+    async fn auto_tag_rejects_invalid_locale_before_db_pool() {
+        let err = auto_tag(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(AutoTagRequest {
+                media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000817")
+                    .expect("uuid should parse"),
+                locale: "fr".to_string(),
+            }),
+        )
         .await
-        .expect_err("invalid locale should be rejected before owner guard");
+        .expect_err("invalid locale should be rejected before db pool is required");
         assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(err.detail, "locale must be zh-CN or en");
+    }
+
+    #[tokio::test]
+    async fn auto_tag_valid_request_reaches_db_pool_boundary() {
+        let err = auto_tag(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(AutoTagRequest {
+                media_asset_id: Uuid::parse_str("00000000-0000-0000-0000-000000000817")
+                    .expect("uuid should parse"),
+                locale: "zh-CN".to_string(),
+            }),
+        )
+        .await
+        .expect_err("valid auto-tag request should reach db pool boundary");
+
+        assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
     }
 }

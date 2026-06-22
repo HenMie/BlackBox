@@ -230,6 +230,120 @@ def build_packet(
     }
 
 
+def _empty_observation() -> dict[str, Any]:
+    return {
+        "user_id": "",
+        "job_id": "",
+        "rollback_event_id": "",
+        "rust_consumer_identity": "",
+        "python_consumer_identity": "",
+        "python_consumer_stopped": False,
+        "rust_consumer_single_owner": False,
+        "old_owner_queue_name": "taskiq",
+        "old_owner_domain_depth": None,
+        "rust_ready_queue_depth": None,
+        "rust_processing_queue_depth": None,
+        "same_effects_visibility_packet_ref": "",
+        "python_visible_upload_paths": [],
+        "async_job_closeout_writer": "",
+        "async_job_closeout_count": 0,
+        "pre_rollback_async_job_status": "",
+        "post_rollback_async_job_status": "",
+    }
+
+
+def _runtime_ready(runtime_probe_summary: dict[str, Any]) -> bool:
+    runtime_stop = _stop_line(runtime_probe_summary)
+    rust_worker = _service(runtime_probe_summary, "blackbox_rust_restore_worker")
+    python_worker = _service(runtime_probe_summary, "blackbox_worker")
+    python_worker_env = python_worker.get("env") if isinstance(python_worker.get("env"), dict) else {}
+    rust_worker_env = rust_worker.get("env") if isinstance(rust_worker.get("env"), dict) else {}
+    return (
+        runtime_stop.get("python_old_restore_consumer_shutdown_proof_ready") is True
+        and runtime_stop.get("queue_drain_no_dual_consumer_observation_ready") is True
+        and runtime_stop.get("restore_executor_live_handoff_ready") is True
+        and python_worker_env.get("PYTHON_RESTORE_WORKER_ENABLED") == "false"
+        and rust_worker_env.get("BLACKBOX_RUST_ROLE") == "restore-worker"
+        and _queue_depth(runtime_probe_summary, "taskiq") == 0
+        and _queue_depth(runtime_probe_summary, "rust-restore-artifact") == 0
+    )
+
+
+def _rollback_ready(rollback_event_summary: dict[str, Any]) -> bool:
+    rollback_stop = _stop_line(rollback_event_summary)
+    return (
+        rollback_stop.get("restore_exact_route_local_rollback_event_ready") is True
+        and rollback_stop.get("rollback_restore_route_python_ready") is True
+        and rollback_stop.get("broad_api_default_python_ready") is True
+        and isinstance(rollback_event_summary.get("rollback_event_id"), str)
+        and bool(rollback_event_summary.get("rollback_event_id"))
+    )
+
+
+def build_missing_dependency_packet(
+    *,
+    execution_summary: dict[str, Any] | None,
+    same_effects_summary: dict[str, Any] | None,
+    runtime_probe_summary: dict[str, Any] | None,
+    rollback_event_summary: dict[str, Any] | None,
+    job_status: dict[str, Any] | None,
+    source_refs: dict[str, str],
+    missing_inputs: list[str],
+) -> dict[str, Any]:
+    execution_stop = _stop_line(execution_summary or {})
+    same_effects_stop = _stop_line(same_effects_summary or {})
+    runtime_ready = _runtime_ready(runtime_probe_summary or {})
+    rollback_ready = _rollback_ready(rollback_event_summary or {})
+    job_status_ready = (
+        isinstance(job_status, dict)
+        and _str(job_status.get("status")) == "completed"
+        and _str(_job_result(job_status).get("status")) == "ok"
+        and job_status.get("error_message") in {None, ""}
+    )
+    return {
+        "generated_at": _now_utc(),
+        "packet_kind": "restore_no_dual_closeout_after_rollback_observation_packet",
+        "source_refs": source_refs,
+        "source_status": {
+            "ready": False,
+            "missing_inputs": missing_inputs,
+            "blocker": (
+                "No-dual / duplicate-closeout after rollback cannot be proven until "
+                "ready restore execution-effects, same-effects visibility, runtime "
+                "probe, rollback event, and job-status sources are all present."
+            ),
+        },
+        "stop_line": {
+            "queue_drain_no_dual_consumer_observation_ready": runtime_ready,
+            "restore_executor_live_handoff_ready": runtime_ready,
+            "same_effects_python_rollback_visibility_ready": same_effects_stop.get(
+                "same_effects_python_rollback_visibility_ready"
+            )
+            is True,
+            "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
+        },
+        "checks": {
+            "execution_packet_ready": execution_stop.get(
+                "rust_restore_execution_effects_packet_ready"
+            )
+            is True,
+            "same_effects_visibility_ready": same_effects_stop.get(
+                "same_effects_python_rollback_visibility_ready"
+            )
+            is True,
+            "runtime_ready": runtime_ready,
+            "rollback_event_ready": rollback_ready,
+            "job_status_ready": job_status_ready,
+            "blocked_by_missing_or_unready_inputs": True,
+        },
+        "observation": _empty_observation(),
+        "non_claims": REQUIRED_NONCLAIMS
+        + [
+            "Missing ready execution/same-effects/job-status evidence keeps no_dual_consumer_or_duplicate_closeout_after_rollback_ready=false.",
+        ],
+    }
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
@@ -244,23 +358,106 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--rollback-event-json", type=Path, default=DEFAULT_ROLLBACK_EVENT)
     parser.add_argument("--job-status-json", type=Path, default=DEFAULT_JOB_STATUS)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument(
+        "--allow-missing-source",
+        action="store_true",
+        help=(
+            "Write a blocked current packet when one or more live/source inputs "
+            "are missing or not ready instead of failing before materialization."
+        ),
+    )
     return parser.parse_args()
+
+
+def _input_path(path: Path) -> Path:
+    return path if path.is_absolute() else REPO_ROOT / path
+
+
+def _load_optional_json(path: Path, *, allow_missing_source: bool) -> tuple[Path, dict[str, Any] | None, str | None]:
+    candidate = _input_path(path)
+    try:
+        resolved = _resolve_json_path(path)
+        if not resolved.exists():
+            raise FileNotFoundError(resolved)
+        return resolved, _read_json(resolved), None
+    except FileNotFoundError:
+        if not allow_missing_source:
+            raise
+        return candidate, None, _display(candidate)
 
 
 def main() -> int:
     args = parse_args()
-    execution_path = _resolve_json_path(args.execution_packet_json)
-    same_effects_path = _resolve_json_path(args.same_effects_json)
-    runtime_probe_path = _resolve_json_path(args.runtime_probe_json)
-    rollback_event_path = _resolve_json_path(args.rollback_event_json)
-    job_status_path = _resolve_json_path(args.job_status_json)
     output = args.output if args.output.is_absolute() else REPO_ROOT / args.output
+    execution_path, execution_summary, missing_execution = _load_optional_json(
+        args.execution_packet_json, allow_missing_source=args.allow_missing_source
+    )
+    same_effects_path, same_effects_summary, missing_same_effects = _load_optional_json(
+        args.same_effects_json, allow_missing_source=args.allow_missing_source
+    )
+    runtime_probe_path, runtime_probe_summary, missing_runtime_probe = _load_optional_json(
+        args.runtime_probe_json, allow_missing_source=args.allow_missing_source
+    )
+    rollback_event_path, rollback_event_summary, missing_rollback_event = _load_optional_json(
+        args.rollback_event_json, allow_missing_source=args.allow_missing_source
+    )
+    job_status_path, job_status, missing_job_status = _load_optional_json(
+        args.job_status_json, allow_missing_source=args.allow_missing_source
+    )
+    source_refs = {
+        "execution_packet": _display(execution_path),
+        "same_effects_visibility_packet": _display(same_effects_path),
+        "runtime_probe": _display(runtime_probe_path),
+        "rollback_event": _display(rollback_event_path),
+        "job_status": _display(job_status_path),
+    }
+    missing_inputs = [
+        label
+        for label in [
+            f"execution_packet_json:{missing_execution}" if missing_execution else None,
+            f"same_effects_json:{missing_same_effects}" if missing_same_effects else None,
+            f"runtime_probe_json:{missing_runtime_probe}" if missing_runtime_probe else None,
+            f"rollback_event_json:{missing_rollback_event}" if missing_rollback_event else None,
+            f"job_status_json:{missing_job_status}" if missing_job_status else None,
+        ]
+        if label is not None
+    ]
+    if execution_summary is not None and _stop_line(execution_summary).get("rust_restore_execution_effects_packet_ready") is not True:
+        missing_inputs.append(
+            "execution_packet_json:rust_restore_execution_effects_packet_ready=false"
+        )
+    if same_effects_summary is not None and _stop_line(same_effects_summary).get("same_effects_python_rollback_visibility_ready") is not True:
+        missing_inputs.append(
+            "same_effects_json:same_effects_python_rollback_visibility_ready=false"
+        )
+    if job_status is not None:
+        job_result = _job_result(job_status)
+        if not (
+            _str(job_status.get("status")) == "completed"
+            and _str(job_result.get("status")) == "ok"
+            and job_status.get("error_message") in {None, ""}
+        ):
+            missing_inputs.append("job_status_json:completed_ok_status_missing")
+    if missing_inputs and args.allow_missing_source:
+        packet = build_missing_dependency_packet(
+            execution_summary=execution_summary,
+            same_effects_summary=same_effects_summary,
+            runtime_probe_summary=runtime_probe_summary,
+            rollback_event_summary=rollback_event_summary,
+            job_status=job_status,
+            source_refs=source_refs,
+            missing_inputs=missing_inputs,
+        )
+        _write_json(output, packet)
+        print(f"[restore-no-dual-closeout-observation-packet] wrote {_display(output)}")
+        print(json.dumps(packet["stop_line"], indent=2, ensure_ascii=False))
+        return 0
     packet = build_packet(
-        execution_summary=_read_json(execution_path),
-        same_effects_summary=_read_json(same_effects_path),
-        runtime_probe_summary=_read_json(runtime_probe_path),
-        rollback_event_summary=_read_json(rollback_event_path),
-        job_status=_read_json(job_status_path),
+        execution_summary=execution_summary or {},
+        same_effects_summary=same_effects_summary or {},
+        runtime_probe_summary=runtime_probe_summary or {},
+        rollback_event_summary=rollback_event_summary or {},
+        job_status=job_status or {},
         execution_ref=_display(execution_path),
         same_effects_ref=_display(same_effects_path),
         runtime_probe_ref=_display(runtime_probe_path),

@@ -432,11 +432,10 @@ def test_route_owner_manifest_collapsed_restore_import_row_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | Python | production | Python | Python | "
-            "Python | Python | Python |",
-            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
-            "Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Python for "
+            "restore/import runtime closeout residuals below public ingress",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Rust for "
+            "restore/import runtime closeout residuals below public ingress",
             1,
         ),
     )
@@ -454,8 +453,8 @@ def test_phase5_storage_blocker_missing_python_owner_truth_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=phase5.replace(
-            "backups, exports, restore side effects, and cleanup authority are still Python-owned",
-            "backups, exports, restore side effects, and cleanup authority can move to Rust",
+            "Generated images, backups, exports, restore side effects, cleanup authority, and broad storage/artifact ownership are still Python-owned/pending",
+            "Generated images, backups, exports, restore side effects, cleanup authority, and broad storage/artifact ownership can move to Rust",
             1,
         ),
     )

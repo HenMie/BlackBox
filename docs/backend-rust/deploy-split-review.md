@@ -25,8 +25,16 @@ service” snapshot at the compose / entrypoint layer:
   `blackbox-frontend`, `blackbox-gateway`, `blackbox-rust-api`,
   `blackbox-rust-memory-writeback-worker`,
   `blackbox-rust-memory-rebuild-worker`,
-  `blackbox-rust-export-worker`, `blackbox-rust-backup-worker`, and the
-  one-shot `blackbox-rust-backup-cron-scheduler-once` runtime unit
+  `blackbox-rust-export-worker`, `blackbox-rust-backup-worker`, the
+  one-shot `blackbox-rust-backup-cron-scheduler-once` runtime unit, the
+  persistent `blackbox-rust-backup-cron-scheduler` runtime unit, and the
+  one-shot moments/diary prep units
+  `blackbox-rust-moments-diary-cron-scheduler-preview`,
+  `blackbox-rust-moments-diary-cron-scheduler-enqueue-once`,
+  `blackbox-rust-moments-diary-cron-scheduler-duplicate-probe`, plus the gated
+  persistent `blackbox-rust-moments-diary-cron-scheduler` and the candidate
+  worker drill units `blackbox-rust-moments-diary-worker-claim-once` /
+  `blackbox-rust-moments-diary-worker-dispose-once`
 - `docker-entrypoint.sh` now exposes matching role-specific launch paths
 - `nginx.conf` now carries env-driven upstream selection for the current narrow
   Rust candidate-write domains
@@ -34,13 +42,20 @@ service” snapshot at the compose / entrypoint layer:
   per-unit runtime targets and publication paths for API / worker / scheduler /
   frontend / gateway / Rust API / Rust memory-writeback worker /
   Rust memory-rebuild worker / Rust export worker / Rust backup worker /
-  Rust backup-cron scheduler-once
+  Rust backup-cron scheduler-once / persistent Rust backup-cron scheduler /
+  moments-diary scheduler prep
 - `docs/backend-rust/deploy-unit-restart-drill-20260331.md` proves that the
   pre-artifact-worker runtime services can be force-recreated with a `--no-deps`
   service-scoped compose action while the other runtime services and
   dependency services keep their container ids; it predates
-  `blackbox-rust-export-worker`, `blackbox-rust-backup-worker`, and the
-  one-shot `blackbox-rust-backup-cron-scheduler-once` runtime unit, so both
+  `blackbox-rust-export-worker`, `blackbox-rust-backup-worker`, the
+  one-shot `blackbox-rust-backup-cron-scheduler-once` runtime unit, the
+  persistent `blackbox-rust-backup-cron-scheduler` runtime unit, and the
+  one-shot moments/diary prep units
+  `blackbox-rust-moments-diary-cron-scheduler-preview`,
+  `blackbox-rust-moments-diary-cron-scheduler-enqueue-once`,
+  `blackbox-rust-moments-diary-cron-scheduler-duplicate-probe`, the persistent
+  scheduler unit, and the worker drill units, so both
   artifact worker lanes still need their own restart evidence while the
   one-shot lane stays outside the restart-drill shape
   and the drill script now has per-service image override + image-id capture
@@ -80,17 +95,21 @@ any live shadow enablement beyond the current reviewed evidence set.
     `CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`,
     `MEMORY_WRITEBACK_API_UPSTREAM`, `BACKUP_READ_API_UPSTREAM`, and
     `AUTH_API_UPSTREAM`
-  - the default public `/api/` upstream still points to Python; public
-    `/api/v1/auth/*` is routed via the more specific `location ^~ /api/v1/auth/`
-    block to `AUTH_API_UPSTREAM` (defaults to the Rust API in
-    `docker-entrypoint.sh`), while the backup public-read GET family
-    (`/api/v1/data/backups`, `/api/v1/data/exports`, and `/api/v1/data/jobs/{job_id}`)
-    now routes via more specific backup-read locations to `BACKUP_READ_API_UPSTREAM`
-    and the current narrow candidate-write internals can still be routed independently
-  - gateway rollback for auth: flip `AUTH_API_UPSTREAM` to the Python API
-    upstream and recreate the gateway; steps in
-    `docs/backend-rust/control-plane-rollback-runbook.md` (section **Auth:
-    public `/api/v1/auth` gateway rollback**)
+  - the default public `/api/` upstream now defaults to Rust through
+    `DEFAULT_API_UPSTREAM`; this is public ingress only and does not prove
+    restore/import runtime closeout, storage/artifact handoff,
+    runtime/scheduler handoff, approval/review closure, Phase 5 decommission,
+    or Python retirement
+  - public `/api/v1/auth/*` is routed via the more specific
+    `location ^~ /api/v1/auth/` block to `AUTH_API_UPSTREAM` (defaults to the
+    Rust API in `docker-entrypoint.sh`) with no mounted Python auth rollback
+    target, while the backup public-read GET family (`/api/v1/data/backups`,
+    `GET /api/v1/data/exports`, and `GET /api/v1/data/jobs/{job_id}`) routes
+    via more specific backup-read locations to `BACKUP_READ_API_UPSTREAM`, and
+    current narrow candidate-write internals can still be routed independently
+  - gateway fallback for auth now requires `AUTH_API_UPSTREAM` to point at a
+    reviewed auth service; there is no mounted Python auth router fallback in
+    `backend/app/main.py`
 - Python candidate-write client now consumes the same domain-scoped switch
   envs for chat/token-usage/memory-writeback candidate lanes, while backup
   public-read shadow compare lookups can now be steered separately through
@@ -303,16 +322,17 @@ That coupling is too wide for a safe first write-owner handoff.
 
 ## Missing artifacts in current repo
 
-1. the current route-owner switch artifact is still narrow: public `/api/`
-   traffic remains Python-owned, while only the reviewed internal
-   candidate-write lanes are explicitly switchable today
+1. broad public `/api/` ingress now defaults to Rust, but this remains public
+   ingress only: restore/import runtime closeout, storage/artifact handoff,
+   runtime/scheduler handoff, approval/review closure, and Python retirement
+   still require separate evidence
 
 2. approval-ready draft job/storage/runbook docs now exist, and auth
    compatibility notes are already accepted as a pre-write gate, but there is
    still no approved ADR/runbook set for write-owner handoff
 
-3. no recorded rollback drill yet proving broad Rust/public traffic can be
-   removed from traffic without image rebuild; current live evidence now covers
+3. no recorded rollback drill yet proving every remaining runtime/storage
+   blocker can be recovered without image rebuild; current live evidence now covers
    both (a) service-scoped runtime-unit restarts across the split topology and
    (b) the current narrow chat_message_stream, memory_writeback, and
    token_usage_ledger candidate-write lanes, but still not broad public route
@@ -354,3 +374,68 @@ runtime restart evidence now exist for the current runtime roles.
 It is still not ready for broad Rust production-write ownership.
 <!-- markdownlint-disable-next-line MD013 -->
 The recorded narrow chat_message_stream, memory_writeback, and token_usage_ledger drills improve rollback confidence for those candidate lanes only. The remaining blockers are still approval and expansion oriented: ADR approval, approved route-owner/runbook status, approver review of the first live shadow sample-set packet, and explicit route-owner expansion beyond the currently narrow candidate-write internal lanes.
+
+
+## G068 moments/diary scheduler deploy-unit prep addendum
+
+The deploy split now exposes three independently buildable one-shot Rust runtime
+units for moments/diary cron scheduler prep:
+
+- `blackbox-rust-moments-diary-cron-scheduler-preview` /
+  `rust-moments-diary-cron-scheduler-preview-runtime`
+- `blackbox-rust-moments-diary-cron-scheduler-enqueue-once` /
+  `rust-moments-diary-cron-scheduler-enqueue-once-runtime`
+- `blackbox-rust-moments-diary-cron-scheduler-duplicate-probe` /
+  `rust-moments-diary-cron-scheduler-duplicate-probe-runtime`
+
+Each unit routes through a dedicated entrypoint case and local `make dev-rust-*`
+one-shot target. The compose services set `PYTHON_MOMENTS_CRON_ENABLED=false`
+and `PYTHON_DIARY_CRON_ENABLED=false` only inside the one-shot container; the
+enqueue and duplicate-probe units also set their explicit Rust gates. This is
+deployable prep evidence only: it is not live scheduler handoff, not old-emitter
+shutdown, not no-dual-scheduler production proof, not storage/artifact handoff,
+not Phase 5 decommission, and not Python retirement.
+## G070 moments/diary worker drill deploy-unit addendum
+
+G070 adds independently buildable/deployable candidate worker drill runtime
+units for the existing Rust moments/diary claim/dispose roles:
+
+- `blackbox-rust-moments-diary-worker-claim-once` /
+  `rust-moments-diary-worker-claim-once-runtime`
+- `blackbox-rust-moments-diary-worker-dispose-once` /
+  `rust-moments-diary-worker-dispose-once-runtime`
+
+These units are candidate drill evidence only. Their compose and entrypoint
+paths set `PYTHON_MOMENTS_WORKER_ENABLED=false`,
+`PYTHON_DIARY_WORKER_ENABLED=false`, and the corresponding explicit
+`RUST_MOMENTS_DIARY_WORKER_*_ENABLED=true` gate inside the one-shot container.
+They expose the Rust claim-cycle and deterministic execution-unavailable
+disposition drills through Docker/compose/entrypoint/Make/CI/release surfaces,
+but they do **not** prove worker execution handoff, LLM generation,
+`AIMoment`/`AIMomentInteraction`/`AIDiaryEntry` write ownership, Python worker
+shutdown proof, no-dual-consumer production proof, scheduler/runtime handoff,
+storage/artifact handoff, Phase 5 decommission, or Python retirement.
+
+## G071 moments/diary worker execution-foundation addendum
+
+G071 adds the gated persistent Rust moments/diary worker
+execution-foundation runtime unit:
+
+- `blackbox-rust-moments-diary-worker` /
+  `rust-moments-diary-worker-runtime`
+
+This lane is default-off deployable foundation evidence. Compose,
+entrypoint, Make, CI, and release now expose a persistent
+`moments-diary-worker` role that requires candidate_write mode,
+`PYTHON_MOMENTS_WORKER_ENABLED=false`,
+`PYTHON_DIARY_WORKER_ENABLED=false`, and explicit
+`RUST_MOMENTS_DIARY_WORKER_ENABLED=true` before it loops. The Rust worker can
+requeue expired processing payloads, claim/classify moments publish,
+moments AI-reply, and diary generation envelopes, and record deterministic
+`execution-foundation-unavailable` retry/dead-letter disposition.
+
+Stop line: this is not a success-ack worker handoff, not LLM generation, not
+`AIMoment`/`AIMomentInteraction`/`AIDiaryEntry` DB write ownership, not Python
+worker shutdown proof, not no-dual-consumer production proof, not
+scheduler/runtime handoff, not storage/artifact handoff, not broad `/api`
+cutover, not Phase 5 decommission, and not Python retirement.

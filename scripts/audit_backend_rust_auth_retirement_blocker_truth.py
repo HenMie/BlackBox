@@ -102,7 +102,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     truthful_statement = _normalize(_section(content, "## Truthful current statement"))
     rows = _table_rows(content, "## Current blocker matrix")
     auth_row = next(
-        row for row in rows if row["Blocker"] == "Auth route-family is hybrid, not retired"
+        row for row in rows if row["Blocker"] == "Auth route-family Python rollback dependency is retired"
     )
     return {
         "indexes_auth_retirement_blocker_subaudits": _has_all(
@@ -116,24 +116,24 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "keeps_auth_retirement_blocker_pending_only": _has_all(
             auth_row["Current ownership truth"],
             "routes to Rust by default at the gateway",
-            "Python still remains mounted as the rollback target",
-            "final retirement evidence is not complete",
+            "no longer mounts `auth.router`",
+            "not a mounted production or rollback route target",
         )
         and _has_all(
             auth_row["Why Phase 5 is still blocked"],
-            "not yet a fully retired Python surface",
-            "truthful Phase 5 completion",
+            "Auth no longer blocks Phase 5 via a Python auth rollback target",
+            "Python retirement proof",
         )
         and _has_all(
             truthful_statement,
-            "The auth route-family is materially in hybrid operation, but still has Python rollback dependency and lacks final retirement proof; treat the executable auth truth audit as route-family-specific confidence only, not as approval for auth retirement, broader route-owner expansion, or Phase 5 decommission.",
-            "The auth retirement blocker now also points back to executable `scripts/audit_backend_rust_auth_retirement_blocker_truth.py` blocker truth only: it keeps the route-family-specific auth hybrid, Python rollback dependency, reviewer-facing auth packet/blocker evidence, README index, and verification map synchronized as auth retirement blocked by current repo truth rather than drifting into broad public `/api` cutover, live approver sign-off, Phase 5 decommission, or Python retirement.",
+            "The auth route-family is now Rust-owned with no mounted Python auth rollback target; treat the executable auth truth audit as route-family-specific confidence only, not as approval for broader route-owner expansion, broad public `/api` cutover, non-auth Python router retirement, or Phase 5 decommission.",
+            "The auth retirement audit now also points back to executable `scripts/audit_backend_rust_auth_retirement_blocker_truth.py` truth only: it keeps the Rust-owned auth route-family, retired Python auth rollback target, reviewer-facing auth packet/blocker evidence, README index, and verification map synchronized while broad public `/api`, non-auth Python routers, runtime/scheduler ownership, storage/artifact ownership, approval/review closure, and Python retirement remain blocked by current repo truth.",
         )
         and _has_all(
             normalized,
             "This artifact does **not** approve Phase 5 decommission.",
             "completed Phase 5 Python decommission",
-            "- auth retirement",
+            "- auth-specific Python rollback target (retired; keep nonclaims explicit)",
         ),
     }
 
@@ -143,9 +143,10 @@ def audit_auth_hybrid_truth(content: str) -> dict[str, bool]:
     return {
         "keeps_auth_hybrid_truth_route_family_only": _has_all(
             normalized,
-            "`DEFAULT_API_UPSTREAM`, rollback still targets Python",
+            "no mounted Python auth rollback target",
             "route-family-specific confidence only",
-            "does **not** prove auth retirement",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove non-auth Python router retirement",
             "does **not** prove Python retirement",
         )
     }
@@ -156,9 +157,10 @@ def audit_auth_review_evidence(content: str) -> dict[str, bool]:
     return {
         "keeps_auth_review_evidence_review_only": _has_all(
             normalized,
-            "route-family-specific confidence only",
-            "Python-roll-backable",
-            "it does **not** prove auth retirement",
+            "Rust-owned auth route-family",
+            "no mounted Python auth rollback target",
+            "it does **not** prove approval/review closure",
+            "it does **not** prove live approver sign-off",
             "it does **not** prove Python retirement",
         )
     }
@@ -177,11 +179,11 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "keeps_auth_retirement_nonclaims_explicit": _has_all(
             auth_status,
-            "`audit_backend_rust_auth_retirement_blocker_truth.py` records the top-level Phase 5 auth-retirement blocker audit",
-            "route-family-specific auth hybrid",
-            "Python rollback dependency",
-            "reviewer-facing auth packet/blocker evidence",
-            "The auth-retirement blocker truth audit is **not** broad public `/api` cutover, **not** auth retirement, **not** live approver sign-off, **not** Phase 5 decommission, and **not** Python retirement.",
+            "`audit_backend_rust_auth_retirement_blocker_truth.py` remains the compatibility-named auth-retirement audit",
+            "old auth-specific Python rollback blocker has been retired",
+            "broad public `/api`",
+            "Python retirement",
+            "This is the first Rust-owned public route-family in the repo with its Python rollback target retired",
         ),
     }
 
@@ -196,16 +198,18 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "phase5-decommission-blockers-20260329.md",
             "audit_backend_rust_auth_hybrid_truth.py",
             "audit_backend_rust_auth_review_evidence.py",
-            "route-family-specific auth hybrid",
-            "Python rollback dependency",
+            "old auth-specific Python rollback blocker is retired",
+            "broader Phase 5 blockers remain open",
             "reviewer-facing auth evidence",
-            "auth retirement blocked by current repo truth",
+            "no Python auth rollback target",
         ),
         "keeps_auth_retirement_verification_nonclaims_explicit": _has_all(
             section,
             "does **not** prove broad public `/api` cutover",
-            "does **not** prove auth retirement",
-            "does **not** prove live approver sign-off",
+            "does **not** prove non-auth Python router retirement",
+            "does **not** prove storage/artifact handoff",
+            "does **not** prove runtime/scheduler handoff",
+            "does **not** prove approval/review closure",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
             "does **not** prove Phase 5 blocker closure",
@@ -315,9 +319,11 @@ def build_summary(
             "Auth-retirement blocker truth is now explicit and executable across "
             "the Phase 5 blocker matrix, repo-backed auth hybrid truth, "
             "reviewer-facing auth evidence, README index, and verification map. "
-            "This keeps auth retirement blocked by current repo truth without "
-            "drifting into broad public `/api` cutover, live approver sign-off, "
-            "Phase 5 decommission, or Python retirement."
+            "This records that the old auth-specific Python rollback blocker is "
+            "retired without drifting into broad public `/api` cutover, "
+            "non-auth Python router retirement, storage/artifact handoff, "
+            "runtime/scheduler handoff, approval/review closure, Phase 5 "
+            "decommission, or Python retirement."
         )
     else:
         conclusion = (

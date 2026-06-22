@@ -39,13 +39,13 @@ def test_admin_current_materializes_gateway_sidecar_boundary_only():
     assert summary["stop_line"] == {
         "admin_owner_truth_ready": True,
         "broad_api_default_unchanged": True,
-        "python_cleanup_runtime_preserved": True,
-        "residual_admin_writes_python_owned": True,
+        "cleanup_runtime_fallback_preserved": True,
+        "admin_python_rollback_unmounted": True,
     }
-    assert "It does not prove Rust admin cleanup runtime migration." in summary[
+    assert "It does not prove broad Rust admin runtime transfer beyond maintenance cleanup." in summary[
         "non_claims"
     ]
-    assert "Residual admin writes" in summary["conclusion"]
+    assert "no mounted Python admin rollback target" in summary["conclusion"]
 
 
 def test_admin_current_rejects_missing_gateway_exception():
@@ -73,7 +73,7 @@ def test_admin_current_rejects_missing_sidecar_boundary():
     assert summary["admin_sidecar_boundary"]["ready"] is False
 
 
-def test_admin_current_rejects_missing_cleanup_runtime_boundary():
+def test_admin_current_rejects_missing_cleanup_fallback_boundary():
     module = _load_module()
     truth = copy.deepcopy(_truth_summary(module))
     truth["stop_line"]["services_ready"] = False
@@ -81,11 +81,11 @@ def test_admin_current_rejects_missing_cleanup_runtime_boundary():
     summary = module.build_summary(truth_summary=truth)
 
     assert summary["current_binding_ready"] is False
-    assert summary["checks"]["python_cleanup_runtime_preserved"] is False
+    assert summary["checks"]["cleanup_runtime_fallback_preserved"] is False
     assert summary["cleanup_runtime_boundary"]["ready"] is False
 
 
-def test_admin_current_rejects_missing_residual_python_writes():
+def test_admin_current_rejects_missing_unmounted_python_admin_rollback_target():
     module = _load_module()
     truth = copy.deepcopy(_truth_summary(module))
     truth["stop_line"]["routers_ready"] = False
@@ -93,5 +93,5 @@ def test_admin_current_rejects_missing_residual_python_writes():
     summary = module.build_summary(truth_summary=truth)
 
     assert summary["current_binding_ready"] is False
-    assert summary["checks"]["residual_admin_writes_python_owned"] is False
+    assert summary["checks"]["admin_python_rollback_unmounted"] is False
     assert summary["checks"]["admin_dependency_chain_ready"] is False

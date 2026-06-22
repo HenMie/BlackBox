@@ -237,7 +237,12 @@ def audit_runbook(content: str) -> dict[str, bool]:
         ),
         "keeps_auth_rollback_nonclaim_explicit": _has_all(
             normalized,
-            "This rollback is route-family-specific; the broader `/api/` default remains on `DEFAULT_API_UPSTREAM`, so the exercise is not broad public `/api/` cutover or Phase 5 proof.",
+            "Do **not** treat the broader `DEFAULT_API_UPSTREAM` as an auth fallback.",
+            "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
+            "non-auth Python router retirement",
+            "approval/review closure",
+            "Phase 5 proof",
+            "Python retirement",
             "rollback requires image rebuild or multi-service manual surgery",
         ),
     }
@@ -283,16 +288,17 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "keeps_narrow_switch_drills_as_not_broad_cutover": _has_all(
             broader_row["Current ownership truth"],
-            "Recorded drills now cover both service-scoped runtime-unit restarts and the narrow `chat_message_stream`, `token_usage_ledger`, and `memory_writeback` candidate lanes, but not broad public route families",
+            "Recorded drills now cover both service-scoped runtime-unit restarts and the narrow `chat_message_stream`, `token_usage_ledger`, and `memory_writeback` candidate lanes",
+            "broad public `/api` ingress is Rust-default current truth",
         )
         and _has_all(
             broader_row["Why Phase 5 is still blocked"],
-            "still not broad public cutover or Python shutdown proof",
+            "still not route-owner approval, storage/artifact handoff, or Python shutdown proof",
         ),
         "keeps_truthful_statement_route_specific": _has_all(
             normalized,
             "The recorded narrow switch/drill evidence is still not approval for broader route-owner expansion beyond the reviewed candidate-write lanes.",
-            "broad public `/api` cutover to Rust",
+            "Broad public `/api` ingress now defaults to Rust",
             "completed Phase 5 Python decommission",
         ),
         "keeps_narrow_rollback_below_storage_artifact_blocker_truth": _has_all(
@@ -414,7 +420,7 @@ def narrow_rollback_current_gates(
         and stop_line.get("storage_artifact_blocker_truth_ready") is True
         and stop_line.get("route_owner_manifest_schema_truth_ready") is True
         and stop_line.get("phase5_completion_truth_ready") is True
-        and stop_line.get("broad_public_api_cutover_ready") is False
+        and stop_line.get("broad_public_api_cutover_ready") is True
         and stop_line.get("route_owner_rollback_signoff_approved") is False
         and stop_line.get("storage_artifact_handoff_ready") is False
         and stop_line.get("python_retirement_ready") is False
@@ -422,8 +428,7 @@ def narrow_rollback_current_gates(
 
     non_claims = " ".join(rollback_summary.get("non_claims", []))
     nonclaims_preserved = (
-        "not broad public `/api` cutover" in non_claims
-        and "not approved route-owner / rollback-owner sign-off" in non_claims
+        "not approved route-owner / rollback-owner sign-off" in non_claims
         and "not storage/artifact ownership handoff" in non_claims
         and "not public SSE route ownership transfer" in non_claims
         and "not Phase 5 decommission" in non_claims
@@ -497,9 +502,9 @@ def build_summary(
             "three recorded rollback drills, rollback plan, rollback runbook, route-owner approval packet, "
             "Phase 5 blocker matrix, README index, and verification map. The repo keeps these artifacts as "
             "operator-exercisable narrow rollback/switch confidence only while the Phase 5 blocker matrix still points "
-            "back to executable storage/artifact blocker decomposition rather than implied handoff readiness; broad public "
-            "cutover, owner-transfer approval, storage/artifact handoff, Phase 5 decommission, and Python retirement "
-            "remain outside the current scope."
+            "back to executable storage/artifact blocker decomposition rather than implied handoff readiness. Broad public "
+            "ingress is now Rust-default current truth, but route-owner rollback approval, public SSE route ownership "
+            "transfer, storage/artifact handoff, Phase 5 decommission, and Python retirement remain outside the current scope."
         )
     else:
         conclusion = (

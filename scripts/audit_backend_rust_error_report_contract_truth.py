@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
 ERROR_REPORTS_ROUTER = REPO_ROOT / "backend/app/routers/error_reports.py"
 ERROR_LOG_SCHEMA = REPO_ROOT / "backend/app/schemas/error_log.py"
 ERROR_LOG_SERVICE = REPO_ROOT / "backend/app/services/error_log.py"
@@ -103,8 +104,9 @@ def _route_row(public_route_family_fixture: dict[str, Any]) -> dict[str, Any]:
 
 
 def audit_python_error_report_truth(
-    *, router: str, schema: str, service: str, model: str
+    *, main_py: str, router: str, schema: str, service: str, model: str
 ) -> dict[str, bool]:
+    normalized_main = _normalize(main_py)
     normalized_router = _normalize(router)
     normalized_schema = _normalize(schema)
     normalized_service = _normalize(service)
@@ -144,6 +146,12 @@ def audit_python_error_report_truth(
             "ip_address: Mapped[str | None] = mapped_column(String(45))",
             "user_agent: Mapped[str | None] = mapped_column(String(500))",
         ),
+        "python_error_report_router_is_reference_only_not_mounted": (
+            "app.include_router(error_reports.router)" not in normalized_main
+            and " error_reports," not in main_py
+            and "\n    error_reports," not in main_py
+            and "from app.routers import error_reports" not in normalized_main
+        ),
     }
 
 
@@ -177,7 +185,7 @@ def audit_rust_error_report_contracts(
             "method": None,
             "status_code": None,
             "user_id_source": "authenticated user",
-            "cleanup_owner": "Python cleanup_error_logs_task worker remains separate",
+            "cleanup_owner": "Rust maintenance-worker cleanup runtime owns cleanup; Python cleanup_error_logs_task remains compatibility/reference only and is not a mounted public error-report rollback route target",
         },
         "rust_contracts_match_fixture_and_stop_line": _has_all(
             contracts_rs,
@@ -185,15 +193,16 @@ def audit_rust_error_report_contracts(
             "pub fn error_report_contracts() -> ErrorReportContracts",
             "error_report_contracts_match_shared_truth_source",
             "error_report_contracts_lock_frontend_create_constraints",
-            "existing exact-match frontend create exception only",
+            "Rust-owned exact frontend create route-family only",
         )
         and _has_all(
             stop_line,
-            "existing exact-match frontend create exception only",
-            "do not migrate long-tail CRUD",
+            "Rust-owned exact frontend create route-family only",
+            "do not migrate long-tail admin error-log CRUD",
             "broad /api cutover",
+            "runtime/scheduler handoff outside maintenance cleanup",
             "Python retirement",
-            "cleanup task remains a boundary marker",
+            "not a mounted public error-report rollback route target",
         ),
         "rust_public_handler_still_owns_only_frontend_create": _has_all(
             public_error_reports_rs,
@@ -235,14 +244,14 @@ def audit_route_family_boundary(
         "matrix_keeps_error_reports_as_exact_match_create_exception": (
             row is not None
             and row["phase_f_batch"]
-            == "F-A exact-match exception; admin cleanup task still Python-owned"
-            and "Phase 6 observability/security gate before cutover_ready may become true"
+            == "error-report create route-family Rust-owned; cleanup runtime now narrow Rust maintenance-worker owned"
+            and "G029 error-report route-family Python rollback retirement gate"
             in row["phase_gate"]
-            and "Phase 2 runtime/scheduler gate required before any job or scheduler owner change"
+            and "Phase 6 observability/error-log gate required before any long-tail admin error-log CRUD transfer"
             in row["phase_gate"]
-            and "Phase 6 observability/error-log gate before any broader owner transfer"
-            in row["phase_gate"]
-            and row["python_router"] == "backend/app/routers/error_reports.py"
+            and "runtime/scheduler outside maintenance cleanup" in row["phase_gate"]
+            and row["python_router"]
+            == "backend/app/routers/error_reports.py (compatibility/reference only; not mounted)"
             and row["rust_public_surface"]
             == "rust/crates/api-shell/src/public_api/error_reports.rs"
             and "POST /api/v1/error-reports -> ERROR_REPORTS_API_UPSTREAM"
@@ -251,37 +260,42 @@ def audit_route_family_boundary(
             and row["nginx_env_knob"]
             == "ERROR_REPORTS_API_UPSTREAM; DEFAULT_API_UPSTREAM fallback"
             and row["traffic_owner"]
-            == "hybrid (exact frontend error-report create exception -> Rust; Python router still mounted)"
+            == "Rust-owned route-family (ERROR_REPORTS_API_UPSTREAM exact exception -> Rust; no mounted Python error-report rollback target)"
             and row["db_write_owner"]
-            == "hybrid (Rust public create handler; Python rollback router remains mounted)"
-            and row["job_emitter_owner"] == "Python error-log cleanup worker remains separate"
-            and row["scheduler_owner"] == "Python for maintenance cleanup"
+            == "Rust public error-report create handler; Python error-report router not mounted"
+            and row["job_emitter_owner"] == "Rust maintenance-worker cleanup runtime is separate from frontend create"
+            and row["scheduler_owner"] == "n/a; no scheduler transfer for maintenance cleanup"
             and row["storage_artifact_owner"] == "n/a"
-            and row["rollback_target"] == "Python via ERROR_REPORTS_API_UPSTREAM rollback"
+            and row["rollback_target"]
+            == "No Python error-report rollback target; restore reviewed Python error-report route target or approved error-report service before rollback"
             and row["audit_command"]
             == "python3 scripts/audit_backend_rust_error_report_contract_truth.py --artifacts-dir .omx/artifacts/error-report-contract-truth-audit"
-            and row["readiness_mode"] == "candidate_write"
+            and row["readiness_mode"] == "route_family_retired_python_rollback"
             and row["route_owner_approval"]
             == "pending_external_approval_no_owner_movement"
-            and row["job_semantics_approval"]
-            == "pending_external_approval_no_owner_movement"
+            and row["job_semantics_approval"] == "not_applicable_no_job_owner_change"
             and row["storage_migration_approval"] == "not_applicable_no_storage_surface"
             and row["shadow_review_approval"]
             == "pending_external_approval_no_owner_movement"
             and row["cutover_ready"] is False
-            and "single-route frontend error-report create exception only" in row["parity_status"]
-            and "admin/error-log cleanup worker/runtime and broader long-tail CRUD remain Python"
+            and "Rust-owned frontend error-report create route-family" in row["parity_status"]
+            and "no mounted Python error-report rollback target" in row["parity_status"]
+            and "long-tail admin error-log CRUD remains outside this route-family"
             in row["parity_status"]
-            and "admin/error-log cleanup worker transfer" in row["stop_line"]
+            and "Python rollback dependency is retired" in row["stop_line"]
+            and "long-tail admin error-log CRUD cutover" in row["stop_line"]
+            and "broad admin/runtime transfer beyond maintenance cleanup" in row["stop_line"]
             and "broad /api cutover" in row["stop_line"]
+            and "runtime/scheduler handoff outside maintenance cleanup" in row["stop_line"]
+            and "approval/review closure" in row["stop_line"]
             and "Python retirement" in row["stop_line"]
         ),
         "manifest_keeps_error_report_exception_below_broad_cutover": _has_all(
             manifest,
-            "`/api/v1/error-reports` frontend error report create | hybrid (gateway exact-match → Rust)",
-            "Python cleanup task remains separate",
-            "Python for error-log cleanup task",
-            "without widening into long-tail CRUD cutover, admin/error-log cleanup worker ownership, broad `/api` cutover, or Python retirement",
+            "`/api/v1/error-reports` frontend error report create | Rust-owned route-family (gateway exact-match → Rust; no Python error-report rollback target)",
+            "Python FastAPI: `backend/app/main.py` intentionally does not import or include `error_reports.router`",
+            "n/a; no scheduler transfer for maintenance cleanup",
+            "without widening into long-tail admin error-log CRUD cutover, broad admin/runtime transfer beyond maintenance cleanup, broad `/api` cutover, runtime/scheduler handoff outside maintenance cleanup, approval/review closure, or Python retirement",
         ),
     }
 
@@ -297,22 +311,24 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             readme_addendum,
             command,
             "error-report frontend create Rust contract truth",
-            "existing exact-match `/api/v1/error-reports` exception",
-            "`/api/v1/error-reports` public route-family row stays `candidate_write` and `cutover_ready=false`",
-            "pending route-owner, job-semantics, and shadow-review approvals",
-            "The cleanup task is not part of readiness here, while long-tail CRUD, broad public `/api`, and Python retirement remain outside this slice",
+            "Rust-owned exact-match `/api/v1/error-reports` route-family",
+            "`/api/v1/error-reports` public route-family row is `route_family_retired_python_rollback` and `cutover_ready=false`",
+            "no mounted Python error-report rollback target",
+            "The maintenance cleanup runtime is Rust-owned separately via BLACKBOX_RUST_ROLE=maintenance-worker, while long-tail admin error-log CRUD, broad public `/api`, runtime/scheduler handoff outside maintenance cleanup, approval/review closure, and Python retirement remain outside this slice",
         ),
         "verification_evidence_indexes_error_report_contract_nonclaim": _has_all(
             verification_section,
             command,
             "error_report_contracts.json",
             "rust/crates/api-shell/src/error_report_contracts.rs",
-            "existing exact-match `/api/v1/error-reports` frontend create exception",
-            "`/api/v1/error-reports` row remains `readiness_mode=candidate_write` and `cutover_ready=false`",
-            "pending route-owner, job-semantics, and shadow-review approvals",
-            "does **not** prove long-tail CRUD cutover",
-            "treats Python cleanup ownership as a boundary marker only",
+            "Rust-owned exact-match `/api/v1/error-reports` frontend create route-family",
+            "`/api/v1/error-reports` row is `readiness_mode=route_family_retired_python_rollback` and `cutover_ready=false`",
+            "no mounted Python error-report rollback target",
+            "does **not** prove long-tail admin error-log CRUD cutover",
+            "treats Python cleanup_error_logs_task as compatibility/reference only, not a mounted rollback route target",
             "does **not** prove broad public `/api` cutover",
+            "does **not** prove runtime/scheduler handoff outside maintenance cleanup",
+            "does **not** prove approval/review closure",
             "does **not** prove Python retirement",
         ),
     }
@@ -357,15 +373,21 @@ def error_report_current_summary_gates(
     dependency_ready = (
         stop_line.get("error_report_contract_truth_ready") is True
         and stop_line.get("broad_api_default_unchanged") is True
-        and stop_line.get("python_cleanup_boundary_preserved") is True
+        and (
+            stop_line.get("maintenance_cleanup_boundary_preserved") is True
+            or stop_line.get("python_cleanup_boundary_preserved") is True
+        )
     )
 
     non_claims = " ".join(error_report_summary.get("non_claims", []))
     nonclaims_preserved = (
-        "It does not prove long-tail CRUD cutover." in non_claims
-        and "It does not prove admin/error-log cleanup worker ownership transfer."
+        "It does not prove long-tail admin error-log CRUD cutover." in non_claims
+        and "It does not prove broad admin/runtime transfer beyond maintenance cleanup."
         in non_claims
         and "It does not prove broad public /api cutover." in non_claims
+        and "It does not prove runtime/scheduler handoff outside maintenance cleanup."
+        in non_claims
+        and "It does not prove approval/review closure." in non_claims
         and "It does not prove Python retirement." in non_claims
     )
     current_ready = (
@@ -388,6 +410,7 @@ def error_report_current_summary_gates(
 
 def build_summary(
     *,
+    main_py: str,
     router: str,
     schema: str,
     service: str,
@@ -404,7 +427,7 @@ def build_summary(
     error_report_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     reference_checks = audit_python_error_report_truth(
-        router=router, schema=schema, service=service, model=model
+        main_py=main_py, router=router, schema=schema, service=service, model=model
     )
     rust_checks = audit_rust_error_report_contracts(
         fixture=fixture,
@@ -423,7 +446,7 @@ def build_summary(
     )
     error_report_current = error_report_current_summary_gates(error_report_summary)
     stop_line = {
-        "python_frontend_create_reference_ready": all(reference_checks.values()),
+        "python_frontend_create_reference_not_mounted_ready": all(reference_checks.values()),
         "rust_error_report_contract_ready": all(rust_checks.values()),
         "route_family_boundary_ready": all(boundary_checks.values()),
         "docs_index_ready": all(docs_checks.values()),
@@ -431,6 +454,7 @@ def build_summary(
     stop_line["error_report_contract_truth_ready"] = all(stop_line.values())
     return {
         "files": {
+            "python_main": display_path(PYTHON_MAIN),
             "error_reports_router": display_path(ERROR_REPORTS_ROUTER),
             "error_log_schema": display_path(ERROR_LOG_SCHEMA),
             "error_log_service": display_path(ERROR_LOG_SERVICE),
@@ -456,18 +480,23 @@ def build_summary(
         "error_report_current": error_report_current,
         "stop_line": stop_line,
         "non_claims": [
-            "not long-tail CRUD cutover",
-            "not admin/error-log cleanup worker ownership transfer",
+            "not long-tail admin error-log CRUD cutover",
+            "not broad admin/runtime transfer beyond maintenance cleanup",
             "not broad public /api cutover",
+            "not runtime/scheduler handoff outside maintenance cleanup",
+            "not approval/review closure",
             "not Python retirement",
         ],
         "conclusion": (
-            "Error-report contract truth is explicit and executable for the existing "
-            "exact-match /api/v1/error-reports frontend create exception only. It "
-            "uses Python as a reference comparison for create-shape parity only and "
-            "treats cleanup ownership as a boundary marker only; it does not "
-            "authorize long-tail CRUD cutover, broad /api cutover, or Python "
-            "retirement."
+            "Error-report contract truth is explicit and executable for the "
+            "Rust-owned exact-match /api/v1/error-reports frontend create "
+            "route-family with no mounted Python error-report rollback target. "
+            "Python files remain compatibility/reference comparison only; "
+            "Python cleanup_error_logs_task is not a mounted public rollback "
+            "route target. This does not authorize long-tail admin error-log "
+            "CRUD cutover, broad admin/runtime transfer beyond maintenance "
+            "cleanup, broad /api cutover, runtime/scheduler handoff outside "
+            "maintenance cleanup, approval/review closure, or Python retirement."
         ),
     }
 
@@ -479,6 +508,7 @@ def main() -> int:
     parser.add_argument("--artifacts-dir", type=Path, default=None)
     args = parser.parse_args()
     summary = build_summary(
+        main_py=_read(PYTHON_MAIN),
         router=_read(ERROR_REPORTS_ROUTER),
         schema=_read(ERROR_LOG_SCHEMA),
         service=_read(ERROR_LOG_SERVICE),

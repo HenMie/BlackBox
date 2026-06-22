@@ -17,13 +17,14 @@ CHARACTER_CONVERSATION_AUDIT = (
 LONG_TAIL_MATERIALIZER = REPO_ROOT / "scripts/materialize_backend_rust_long_tail_crud_current.py"
 
 REQUIRED_NON_CLAIMS = [
-    "not full public /api/v1/characters cutover",
-    "not character create/update ownership transfer beyond memory toggles and exact DELETE",
+    "not memory-write side-effect ownership beyond character row/default auto-fill config setup",
+    "not table_fill/all runtime ownership",
+    "not model-preset CRUD ownership",
+    "not generated-image/media Vision side-effect ownership",
+    "not schedulers/workers ownership",
     "not full public /api/v1/conversations cutover",
-    "not gateway-routed chat import ownership transfer",
-    "not conversation/message send/write/regeneration or SSE ownership transfer",
     "not broad public /api cutover",
-    "not storage/artifact ownership handoff",
+    "not storage/artifact handoff",
     "not Python retirement",
 ]
 
@@ -144,7 +145,11 @@ def build_summary(
         conversation_stop.get("character_conversation_contract_truth_ready") is True
     )
     route_matrix_ready = route_stop.get("public_route_family_matrix_truth_ready") is True
-    schema_ready = schema_stop.get("g004_schema_gate_ready") is True
+    schema_ready = (
+        schema_stop.get("g004_schema_gate_ready") is True
+        if "g004_schema_gate_ready" in schema_stop
+        else schema_stop.get("route_owner_manifest_schema_truth_ready") is True
+    )
     broad_default_unchanged = route_stop.get("python_gateway_truth_ready") is True
 
     character_gateway_ready = (
@@ -205,17 +210,17 @@ def build_summary(
         "character_gateway_boundary": _ready_ref(
             character_gateway_ready,
             "nginx.conf + rust/crates/api-shell/src/public_api/characters.rs",
-            "Character GET/OPTIONS list/detail, exact DELETE, and memory-toggle exceptions only; Python still owns create/update beyond memory toggles and remains rollback owner.",
+            "Character GET/POST/OPTIONS list/create, GET/PATCH/DELETE/OPTIONS detail, exact DELETE, and memory-toggle exceptions; no mounted Python characters rollback target remains.",
         ),
         "conversation_read_boundary": _ready_ref(
             conversation_read_ready,
             "nginx.conf + rust/crates/api-shell/src/public_api/conversations.rs",
-            "Conversation list/detail/messages/branches GET/OPTIONS read exceptions only; non-GET/OPTIONS routes fall back to DEFAULT_API_UPSTREAM.",
+            "Conversation list/create GET/POST/OPTIONS, detail/update/delete GET/PATCH/DELETE/OPTIONS, messages/branches GET/OPTIONS, branch-switch POST/OPTIONS, message PATCH/DELETE/OPTIONS, delete-from POST/OPTIONS, and chat-import POST/OPTIONS exceptions route to Rust; non-allowed methods fall back to DEFAULT_API_UPSTREAM.",
         ),
         "conversation_write_sse_boundary": _ready_ref(
             conversation_write_sse_ready,
-            "backend/app/routers/conversations.py + backend/app/routers/chat_import.py",
-            "Python remains owner for conversation writes, chat import, branch-switch mutation, message write/delete/edit/send/regenerate, cleanup side effects, and SSE emission.",
+            "nginx.conf + rust/crates/api-shell/src/public_api/conversations.rs + backend/app/routers/conversations.py (compatibility/reference only) + backend/app/routers/chat_import.py (compatibility/reference only)",
+            "Rust now owns conversation create/update/delete, branch-switch, message edit/delete, delete-from cleanup parity, chat-import parser/merge parity, and streaming message send/regenerate SSE through the gateway exceptions; Python conversations/chat_import routers are not mounted rollback targets.",
         ),
         "stop_line": {
             "character_conversation_contract_truth_ready": contract_ready,
@@ -227,8 +232,8 @@ def build_summary(
         "current_binding_ready": current_ready,
         "truth_summary_stop_line": conversation_stop,
         "conclusion": (
-            "Character/conversation current evidence binds the existing hybrid character gateway exceptions, conversation read exceptions, and Python-owned write/SSE boundary. "
-            "It does not prove full character or conversation cutover, chat import ownership transfer, conversation/message send/write/regeneration or SSE ownership transfer, broad public /api cutover, storage/artifact handoff, or Python retirement."
+            "Character/conversation current evidence binds the existing hybrid character gateway exceptions, conversation read exceptions, and G012 Rust-owned non-streaming conversation mutation and chat-import boundary. "
+            "It proves character list/detail/create/update/exact DELETE plus conversation create/update/delete, branch-switch, message edit/delete, delete-from, chat-import, and gateway-routed streaming message send/regenerate SSE Rust public ownership but does not prove full conversation cutover, broad public /api cutover, storage/artifact handoff, or Python retirement."
         ),
     }
 
@@ -236,7 +241,7 @@ def build_summary(
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Materialize character/conversation current evidence without claiming full route-family or SSE ownership transfer."
+            "Materialize character/conversation current evidence without claiming full route-family, broad /api, storage/artifact, or Python retirement."
         )
     )
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)

@@ -137,12 +137,14 @@ def _storage_approval_summary(
             "restore_artifact",
             "upload_media_generated_image",
         ],
-        "cleanup_handoff_summary_ref": "cleanup-handoff/summary.json",
+        "cleanup_handoff_summary_ref": (
+            ".omx/artifacts/cleanup-handoff-current/summary.json"
+        ),
         "route_owner_manifest_storage_flip_ref": (
             ".omx/artifacts/restore-manifest-storage-flip-current/summary.json"
         ),
         "storage_migration_adr_approval_ref": (
-            "docs/backend-rust/storage-migration-adr-template.md"
+            ".omx/artifacts/storage-migration-adr-approval-current/summary.json"
         ),
         "remaining_preconditions": [],
         "owner_handoff_claimed": False,
@@ -277,6 +279,42 @@ def test_storage_approval_current_verdict_rejects_docs_path_route_owner_manifest
     ] is False
 
 
+def test_storage_approval_current_verdict_rejects_placeholder_cleanup_handoff_ref():
+    module = _load_module()
+    verdict = _storage_approval_summary()["storage_approval_verdict"]
+    verdict["cleanup_handoff_summary_ref"] = "cleanup-handoff/summary.json"
+    summary = _summary(
+        module,
+        storage_approval_summary=_storage_approval_summary(verdict=verdict),
+    )
+
+    assert summary["storage_approval_current_verdict"][
+        "storage_approval_verdict_field_shape_ready"
+    ] is False
+    assert summary["storage_approval_current_verdict"][
+        "storage_approval_verdict_ready"
+    ] is False
+
+
+def test_storage_approval_current_verdict_rejects_docs_path_storage_migration_adr_ref():
+    module = _load_module()
+    verdict = _storage_approval_summary()["storage_approval_verdict"]
+    verdict["storage_migration_adr_approval_ref"] = (
+        "docs/backend-rust/storage-migration-adr-template.md"
+    )
+    summary = _summary(
+        module,
+        storage_approval_summary=_storage_approval_summary(verdict=verdict),
+    )
+
+    assert summary["storage_approval_current_verdict"][
+        "storage_approval_verdict_field_shape_ready"
+    ] is False
+    assert summary["storage_approval_current_verdict"][
+        "storage_approval_verdict_ready"
+    ] is False
+
+
 def test_storage_adr_missing_approval_ready_stop_line_fails_audit():
     module = _load_module()
     adr = (REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md").read_text()
@@ -370,11 +408,8 @@ def test_route_owner_manifest_collapsed_restore_import_row_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | Python | production | Python | Python | "
-            "Python | Python | Python |",
-            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
-            "Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Python for restore/import runtime closeout residuals below public ingress; public /api/v1/data ingress routes are Rust-owned exact exceptions |",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
             1,
         ),
     )

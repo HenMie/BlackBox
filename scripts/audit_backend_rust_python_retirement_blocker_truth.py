@@ -34,11 +34,8 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 PYTHON_RETIREMENT_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/python-retirement-current/summary.json"
 )
-PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY = (
-    REPO_ROOT
-    / ".omx/artifacts"
-    / "phase5-completion-after-phase-e-g-blocker-fields-v3"
-    / "summary.json"
+PHASE5_COMPLETION_READINESS_CURRENT_SUMMARY = (
+    REPO_ROOT / ".omx/artifacts/phase5-completion-readiness-truth-audit/summary.json"
 )
 
 
@@ -124,15 +121,15 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     broad_row = next(
         row
         for row in rows
-        if row["Blocker"] == "Broad public `/api` route ownership still lands on Python"
+        if row["Blocker"] == "Broad public `/api` route ownership now defaults to Rust"
     )
     auth_row = next(
-        row for row in rows if row["Blocker"] == "Auth route-family is hybrid, not retired"
+        row for row in rows if row["Blocker"] == "Auth route-family Python rollback dependency is retired"
     )
     runtime_row = next(
         row
         for row in rows
-        if row["Blocker"] == "Job runtime and scheduler ownership still remain partly Python"
+        if row["Blocker"] == "Runtime/scheduler ownership is source-bound Rust default"
     )
     storage_row = next(
         row
@@ -156,15 +153,18 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         ),
         "keeps_python_retirement_blocker_pending_only": _has_all(
             broad_row["Why Phase 5 is still blocked"],
-            "Python cannot be retired",
+            "Broad public `/api` ingress no longer blocks Phase 5",
+            "does not prove Python retirement",
         )
         and _has_all(
             auth_row["Why Phase 5 is still blocked"],
-            "not yet a fully retired Python surface",
+            "Auth no longer blocks Phase 5 via a Python auth rollback target",
         )
         and _has_all(
             runtime_row["Why Phase 5 is still blocked"],
-            "Python still owns real queue/runtime semantics",
+            "Runtime/scheduler handoff no longer blocks Phase 5 readiness",
+            "completed Python retirement",
+            "Python TaskIQ files remain rollback/reference and historical evidence",
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],
@@ -177,7 +177,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         and _has_all(
             truthful_statement,
             "The Python retirement blocker now also points back to executable `scripts/audit_backend_rust_python_retirement_blocker_truth.py` blocker truth only: it keeps the active Python ownership surfaces, open approval/review gates, Phase E/G exact remaining gaps, Phase 5 completion-readiness answer, README index, and verification map synchronized as Python retirement blocked by current repo truth rather than drifting into implied owner-handoff closure or Phase 5 decommission.",
-            "Python retirement is still blocked by active Python ownership in public route ingress, job runtime, scheduler, and storage/artifact surfaces.",
+            "Python retirement is still blocked by active Python ownership in storage/artifact surfaces plus production-path grep, rollback, migration-history, and Rust-only production verification gates.",
             "Python retirement is also still blocked by open approval/review gates",
         )
         and _has_all(
@@ -188,13 +188,12 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         ),
     }
 
-
 def audit_broad_public_api_blocker(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "keeps_broad_public_api_blocker_python_retirement_boundary": _has_all(
+        "keeps_broad_public_api_cutover_python_retirement_boundary": _has_all(
             normalized,
-            "default public `/api` gateway surface still lands on Python",
+            "default public `/api` gateway surface now lands on Rust via DEFAULT_API_UPSTREAM",
             "does **not** prove Python retirement",
         )
     }
@@ -205,9 +204,11 @@ def audit_auth_retirement_blocker(content: str) -> dict[str, bool]:
     return {
         "keeps_auth_blocker_distinct_from_python_retirement": _has_all(
             normalized,
-            "This keeps auth retirement blocked by current repo truth without",
-            "drifting into broad public `/api` cutover, live approver sign-off,",
-            "Phase 5 decommission, or Python retirement",
+            "old auth-specific Python rollback blocker is retired",
+            "without drifting into broad public `/api` cutover",
+            "non-auth Python router retirement",
+            "Phase 5 decommission",
+            "or Python retirement",
             "does **not** prove Python retirement",
         )
     }
@@ -218,7 +219,7 @@ def audit_runtime_scheduler_blocker(content: str) -> dict[str, bool]:
     return {
         "keeps_runtime_scheduler_blocker_distinct_from_python_retirement": _has_all(
             normalized,
-            "does **not** prove full runtime/scheduler handoff",
+            "runtime/scheduler handoff is source-bound ready for the runtime lane only",
             "does **not** prove Python retirement",
         )
     }
@@ -278,8 +279,8 @@ def audit_readme(content: str) -> dict[str, bool]:
         "indexes_python_retirement_blocker_truth_audit": _has_all(
             execution_addendum,
             "`audit_backend_rust_python_retirement_blocker_truth.py`",
-            "broad public `/api`",
-            "auth-retirement",
+            "broad public `/api` ingress now defaults to Rust",
+            "no mounted public Python router rollback target",
             "runtime/scheduler",
             "storage/artifact",
             "approval/review",
@@ -293,8 +294,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "full_replacement_current_plan_truth_ready=true",
             "broad_api_readiness_current_partial_progress_ready=true",
             "broad_api_readiness_gate_truth_ready=true",
-            "phase_f_broad_cutover_still_blocked=true",
-            "leader_only_f3_cutover_still_blocked=true",
+            "phase_f_broad_cutover_ready=true",
+            "leader_only_f3_cutover_allowed_now=true",
             "phase_e_g_gap_closure_still_blocked=true",
             "storage_artifact_partial_progress",
             "restore_artifact_partial_prerequisites_ready=true",
@@ -304,8 +305,8 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "keeps_python_retirement_nonclaims_explicit": _has_all(
             normalized,
-            "The Python-retirement blocker truth audit is **not** broad public `/api`",
-            "**not** auth retirement",
+            "The Python-retirement blocker truth audit is **not** broad public `/api` ingress cutover proof",
+            "**not** public Python router rollback restoration",
             "**not** full runtime/scheduler handoff",
             "**not** storage/artifact ownership handoff",
             "**not** approval/review closure",
@@ -338,8 +339,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "full_replacement_current_plan_truth_ready=true",
             "broad_api_readiness_current_partial_progress_ready=true",
             "broad_api_readiness_gate_truth_ready=true",
-            "phase_f_broad_cutover_still_blocked=true",
-            "leader_only_f3_cutover_still_blocked=true",
+            "phase_f_broad_cutover_ready=true",
+            "leader_only_f3_cutover_allowed_now=true",
             "phase_e_g_gap_closure_still_blocked=true",
             "storage_artifact_partial_progress",
             "restore_artifact_partial_prerequisites_ready=true",
@@ -349,9 +350,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         ),
         "keeps_python_retirement_verification_nonclaims_explicit": _has_all(
             section,
-            "does **not** prove broad public `/api` cutover",
-            "does **not** prove auth retirement",
-            "does **not** prove full runtime/scheduler handoff",
+            "does **not** prove broad public `/api` ingress cutover is enough for retirement",
+            "does **not** prove public Python router rollback restoration",
+            "runtime/scheduler handoff is source-bound ready for the runtime lane only",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove approval/review closure",
             "does **not** prove Phase 5 decommission",
@@ -480,6 +481,61 @@ def storage_artifact_partial_progress_from_phase5(
         ),
         "phase5_storage_readiness_still_blocked": phase5_storage_blocked,
         "python_retirement_still_blocked": python_retirement_blocked,
+    }
+
+
+def restore_storage_readiness_current_from_phase5(
+    phase5_completion_summary: dict[str, Any] | None,
+) -> dict[str, bool]:
+    if not isinstance(phase5_completion_summary, dict):
+        return {
+            "restore_storage_readiness_current_ready": False,
+            "restore_external_storage_signoff_current_bound": False,
+            "restore_manifest_storage_flip_current_bound": False,
+            "storage_approval_current_bound": False,
+            "external_storage_signoff_still_blocked": False,
+            "route_owner_manifest_storage_flip_still_blocked": False,
+            "storage_approval_verdict_still_blocked": False,
+            "restore_storage_readiness_still_blocked": False,
+            "storage_artifact_handoff_still_blocked": False,
+            "python_retirement_still_blocked": False,
+        }
+
+    progress = phase5_completion_summary.get("restore_storage_readiness_current")
+    if not isinstance(progress, dict):
+        progress = {}
+
+    return {
+        "restore_storage_readiness_current_ready": (
+            progress.get("restore_storage_readiness_current_ready") is True
+        ),
+        "restore_external_storage_signoff_current_bound": (
+            progress.get("restore_external_storage_signoff_current_bound") is True
+        ),
+        "restore_manifest_storage_flip_current_bound": (
+            progress.get("restore_manifest_storage_flip_current_bound") is True
+        ),
+        "storage_approval_current_bound": (
+            progress.get("storage_approval_current_bound") is True
+        ),
+        "external_storage_signoff_still_blocked": (
+            progress.get("external_storage_signoff_still_blocked") is True
+        ),
+        "route_owner_manifest_storage_flip_still_blocked": (
+            progress.get("route_owner_manifest_storage_flip_still_blocked") is True
+        ),
+        "storage_approval_verdict_still_blocked": (
+            progress.get("storage_approval_verdict_still_blocked") is True
+        ),
+        "restore_storage_readiness_still_blocked": (
+            progress.get("restore_storage_readiness_still_blocked") is True
+        ),
+        "storage_artifact_handoff_still_blocked": (
+            progress.get("storage_artifact_handoff_still_blocked") is True
+        ),
+        "python_retirement_still_blocked": (
+            progress.get("python_retirement_still_blocked") is True
+        ),
     }
 
 
@@ -660,6 +716,9 @@ def build_summary(
     storage_artifact_partial_progress = (
         storage_artifact_partial_progress_from_phase5(phase5_completion_summary)
     )
+    restore_storage_readiness_current = (
+        restore_storage_readiness_current_from_phase5(phase5_completion_summary)
+    )
 
     stop_line = {
         "phase5_blockers_ready": all(blockers.values()),
@@ -709,8 +768,8 @@ def build_summary(
             "python_retirement_current_summary": display_path(
                 PYTHON_RETIREMENT_CURRENT_SUMMARY
             ),
-            "phase5_completion_storage_partial_progress_summary": display_path(
-                PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY
+            "phase5_completion_readiness_current_summary": display_path(
+                PHASE5_COMPLETION_READINESS_CURRENT_SUMMARY
             ),
         },
         "checks": {
@@ -726,10 +785,12 @@ def build_summary(
             "python_retirement_current": python_retirement_current,
             "phase5_current_partial_progress": phase5_current_partial_progress,
             "storage_artifact_partial_progress": storage_artifact_partial_progress,
+            "restore_storage_readiness_current": restore_storage_readiness_current,
         },
         "python_retirement_current": python_retirement_current,
         "phase5_current_partial_progress": phase5_current_partial_progress,
         "storage_artifact_partial_progress": storage_artifact_partial_progress,
+        "restore_storage_readiness_current": restore_storage_readiness_current,
         "stop_line": stop_line,
         "conclusion": conclusion,
     }
@@ -764,7 +825,7 @@ def main() -> int:
             PYTHON_RETIREMENT_CURRENT_SUMMARY
         ),
         phase5_completion_summary=_read_json_if_exists(
-            PHASE5_COMPLETION_STORAGE_PARTIAL_PROGRESS_SUMMARY
+            PHASE5_COMPLETION_READINESS_CURRENT_SUMMARY
         ),
     )
     summary_path = artifact_dir / "summary.json"

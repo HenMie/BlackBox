@@ -170,3 +170,51 @@ def test_build_packet_rejects_duplicate_or_non_rust_closeout_shape():
     assert packet["checks"]["closeout_ready"] is False
     assert packet["observation"]["async_job_closeout_writer"] == ""
     assert packet["observation"]["async_job_closeout_count"] == 0
+
+
+def test_missing_dependency_packet_records_blocker_but_preserves_runtime_probe():
+    module = _load_module()
+    execution = _execution_summary()
+    execution["stop_line"]["rust_restore_execution_effects_packet_ready"] = False
+
+    packet = module.build_missing_dependency_packet(
+        execution_summary=execution,
+        same_effects_summary=None,
+        runtime_probe_summary=_runtime_probe_summary(),
+        rollback_event_summary=_rollback_event_summary(),
+        job_status=None,
+        source_refs={
+            "execution_packet": "restore-execution/summary.json",
+            "same_effects_visibility_packet": "restore-same-effects/summary.json",
+            "runtime_probe": "runtime/summary.json",
+            "rollback_event": "rollback/summary.json",
+            "job_status": "job-status.json",
+        },
+        missing_inputs=[
+            "execution_packet_json:rust_restore_execution_effects_packet_ready=false",
+            "same_effects_json:restore-same-effects/summary.json",
+            "job_status_json:job-status.json",
+        ],
+    )
+
+    assert packet["source_status"]["ready"] is False
+    assert packet["checks"] == {
+        "execution_packet_ready": False,
+        "same_effects_visibility_ready": False,
+        "runtime_ready": True,
+        "rollback_event_ready": True,
+        "job_status_ready": False,
+        "blocked_by_missing_or_unready_inputs": True,
+    }
+    assert packet["stop_line"] == {
+        "queue_drain_no_dual_consumer_observation_ready": True,
+        "restore_executor_live_handoff_ready": True,
+        "same_effects_python_rollback_visibility_ready": False,
+        "no_dual_consumer_or_duplicate_closeout_after_rollback_ready": False,
+    }
+    assert packet["observation"]["async_job_closeout_count"] == 0
+    assert any(
+        "Missing ready execution/same-effects/job-status evidence keeps no_dual_consumer_or_duplicate_closeout_after_rollback_ready=false"
+        in claim
+        for claim in packet["non_claims"]
+    )

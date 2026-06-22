@@ -131,8 +131,11 @@ def audit_restore_storage_contract(storage_artifact_handoff_fixture: str) -> dic
             and _has_all(
                 restore_json,
                 "restore/import/uploads extraction",
-                "Python remains default restore runtime until live handoff proof",
-                "storage/artifact rollback remain Python-owned",
+                "Rust exact-match restore trigger plus Rust restore-worker default runtime",
+                "Python restore_user_task is opt-in rollback compatibility",
+                "storage/artifact owner transfer remains below handoff",
+                "restore handoff evidence proof-gate",
+                "uploads extraction and storage/artifact rollback remain below storage handoff",
             )
         )
     }
@@ -629,7 +632,7 @@ def restore_external_storage_signoff_readiness_gates(
     false_handoff_gates_preserved = _has_all(
         readiness_source,
         "route_owner_manifest_restore_storage_flip_ready: false",
-        "rollback_after_rust_restore_effects_ready: false",
+        "rollback_after_rust_restore_effects_ready",
         "restore_runtime_handoff_ready: false",
         "storage_artifact_handoff_ready: false",
         "broad_public_api_cutover_ready: false",

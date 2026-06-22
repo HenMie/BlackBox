@@ -28,6 +28,21 @@ class _Chunk:
         return "{}"
 
 
+@pytest.fixture(autouse=True)
+def _enable_python_writeback_fallback_gates(monkeypatch):
+    """Most unit cases exercise the explicit Python rollback/fallback path."""
+    from app.services.rag import writeback as writeback_module
+
+    monkeypatch.setattr(
+        writeback_module,
+        "get_settings",
+        lambda: MagicMock(
+            PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED=True,
+            PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED=True,
+        ),
+    )
+
+
 @pytest.mark.asyncio
 async def test_memory_writeback_worker_disabled_skips_without_database(monkeypatch):
     from app.services.rag import writeback as writeback_module
@@ -80,7 +95,8 @@ async def test_memory_writeback_finalize_worker_disabled_skips_without_database(
     finish_progress = AsyncMock(side_effect=AssertionError("_finish_progress should not run"))
 
     monkeypatch.setattr(writeback_module, "get_settings", lambda: MagicMock(
-        PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED=False
+        PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED=True,
+        PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED=False,
     ))
     monkeypatch.setattr(writeback_module, "async_session", db)
     monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
@@ -96,11 +112,67 @@ async def test_memory_writeback_finalize_worker_disabled_skips_without_database(
 
     assert result == {
         "status": "skipped",
-        "reason": "python_memory_writeback_worker_disabled",
+        "reason": "python_memory_writeback_finalize_worker_disabled",
     }
     db.assert_not_called()
     set_progress.assert_not_awaited()
     finish_progress.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_memory_writeback_execute_gate_disabled_does_not_disable_finalize_gate(monkeypatch):
+    from app.services.rag import writeback as writeback_module
+
+    source_msg_id = str(uuid.uuid4())
+    progress_msg_id = str(uuid.uuid4())
+    db = AsyncMock()
+    set_progress = AsyncMock()
+    finish_progress = AsyncMock()
+    auto_fill = AsyncMock(return_value=None)
+
+    monkeypatch.setattr(writeback_module, "get_settings", lambda: MagicMock(
+        PYTHON_MEMORY_WRITEBACK_WORKER_ENABLED=False,
+        PYTHON_MEMORY_WRITEBACK_FINALIZE_WORKER_ENABLED=True,
+    ))
+    monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
+    monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
+
+    result = await writeback_module.memory_writeback_finalize_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[source_msg_id],
+        execute_result={
+            "progress_message_id": progress_msg_id,
+            "status": "ok",
+            "chunks_stored": 1,
+            "compression": None,
+            "error": None,
+        },
+    )
+
+    assert result == {
+        "status": "ok",
+        "chunks_stored": 1,
+        "compression": None,
+        "auto_fill": None,
+    }
+    auto_fill.assert_awaited_once_with(
+        db,
+        USER_ID,
+        CHAR_ID,
+        CONV_ID,
+        source_message_ids=[source_msg_id],
+    )
+    set_progress.assert_any_await(str(USER_ID), progress_msg_id, "auto_filling", "running")
+    finish_progress.assert_awaited_once_with(
+        str(USER_ID),
+        progress_msg_id,
+        "completed",
+        {"chunks_stored": 1},
+    )
 
 
 @pytest.mark.asyncio

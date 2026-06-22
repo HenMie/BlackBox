@@ -4,7 +4,7 @@ use axum::{
     Json,
     extract::{Path, Query, State},
 };
-use blackbox_auth::decrypt_api_key;
+use blackbox_auth::{decrypt_api_key, encrypt_api_key, key_hint};
 use blackbox_provider_gateway::validate_provider_api_key;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Deserializer};
@@ -112,6 +112,66 @@ struct ModelPresetValidationRow {
     provider: String,
     base_url: Option<String>,
     encrypted_key: String,
+}
+
+#[derive(Debug, Clone)]
+struct ModelPresetMutationRow {
+    name: String,
+    provider: String,
+    base_url: Option<String>,
+    encrypted_key: String,
+    key_hint: Option<String>,
+    model_name: String,
+    preset_type: String,
+    input_price_per_million: f64,
+    cache_write_input_price_per_million: f64,
+    cache_read_input_price_per_million: f64,
+    output_price_per_million: f64,
+}
+
+#[derive(Debug, Clone)]
+struct ModelPresetUpdatePlan {
+    name: String,
+    provider: String,
+    base_url: Option<String>,
+    encrypted_key: String,
+    key_hint: Option<String>,
+    model_name: String,
+    preset_type: String,
+    input_price_per_million: f64,
+    cache_write_input_price_per_million: f64,
+    cache_read_input_price_per_million: f64,
+    output_price_per_million: f64,
+}
+
+#[derive(Debug, Clone)]
+struct ModelPresetPricing {
+    input_price_per_million: f64,
+    cache_write_input_price_per_million: f64,
+    cache_read_input_price_per_million: f64,
+    output_price_per_million: f64,
+}
+
+#[derive(Debug, Clone)]
+struct TokenUsageLedgerPricingRow {
+    id: Uuid,
+    user_id: Uuid,
+    created_at: DateTime<Utc>,
+    prompt_tokens: i32,
+    cache_write_prompt_tokens: i32,
+    cache_read_prompt_tokens: i32,
+    completion_tokens: i32,
+}
+
+#[derive(Debug, Clone)]
+struct TokenUsageDailyAggregateRow {
+    task_type: String,
+    prompt_tokens: i64,
+    cache_write_prompt_tokens: i64,
+    cache_read_prompt_tokens: i64,
+    completion_tokens: i64,
+    total_tokens: i64,
+    estimated_cost: f64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -286,6 +346,39 @@ pub struct ModelPresetValidateResponse {
     pub id: Uuid,
     pub is_valid: bool,
     pub message: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ModelPresetCreateRequest {
+    pub name: String,
+    pub provider: String,
+    pub base_url: Option<String>,
+    pub api_key: String,
+    pub model_name: String,
+    #[serde(default = "default_model_preset_type")]
+    pub preset_type: String,
+    #[serde(default)]
+    pub input_price_per_million: f64,
+    #[serde(default)]
+    pub cache_write_input_price_per_million: f64,
+    #[serde(default)]
+    pub cache_read_input_price_per_million: f64,
+    #[serde(default)]
+    pub output_price_per_million: f64,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct ModelPresetUpdateRequest {
+    pub name: Option<String>,
+    pub provider: Option<String>,
+    pub base_url: Option<String>,
+    pub api_key: Option<String>,
+    pub model_name: Option<String>,
+    pub preset_type: Option<String>,
+    pub input_price_per_million: Option<f64>,
+    pub cache_write_input_price_per_million: Option<f64>,
+    pub cache_read_input_price_per_million: Option<f64>,
+    pub output_price_per_million: Option<f64>,
 }
 
 #[derive(Debug, serde::Serialize, PartialEq)]
@@ -478,6 +571,10 @@ struct UserProfileContextRow {
 
 fn default_prompt_scope() -> String {
     "chat".to_string()
+}
+
+fn default_model_preset_type() -> String {
+    "text".to_string()
 }
 
 fn default_prompt_temperature() -> f64 {
@@ -689,6 +786,50 @@ fn model_preset_validation_row_from_pg(row: sqlx::postgres::PgRow) -> ModelPrese
         provider: row.get("provider"),
         base_url: row.get("base_url"),
         encrypted_key: row.get("encrypted_key"),
+    }
+}
+
+fn model_preset_mutation_row_from_pg(row: sqlx::postgres::PgRow) -> ModelPresetMutationRow {
+    ModelPresetMutationRow {
+        name: row.get("name"),
+        provider: row.get("provider"),
+        base_url: row.get("base_url"),
+        encrypted_key: row.get("encrypted_key"),
+        key_hint: row.get("key_hint"),
+        model_name: row.get("model_name"),
+        preset_type: row.get("preset_type"),
+        input_price_per_million: row.get("input_price_per_million"),
+        cache_write_input_price_per_million: row.get("cache_write_input_price_per_million"),
+        cache_read_input_price_per_million: row.get("cache_read_input_price_per_million"),
+        output_price_per_million: row.get("output_price_per_million"),
+    }
+}
+
+fn token_usage_ledger_pricing_row_from_pg(
+    row: sqlx::postgres::PgRow,
+) -> TokenUsageLedgerPricingRow {
+    TokenUsageLedgerPricingRow {
+        id: row.get("id"),
+        user_id: row.get("user_id"),
+        created_at: row.get("created_at"),
+        prompt_tokens: row.get("prompt_tokens"),
+        cache_write_prompt_tokens: row.get("cache_write_prompt_tokens"),
+        cache_read_prompt_tokens: row.get("cache_read_prompt_tokens"),
+        completion_tokens: row.get("completion_tokens"),
+    }
+}
+
+fn token_usage_daily_aggregate_row_from_pg(
+    row: sqlx::postgres::PgRow,
+) -> TokenUsageDailyAggregateRow {
+    TokenUsageDailyAggregateRow {
+        task_type: row.get("task_type"),
+        prompt_tokens: row.get("prompt_tokens"),
+        cache_write_prompt_tokens: row.get("cache_write_prompt_tokens"),
+        cache_read_prompt_tokens: row.get("cache_read_prompt_tokens"),
+        completion_tokens: row.get("completion_tokens"),
+        total_tokens: row.get("total_tokens"),
+        estimated_cost: row.get("estimated_cost"),
     }
 }
 
@@ -1028,6 +1169,393 @@ pub(super) fn encryption_key_from_state(state: &AppState) -> Result<String, ApiE
         .encryption_key_b64
         .clone()
         .ok_or_else(|| ApiError::internal("ENCRYPTION_KEY is not configured"))
+}
+
+fn validate_model_preset_len(
+    value: &str,
+    field: &str,
+    min: usize,
+    max: Option<usize>,
+) -> Result<(), ApiError> {
+    let len = value.chars().count();
+    if len < min || max.is_some_and(|max| len > max) {
+        return match max {
+            Some(max) => Err(ApiError::unprocessable(format!(
+                "{field} must be between {min} and {max} characters"
+            ))),
+            None => Err(ApiError::unprocessable(format!(
+                "{field} must contain at least {min} character(s)"
+            ))),
+        };
+    }
+    Ok(())
+}
+
+fn validate_nonnegative_price(value: f64, field: &str) -> Result<(), ApiError> {
+    if !value.is_finite() || value < 0.0 {
+        return Err(ApiError::unprocessable(format!(
+            "{field} must be greater than or equal to 0"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_model_preset_create(body: &ModelPresetCreateRequest) -> Result<(), ApiError> {
+    validate_model_preset_len(&body.name, "name", 1, Some(100))?;
+    validate_model_preset_len(&body.provider, "provider", 1, Some(50))?;
+    validate_model_preset_len(&body.api_key, "api_key", 1, None)?;
+    validate_model_preset_len(&body.model_name, "model_name", 1, Some(100))?;
+    validate_model_preset_len(&body.preset_type, "preset_type", 0, Some(30))?;
+    validate_nonnegative_price(body.input_price_per_million, "input_price_per_million")?;
+    validate_nonnegative_price(
+        body.cache_write_input_price_per_million,
+        "cache_write_input_price_per_million",
+    )?;
+    validate_nonnegative_price(
+        body.cache_read_input_price_per_million,
+        "cache_read_input_price_per_million",
+    )?;
+    validate_nonnegative_price(body.output_price_per_million, "output_price_per_million")?;
+    Ok(())
+}
+
+fn validate_model_preset_update(body: &ModelPresetUpdateRequest) -> Result<(), ApiError> {
+    if let Some(value) = body.name.as_deref() {
+        validate_model_preset_len(value, "name", 1, Some(100))?;
+    }
+    if let Some(value) = body.provider.as_deref() {
+        validate_model_preset_len(value, "provider", 1, Some(50))?;
+    }
+    if let Some(value) = body.api_key.as_deref() {
+        validate_model_preset_len(value, "api_key", 1, None)?;
+    }
+    if let Some(value) = body.model_name.as_deref() {
+        validate_model_preset_len(value, "model_name", 1, Some(100))?;
+    }
+    if let Some(value) = body.preset_type.as_deref() {
+        validate_model_preset_len(value, "preset_type", 0, Some(30))?;
+    }
+    if let Some(value) = body.input_price_per_million {
+        validate_nonnegative_price(value, "input_price_per_million")?;
+    }
+    if let Some(value) = body.cache_write_input_price_per_million {
+        validate_nonnegative_price(value, "cache_write_input_price_per_million")?;
+    }
+    if let Some(value) = body.cache_read_input_price_per_million {
+        validate_nonnegative_price(value, "cache_read_input_price_per_million")?;
+    }
+    if let Some(value) = body.output_price_per_million {
+        validate_nonnegative_price(value, "output_price_per_million")?;
+    }
+    Ok(())
+}
+
+fn push_model_preset_change<T: serde::Serialize>(
+    changes: &mut serde_json::Map<String, Value>,
+    field: &str,
+    from: T,
+    to: T,
+) {
+    changes.insert(
+        field.to_string(),
+        serde_json::json!({"from": from, "to": to}),
+    );
+}
+
+fn build_model_preset_update_plan(
+    current: &ModelPresetMutationRow,
+    body: &ModelPresetUpdateRequest,
+    encryption_key: &str,
+) -> Result<ModelPresetUpdatePlan, ApiError> {
+    let mut changes = serde_json::Map::new();
+
+    let mut name = current.name.clone();
+    if let Some(value) = body.name.as_ref()
+        && value != &current.name
+    {
+        push_model_preset_change(&mut changes, "name", current.name.clone(), value.clone());
+        name = value.clone();
+    }
+
+    let mut provider = current.provider.clone();
+    if let Some(value) = body.provider.as_ref()
+        && value != &current.provider
+    {
+        push_model_preset_change(
+            &mut changes,
+            "provider",
+            current.provider.clone(),
+            value.clone(),
+        );
+        provider = value.clone();
+    }
+
+    let mut base_url = current.base_url.clone();
+    if let Some(value) = body.base_url.as_ref()
+        && Some(value.clone()) != current.base_url
+    {
+        push_model_preset_change(
+            &mut changes,
+            "base_url",
+            current.base_url.clone(),
+            Some(value.clone()),
+        );
+        base_url = Some(value.clone());
+    }
+
+    let mut encrypted_key = current.encrypted_key.clone();
+    let mut hint = current.key_hint.clone();
+    if let Some(api_key) = body.api_key.as_ref() {
+        encrypted_key = encrypt_api_key(api_key, encryption_key)
+            .map_err(|_| ApiError::internal("Failed to encrypt model preset credential"))?;
+        hint = Some(key_hint(api_key));
+        changes.insert("api_key".to_string(), serde_json::json!({"updated": true}));
+    }
+
+    let mut model_name = current.model_name.clone();
+    if let Some(value) = body.model_name.as_ref()
+        && value != &current.model_name
+    {
+        push_model_preset_change(
+            &mut changes,
+            "model_name",
+            current.model_name.clone(),
+            value.clone(),
+        );
+        model_name = value.clone();
+    }
+
+    let mut preset_type = canonicalize_model_preset_type(
+        Some(current.preset_type.as_str()),
+        &current.provider,
+        &current.model_name,
+    );
+    if let Some(value) = body.preset_type.as_ref() {
+        let canonical =
+            resolve_model_preset_request_filter(value).map_err(ApiError::bad_request)?;
+        if canonical != preset_type {
+            push_model_preset_change(
+                &mut changes,
+                "preset_type",
+                preset_type.clone(),
+                canonical.clone(),
+            );
+            preset_type = canonical;
+        }
+    }
+
+    let mut input_price = current.input_price_per_million;
+    if let Some(value) = body.input_price_per_million
+        && value != current.input_price_per_million
+    {
+        push_model_preset_change(
+            &mut changes,
+            "input_price_per_million",
+            current.input_price_per_million,
+            value,
+        );
+        input_price = value;
+    }
+
+    let mut cache_write_price = current.cache_write_input_price_per_million;
+    if let Some(value) = body.cache_write_input_price_per_million
+        && value != current.cache_write_input_price_per_million
+    {
+        push_model_preset_change(
+            &mut changes,
+            "cache_write_input_price_per_million",
+            current.cache_write_input_price_per_million,
+            value,
+        );
+        cache_write_price = value;
+    }
+
+    let mut cache_read_price = current.cache_read_input_price_per_million;
+    if let Some(value) = body.cache_read_input_price_per_million
+        && value != current.cache_read_input_price_per_million
+    {
+        push_model_preset_change(
+            &mut changes,
+            "cache_read_input_price_per_million",
+            current.cache_read_input_price_per_million,
+            value,
+        );
+        cache_read_price = value;
+    }
+
+    let mut output_price = current.output_price_per_million;
+    if let Some(value) = body.output_price_per_million
+        && value != current.output_price_per_million
+    {
+        push_model_preset_change(
+            &mut changes,
+            "output_price_per_million",
+            current.output_price_per_million,
+            value,
+        );
+        output_price = value;
+    }
+
+    Ok(ModelPresetUpdatePlan {
+        name,
+        provider,
+        base_url,
+        encrypted_key,
+        key_hint: hint,
+        model_name,
+        preset_type,
+        input_price_per_million: input_price,
+        cache_write_input_price_per_million: cache_write_price,
+        cache_read_input_price_per_million: cache_read_price,
+        output_price_per_million: output_price,
+    })
+}
+
+fn pricing_from_model_preset_response(response: &ModelPresetResponse) -> ModelPresetPricing {
+    ModelPresetPricing {
+        input_price_per_million: response.input_price_per_million,
+        cache_write_input_price_per_million: response.cache_write_input_price_per_million,
+        cache_read_input_price_per_million: response.cache_read_input_price_per_million,
+        output_price_per_million: response.output_price_per_million,
+    }
+}
+
+fn pricing_from_model_preset_plan(plan: &ModelPresetUpdatePlan) -> ModelPresetPricing {
+    ModelPresetPricing {
+        input_price_per_million: plan.input_price_per_million,
+        cache_write_input_price_per_million: plan.cache_write_input_price_per_million,
+        cache_read_input_price_per_million: plan.cache_read_input_price_per_million,
+        output_price_per_million: plan.output_price_per_million,
+    }
+}
+
+fn normalize_cache_prompt_tokens(
+    prompt_tokens: i32,
+    write_tokens: i32,
+    read_tokens: i32,
+) -> (i32, i32) {
+    if prompt_tokens <= 0 {
+        return (0, 0);
+    }
+    let normalized_prompt = prompt_tokens;
+    let normalized_write = write_tokens.max(0).min(normalized_prompt);
+    let remaining_prompt = (normalized_prompt - normalized_write).max(0);
+    let normalized_read = read_tokens.max(0).min(remaining_prompt);
+    (normalized_write, normalized_read)
+}
+
+fn calculate_estimated_cost(
+    entry: &TokenUsageLedgerPricingRow,
+    pricing: &ModelPresetPricing,
+) -> f64 {
+    let (write_tokens, read_tokens) = normalize_cache_prompt_tokens(
+        entry.prompt_tokens,
+        entry.cache_write_prompt_tokens,
+        entry.cache_read_prompt_tokens,
+    );
+    let regular_prompt_tokens = (entry.prompt_tokens - write_tokens - read_tokens).max(0);
+    let prompt_cost = regular_prompt_tokens as f64 * pricing.input_price_per_million
+        + write_tokens as f64 * pricing.cache_write_input_price_per_million
+        + read_tokens as f64 * pricing.cache_read_input_price_per_million;
+    let completion_cost = entry.completion_tokens as f64 * pricing.output_price_per_million;
+    (prompt_cost + completion_cost) / 1_000_000.0
+}
+
+fn usage_day_bounds(day: NaiveDate) -> Result<(DateTime<Utc>, DateTime<Utc>), ApiError> {
+    let start = day
+        .and_hms_opt(0, 0, 0)
+        .ok_or_else(|| ApiError::internal("Failed to rebuild token usage daily aggregates"))?
+        .and_utc();
+    let next_day = day
+        .succ_opt()
+        .ok_or_else(|| ApiError::internal("Failed to rebuild token usage daily aggregates"))?;
+    let end = next_day
+        .and_hms_opt(0, 0, 0)
+        .ok_or_else(|| ApiError::internal("Failed to rebuild token usage daily aggregates"))?
+        .and_utc();
+    Ok((start, end))
+}
+
+async fn reprice_model_preset_usage_in_tx(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    preset_id: Uuid,
+    pricing: &ModelPresetPricing,
+) -> Result<(), ApiError> {
+    let rows = sqlx::query(
+        "SELECT id, user_id, created_at, prompt_tokens, cache_write_prompt_tokens, \
+                cache_read_prompt_tokens, completion_tokens \
+         FROM token_usage_ledger WHERE model_preset_id = $1",
+    )
+    .bind(preset_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to reprice model preset usage"))?;
+
+    let mut affected_days: HashSet<(Uuid, NaiveDate)> = HashSet::new();
+    for row in rows {
+        let entry = token_usage_ledger_pricing_row_from_pg(row);
+        let estimated_cost = calculate_estimated_cost(&entry, pricing);
+        sqlx::query("UPDATE token_usage_ledger SET estimated_cost = $1 WHERE id = $2")
+            .bind(estimated_cost)
+            .bind(entry.id)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to reprice model preset usage"))?;
+        affected_days.insert((entry.user_id, entry.created_at.date_naive()));
+    }
+
+    for (user_id, usage_date) in affected_days {
+        let (start, end) = usage_day_bounds(usage_date)?;
+        sqlx::query("DELETE FROM token_usage_daily WHERE user_id = $1 AND usage_date = $2")
+            .bind(user_id)
+            .bind(usage_date)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to rebuild token usage daily aggregates"))?;
+        let aggregate_rows = sqlx::query(
+            "SELECT task_type, \
+                    COALESCE(SUM(prompt_tokens), 0)::BIGINT AS prompt_tokens, \
+                    COALESCE(SUM(cache_write_prompt_tokens), 0)::BIGINT AS cache_write_prompt_tokens, \
+                    COALESCE(SUM(cache_read_prompt_tokens), 0)::BIGINT AS cache_read_prompt_tokens, \
+                    COALESCE(SUM(completion_tokens), 0)::BIGINT AS completion_tokens, \
+                    COALESCE(SUM(total_tokens), 0)::BIGINT AS total_tokens, \
+                    COALESCE(SUM(estimated_cost), 0)::DOUBLE PRECISION AS estimated_cost \
+             FROM token_usage_ledger \
+             WHERE user_id = $1 AND created_at >= $2 AND created_at < $3 \
+             GROUP BY task_type",
+        )
+        .bind(user_id)
+        .bind(start)
+        .bind(end)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to rebuild token usage daily aggregates"))?;
+        for row in aggregate_rows {
+            let aggregate = token_usage_daily_aggregate_row_from_pg(row);
+            sqlx::query(
+                "INSERT INTO token_usage_daily \
+                 (id, user_id, usage_date, task_type, total_prompt_tokens, \
+                  total_cache_write_prompt_tokens, total_cache_read_prompt_tokens, \
+                  total_completion_tokens, total_tokens, total_cost) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(user_id)
+            .bind(usage_date)
+            .bind(&aggregate.task_type)
+            .bind(aggregate.prompt_tokens)
+            .bind(aggregate.cache_write_prompt_tokens)
+            .bind(aggregate.cache_read_prompt_tokens)
+            .bind(aggregate.completion_tokens)
+            .bind(aggregate.total_tokens)
+            .bind(aggregate.estimated_cost)
+            .execute(&mut **tx)
+            .await
+            .map_err(|_| ApiError::internal("Failed to rebuild token usage daily aggregates"))?;
+        }
+    }
+
+    Ok(())
 }
 
 struct ModelPresetValidateResponseProbe {
@@ -1937,7 +2465,10 @@ async fn count_scheme_bindings(
     Ok(count_scheme_bindings_from_rows(&bindings))
 }
 
-async fn ensure_default_prompt_templates(pool: &PgPool, user_id: Uuid) -> Result<(), ApiError> {
+pub(crate) async fn ensure_default_prompt_templates(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<(), ApiError> {
     let default_templates = default_prompt_template_definitions()?;
     let mut tx = pool
         .begin()
@@ -2013,7 +2544,10 @@ async fn ensure_default_prompt_templates(pool: &PgPool, user_id: Uuid) -> Result
     Ok(())
 }
 
-async fn ensure_default_prompt_schemes(pool: &PgPool, user_id: Uuid) -> Result<(), ApiError> {
+pub(crate) async fn ensure_default_prompt_schemes(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<(), ApiError> {
     ensure_default_prompt_templates(pool, user_id).await?;
 
     let default_templates = default_prompt_template_definitions()?;
@@ -3000,6 +3534,168 @@ pub async fn validate_model_preset(
     }))
 }
 
+async fn load_owned_model_preset_mutation_row(
+    pool: &PgPool,
+    preset_id: Uuid,
+    user_id: Uuid,
+) -> Result<ModelPresetMutationRow, ApiError> {
+    let row = sqlx::query(
+        "SELECT name, provider, base_url, encrypted_key, key_hint, \
+                model_name, preset_type, input_price_per_million, \
+                cache_write_input_price_per_million, cache_read_input_price_per_million, \
+                output_price_per_million \
+         FROM model_presets WHERE id = $1 AND user_id = $2 LIMIT 1",
+    )
+    .bind(preset_id)
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to load model preset"))?
+    .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
+
+    Ok(model_preset_mutation_row_from_pg(row))
+}
+
+pub async fn create_model_preset(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<ModelPresetCreateRequest>,
+) -> Result<(axum::http::StatusCode, Json<ModelPresetResponse>), ApiError> {
+    validate_model_preset_create(&body)?;
+    let preset_type =
+        resolve_model_preset_request_filter(&body.preset_type).map_err(ApiError::bad_request)?;
+    let encryption_key = encryption_key_from_state(&state)?;
+    let encrypted_key = encrypt_api_key(&body.api_key, &encryption_key)
+        .map_err(|_| ApiError::internal("Failed to encrypt model preset credential"))?;
+    let hint = Some(key_hint(&body.api_key));
+    let pool = db_pool(&state)?;
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create model preset"))?;
+    let row = sqlx::query(
+        "INSERT INTO model_presets \
+         (id, user_id, name, provider, base_url, encrypted_key, key_hint, model_name, preset_type, \
+          input_price_per_million, cache_write_input_price_per_million, \
+          cache_read_input_price_per_million, output_price_per_million, is_valid) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, FALSE) \
+         RETURNING id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
+                   model_name, preset_type, input_price_per_million, \
+                   cache_write_input_price_per_million, cache_read_input_price_per_million, \
+                   output_price_per_million, is_valid",
+    )
+    .bind(Uuid::new_v4())
+    .bind(user.id)
+    .bind(&body.name)
+    .bind(&body.provider)
+    .bind(&body.base_url)
+    .bind(&encrypted_key)
+    .bind(&hint)
+    .bind(&body.model_name)
+    .bind(&preset_type)
+    .bind(body.input_price_per_million)
+    .bind(body.cache_write_input_price_per_million)
+    .bind(body.cache_read_input_price_per_million)
+    .bind(body.output_price_per_million)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to create model preset"))?;
+    let response = response_from_model_preset(model_preset_row_from_pg(row));
+    reprice_model_preset_usage_in_tx(
+        &mut tx,
+        response.id,
+        &pricing_from_model_preset_response(&response),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to create model preset"))?;
+
+    Ok((axum::http::StatusCode::CREATED, Json(response)))
+}
+
+pub async fn update_model_preset(
+    Path(preset_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<ModelPresetUpdateRequest>,
+) -> Result<Json<ModelPresetResponse>, ApiError> {
+    validate_model_preset_update(&body)?;
+    let encryption_key = encryption_key_from_state(&state)?;
+    let pool = db_pool(&state)?;
+    let current = load_owned_model_preset_mutation_row(pool, preset_id, user.id).await?;
+    let plan = build_model_preset_update_plan(&current, &body, &encryption_key)?;
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update model preset"))?;
+    let row = sqlx::query(
+        "UPDATE model_presets \
+         SET name = $1, provider = $2, base_url = $3, encrypted_key = $4, key_hint = $5, \
+             model_name = $6, preset_type = $7, input_price_per_million = $8, \
+             cache_write_input_price_per_million = $9, cache_read_input_price_per_million = $10, \
+             output_price_per_million = $11, updated_at = NOW() \
+         WHERE id = $12 AND user_id = $13 \
+         RETURNING id, created_at, updated_at, user_id, name, provider, base_url, key_hint, \
+                   model_name, preset_type, input_price_per_million, \
+                   cache_write_input_price_per_million, cache_read_input_price_per_million, \
+                   output_price_per_million, is_valid",
+    )
+    .bind(&plan.name)
+    .bind(&plan.provider)
+    .bind(&plan.base_url)
+    .bind(&plan.encrypted_key)
+    .bind(&plan.key_hint)
+    .bind(&plan.model_name)
+    .bind(&plan.preset_type)
+    .bind(plan.input_price_per_million)
+    .bind(plan.cache_write_input_price_per_million)
+    .bind(plan.cache_read_input_price_per_million)
+    .bind(plan.output_price_per_million)
+    .bind(preset_id)
+    .bind(user.id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::internal("Failed to update model preset"))?
+    .ok_or_else(|| ApiError::not_found("Model Preset not found"))?;
+    let response = response_from_model_preset(model_preset_row_from_pg(row));
+    reprice_model_preset_usage_in_tx(&mut tx, response.id, &pricing_from_model_preset_plan(&plan))
+        .await?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to update model preset"))?;
+
+    Ok(Json(response))
+}
+
+pub async fn delete_model_preset(
+    Path(preset_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<axum::http::StatusCode, ApiError> {
+    let pool = db_pool(&state)?;
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete model preset"))?;
+    let result = sqlx::query("DELETE FROM model_presets WHERE id = $1 AND user_id = $2")
+        .bind(preset_id)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete model preset"))?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::not_found("Model Preset not found"));
+    }
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::internal("Failed to delete model preset"))?;
+
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
 pub async fn list_settings_models(
     State(state): State<AppState>,
     user: AuthUser,
@@ -3137,24 +3833,27 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        AdminModelTaskDefaultRow, BoundCharacterRow, CharacterTemplateBindingRow, ModelPresetRow,
+        AdminModelTaskDefaultRow, BoundCharacterRow, CharacterTemplateBindingRow,
+        ModelPresetCreateRequest, ModelPresetMutationRow, ModelPresetRow, ModelPresetUpdateRequest,
         ModelPresetValidationRow, ModelPresetsQuery, NullablePatchField, PromptBlockCreateRequest,
         PromptBlockRow, PromptBlockUpdateRequest, PromptSchemeCreateRequest, PromptSchemeRow,
         PromptSchemeUpdateRequest, PromptSchemesQuery, PromptTemplateCreateRequest,
         PromptTemplateRow, PromptTemplateUpdateRequest, PromptTemplatesQuery, PromptVariablesQuery,
         RenderPreviewInputBlock, RenderPreviewRequest, SettingsModelProfileRow,
-        SettingsModelUpdateRequest, SettingsModelsPath, count_scheme_bindings_from_rows,
-        count_template_bindings_from_rows, create_block, create_scheme, create_template,
-        default_prompt_template_definitions, default_scheme_name, delete_block, delete_scheme,
-        delete_template, get_scheme_bound_characters, get_template_bound_characters,
-        list_model_presets, list_schemes, list_settings_models, list_template_blocks,
-        list_templates, list_variables, render_preview, render_preview_prep_response,
-        response_from_block, response_from_bound_character, response_from_model_preset,
-        response_from_scheme, response_from_settings_model, response_from_template,
-        scheme_scope_field, select_bound_character_columns, update_block, update_scheme,
+        SettingsModelUpdateRequest, SettingsModelsPath, build_model_preset_update_plan,
+        count_scheme_bindings_from_rows, count_template_bindings_from_rows, create_block,
+        create_model_preset, create_scheme, create_template, default_prompt_template_definitions,
+        default_scheme_name, delete_block, delete_model_preset, delete_scheme, delete_template,
+        get_scheme_bound_characters, get_template_bound_characters, list_model_presets,
+        list_schemes, list_settings_models, list_template_blocks, list_templates, list_variables,
+        render_preview, render_preview_prep_response, response_from_block,
+        response_from_bound_character, response_from_model_preset, response_from_scheme,
+        response_from_settings_model, response_from_template, scheme_scope_field,
+        select_bound_character_columns, update_block, update_model_preset, update_scheme,
         update_settings_model, update_template, validate_default_template_update,
-        validate_model_preset, validate_model_preset_key, validate_prompt_block_create,
-        validate_prompt_block_update, validate_prompt_scheme_create, validate_prompt_scheme_update,
+        validate_model_preset, validate_model_preset_create, validate_model_preset_key,
+        validate_model_preset_update, validate_prompt_block_create, validate_prompt_block_update,
+        validate_prompt_scheme_create, validate_prompt_scheme_update,
         validate_prompt_template_create, validate_prompt_template_update,
         validate_settings_model_assignment, validate_settings_model_preset_matches_task,
     };
@@ -3175,6 +3874,12 @@ mod tests {
             role: "user".to_string(),
             last_online_at: Some(Utc::now()),
         }
+    }
+
+    fn state_with_encryption_key() -> AppState {
+        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+        state.encryption_key_b64 = Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_string());
+        state
     }
 
     fn ts(value: &str) -> DateTime<Utc> {
@@ -3307,6 +4012,22 @@ mod tests {
             cache_read_input_price_per_million: 0.0,
             output_price_per_million: 0.0,
             is_valid: true,
+        }
+    }
+
+    fn model_preset_mutation_row() -> ModelPresetMutationRow {
+        ModelPresetMutationRow {
+            name: "My Preset".to_string(),
+            provider: "openai".to_string(),
+            base_url: None,
+            encrypted_key: "old-encrypted-key".to_string(),
+            key_hint: Some("sk-o...lddd".to_string()),
+            model_name: "gpt-4o-mini".to_string(),
+            preset_type: "text".to_string(),
+            input_price_per_million: 1.0,
+            cache_write_input_price_per_million: 2.0,
+            cache_read_input_price_per_million: 0.5,
+            output_price_per_million: 4.0,
         }
     }
 
@@ -3591,6 +4312,61 @@ mod tests {
         assert!(!response.is_global);
     }
 
+    #[test]
+    fn model_preset_write_sidecar_validates_payload_like_python_schema() {
+        let err = validate_model_preset_create(&ModelPresetCreateRequest {
+            name: "".to_string(),
+            provider: "openai".to_string(),
+            base_url: None,
+            api_key: "sk-test".to_string(),
+            model_name: "gpt-4o-mini".to_string(),
+            preset_type: "text".to_string(),
+            input_price_per_million: 0.0,
+            cache_write_input_price_per_million: 0.0,
+            cache_read_input_price_per_million: 0.0,
+            output_price_per_million: 0.0,
+        })
+        .expect_err("empty name should be rejected");
+        assert_eq!(err.status, axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "name must be between 1 and 100 characters");
+
+        let err = validate_model_preset_update(&ModelPresetUpdateRequest {
+            output_price_per_million: Some(-1.0),
+            ..ModelPresetUpdateRequest::default()
+        })
+        .expect_err("negative pricing should be rejected");
+        assert_eq!(err.status, axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            err.detail,
+            "output_price_per_million must be greater than or equal to 0"
+        );
+    }
+
+    #[test]
+    fn model_preset_update_plan_preserves_user_scoped_secret_write_shape() {
+        let current = model_preset_mutation_row();
+        let plan = build_model_preset_update_plan(
+            &current,
+            &ModelPresetUpdateRequest {
+                name: Some("Renamed Preset".to_string()),
+                base_url: Some("https://api.example.com/v1".to_string()),
+                api_key: Some("sk-new-secret".to_string()),
+                preset_type: Some("chat".to_string()),
+                output_price_per_million: Some(8.0),
+                ..ModelPresetUpdateRequest::default()
+            },
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        )
+        .expect("valid update plan should build");
+
+        assert_eq!(plan.name, "Renamed Preset");
+        assert_eq!(plan.base_url.as_deref(), Some("https://api.example.com/v1"));
+        assert_eq!(plan.preset_type, "text");
+        assert_eq!(plan.output_price_per_million, 8.0);
+        assert_eq!(plan.key_hint.as_deref(), Some("sk-n...cret"));
+        assert_ne!(plan.encrypted_key, current.encrypted_key);
+    }
+
     #[tokio::test]
     async fn model_preset_validate_gateway_preserves_security_plan_semantics() {
         let private_base_url = validate_model_preset_key(
@@ -3629,6 +4405,67 @@ mod tests {
         .expect_err(
             "valid validate request should reach db pool boundary through the gateway-routed handler",
         );
+
+        assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn model_preset_create_gateway_valid_request_reaches_db_pool_boundary() {
+        let err = create_model_preset(
+            axum::extract::State(state_with_encryption_key()),
+            sample_user(),
+            Json(ModelPresetCreateRequest {
+                name: "User Chat".to_string(),
+                provider: "openai".to_string(),
+                base_url: None,
+                api_key: "sk-test".to_string(),
+                model_name: "gpt-4o-mini".to_string(),
+                preset_type: "text".to_string(),
+                input_price_per_million: 0.0,
+                cache_write_input_price_per_million: 0.0,
+                cache_read_input_price_per_million: 0.0,
+                output_price_per_million: 0.0,
+            }),
+        )
+        .await
+        .expect_err("valid create should reach db pool boundary");
+
+        assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn model_preset_update_gateway_valid_request_reaches_db_pool_boundary() {
+        let err = update_model_preset(
+            axum::extract::Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
+            ),
+            axum::extract::State(state_with_encryption_key()),
+            sample_user(),
+            Json(ModelPresetUpdateRequest {
+                name: Some("Renamed".to_string()),
+                ..ModelPresetUpdateRequest::default()
+            }),
+        )
+        .await
+        .expect_err("valid update should reach db pool boundary");
+
+        assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[tokio::test]
+    async fn model_preset_delete_gateway_valid_request_reaches_db_pool_boundary() {
+        let err = delete_model_preset(
+            axum::extract::Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000081").expect("uuid should parse"),
+            ),
+            axum::extract::State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("valid delete should reach db pool boundary");
 
         assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");

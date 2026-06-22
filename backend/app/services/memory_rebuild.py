@@ -740,7 +740,17 @@ async def memory_rebuild_task(
     When start_from > 0, runs in incremental mode without clearing existing data.
     """
     settings = get_settings()
-    if not settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED:
+    if (
+        mode == MemoryRebuildMode.VECTORS
+        and not settings.PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED
+    ):
+        return {
+            "status": "skipped",
+            "reason": "python_memory_rebuild_vectors_worker_disabled",
+        }
+    if mode in (MemoryRebuildMode.TABLE_FILL, MemoryRebuildMode.ALL) and not (
+        settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED
+    ):
         return {
             "status": "skipped",
             "reason": "python_memory_rebuild_worker_disabled",

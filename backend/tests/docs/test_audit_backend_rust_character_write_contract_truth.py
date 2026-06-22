@@ -62,8 +62,8 @@ def test_character_write_contract_truth_audit_is_ready_and_nonclaim():
         "route_matrix_docs_ready": True,
         "character_write_contract_truth_ready": True,
     }
-    assert "not gateway-routed character POST/PATCH ownership" in summary["non_claims"]
-    assert "not character create/update Rust public route ownership" in summary["conclusion"]
+    assert "not memory-write side-effect ownership beyond character row/default auto-fill config setup" in summary["non_claims"]
+    assert "POST /api/v1/characters plus PATCH /api/v1/characters/{character_id} now route to Rust public handlers" in summary["conclusion"]
     assert summary["checks"]["contract_fixture"][
         "fixture_records_create_side_effects_and_nonclaims"
     ] is True
@@ -76,7 +76,7 @@ def test_character_write_contract_truth_audit_is_ready_and_nonclaim():
     assert summary["checks"]["rust_contract_surface"][
         "rust_update_preflight_helper_is_internal_non_mutating_owned_sparse_gate"
     ] is True
-    assert "internal non-mutating create/update-boundary preflights" in summary["conclusion"]
+    assert "Rust-owned create/update routing" in summary["conclusion"]
     assert summary["character_write_current"] == {
         "character_write_current_ready": False,
         "create_preflight_boundary_ready": False,
@@ -117,11 +117,13 @@ def _character_write_summary(
         },
         "non_claims": non_claims
         or [
-            "not character create/update Rust public route ownership",
-            "not gateway-routed character POST/PATCH ownership",
-            "not prompt default-template/default-scheme scaffolding ownership",
-            "not auto-fill config side-effect ownership",
-            "not memory-write side-effect ownership",
+            "not Python characters rollback target remains; no mounted Python characters rollback target",
+            "not memory-write side-effect ownership beyond character row/default auto-fill config setup",
+            "not conversations/chat/SSE ownership",
+            "not model-preset CRUD ownership",
+            "not generated-image/media Vision side-effect ownership",
+            "not schedulers/workers ownership",
+            "not storage/artifact handoff",
             "not broad public /api cutover",
             "not Python retirement",
         ],
@@ -199,7 +201,7 @@ def test_character_write_summary_rejects_public_route_overclaim():
     assert summary["stop_line"]["character_write_contract_truth_ready"] is True
 
 
-def test_character_write_contract_truth_rejects_rust_owner_claim():
+def test_character_write_contract_truth_rejects_unscoped_rust_owner_claim():
     module = _load_module()
     fixture = module._read_json(module.CONTRACT_FIXTURE)
     fixture["operations"][0]["traffic_owner"] = "Rust"
@@ -208,7 +210,7 @@ def test_character_write_contract_truth_rejects_rust_owner_claim():
     summary = _summary(module, fixture=fixture)
 
     assert summary["checks"]["contract_fixture"][
-        "fixture_keeps_operations_python_owned_and_not_ready"
+        "fixture_records_operations_gateway_routed_to_rust_and_not_full_cutover"
     ] is False
     assert summary["stop_line"]["contract_fixture_ready"] is False
 
@@ -409,32 +411,38 @@ def test_character_write_contract_truth_rejects_missing_python_update_preflight_
     assert summary["stop_line"]["python_router_schema_ready"] is False
 
 
-def test_character_write_contract_truth_rejects_public_post_route():
+def test_character_write_contract_truth_rejects_missing_public_post_route():
     module = _load_module()
     public_mod = (REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs").read_text()
     summary = _summary(
         module,
-        rust_public_api_mod=public_mod
-        + '\n.route("/api/v1/characters", post(characters::create_character))\n',
+        rust_public_api_mod=public_mod.replace(
+            ".post(characters::create_character)",
+            "",
+            1,
+        ),
     )
 
     assert summary["checks"]["gateway_public_route_boundary"][
-        "rust_public_api_has_no_character_create_update_route_owner"
+        "rust_public_api_has_character_create_update_route_owner"
     ] is False
     assert summary["stop_line"]["gateway_public_route_boundary_ready"] is False
 
 
-def test_character_write_contract_truth_rejects_public_update_handler():
+def test_character_write_contract_truth_rejects_missing_public_update_handler():
     module = _load_module()
     characters_rs = (REPO_ROOT / "rust/crates/api-shell/src/public_api/characters.rs").read_text()
     summary = _summary(
         module,
-        characters_public_api_rs=characters_rs
-        + "\npub async fn update_character() {}\n",
+        characters_public_api_rs=characters_rs.replace(
+            "pub async fn update_character(",
+            "pub async fn removed_update_character(",
+            1,
+        ),
     )
 
     assert summary["checks"]["gateway_public_route_boundary"][
-        "rust_character_public_handler_has_no_create_update_handler"
+        "rust_character_public_handler_has_create_update_handlers"
     ] is False
     assert summary["stop_line"]["gateway_public_route_boundary_ready"] is False
 
@@ -452,6 +460,6 @@ def test_character_write_contract_truth_rejects_broad_character_gateway_exceptio
     summary = _summary(module, nginx_conf=injected)
 
     assert summary["checks"]["gateway_public_route_boundary"][
-        "nginx_keeps_character_post_patch_on_default_lane_and_delete_exact_rust"
+        "nginx_routes_character_post_patch_to_rust_with_default_fallback"
     ] is False
     assert summary["stop_line"]["gateway_public_route_boundary_ready"] is False
