@@ -111,15 +111,14 @@ async def client(mock_db, mock_user):
     module exercise that local app instead of re-mounting routes on the shipped
     FastAPI app.
     """
-    from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
 
     from app.db import get_db
     from app.deps import get_current_user
     from app.routers import backup as backup_router
+    from tests.conftest import create_compat_test_app
 
-    compat_app = FastAPI()
-    compat_app.include_router(backup_router.router)
+    compat_app = create_compat_test_app(routers=(backup_router.router,))
 
     async def _override_db():
         yield mock_db

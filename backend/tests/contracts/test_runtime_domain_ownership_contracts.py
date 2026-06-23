@@ -55,7 +55,7 @@ def test_runtime_domain_ownership_contract_marks_memory_rebuild_runtime_rust_own
     )
     assert runtime_row["surface"] == "job_runtime"
     assert runtime_row["owner"] == "rust"
-    assert "vectors-mode memory rebuild enqueue" in runtime_row["notes"]
+    assert "vectors-mode rebuild enqueue/cancel" in runtime_row["notes"]
     assert "table_fill/all" in runtime_row["notes"]
 
 

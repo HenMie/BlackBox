@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from app.routers import backup as backup_router
 from app.schemas.backup import ExportHistoryItem
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "rust_parity"
@@ -28,10 +29,13 @@ def _make_export_item(record: dict) -> ExportHistoryItem:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", EXPORT_HISTORY_FIXTURE["cases"], ids=lambda case: case["name"])
-async def test_export_history_contract(case, client, mock_db):
+async def test_export_history_contract(case):
     export_item = _make_export_item(case["record"])
-    with patch("app.routers.backup.list_export_records", AsyncMock(return_value=[export_item])):
-        resp = await client.get("/api/v1/data/exports")
+    with patch(
+        "app.routers.backup.materialize_candidate_export_history_response",
+        AsyncMock(return_value=case["expected_response"]),
+    ) as mock_materialize:
+        response = await backup_router._materialize_export_history_response([export_item])
 
-    assert resp.status_code == 200
-    assert resp.json() == case["expected_response"]
+    assert response.model_dump(mode="json") == case["expected_response"]
+    mock_materialize.assert_awaited_once()

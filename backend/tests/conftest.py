@@ -4,9 +4,12 @@ import os
 import sys
 import uuid
 import importlib.machinery
+from contextlib import ExitStack
 from datetime import datetime, timezone
+from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
-from types import ModuleType
+
+import pytest
 
 # CRITICAL: Set environment variables BEFORE any app imports.
 # This prevents real DB/Redis connections at import time.
@@ -16,6 +19,7 @@ os.environ["REDIS_URL"] = "redis://localhost:6379/15"
 os.environ["SECRET_KEY"] = "test-secret-key-for-testing-only"
 os.environ["ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 os.environ["STORAGE_PATH"] = "/tmp/blackbox-test-storage"
+os.environ["RUST_RUNTIME_MODE"] = "shadow"
 
 # Inject a fake 'magic' module into sys.modules.
 # python-magic hangs on Windows when libmagic DLL is missing.
@@ -31,6 +35,43 @@ if "magic" not in sys.modules:
 from app.config import get_settings
 get_settings.cache_clear()
 
+
+@pytest.fixture(autouse=True)
+def _compat_router_runtime_settings(request):
+    """Enable Python fallback emitters only for compatibility-router endpoint tests.
+
+    Production settings still default these lanes off; the endpoint-style tests
+    under tests/api and tests/contracts exercise importable Python routers as
+    rollback/reference surfaces, so they need explicit compatibility defaults.
+    Individual tests that assert disabled behavior can still patch the same
+    router-local get_settings target to False inside the test.
+    """
+    path = str(request.fspath)
+    if "/tests/api/" not in path and "/tests/contracts/" not in path:
+        yield
+        return
+
+    base_settings = get_settings()
+    compat_values = base_settings.model_dump()
+    compat_values.update(
+        PYTHON_BACKUP_EXPORT_RESTORE_EMITTER_ENABLED=True,
+        PYTHON_ERROR_LOG_CLEANUP_EMITTER_ENABLED=True,
+        PYTHON_MEMORY_REBUILD_EMITTER_ENABLED=True,
+        PYTHON_MOMENTS_EMITTER_ENABLED=True,
+        RUST_RUNTIME_MODE="shadow",
+    )
+    compat_settings = SimpleNamespace(**compat_values)
+
+    with ExitStack() as stack:
+        for target in (
+            "app.routers.backup.get_settings",
+            "app.routers.memory.get_settings",
+            "app.routers.moments.get_settings",
+        ):
+            stack.enter_context(patch(target, return_value=compat_settings))
+        yield
+
+
 # Mock redis at module level before any imports use it
 import app.redis
 app.redis.redis_client = AsyncMock()
@@ -40,8 +81,6 @@ import app.taskiq_broker
 app.taskiq_broker.broker = MagicMock()
 
 # Now safe to import app modules
-import pytest
-
 from app.models.user import User
 from app.models.ai_character import AICharacter
 from app.schemas.character import MEMORY_RECALL_CONFIG_DEFAULTS
@@ -124,15 +163,105 @@ def mock_redis():
 
 
 # ---------------------------------------------------------------------------
+# Compatibility FastAPI app for importable Python router tests
+# ---------------------------------------------------------------------------
+def create_compat_test_app(*, routers=None):
+    """Build a local FastAPI app for Python compatibility-router tests.
+
+    The shipped ``app.main`` intentionally keeps public Python route ownership
+    narrow after Rust route-family cutovers. Most historical router tests still
+    exercise importable Python modules as compatibility/reference surfaces, so
+    they use this local app instead of re-mounting routers on the production
+    FastAPI app. Mount-state tests should continue importing ``app.main``
+    directly.
+    """
+    from fastapi import FastAPI, Request
+    from fastapi.responses import JSONResponse
+
+    from app.exceptions import AppError
+
+    compat_app = FastAPI()
+
+    @compat_app.exception_handler(AppError)
+    async def app_error_handler(request: Request, exc: AppError):
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail},
+        )
+
+    if routers is None:
+        from app.routers import (
+            admin,
+            admin_model_presets,
+            admin_model_task_defaults,
+            admin_system_settings,
+            auth,
+            backup,
+            calendar,
+            characters,
+            chat_import,
+            conversations,
+            diary,
+            error_reports,
+            internal_candidate_write,
+            media,
+            memory,
+            model_config,
+            model_presets,
+            moments,
+            prompt_schemes,
+            prompts,
+            providers,
+            stickers,
+            token_usage,
+            user_profiles,
+        )
+
+        routers = (
+            auth.router,
+            admin.router,
+            admin_model_presets.router,
+            admin_model_task_defaults.router,
+            admin_system_settings.router,
+            backup.router,
+            calendar.router,
+            characters.router,
+            chat_import.router,
+            conversations.router,
+            diary.router,
+            media.router,
+            internal_candidate_write.router,
+            memory.router,
+            moments.router,
+            providers.router,
+            stickers.router,
+            model_config.router,
+            model_presets.router,
+            prompt_schemes.router,
+            prompts.router,
+            token_usage.router,
+            user_profiles.router,
+            error_reports.router,
+        )
+
+    for router in routers:
+        compat_app.include_router(router)
+
+    return compat_app
+
+
+# ---------------------------------------------------------------------------
 # httpx AsyncClient with dependency overrides
 # ---------------------------------------------------------------------------
 @pytest.fixture
 async def client(mock_db, mock_user):
-    """httpx AsyncClient that overrides get_db and get_current_user."""
+    """httpx AsyncClient for Python compatibility-router tests."""
     from httpx import ASGITransport, AsyncClient
-    from app.main import app
+
     from app.db import get_db
     from app.deps import get_current_user
+
+    app = create_compat_test_app()
 
     async def _override_db():
         yield mock_db

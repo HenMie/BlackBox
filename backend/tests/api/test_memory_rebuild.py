@@ -39,15 +39,14 @@ async def client(mock_db, mock_user):
     Python compatibility/rollback router directly so its residual control-plane
     behavior remains regression-covered without restoring production ingress.
     """
-    from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
 
     from app.db import get_db
     from app.deps import get_current_user
     from app.routers import memory as memory_router
+    from tests.conftest import create_compat_test_app
 
-    compat_app = FastAPI()
-    compat_app.include_router(memory_router.router)
+    compat_app = create_compat_test_app(routers=(memory_router.router,))
 
     async def _override_db():
         yield mock_db

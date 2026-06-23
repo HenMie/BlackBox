@@ -901,6 +901,14 @@ class _ExecuteScalarResult:
         return _ScalarFirstResult(self._value)
 
 
+def _python_restore_worker_settings():
+    return SimpleNamespace(
+        PYTHON_RESTORE_WORKER_ENABLED=True,
+        RUST_RESTORE_EXECUTOR_ENABLED=False,
+        RUST_RUNTIME_MODE="shadow",
+    )
+
+
 class TestBackupExportRestoreWorkerGates:
     @pytest.mark.asyncio
     async def test_backup_worker_disabled_skips_without_database(self):
@@ -1183,6 +1191,10 @@ class TestRestoreUserTaskCloseout:
         }
 
         with (
+            patch(
+                "app.services.backup.get_settings",
+                return_value=_python_restore_worker_settings(),
+            ),
             patch("app.services.backup.async_session", async_session_factory),
             patch(
                 "app.services.backup.restore_from_backup",
@@ -1238,6 +1250,10 @@ class TestRestoreUserTaskCloseout:
         }
 
         with (
+            patch(
+                "app.services.backup.get_settings",
+                return_value=_python_restore_worker_settings(),
+            ),
             patch("app.services.backup.async_session", async_session_factory),
             patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
             patch(
@@ -1300,6 +1316,10 @@ class TestRestoreUserTaskCloseout:
         }
 
         with (
+            patch(
+                "app.services.backup.get_settings",
+                return_value=_python_restore_worker_settings(),
+            ),
             patch("app.services.backup.async_session", async_session_factory),
             patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
             patch(
@@ -1346,6 +1366,10 @@ class TestRestoreUserTaskCloseout:
         restore_result = {"status": "error", "error": long_error}
 
         with (
+            patch(
+                "app.services.backup.get_settings",
+                return_value=_python_restore_worker_settings(),
+            ),
             patch("app.services.backup.async_session", async_session_factory),
             patch(
                 "app.services.backup.restore_from_backup",
@@ -1387,6 +1411,10 @@ class TestRestoreUserTaskCloseout:
         restore_result = {"status": "error", "error": long_error}
 
         with (
+            patch(
+                "app.services.backup.get_settings",
+                return_value=_python_restore_worker_settings(),
+            ),
             patch("app.services.backup.async_session", async_session_factory),
             patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
             patch(

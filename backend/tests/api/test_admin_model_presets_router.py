@@ -82,7 +82,11 @@ async def admin_client(mock_db, admin_user):
 
     from app.db import get_db
     from app.deps import get_admin_user
-    from app.main import app
+    from tests.conftest import create_compat_test_app
+
+    from app.routers import admin_model_presets
+
+    app = create_compat_test_app(routers=(admin_model_presets.router,))
 
     async def _override_db():
         yield mock_db

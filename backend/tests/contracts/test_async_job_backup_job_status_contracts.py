@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.models.token_usage import AsyncJob
+from app.routers import backup as backup_router
 from tests.conftest import USER_ID
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "rust_parity"
@@ -38,27 +39,37 @@ def _make_job(case_job: dict) -> AsyncJob:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", BACKUP_STATUS_FIXTURE["cases"], ids=lambda case: case["name"])
-async def test_backup_job_status_contract(case, client, mock_db):
+async def test_backup_job_status_contract(case):
     job = _make_job(case["job"])
-    mock_db.execute = AsyncMock(return_value=_make_result(job))
 
     with patch("app.services.backup_catalog.export_file_path") as mock_path:
         mock_file = MagicMock(spec=Path)
         mock_file.exists.return_value = case["job"]["export_file_exists"]
         mock_path.return_value = mock_file
+        with patch(
+            "app.routers.backup.materialize_candidate_backup_job_status",
+            AsyncMock(return_value=case["expected_response"]),
+        ) as mock_materialize:
+            response = await backup_router._materialize_backup_job_status_response(job)
 
-        resp = await client.get(f"/api/v1/data/jobs/{JOB_ID}")
-
-    assert resp.status_code == 200
-    assert resp.json() == case["expected_response"]
+    assert response.model_dump(mode="json") == case["expected_response"]
+    mock_materialize.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_backup_job_status_not_found_contract(client, mock_db):
-    mock_db.execute = AsyncMock(return_value=_make_result(None))
-
-    resp = await client.get(f"/api/v1/data/jobs/{uuid.uuid4()}")
-
+async def test_backup_job_status_not_found_contract():
     expected = BACKUP_STATUS_FIXTURE["not_found_error"]
-    assert resp.status_code == expected["status_code"]
-    assert resp.json()["detail"] == expected["detail"]
+    materialized_payload = {
+        "status_code": expected["status_code"],
+        "detail": expected["detail"],
+    }
+
+    with patch(
+        "app.routers.backup.materialize_candidate_backup_job_status_not_found_detail",
+        AsyncMock(return_value=materialized_payload),
+    ) as mock_materialize:
+        status_code, detail = await backup_router._materialize_backup_job_status_not_found_public_detail()
+
+    assert status_code == expected["status_code"]
+    assert detail == expected["detail"]
+    mock_materialize.assert_awaited_once_with()

@@ -38,11 +38,14 @@ def test_user_profile_contracts_lock_constraints_and_delete_guards():
     }
 
 
-def test_user_profile_contracts_remain_narrow_hybrid_not_broad_cutover():
+def test_user_profile_contracts_remain_route_family_only_not_broad_cutover():
     stop_line = USER_PROFILE_CONTRACTS["stop_line"]
-    assert "existing narrow hybrid CRUD/default exception only" in stop_line
-    assert "do not migrate calendar/stickers/character CRUD beyond memory toggles/prompt/model families" in stop_line
-    assert "conversations/chat ownership" in stop_line
+    assert "Rust-owned route-family" in stop_line
+    assert "no mounted Python user-profile rollback target" in stop_line
     assert "broad /api cutover" in stop_line
+    assert "non-user-profile Python router retirement" in stop_line
+    assert "conversations/profile-binding semantics outside this route family" in stop_line
     assert "storage/artifact handoff" in stop_line
+    assert "runtime/scheduler handoff" in stop_line
+    assert "approval/review closure" in stop_line
     assert "Python retirement" in stop_line

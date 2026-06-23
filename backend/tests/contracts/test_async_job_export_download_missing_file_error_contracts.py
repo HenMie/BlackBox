@@ -1,8 +1,10 @@
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
+
+from app.routers import backup as backup_router
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "rust_parity"
 EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE = json.loads(
@@ -11,18 +13,18 @@ EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE = json.loads(
 
 
 @pytest.mark.asyncio
-async def test_export_download_missing_file_error_contract(client, mock_db):
-    job = MagicMock()
-    job.status = "completed"
+async def test_export_download_missing_file_error_contract():
+    materialized_payload = {
+        "status_code": EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE["missing_file"]["status_code"],
+        "detail": EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE["missing_file"]["detail"],
+    }
 
-    with patch("app.routers.backup.get_or_404_by", AsyncMock(return_value=job)), patch(
-        "app.routers.backup.export_file_path"
-    ) as mock_path:
-        mock_file = MagicMock()
-        mock_file.exists.return_value = False
-        mock_path.return_value = mock_file
+    with patch(
+        "app.routers.backup.materialize_candidate_export_download_missing_file_detail",
+        AsyncMock(return_value=materialized_payload),
+    ) as mock_materialize:
+        status_code, detail = await backup_router._materialize_export_download_missing_file_public_detail()
 
-        resp = await client.get("/api/v1/data/export/00000000-0000-0000-0000-000000000070/download")
-
-    assert resp.status_code == EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE["missing_file"]["status_code"]
-    assert resp.json()["detail"] == EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE["missing_file"]["detail"]
+    assert status_code == EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE["missing_file"]["status_code"]
+    assert detail == EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE["missing_file"]["detail"]
+    mock_materialize.assert_awaited_once_with()

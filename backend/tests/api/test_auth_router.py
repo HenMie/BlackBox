@@ -8,7 +8,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.exc import IntegrityError
 
 from app.constants import DEFAULT_TIMEZONE
-from app.main import app
+from tests.conftest import create_compat_test_app
 from app.db import get_db
 from app.models.system_settings import GLOBAL_SYSTEM_SETTINGS_SCOPE, SystemSetting
 from app.models.user import User
@@ -43,6 +43,9 @@ async def auth_client(mock_db_auth):
     async def _override_db():
         yield mock_db_auth
 
+    from app.routers import auth
+
+    app = create_compat_test_app(routers=(auth.router,))
     app.dependency_overrides[get_db] = _override_db
 
     transport = ASGITransport(app=app)

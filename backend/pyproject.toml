@@ -1,6 +1,12 @@
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["tests"]
+testpaths = [
+    "tests/api",
+    "tests/contracts",
+    "tests/integration",
+    "tests/llm",
+    "tests/unit",
+]
 addopts = "--cov=app --cov-report=term-missing -q"
 filterwarnings = [
     "ignore::DeprecationWarning",
