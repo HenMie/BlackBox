@@ -3,16 +3,19 @@ import { test, expect } from "../fixtures/auth.fixture";
 test.describe("Token Usage", () => {
   test("should navigate to token usage page", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings/tokens");
-    await expect(authenticatedPage).toHaveURL(/\/settings\/tokens/);
-    await expect(authenticatedPage.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(authenticatedPage).toHaveURL(/\/settings\?panel=tokens/);
+    await expect(
+      authenticatedPage.getByRole("heading", { name: /Token Usage|Token 用量|用量与 Token 成本/i }),
+    ).toBeVisible();
   });
 
   test("should have back button to settings", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings/tokens");
 
-    // The page header has a Link to /settings wrapping a back arrow button
-    const backLink = authenticatedPage.locator('a[href="/settings"]');
-    await expect(backLink).toBeVisible();
+    // The settings shell exposes the overview entry as the back path.
+    await expect(
+      authenticatedPage.getByRole("button", { name: /档案总览|Settings overview|设置总览/i }).first(),
+    ).toBeVisible();
   });
 
   test("should display token stats area", async ({ authenticatedPage }) => {
@@ -26,7 +29,12 @@ test.describe("Token Usage", () => {
     // TokenStatsCards renders summary metrics; TokenUsageChart renders the chart
     // Verify that at least the heading is rendered indicating the page loaded
     await expect(
-      authenticatedPage.getByText(/Token Usage|Token 用量/i).first(),
+      authenticatedPage.locator("main").getByRole("heading", {
+        name: /Token Usage|Token 用量|用量与 Token 成本/i,
+      }),
+    ).toBeVisible();
+    await expect(
+      authenticatedPage.locator("main").getByText(/Usage history|用量流水/i).last(),
     ).toBeVisible();
   });
 

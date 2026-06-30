@@ -69,13 +69,8 @@ export default defineConfig({
 
   webServer: [
     {
-      command: "docker compose -f ../docker-compose.dev.yml up -d",
-      cwd: __dirname,
-      reuseExistingServer: true,
-    },
-    {
-      command: "cd ..\\backend && .venv\\Scripts\\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000",
-      url: "http://localhost:8000/health",
+      command: "cd .. && make dev-infra && make dev-migrate && make dev-rust-api",
+      url: "http://localhost:8080/health",
       reuseExistingServer: true,
       timeout: 120_000,
     },

@@ -36,12 +36,22 @@ test.describe("Navigation", () => {
   test("should show 404 for unknown routes", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/nonexistent", { waitUntil: "domcontentloaded" });
 
-    await expect(authenticatedPage.getByRole("heading", { name: "404" })).toBeVisible();
+    await expect(
+      authenticatedPage.getByRole("heading", {
+        name: /这页内容暂时找不到了|Page not found|404/i,
+      }),
+    ).toBeVisible();
   });
 
   test("should keep back buttons on supported settings sub-pages", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings/tokens");
-    await expect(authenticatedPage.locator('a[href="/settings"]')).toBeVisible();
+    await expect(authenticatedPage).toHaveURL(/\/settings\?panel=tokens/);
+    await expect(
+      authenticatedPage
+        .locator("main")
+        .getByText(/Token|令牌|用量|Usage|History|历史/i)
+        .first(),
+    ).toBeVisible();
 
     await authenticatedPage.goto("/settings/stickers");
     await expect(authenticatedPage.locator('a[href="/settings"]')).toBeVisible();
@@ -53,7 +63,9 @@ test.describe("Navigation", () => {
   }) => {
     await authenticatedPage.goto(`/settings/characters/${testCharacterId}`);
     await expect(
-      authenticatedPage.getByRole("heading", { name: "404" }),
+      authenticatedPage.getByRole("heading", {
+        name: /这页内容暂时找不到了|Page not found|404/i,
+      }),
     ).toBeVisible();
   });
 });

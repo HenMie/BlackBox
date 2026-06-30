@@ -1545,7 +1545,7 @@ pub async fn update_conversation(
             separated.push("title = NULL");
         }
         NullablePatchField::Value(title) => {
-            separated.push("title = ").push_bind(title);
+            separated.push("title = ").push_bind_unseparated(title);
         }
     }
     match &body.status {
@@ -1554,11 +1554,13 @@ pub async fn update_conversation(
             separated.push("status = NULL");
         }
         NullablePatchField::Value(status) => {
-            separated.push("status = ").push_bind(status);
+            separated.push("status = ").push_bind_unseparated(status);
         }
     }
     if let Some(profile_id) = next_profile_id {
-        separated.push("user_profile_id = ").push_bind(profile_id);
+        separated
+            .push("user_profile_id = ")
+            .push_bind_unseparated(profile_id);
     }
     separated.push("updated_at = NOW()");
     builder

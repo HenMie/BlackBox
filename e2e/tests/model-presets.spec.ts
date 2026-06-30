@@ -4,6 +4,7 @@ import { test, expect } from '../fixtures/auth.fixture';
 const USER_API_BASE = '/api/v1/model-presets';
 const ADMIN_API_BASE = '/api/v1/admin/model-presets';
 const DUMMY_PRESET_ID = '00000000-0000-0000-0000-000000000000';
+const E2E_ADMIN_TOKEN = (process.env.E2E_ADMIN_TOKEN || '').trim();
 
 type PresetPayload = {
   id: string;
@@ -46,6 +47,8 @@ test.describe('Model Presets - 管理员 CRUD + 用户只读', () => {
     authenticatedPage,
     adminToken,
   }) => {
+    test.skip(!E2E_ADMIN_TOKEN, 'Missing E2E_ADMIN_TOKEN');
+
     const suffix = String(Date.now());
     const created = await createAdminPreset(
       authenticatedPage.request,
@@ -108,6 +111,8 @@ test.describe('Model Presets - 管理员 CRUD + 用户只读', () => {
     authToken,
     adminToken,
   }) => {
+    test.skip(!E2E_ADMIN_TOKEN, 'Missing E2E_ADMIN_TOKEN');
+
     const suffix = String(Date.now()) + '-readonly';
     const created = await createAdminPreset(
       authenticatedPage.request,
@@ -155,7 +160,7 @@ test.describe('Model Presets - 管理员 CRUD + 用户只读', () => {
     }
   });
 
-  test('普通用户写接口不可用', async ({ authenticatedPage, authToken }) => {
+  test('普通用户可以管理自己的 model preset 但不能解密', async ({ authenticatedPage, authToken }) => {
     const headers = authHeaders(authToken);
 
     const createResp = await authenticatedPage.request.post(USER_API_BASE, {
@@ -167,22 +172,23 @@ test.describe('Model Presets - 管理员 CRUD + 用户只读', () => {
         model_name: 'gpt-4o-mini',
       },
     });
-    expect(createResp.status()).toBe(405);
+    expect(createResp.status()).toBe(201);
+    const created = (await createResp.json()) as PresetPayload;
 
     const patchResp = await authenticatedPage.request.patch(
-      USER_API_BASE + '/' + DUMMY_PRESET_ID,
+      USER_API_BASE + '/' + created.id,
       {
         headers,
         data: { name: 'Nope' },
       },
     );
-    expect(patchResp.status()).toBe(405);
+    expect(patchResp.status()).toBe(200);
 
     const deleteResp = await authenticatedPage.request.delete(
-      USER_API_BASE + '/' + DUMMY_PRESET_ID,
+      USER_API_BASE + '/' + created.id,
       { headers },
     );
-    expect(deleteResp.status()).toBe(405);
+    expect(deleteResp.status()).toBe(204);
 
     const decryptResp = await authenticatedPage.request.post(
       USER_API_BASE + '/' + DUMMY_PRESET_ID + '/decrypt',
@@ -191,4 +197,3 @@ test.describe('Model Presets - 管理员 CRUD + 用户只读', () => {
     expect(decryptResp.status()).toBe(404);
   });
 });
-

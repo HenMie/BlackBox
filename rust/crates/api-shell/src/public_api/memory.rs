@@ -1167,6 +1167,45 @@ fn memory_record_select_sql(table: MemoryRecordTable) -> String {
     }
 }
 
+fn memory_record_insert_sql(table: MemoryRecordTable) -> &'static str {
+    match table.kind {
+        MemoryRecordTableKind::WorldAnchor => {
+            "INSERT INTO memory_world_anchor \
+             (id, user_id, character_id, content, recent_life_track, version) \
+             VALUES ($1, $2, $3, $4, $5, 1)"
+        }
+        MemoryRecordTableKind::MentalState => {
+            "INSERT INTO memory_mental_state (id, user_id, character_id, content, version) \
+             VALUES ($1, $2, $3, $4, 1)"
+        }
+        MemoryRecordTableKind::Characters => {
+            "INSERT INTO memory_characters \
+             (id, user_id, character_id, content, name, relationship, description, recent_dynamics, version) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1)"
+        }
+        MemoryRecordTableKind::Tasks => {
+            "INSERT INTO memory_tasks \
+             (id, user_id, character_id, content, title, status, version) \
+             VALUES ($1, $2, $3, $4, $5, $6, 1)"
+        }
+        MemoryRecordTableKind::ChatSummaries => {
+            "INSERT INTO memory_chat_summaries \
+             (id, user_id, character_id, content, summary, source_date, conversation_id, turn_start, turn_end, version) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1)"
+        }
+        MemoryRecordTableKind::Events => {
+            "INSERT INTO memory_events \
+             (id, user_id, character_id, content, title, event_date, description, version) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 1)"
+        }
+        MemoryRecordTableKind::Generic => {
+            "INSERT INTO memory_generic \
+             (id, user_id, character_id, table_name, content) \
+             VALUES ($1, $2, $3, $4, $5)"
+        }
+    }
+}
+
 fn memory_audit_insert_query() -> &'static str {
     "INSERT INTO memory_audit_log \
      (id, user_id, character_id, table_name, record_id, source, change_patch, source_message_ids) \
@@ -3555,11 +3594,7 @@ async fn insert_memory_record(
                 FieldPatch::Present(value) => value.clone(),
                 FieldPatch::Absent => None,
             };
-            sqlx::query(
-                "INSERT INTO memory_world_anchor \
-                 (id, user_id, character_id, content, recent_life_track) \
-                 VALUES ($1, $2, $3, $4, $5)",
-            )
+            sqlx::query(memory_record_insert_sql(table))
             .bind(record_id)
             .bind(user_id)
             .bind(character_id)
@@ -3569,10 +3604,7 @@ async fn insert_memory_record(
             .await
         }
         MemoryRecordTableKind::MentalState => {
-            sqlx::query(
-                "INSERT INTO memory_mental_state (id, user_id, character_id, content) \
-                 VALUES ($1, $2, $3, $4)",
-            )
+            sqlx::query(memory_record_insert_sql(table))
             .bind(record_id)
             .bind(user_id)
             .bind(character_id)
@@ -3597,11 +3629,7 @@ async fn insert_memory_record(
                 FieldPatch::Present(value) => value.clone(),
                 FieldPatch::Absent => None,
             };
-            sqlx::query(
-                "INSERT INTO memory_characters \
-                 (id, user_id, character_id, content, name, relationship, description, recent_dynamics) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-            )
+            sqlx::query(memory_record_insert_sql(table))
             .bind(record_id)
             .bind(user_id)
             .bind(character_id)
@@ -3622,11 +3650,7 @@ async fn insert_memory_record(
                 FieldPatch::Present(value) => value.clone().unwrap_or_else(|| "pending".to_string()),
                 FieldPatch::Absent => "pending".to_string(),
             };
-            sqlx::query(
-                "INSERT INTO memory_tasks \
-                 (id, user_id, character_id, content, title, status) \
-                 VALUES ($1, $2, $3, $4, $5, $6)",
-            )
+            sqlx::query(memory_record_insert_sql(table))
             .bind(record_id)
             .bind(user_id)
             .bind(character_id)
@@ -3657,11 +3681,7 @@ async fn insert_memory_record(
                 FieldPatch::Present(value) => *value,
                 FieldPatch::Absent => None,
             };
-            sqlx::query(
-                "INSERT INTO memory_chat_summaries \
-                 (id, user_id, character_id, content, summary, source_date, conversation_id, turn_start, turn_end) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-            )
+            sqlx::query(memory_record_insert_sql(table))
             .bind(record_id)
             .bind(user_id)
             .bind(character_id)
@@ -3687,11 +3707,7 @@ async fn insert_memory_record(
                 FieldPatch::Present(value) => value.clone(),
                 FieldPatch::Absent => None,
             };
-            sqlx::query(
-                "INSERT INTO memory_events \
-                 (id, user_id, character_id, content, title, event_date, description) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
-            )
+            sqlx::query(memory_record_insert_sql(table))
             .bind(record_id)
             .bind(user_id)
             .bind(character_id)
@@ -3703,11 +3719,7 @@ async fn insert_memory_record(
             .await
         }
         MemoryRecordTableKind::Generic => {
-            sqlx::query(
-                "INSERT INTO memory_generic \
-                 (id, user_id, character_id, table_name, content) \
-                 VALUES ($1, $2, $3, $4, $5)",
-            )
+            sqlx::query(memory_record_insert_sql(table))
             .bind(record_id)
             .bind(user_id)
             .bind(character_id)
@@ -4268,7 +4280,7 @@ pub async fn search_memory_records(
         for field in table.search_fields() {
             separated
                 .push(*field)
-                .push(" ILIKE ")
+                .push_unseparated(" ILIKE ")
                 .push_bind_unseparated(format!("%{keyword}%"));
         }
         builder.push(")");
@@ -5474,32 +5486,34 @@ mod tests {
         memory_audit_insert_query, memory_audit_log_list_base_query,
         memory_health_clear_audit_insert_query, memory_health_completed_rebuild_job_query,
         memory_health_latest_events_query, memory_rebuild_job_clears_stale_table_fill,
-        memory_record_select_sql, memory_visibility_config_insert_query,
+        memory_record_insert_sql, memory_record_select_sql, memory_visibility_config_insert_query,
         memory_visibility_config_list_query, memory_visibility_config_update_query,
         normalize_auto_fill_table_configs, normalize_source_message_ids, normalized_source_filter,
         parse_content, parse_expected_version, parse_memory_record_typed_patch,
-        parse_writeback_status_payload, reorder_table_fill_scheme_blocks, request_object,
-        response_from_auto_fill_config_row, response_from_memory_audit_log_row,
-        response_from_memory_health_events, response_from_memory_record_row,
-        response_from_memory_visibility_config_row, response_from_table_fill_scheme_row,
-        response_from_table_scheme_row, response_from_vector_row, search_memory_records,
-        system_table_schemes_query, table_configs_from_json, table_configs_to_json,
-        table_fill_scheme_block_by_id_query, table_fill_scheme_block_delete_query,
-        table_fill_scheme_block_ownership_query, table_fill_scheme_by_id_query,
-        table_fill_scheme_delete_query, table_fill_scheme_ownership_query,
-        table_fill_schemes_query, table_scheme_by_id_query, table_schemes_query,
-        update_memory_record, update_table_fill_scheme, update_table_fill_scheme_block,
-        update_visibility_config, upsert_auto_fill_config, validate_auto_fill_config_upsert,
-        validate_memory_record_table_name, validate_table_scheme_name,
-        validate_table_scheme_tables, validated_limit, validated_offset, validated_order,
-        validated_record_limit, validated_record_offset, vector_clear_audit_insert_query,
-        vector_clear_delete_query, vector_clear_embedding_lock_reset_query,
-        vector_clear_structured_embedding_queries, vector_detail_base_query,
-        vector_page_base_query, vector_page_count_base_query, writeback_progress_channel,
-        writeback_progress_event_data, writeback_progress_should_finish, writeback_status_key,
+        parse_writeback_status_payload, push_memory_record_scope,
+        reorder_table_fill_scheme_blocks, request_object, response_from_auto_fill_config_row,
+        response_from_memory_audit_log_row, response_from_memory_health_events,
+        response_from_memory_record_row, response_from_memory_visibility_config_row,
+        response_from_table_fill_scheme_row, response_from_table_scheme_row,
+        response_from_vector_row, search_memory_records, system_table_schemes_query,
+        table_configs_from_json, table_configs_to_json, table_fill_scheme_block_by_id_query,
+        table_fill_scheme_block_delete_query, table_fill_scheme_block_ownership_query,
+        table_fill_scheme_by_id_query, table_fill_scheme_delete_query,
+        table_fill_scheme_ownership_query, table_fill_schemes_query, table_scheme_by_id_query,
+        table_schemes_query, update_memory_record, update_table_fill_scheme,
+        update_table_fill_scheme_block, update_visibility_config, upsert_auto_fill_config,
+        validate_auto_fill_config_upsert, validate_memory_record_table_name,
+        validate_table_scheme_name, validate_table_scheme_tables, validated_limit,
+        validated_offset, validated_order, validated_record_limit, validated_record_offset,
+        vector_clear_audit_insert_query, vector_clear_delete_query,
+        vector_clear_embedding_lock_reset_query, vector_clear_structured_embedding_queries,
+        vector_detail_base_query, vector_page_base_query, vector_page_count_base_query,
+        writeback_progress_channel, writeback_progress_event_data,
+        writeback_progress_should_finish, writeback_status_key,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
+    use sqlx::QueryBuilder;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -5917,6 +5931,60 @@ mod tests {
         assert!(generic_select.contains("FROM memory_generic"));
         assert!(memory_audit_insert_query().contains("INSERT INTO memory_audit_log"));
         assert!(memory_audit_insert_query().contains("record_id, source, change_patch"));
+    }
+
+    #[test]
+    fn memory_record_insert_queries_write_python_side_version_defaults_explicitly() {
+        for table_name in [
+            "world_anchor",
+            "mental_state",
+            "characters",
+            "tasks",
+            "chat_summaries",
+            "events",
+        ] {
+            let table = MemoryRecordTable::from_route_name(table_name).expect("builtin table");
+            let insert_sql = memory_record_insert_sql(table);
+
+            assert!(insert_sql.contains("INSERT INTO memory_"));
+            assert!(insert_sql.contains("version"));
+            assert!(insert_sql.contains(", 1)"));
+        }
+
+        let generic =
+            MemoryRecordTable::from_route_name("custom_notes").expect("generic memory table");
+        let generic_insert_sql = memory_record_insert_sql(generic);
+        assert!(generic_insert_sql.contains("INSERT INTO memory_generic"));
+        assert!(!generic_insert_sql.contains("version"));
+    }
+
+    #[test]
+    fn memory_record_search_query_builder_keeps_field_predicates_together() {
+        let table = MemoryRecordTable::from_route_name("events").expect("events table");
+        let mut builder = QueryBuilder::new(memory_record_select_sql(table));
+        push_memory_record_scope(
+            &mut builder,
+            table,
+            sample_user().id,
+            Uuid::parse_str("00000000-0000-0000-0000-000000000462")
+                .expect("uuid should parse"),
+            "events",
+        );
+        builder.push(" AND (");
+        let mut separated = builder.separated(" OR ");
+        for field in table.search_fields() {
+            separated
+                .push(*field)
+                .push_unseparated(" ILIKE ")
+                .push_bind_unseparated("%needle%");
+        }
+        builder.push(")");
+        let sql = builder.sql();
+
+        assert!(sql.contains("title ILIKE "));
+        assert!(sql.contains(" OR description ILIKE "));
+        assert!(!sql.contains("title OR ILIKE"));
+        assert!(!sql.contains("description OR ILIKE"));
     }
 
     #[test]

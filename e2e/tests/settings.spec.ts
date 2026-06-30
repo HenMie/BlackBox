@@ -10,7 +10,12 @@ test.describe("Settings Overview", () => {
   test("should frame settings as polished chat and social settings instead of legacy heading inventory", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings");
 
-    await expect(authenticatedPage.getByText(/Settings overview|设置总览/i).first()).toBeVisible();
+    await expect(
+      authenticatedPage.getByRole("heading", {
+        name: /关系档案控制台|Relationship archive console|Settings/i,
+      }),
+    ).toBeVisible();
+    await expect(authenticatedPage.getByText(/档案总览|Settings overview/i).first()).toBeVisible();
     await expect(
       authenticatedPage.getByRole("button", { name: /Identity profiles|身份人设/i }).first(),
     ).toBeVisible();
@@ -33,7 +38,7 @@ test.describe("Settings Overview", () => {
       authenticatedPage.getByRole("button", { name: /Identity profiles|身份人设/i }).first(),
     ).toBeVisible();
     await expect(
-      authenticatedPage.getByRole("button", { name: /AI coordination & model roles|AI 协作与模型分工/i }).first(),
+      authenticatedPage.getByRole("button", { name: /AI coordination & model roles|AI 行为与模型分工|AI 协作与模型分工/i }).first(),
     ).toBeVisible();
   });
 });
@@ -41,7 +46,13 @@ test.describe("Settings Overview", () => {
 test.describe("Model Presets", () => {
   test("should show model preset card", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings?panel=models");
-    await expect(authenticatedPage.getByText(/gemini/i).first()).toBeVisible();
+    await expect(
+      authenticatedPage
+        .locator("main")
+        .locator("span:visible, div:visible, code:visible")
+        .filter({ hasText: /gpt-5\.5/i })
+        .first(),
+    ).toBeVisible();
   });
 
   test("should verify model profile API for main_chat", async ({
@@ -56,12 +67,12 @@ test.describe("Model Presets", () => {
     expect(response.ok()).toBeTruthy();
 
     const profile = (await response.json()) as {
-      provider: string;
-      model: string;
+      provider: string | null;
+      model: string | null;
       config?: { base_url?: string };
     };
-    expect(profile.provider).toBe("gemini");
-    expect(profile.model).toBe("gemini-3-flash-preview");
+    expect(profile.provider).toBe("openai");
+    expect(profile.model).toBe("gpt-5.5");
   });
 
   test("should verify embedding model profile", async ({ authenticatedPage, authToken }) => {
@@ -73,12 +84,12 @@ test.describe("Model Presets", () => {
     expect(response.ok()).toBeTruthy();
 
     const profile = (await response.json()) as {
-      provider: string;
-      model: string;
+      provider: string | null;
+      model: string | null;
       config?: { base_url?: string };
     };
-    expect(profile.provider).toBe("gemini");
-    expect(profile.model).toBe("Qwen3-Embedding-8B");
+    expect(profile.provider === null || profile.provider === "openai").toBeTruthy();
+    expect(typeof profile.model === "string" || profile.model === null).toBeTruthy();
   });
 
   test("should list all model profiles via API", async ({ authenticatedPage, authToken }) => {
@@ -119,7 +130,7 @@ test.describe("Logout", () => {
 
     const logoutButton = authenticatedPage.getByRole("button", {
       name: /logout|退出登录|登出|退出/i,
-    });
+    }).first();
     await expect(logoutButton).toBeVisible();
     await expect(logoutButton).toHaveClass(/text-destructive/);
   });

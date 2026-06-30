@@ -30,7 +30,7 @@ import { ChatPage } from "../pages/chat.page";
 // ── 配置 ─────────────────────────────────────────────────────────────
 const TEST_EMAIL = "test@test.com";
 const TEST_PASSWORD = "test1234";
-const BASE_API = "http://localhost:8000";
+const BASE_API = "http://localhost:8080";
 const TOTAL_ROUNDS = 20;
 
 // ── Types ────────────────────────────────────────────────────────────

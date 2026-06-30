@@ -12,9 +12,7 @@ export class ChatPage {
     this.chatInput = page.locator(".tiptap, [contenteditable='true']").first();
     this.sendButton = page.getByRole("button", { name: /send|发送/i }).first();
     this.memoryDrawerButton = page.getByRole("button", { name: /memory|记忆/i }).first();
-    // Use role="button" selector which is always present on contact items,
-    // unlike aria-selected which only has a truthy value when active.
-    this.firstContactItem = page.locator("aside [role='button'][aria-selected]").first();
+    this.firstContactItem = page.locator("aside button[data-testid^='character-row-']").first();
   }
 
   async goto() {
@@ -60,4 +58,3 @@ export class ChatPage {
     await this.sendButton.click({ timeout: 10_000 });
   }
 }
-

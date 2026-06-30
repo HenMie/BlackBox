@@ -2,8 +2,8 @@ import { test as base, expect, type Page } from '@playwright/test';
 
 const LLM_BASE_URL = (process.env.E2E_LLM_BASE_URL || process.env.LLM_BASE_URL || '').trim();
 const LLM_API_KEY = (process.env.E2E_LLM_API_KEY || process.env.LLM_API_KEY || '').trim();
-const CHAT_MODEL = 'gemini-3-flash-preview';
-const EMBEDDING_MODEL = 'Qwen3-Embedding-8B';
+const CHAT_PROVIDER = 'openai';
+const CHAT_MODEL = 'gpt-5.5';
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const MOMENT_REQUEST_TIMEOUT_MS = 20_000;
 
@@ -122,26 +122,49 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
     };
     const authHeaders = { Authorization: 'Bearer ' + tokens.access };
     const explicitAdminToken = (process.env.E2E_ADMIN_TOKEN || '').trim();
-    const adminToken = explicitAdminToken || tokens.access;
+    const adminToken = explicitAdminToken;
     const adminHeaders = { Authorization: 'Bearer ' + adminToken };
 
     await postJSON(
       baseURL + '/api/v1/providers/credentials',
       {
-        provider: 'gemini',
+        provider: CHAT_PROVIDER,
         api_key: LLM_API_KEY,
       },
       authHeaders,
     );
 
     let modelPresetId: string | undefined;
+    const userTextPreset = await postJSON<{ id: string }>(
+      baseURL + '/api/v1/model-presets',
+      {
+        name: 'E2E GPT Chat Preset ' + suffix,
+        provider: CHAT_PROVIDER,
+        api_key: LLM_API_KEY,
+        model_name: CHAT_MODEL,
+        base_url: LLM_BASE_URL,
+        preset_type: 'text',
+      },
+      authHeaders,
+    );
+    modelPresetId = userTextPreset.id;
+
+    await patchJSON(
+      baseURL + '/api/v1/settings/models/main_chat',
+      {
+        assignment_mode: 'custom',
+        model_preset_id: userTextPreset.id,
+      },
+      authHeaders,
+    );
+
     if (explicitAdminToken) {
       try {
         const textPreset = await postJSON<{ id: string }>(
           baseURL + '/api/v1/admin/model-presets',
           {
-            name: 'E2E Gemini Chat Preset ' + suffix,
-            provider: 'gemini',
+            name: 'E2E GPT Chat Preset ' + suffix,
+            provider: CHAT_PROVIDER,
             api_key: LLM_API_KEY,
             model_name: CHAT_MODEL,
             base_url: LLM_BASE_URL,
@@ -155,27 +178,6 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
           baseURL + '/api/v1/admin/model-task-defaults/main_chat',
           {
             model_preset_id: textPreset.id,
-          },
-          adminHeaders,
-        );
-
-        const embeddingPreset = await postJSON<{ id: string }>(
-          baseURL + '/api/v1/admin/model-presets',
-          {
-            name: 'E2E Gemini Embedding Preset ' + suffix,
-            provider: 'gemini',
-            api_key: LLM_API_KEY,
-            model_name: EMBEDDING_MODEL,
-            base_url: LLM_BASE_URL,
-            preset_type: 'embedding',
-          },
-          adminHeaders,
-        );
-
-        await patchJSON(
-          baseURL + '/api/v1/admin/model-task-defaults/embedding',
-          {
-            model_preset_id: embeddingPreset.id,
           },
           adminHeaders,
         );
@@ -324,4 +326,3 @@ export const test = base.extend<AuthFixtures>({
 });
 
 export { expect };
-

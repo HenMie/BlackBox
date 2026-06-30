@@ -15,8 +15,10 @@ const MISSING_LLM_BASE_URL_REASON =
   "Missing E2E_LLM_BASE_URL (or LLM_BASE_URL)";
 const MISSING_NOVELAI_KEY_REASON =
   "Missing E2E_NOVELAI_API_KEY (or NOVELAI_API_KEY)";
-const CHAT_MODEL = "gemini-3-flash-preview";
-const EMBEDDING_MODEL = "Qwen3-Embedding-8B";
+const CHAT_PROVIDER = "openai";
+const CHAT_MODEL = "gpt-5.5";
+const EMBEDDING_MODEL = (process.env.E2E_EMBEDDING_MODEL || "").trim();
+const MISSING_EMBEDDING_MODEL_REASON = "Missing E2E_EMBEDDING_MODEL";
 
 // ── Helpers ──────────────────────────────────────────────────────────
 function uniqueSuffix() {
@@ -84,9 +86,10 @@ let adminToken: string;
 let userEmail: string;
 let userPassword: string;
 
-let geminiCredentialId: string;
+let chatCredentialId: string;
 let novelaiCredentialId: string;
-let geminiPresetId: string;
+let chatPresetId: string;
+let imagePresetId: string;
 let chatSchemeId: string;
 
 let characterId: string;
@@ -133,7 +136,7 @@ test.describe.serial("Full-Flow Simulation", () => {
     expect(tokens.refresh).toBeTruthy();
     accessToken = tokens.access!;
     refreshToken = tokens.refresh!;
-    adminToken = process.env.E2E_ADMIN_TOKEN ?? accessToken;
+    adminToken = process.env.E2E_ADMIN_TOKEN ?? "";
   });
 
   test("should logout and login again via UI", async ({ page }) => {
@@ -171,7 +174,7 @@ test.describe.serial("Full-Flow Simulation", () => {
     expect(tokens.access).toBeTruthy();
     accessToken = tokens.access!;
     refreshToken = tokens.refresh!;
-    adminToken = process.env.E2E_ADMIN_TOKEN ?? accessToken;
+    adminToken = process.env.E2E_ADMIN_TOKEN ?? "";
   });
 
   test("should reject login with wrong password", async ({ page }) => {
@@ -191,19 +194,19 @@ test.describe.serial("Full-Flow Simulation", () => {
 
   // ── Phase 2: Provider & Model Configuration ──────────────────────
 
-  test("should add Gemini provider credential", async ({ page }) => {
+  test("should add chat provider credential", async ({ page }) => {
     const resp = await page.request.post("/api/v1/providers/credentials", {
       headers: {
         ...apiHeaders(accessToken),
         "Content-Type": "application/json",
       },
-      data: { provider: "gemini", api_key: LLM_API_KEY },
+      data: { provider: CHAT_PROVIDER, api_key: LLM_API_KEY },
     });
     expect(resp.status()).toBe(201);
     const body = await resp.json();
     expect(body.id).toBeTruthy();
     expect(body.key_hint).toBeTruthy();
-    geminiCredentialId = body.id;
+    chatCredentialId = body.id;
   });
 
   test("should add NovelAI provider credential", async ({ page }) => {
@@ -223,32 +226,68 @@ test.describe.serial("Full-Flow Simulation", () => {
   });
 
   test("should configure main_chat model profile", async ({ page }) => {
+    const presetResp = await page.request.post("/api/v1/model-presets", {
+      headers: {
+        ...apiHeaders(accessToken),
+        "Content-Type": "application/json",
+      },
+      data: {
+        name: `E2E Chat Preset ${uniqueSuffix()}`,
+        provider: CHAT_PROVIDER,
+        api_key: LLM_API_KEY,
+        model_name: CHAT_MODEL,
+        base_url: LLM_BASE_URL,
+        preset_type: "text",
+      },
+    });
+    expect(presetResp.status()).toBe(201);
+    const preset = await presetResp.json();
+    chatPresetId = preset.id;
+
     const resp = await page.request.patch("/api/v1/settings/models/main_chat", {
       headers: {
         ...apiHeaders(accessToken),
         "Content-Type": "application/json",
       },
       data: {
-        provider: "gemini",
-        model: CHAT_MODEL,
-        config: { base_url: LLM_BASE_URL },
+        assignment_mode: "custom",
+        model_preset_id: chatPresetId,
       },
     });
     expect(resp.ok()).toBeTruthy();
     const body = await resp.json();
+    expect(body.provider).toBe(CHAT_PROVIDER);
     expect(body.model).toBe(CHAT_MODEL);
   });
 
   test("should configure embedding model profile", async ({ page }) => {
+    test.skip(!EMBEDDING_MODEL, MISSING_EMBEDDING_MODEL_REASON);
+
+    const presetResp = await page.request.post("/api/v1/model-presets", {
+      headers: {
+        ...apiHeaders(accessToken),
+        "Content-Type": "application/json",
+      },
+      data: {
+        name: `E2E Embedding Preset ${uniqueSuffix()}`,
+        provider: CHAT_PROVIDER,
+        api_key: LLM_API_KEY,
+        model_name: EMBEDDING_MODEL,
+        base_url: LLM_BASE_URL,
+        preset_type: "embedding",
+      },
+    });
+    expect(presetResp.status()).toBe(201);
+    const preset = await presetResp.json();
+
     const resp = await page.request.patch("/api/v1/settings/models/embedding", {
       headers: {
         ...apiHeaders(accessToken),
         "Content-Type": "application/json",
       },
       data: {
-        provider: "gemini",
-        model: EMBEDDING_MODEL,
-        config: { base_url: LLM_BASE_URL },
+        assignment_mode: "custom",
+        model_preset_id: preset.id,
       },
     });
     expect(resp.ok()).toBeTruthy();
@@ -257,6 +296,25 @@ test.describe.serial("Full-Flow Simulation", () => {
   });
 
   test("should configure image_generation model profile", async ({ page }) => {
+    test.skip(!NOVELAI_API_KEY, MISSING_NOVELAI_KEY_REASON);
+
+    const presetResp = await page.request.post("/api/v1/model-presets", {
+      headers: {
+        ...apiHeaders(accessToken),
+        "Content-Type": "application/json",
+      },
+      data: {
+        name: `E2E Image Preset ${uniqueSuffix()}`,
+        provider: "novelai",
+        api_key: NOVELAI_API_KEY,
+        model_name: "nai-diffusion-4-curated-preview",
+        preset_type: "image_generation",
+      },
+    });
+    expect(presetResp.status()).toBe(201);
+    const preset = await presetResp.json();
+    imagePresetId = preset.id;
+
     const resp = await page.request.patch(
       "/api/v1/settings/models/image_generation",
       {
@@ -264,7 +322,10 @@ test.describe.serial("Full-Flow Simulation", () => {
           ...apiHeaders(accessToken),
           "Content-Type": "application/json",
         },
-        data: { provider: "novelai", model: "nai-diffusion-4-curated-preview" },
+        data: {
+          assignment_mode: "custom",
+          model_preset_id: imagePresetId,
+        },
       },
     );
     expect(resp.ok()).toBeTruthy();
@@ -275,22 +336,23 @@ test.describe.serial("Full-Flow Simulation", () => {
   }) => {
     const suffix = uniqueSuffix();
     // Create model preset
-    const presetResp = await page.request.post("/api/v1/admin/model-presets", {
+    const presetResp = await page.request.post("/api/v1/model-presets", {
       headers: {
-        ...apiHeaders(adminToken),
+        ...apiHeaders(accessToken),
         "Content-Type": "application/json",
       },
       data: {
         name: `E2E Preset ${suffix}`,
-        provider: "gemini",
+        provider: CHAT_PROVIDER,
         api_key: LLM_API_KEY,
         model_name: CHAT_MODEL,
         base_url: LLM_BASE_URL,
+        preset_type: "text",
       },
     });
     expect(presetResp.status()).toBe(201);
     const preset = await presetResp.json();
-    geminiPresetId = preset.id;
+    chatPresetId = preset.id;
 
     // Create prompt scheme
     const schemeResp = await page.request.post("/api/v1/prompt-schemes", {
@@ -301,7 +363,7 @@ test.describe.serial("Full-Flow Simulation", () => {
       data: {
         name: `E2E Scheme ${suffix}`,
         scope: "chat",
-        model_preset_id: geminiPresetId,
+        model_preset_id: chatPresetId,
         temperature: 0.7,
         top_p: 1,
         max_tokens: 1024,
@@ -356,7 +418,7 @@ test.describe.serial("Full-Flow Simulation", () => {
     await aside.waitFor({ state: "visible", timeout: 15_000 });
 
     // Wait for contact items to load
-    const contactItems = aside.locator("[aria-selected]");
+    const contactItems = aside.locator("button[data-testid^='character-row-']");
     await contactItems.first().waitFor({ state: "visible", timeout: 20_000 });
 
     const count = await contactItems.count();
@@ -441,7 +503,9 @@ test.describe.serial("Full-Flow Simulation", () => {
 
     // Wait for sidebar and click our character's conversation
     await page.locator("aside").waitFor({ state: "visible", timeout: 15_000 });
-    const contactItem = page.locator("aside [role='button']").filter({ hasText: characterName });
+    const contactItem = page
+      .locator("aside button[data-testid^='character-row-']")
+      .filter({ hasText: characterName });
     await contactItem.first().waitFor({ state: "visible", timeout: 20_000 });
     await contactItem.first().click({ timeout: 10_000 });
 
@@ -630,7 +694,8 @@ test.describe.serial("Full-Flow Simulation", () => {
       { headers: apiHeaders(accessToken) },
     );
     const items = await listResp.json();
-    const found = items.find((i: any) => i.id === event.id);
+    const records = Array.isArray(items) ? items : items.items;
+    const found = records.find((i: any) => i.id === event.id);
     expect(found).toBeFalsy();
   });
 
@@ -1045,4 +1110,3 @@ test.describe.serial("Full-Flow Simulation", () => {
     expect(tokens.refresh).toBeFalsy();
   });
 }); // end describe.serial
-

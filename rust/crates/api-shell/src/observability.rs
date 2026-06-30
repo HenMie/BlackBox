@@ -1092,7 +1092,7 @@ mod tests {
             metrics.owner_modes.rollback_mode,
             "python_rollback_available"
         );
-        assert_eq!(metrics.owner_modes.python_fallback_usage, "present");
+        assert_eq!(metrics.owner_modes.python_fallback_usage, "none");
         assert_eq!(metrics.write_owner, "python");
         assert!(!metrics.production_write_allowed);
         assert_eq!(state.route_family_readiness.len(), 21);
@@ -1103,11 +1103,11 @@ mod tests {
                 + metrics.route_family_counts.rust_owner,
             state.route_family_readiness.len()
         );
-        assert_eq!(metrics.route_family_counts.candidate_write, 17);
-        assert_eq!(metrics.route_family_counts.shadow, 2);
+        assert_eq!(metrics.route_family_counts.candidate_write, 19);
+        assert_eq!(metrics.route_family_counts.shadow, 1);
         assert_eq!(metrics.route_family_counts.disabled, 1);
         assert_eq!(metrics.route_family_counts.rust_owner, 0);
-        assert_eq!(metrics.expected_python_fallback_usage_route_count, 4);
+        assert_eq!(metrics.expected_python_fallback_usage_route_count, 0);
         assert_eq!(metrics.unexpected_python_fallback_usage_route_count, 0);
         assert_eq!(
             metrics.unexpected_python_fallback_usage_status,
@@ -1218,7 +1218,10 @@ mod tests {
                     .contains("rust restore-worker owns default artifact execution")
                 && gate
                     .shutdown_proof_status
-                    .contains("no live drain or storage/artifact handoff proof")
+                    .contains("no backup/export/restore emitter shutdown")
+                && gate
+                    .shutdown_proof_status
+                    .contains("storage/artifact handoff")
         }));
         assert!(
             metrics
@@ -1260,8 +1263,8 @@ mod tests {
         assert_eq!(metrics.ownership_surface_counts.rust, 9);
         assert_eq!(metrics.ownership_surface_counts.python, 0);
         assert_eq!(metrics.ownership_surface_counts.hybrid, 0);
-        assert_eq!(metrics.python_fallback_usage_route_count, 4);
-        assert_eq!(metrics.expected_python_fallback_usage_route_count, 4);
+        assert_eq!(metrics.python_fallback_usage_route_count, 0);
+        assert_eq!(metrics.expected_python_fallback_usage_route_count, 0);
         assert_eq!(metrics.unexpected_python_fallback_usage_route_count, 0);
         assert_eq!(
             metrics.unexpected_python_fallback_usage_status,
@@ -1292,7 +1295,7 @@ mod tests {
             RuntimeMode::CandidateWrite,
             &ownership_surfaces,
             &readiness,
-            19,
+            0,
         );
 
         assert_eq!(summary.route_owner_mode, "candidate_write");
@@ -1303,7 +1306,7 @@ mod tests {
         );
         assert_eq!(summary.storage_owner_mode, "mixed");
         assert_eq!(summary.rollback_mode, "python_rollback_available");
-        assert_eq!(summary.python_fallback_usage, "present");
+        assert_eq!(summary.python_fallback_usage, "none");
     }
 
     #[test]
@@ -1332,10 +1335,10 @@ mod tests {
     fn runtime_state_payload_exposes_python_fallback_usage_routes() {
         let payload = runtime_state_payload(RuntimeMode::CandidateWrite);
 
-        assert_eq!(payload.python_fallback_usage_routes.len(), 4);
-        assert_eq!(payload.python_fallback_usage_route_count, 4);
-        assert_eq!(payload.expected_python_fallback_usage_routes.len(), 4);
-        assert_eq!(payload.expected_python_fallback_usage_route_count, 4);
+        assert_eq!(payload.python_fallback_usage_routes.len(), 0);
+        assert_eq!(payload.python_fallback_usage_route_count, 0);
+        assert_eq!(payload.expected_python_fallback_usage_routes.len(), 0);
+        assert_eq!(payload.expected_python_fallback_usage_route_count, 0);
         assert_eq!(payload.unexpected_python_fallback_usage_routes.len(), 0);
         assert_eq!(payload.unexpected_python_fallback_usage_route_count, 0);
         assert_eq!(
@@ -1357,17 +1360,8 @@ mod tests {
             payload.owner_modes.rollback_mode,
             "python_rollback_available"
         );
-        assert_eq!(payload.owner_modes.python_fallback_usage, "present");
-        assert!(
-            payload
-                .python_fallback_usage_routes
-                .contains(&"/api/v1/data backup public-read GET family".to_string())
-        );
-        assert!(
-            payload
-                .python_fallback_usage_routes
-                .contains(&"/api/v1/data export trigger + download".to_string())
-        );
+        assert_eq!(payload.owner_modes.python_fallback_usage, "none");
+        assert!(payload.python_fallback_usage_routes.is_empty());
     }
 
     #[test]

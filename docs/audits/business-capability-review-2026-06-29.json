@@ -1,0 +1,693 @@
+[
+  {
+    "domain": "基础运行面",
+    "capability": "git baseline",
+    "surface": "git status --short --branch",
+    "expected": "main 与 origin/main 对齐",
+    "verification": "git status --short --branch",
+    "status": "PASS",
+    "evidence": "## main...origin/main",
+    "owner_notes": ""
+  },
+  {
+    "domain": "基础运行面",
+    "capability": "make dev 启动边界",
+    "surface": "make dev + ps/lsof/docker compose ps",
+    "expected": "Postgres/Redis/Rust API/Rust workers/frontend 启动；Python uvicorn/taskiq 不启动",
+    "verification": "make dev; lsof ports; ps; docker compose ps",
+    "status": "PASS",
+    "evidence": "ports 5432/6379 by OrbStack, 8080 by blackbox-api-shell, 3000 by node; ps shows make dev-rust-api/memory-writeback/memory-rebuild/export/backup/restore/maintenance/frontend; no uvicorn/taskiq/8000 listener",
+    "owner_notes": ""
+  },
+  {
+    "domain": "基础运行面",
+    "capability": "health endpoints",
+    "surface": "GET /health, /healthz, frontend /healthz",
+    "expected": "计划要求 /healthz、/health、register-status 可验证",
+    "verification": "curl 127.0.0.1:8080/health; curl 8080/healthz; curl 3000/healthz",
+    "status": "FAIL",
+    "evidence": "8080 /health => 200 {status:ok}; 8080 /healthz => 404; 3000 /healthz => 404 rendered not-found HTML",
+    "owner_notes": ""
+  },
+  {
+    "domain": "基础运行面",
+    "capability": "register-status",
+    "surface": "GET /api/v1/auth/register-status",
+    "expected": "公开注册状态可读",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "status": 200,
+      "body": {
+        "allow_public_registration": true
+      }
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "认证与用户",
+    "capability": "注册",
+    "surface": "POST /api/v1/auth/register",
+    "expected": "新用户获得 access/refresh token",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "status": 201,
+      "token_type": "bearer",
+      "access_len": 265,
+      "refresh_len": 267
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "认证与用户",
+    "capability": "重复注册拒绝",
+    "surface": "POST /api/v1/auth/register",
+    "expected": "重复邮箱返回冲突",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "status": 409,
+      "body": {
+        "detail": "Email already registered"
+      }
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "认证与用户",
+    "capability": "登录",
+    "surface": "POST /api/v1/auth/login",
+    "expected": "有效凭据返回 token",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "status": 200,
+      "token_type": "bearer",
+      "access_len": 265,
+      "refresh_len": 267
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "认证与用户",
+    "capability": "刷新 token",
+    "surface": "POST /api/v1/auth/refresh",
+    "expected": "refresh token 轮换成功",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "status": 200,
+      "token_type": "bearer",
+      "access_len": 265,
+      "refresh_len": 267
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "认证与用户",
+    "capability": "读取/更新 me",
+    "surface": "GET/PATCH /api/v1/auth/me",
+    "expected": "当前用户可读写昵称/时区",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "before_status": 200,
+      "patch_status": 200,
+      "user_id": "e16ad097-721a-4efe-b219-90287bf86358",
+      "username": "audit-updated-1782736420543-58669",
+      "role": "user"
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "认证与用户",
+    "capability": "无效 token 拒绝",
+    "surface": "GET /api/v1/auth/me",
+    "expected": "无效 bearer 返回 401",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "status": 401,
+      "body": {
+        "detail": "Invalid or expired token"
+      }
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "认证与用户",
+    "capability": "管理员权限边界",
+    "surface": "GET /api/v1/admin/stats",
+    "expected": "普通用户不能读取 admin stats",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "status": 403,
+      "body": {
+        "detail": "Admin access required"
+      }
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "模型与供应商",
+    "capability": "provider credential CRUD",
+    "surface": "POST/GET/DELETE /api/v1/providers/credentials",
+    "expected": "凭据可创建、列出、删除且不回显密钥",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "create_status": 201,
+      "list_status": 200,
+      "credential_id": "32f89492-10d2-4b4d-85ed-f353cc7cc146",
+      "provider": "openai",
+      "key_hint": "ah-6...6061",
+      "raw_key_leaked": false
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "模型与供应商",
+    "capability": "user model preset + base_url 校验",
+    "surface": "POST /api/v1/model-presets + /validate",
+    "expected": "使用 .env.dev base_url/api_key 和 gpt-5.5 真实校验",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "create_status": 201,
+      "validate_status": 200,
+      "preset_id": "e198130a-6c58-4087-90fb-e01e151d18b4",
+      "provider": "openai",
+      "model_name": "gpt-5.5",
+      "base_url_present": true,
+      "validation": {
+        "id": "e198130a-6c58-4087-90fb-e01e151d18b4",
+        "is_valid": true,
+        "message": "API key is valid"
+      }
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "模型与供应商",
+    "capability": "task model assignment",
+    "surface": "PATCH /api/v1/settings/models/main_chat",
+    "expected": "主聊天任务可绑定 .env.dev 凭据创建的 gpt-5.5 preset",
+    "verification": "corrected live API probe",
+    "status": "PASS",
+    "evidence": {
+      "check": "settings model assignment custom",
+      "status": 200,
+      "body": {
+        "id": "546f267a-1cd3-4fad-ac47-7f5af8716e57",
+        "task_type": "main_chat",
+        "assignment_mode": "custom",
+        "provider": "openai",
+        "model": "gpt-5.5",
+        "config": {
+          "model_preset_id": "5d92830b-6750-4add-baa7-7c63bb72cc48"
+        },
+        "effective_preset_id": "5d92830b-6750-4add-baa7-7c63bb72cc48",
+        "effective_preset_name": "Audit Corrected gpt-5.5 1782736611901",
+        "admin_preset_id": "ae2a3030-409d-472c-8fd6-60ecffc855f9",
+        "admin_preset_name": "gpt-5.4",
+        "is_admin_default_configured": true,
+        "is_legacy_custom_config": false,
+        "created_at": "2026-06-29T12:36:52.801236Z",
+        "updated_at": "2026-06-29T12:36:52.801236Z",
+        "warning": null
+      }
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "模型与供应商",
+    "capability": "真实聊天/embedding 最小冒烟",
+    "surface": "SSE chat + memory rebuild/table fill embedding related routes",
+    "expected": "使用 .env.dev 和 gpt-5.5 真实聊天/embedding 相关最小冒烟",
+    "verification": "blocked by character create 500 before conversation/SSE; provider validate passed",
+    "status": "BLOCKED",
+    "evidence": "gpt-5.5 preset create 201 and validate 200 is_valid true; POST /api/v1/characters returns 500 even with {name}; no conversation could be created, so SSE chat and character-scoped memory/embedding smoke blocked",
+    "owner_notes": ""
+  },
+  {
+    "domain": "模型与供应商",
+    "capability": "图像供应商凭据",
+    "surface": "NovelAI env vars",
+    "expected": "真实图像供应商链路凭据来自 .env.dev",
+    "verification": "env metadata probe",
+    "status": "BLOCKED",
+    "evidence": "E2E_NOVELAI_API_KEY and NOVELAI_API_KEY missing in .env.dev; no mock/fallback image provider used",
+    "owner_notes": ""
+  },
+  {
+    "domain": "Prompt 系统",
+    "capability": "template/block CRUD + preview token metadata",
+    "surface": "prompts templates/blocks/render-preview",
+    "expected": "模板块可创建并 render preview 返回 token estimate",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "template_id": "94f7842d-8d87-4eb6-a741-6aee7a10c6ba",
+      "block_id": "ee0fd212-6a88-491e-8329-663a2fbd46f3",
+      "preview_status": 200,
+      "rendered_blocks": 1,
+      "total_chars": 27,
+      "total_token_estimate": 6
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "Prompt 系统",
+    "capability": "scheme CRUD + bound character",
+    "surface": "POST/PATCH/GET /api/v1/prompt-schemes",
+    "expected": "Prompt Scheme 可创建更新并绑定角色",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "scheme_id": "3d632f5d-1168-4279-97e9-c8454f954f46",
+      "patch_status": 200,
+      "variables_status": 200,
+      "variable_namespaces_count": 1
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "角色与会话聊天",
+    "capability": "角色 CRUD",
+    "surface": "POST/GET/PATCH /api/v1/characters",
+    "expected": "角色可创建、读取、更新并绑定 scheme",
+    "verification": "live API smoke + focused repro",
+    "status": "FAIL",
+    "evidence": "POST /api/v1/characters returned 500 {detail:\"Failed to create character\"}; focused repro with current Rust schema {name}, {name, chat_scheme_id}, and disabled auto flags all returned 500",
+    "owner_notes": ""
+  },
+  {
+    "domain": "角色与会话聊天",
+    "capability": "会话 CRUD",
+    "surface": "POST/GET/PATCH /api/v1/conversations",
+    "expected": "会话可创建、读取、更新",
+    "verification": "live API smoke",
+    "status": "FAIL",
+    "evidence": {
+      "error": "Cannot read properties of null (reading 'id')"
+    },
+    "owner_notes": "Cascades from character create failure; no valid character_id/conversation_id available in this audit run."
+  },
+  {
+    "domain": "角色与会话聊天",
+    "capability": "SSE 真实聊天 gpt-5.5",
+    "surface": "POST /api/v1/conversations/{id}/messages",
+    "expected": "SSE 返回 message_start/content_chunk/token_usage/done 并持久化",
+    "verification": "live API smoke",
+    "status": "BLOCKED",
+    "evidence": {
+      "reason": "conversation/model preset unavailable"
+    },
+    "owner_notes": "Cascades from character create failure; no valid character_id/conversation_id available in this audit run."
+  },
+  {
+    "domain": "角色与会话聊天",
+    "capability": "消息编辑/删除/分支/重生成",
+    "surface": "PATCH/DELETE/regenerate/branches",
+    "expected": "消息操作返回预期状态；错误路径明确",
+    "verification": "live API smoke",
+    "status": "FAIL",
+    "evidence": {
+      "error": "Cannot read properties of null (reading 'id')"
+    },
+    "owner_notes": "Cascades from character create failure; no valid character_id/conversation_id available in this audit run."
+  },
+  {
+    "domain": "角色与会话聊天",
+    "capability": "聊天导入",
+    "surface": "POST /api/v1/conversations/{id}/import?format=json",
+    "expected": "导入接口能处理 JSON 聊天历史",
+    "verification": "live API smoke",
+    "status": "FAIL",
+    "evidence": {
+      "error": "Cannot read properties of null (reading 'id')"
+    },
+    "owner_notes": "Cascades from character create failure; no valid character_id/conversation_id available in this audit run."
+  },
+  {
+    "domain": "记忆/RAG",
+    "capability": "memory CRUD/search/visibility/audit",
+    "surface": "memory world_anchor/events/search/visibility/audit-log",
+    "expected": "记忆可写读改删搜索，配置和审计可读",
+    "verification": "live API smoke",
+    "status": "FAIL",
+    "evidence": {
+      "error": "Cannot read properties of null (reading 'id')"
+    },
+    "owner_notes": "Character-scoped memory verification blocked/fails because character create returned 500."
+  },
+  {
+    "domain": "记忆/RAG",
+    "capability": "table scheme / fill / rebuild control plane",
+    "surface": "table-schemes, table-fill, rebuild estimate/start/status/cancel",
+    "expected": "表格方案与 rebuild 控制面可访问，任务失败/取消明确",
+    "verification": "live API smoke",
+    "status": "FAIL",
+    "evidence": {
+      "error": "Cannot read properties of null (reading 'id')"
+    },
+    "owner_notes": "Character-scoped memory verification blocked/fails because character create returned 500."
+  },
+  {
+    "domain": "媒体与贴纸",
+    "capability": "media upload/list/serve/delete/empty reject",
+    "surface": "POST/GET/DELETE /api/v1/media",
+    "expected": "媒体文件生命周期与空文件拒绝",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "upload_status": 201,
+      "media_id": "2b74ebc8-bcff-496b-905c-6e9bb704d9f0",
+      "list_status": 200,
+      "serve_status": 200,
+      "serve_content_type": "image/png",
+      "empty_upload_status": 400
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "媒体与贴纸",
+    "capability": "sticker pack CRUD/search/match",
+    "surface": "stickers packs/search/match",
+    "expected": "贴纸包生命周期与检索可用",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "pack_id": "601a086b-15a8-42c3-92b0-41e118dabfe4",
+      "sticker_id": "a88ea3db-ae3a-4718-9cbb-4c59b95adaa2",
+      "search_status": 200,
+      "search_count": 1,
+      "match_status": 200,
+      "patch_status": 200
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "日历、日记、动态、Token",
+    "capability": "calendar anniversary CRUD + month",
+    "surface": "calendar month/anniversaries",
+    "expected": "纪念日 CRUD 和月历读取可用",
+    "verification": "live API smoke",
+    "status": "FAIL",
+    "evidence": {
+      "error": "Cannot read properties of null (reading 'id')"
+    },
+    "owner_notes": "Character-scoped route could not be exercised because character create returned 500."
+  },
+  {
+    "domain": "日历、日记、动态、Token",
+    "capability": "diary list/generate",
+    "surface": "GET /diary/list, POST /diary/generate",
+    "expected": "日记列表可读，生成任务可触发或明确失败",
+    "verification": "live API smoke",
+    "status": "FAIL",
+    "evidence": {
+      "error": "Cannot read properties of null (reading 'id')"
+    },
+    "owner_notes": "Character-scoped route could not be exercised because character create returned 500."
+  },
+  {
+    "domain": "日历、日记、动态、Token",
+    "capability": "moments feed/like/comment/interactions",
+    "surface": "moments feed + interaction endpoints",
+    "expected": "动态 feed 可读，若有动态则互动可用",
+    "verification": "live API smoke",
+    "status": "BLOCKED",
+    "evidence": {
+      "feed_status": 200,
+      "reason": "no moment item available for like/comment smoke"
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "日历、日记、动态、Token",
+    "capability": "token history/summary/aggregate",
+    "surface": "usage tokens endpoints",
+    "expected": "Token 用量历史、汇总和聚合可用",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "history_status": 200,
+      "history_count": 0,
+      "summary_status": 200,
+      "summary_count": 0,
+      "aggregate_status": 200
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "数据与后台",
+    "capability": "backup/export jobs/status/download error",
+    "surface": "POST /api/v1/data/backup/export; GET jobs/download",
+    "expected": "备份/导出任务可触发，状态可查，未完成下载错误明确",
+    "verification": "corrected live API probe",
+    "status": "PASS",
+    "evidence": {
+      "backup": {
+        "check": "backup trigger with target_date",
+        "status": 200,
+        "body": {
+          "job_id": "b065166f-8350-435f-b900-36932c244b94",
+          "status": "pending",
+          "message": "Backup job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+          "target_date": "2026-06-29"
+        }
+      },
+      "backup_status": {
+        "check": "backup job status",
+        "status": 200,
+        "body": {
+          "id": "b065166f-8350-435f-b900-36932c244b94",
+          "job_type": "backup",
+          "status": "pending",
+          "result": null,
+          "error_message": null,
+          "created_at": "2026-06-29T12:36:52Z",
+          "updated_at": "2026-06-29T12:36:52Z"
+        }
+      },
+      "export": {
+        "check": "export trigger",
+        "status": 200,
+        "body": {
+          "job_id": "b512e39f-e769-482e-8646-9a7c0efbae54",
+          "status": "pending",
+          "message": "Export job started. Check status with GET /api/v1/data/jobs/{job_id}."
+        }
+      },
+      "export_download": {
+        "check": "export status/download",
+        "status": 200,
+        "job_status": "pending",
+        "download_status": 400,
+        "download_body": {
+          "detail": "Export not ready, status: pending"
+        }
+      }
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "数据与后台",
+    "capability": "admin read surfaces blocked for normal user",
+    "surface": "admin stats/users/audit/error/model-presets",
+    "expected": "普通用户不能访问后台面",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "results": [
+        {
+          "path": "/api/v1/admin/stats",
+          "status": 403
+        },
+        {
+          "path": "/api/v1/admin/users",
+          "status": 403
+        },
+        {
+          "path": "/api/v1/admin/audit-logs",
+          "status": 403
+        },
+        {
+          "path": "/api/v1/admin/error-logs",
+          "status": 403
+        },
+        {
+          "path": "/api/v1/admin/model-presets",
+          "status": 403
+        }
+      ]
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "数据与后台",
+    "capability": "admin positive CRUD/stats",
+    "surface": "admin stats/users/audit/error/model-presets",
+    "expected": "管理员可读写后台管理面",
+    "verification": "env and auth boundary",
+    "status": "BLOCKED",
+    "evidence": "No E2E_ADMIN_TOKEN in .env.dev; audit verified normal-user 403 boundary but did not have an admin credential to verify positive admin CRUD.",
+    "owner_notes": ""
+  },
+  {
+    "domain": "部署与回归",
+    "capability": "frontend lint",
+    "surface": "cd frontend && npm run lint",
+    "expected": "ESLint 通过",
+    "verification": "npm run lint",
+    "status": "PASS",
+    "evidence": "exit 0",
+    "owner_notes": ""
+  },
+  {
+    "domain": "部署与回归",
+    "capability": "frontend Vitest",
+    "surface": "cd frontend && npm test",
+    "expected": "前端单元测试通过",
+    "verification": "npm test",
+    "status": "PASS",
+    "evidence": "85 test files passed, 383 tests passed; warnings: Node DEP0205/localStorage/scrollTo not implemented",
+    "owner_notes": ""
+  },
+  {
+    "domain": "部署与回归",
+    "capability": "backend pytest",
+    "surface": "cd backend && .venv/bin/python -m pytest --tb=short -q",
+    "expected": "后端 Python 兼容测试通过",
+    "verification": "pytest",
+    "status": "PASS",
+    "evidence": "1966 passed, 77 skipped, coverage 82%",
+    "owner_notes": ""
+  },
+  {
+    "domain": "部署与回归",
+    "capability": "Rust cargo tests",
+    "surface": "cargo test --manifest-path rust/Cargo.toml",
+    "expected": "Rust workspace tests 通过",
+    "verification": "cargo test",
+    "status": "FAIL",
+    "evidence": "blackbox-api-shell lib: 1714 passed, 16 failed. Failed tests include runtime ownership/metrics/state, parity contract text drift, public import trigger error semantics, memory route family truth source drift.",
+    "owner_notes": ""
+  },
+  {
+    "domain": "部署与回归",
+    "capability": "Playwright E2E",
+    "surface": "make test-e2e",
+    "expected": "E2E 可在当前 Rust 默认运行时运行",
+    "verification": "make test-e2e",
+    "status": "FAIL",
+    "evidence": "Exit 2. Playwright webServer failed: /bin/sh: cd: ..backend: No such file or directory. Config still targets Python localhost:8000/health with Windows-style ..\\backend command, not Rust 8080.",
+    "owner_notes": ""
+  },
+  {
+    "domain": "部署与回归",
+    "capability": "Docker/CI matrix structure",
+    "surface": "backend tests/docs/test_deploy_split_artifacts.py + workflow scan",
+    "expected": "Dockerfile/CI/release runtime target 矩阵一致",
+    "verification": "pytest docs + workflow scan",
+    "status": "PASS",
+    "evidence": "tests/docs/test_deploy_split_artifacts.py: 30 passed; CI matrix includes api/worker/scheduler/frontend/gateway/rust-* targets; release matrix mirrors targets.",
+    "owner_notes": ""
+  },
+  {
+    "domain": "部署与回归",
+    "capability": "Docker build sample",
+    "surface": "docker build --target rust-api-runtime",
+    "expected": "关键 Rust runtime target 可本地构建",
+    "verification": "docker build",
+    "status": "BLOCKED",
+    "evidence": "Failed before build: Docker Hub OAuth token fetch i/o timeout while loading rust:1.90-slim/debian:bookworm-slim metadata.",
+    "owner_notes": ""
+  },
+  {
+    "domain": "部署与回归",
+    "capability": "latest CI",
+    "surface": "gh run list --workflow CI --branch main --limit 5",
+    "expected": "最新 main CI 状态记录",
+    "verification": "gh run list",
+    "status": "PASS",
+    "evidence": "Latest CI on main: run 28009093593 completed success, commit fix(ci): keep Backend Tests aligned with Rust-first route ownership, 2026-06-23T07:15:14Z.",
+    "owner_notes": ""
+  },
+  {
+    "domain": "部署与回归",
+    "capability": "frontend screenshot",
+    "surface": "Playwright screenshot http://localhost:3000",
+    "expected": "UI 证据截图保存",
+    "verification": "npx playwright screenshot",
+    "status": "PASS",
+    "evidence": "docs/audits/assets/business-capability-review-2026-06-29-login.png",
+    "owner_notes": ""
+  },
+  {
+    "domain": "对抗场景",
+    "capability": "malformed/missing/illegal/oversize inputs",
+    "surface": "auth/characters/memory/media endpoints",
+    "expected": "错误输入返回明确 4xx/5xx，不伪成功",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "malformed_json_status": 400,
+      "missing_field_status": 422,
+      "illegal_uuid_status": 400,
+      "oversize_status": 422
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "对抗场景",
+    "capability": "misleading success output / no fallback",
+    "surface": "LLM model lock",
+    "expected": "没有 fallback 模型或 mock 成功；失败按实际失败记录",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "llm_model_for_all_real_checks": "gpt-5.5",
+      "env_source": ".env.dev only",
+      "fallback_model_used": false,
+      "mock_success_used": false
+    },
+    "owner_notes": ""
+  },
+  {
+    "domain": "清理",
+    "capability": "created resource cleanup",
+    "surface": "DELETE selected created resources",
+    "expected": "临时媒体/贴纸/凭据可清理；审查报告保留证据",
+    "verification": "live API smoke",
+    "status": "PASS",
+    "evidence": {
+      "cleanup": [
+        {
+          "label": "stickerPack",
+          "status": 204
+        },
+        {
+          "label": "media",
+          "status": 204
+        },
+        {
+          "label": "providerCredential",
+          "status": 204
+        },
+        {
+          "label": "template",
+          "status": 204
+        },
+        {
+          "label": "modelPreset",
+          "status": 204
+        }
+      ]
+    },
+    "owner_notes": ""
+  }
+]

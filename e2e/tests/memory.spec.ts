@@ -137,10 +137,13 @@ test.describe("Memory CRUD", () => {
     );
 
     expect(response.ok()).toBeTruthy();
-    const records = (await response.json()) as Array<{
-      id: string;
-      recent_life_track?: string;
-    }>;
+    const page = (await response.json()) as {
+      items: Array<{
+        id: string;
+        recent_life_track?: string;
+      }>;
+    };
+    const records = page.items;
     expect(Array.isArray(records)).toBeTruthy();
     // The bootstrap already created a world_anchor record
     expect(records.length).toBeGreaterThan(0);
@@ -232,7 +235,8 @@ test.describe("Memory CRUD", () => {
       { headers },
     );
     expect(listResp.ok()).toBeTruthy();
-    const records = (await listResp.json()) as Array<{ id: string }>;
+    const page = (await listResp.json()) as { items: Array<{ id: string }> };
+    const records = page.items;
     expect(records.every((r) => r.id !== recordId)).toBeTruthy();
   });
 
@@ -414,7 +418,11 @@ test.describe("Table Fill Schemes", () => {
 test.describe("Memory Management Page", () => {
   test("should not expose legacy memory route", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings/memory", { waitUntil: "domcontentloaded" });
-    await expect(authenticatedPage.getByRole("heading", { name: "404" })).toBeVisible();
+    await expect(
+      authenticatedPage.getByRole("heading", {
+        name: /这页内容暂时找不到了|Page not found|404/i,
+      }),
+    ).toBeVisible();
   });
 
   test("should use canonical settings workspace route", async ({ authenticatedPage }) => {

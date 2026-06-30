@@ -36,9 +36,8 @@ test.describe("Chat Layout", () => {
     const aside = authenticatedPage.locator("aside");
     await expect(aside).toBeVisible();
 
-    // The contact list should contain at least one contact item with aria-selected attribute
-    // (each contact is a div[role=button][aria-selected])
-    const contactItems = aside.locator("[aria-selected]");
+    // The contact list should contain at least one character row.
+    const contactItems = aside.locator("button[data-testid^='character-row-']");
     await contactItems.first().waitFor({ state: "visible", timeout: 20_000 });
 
     const count = await contactItems.count();

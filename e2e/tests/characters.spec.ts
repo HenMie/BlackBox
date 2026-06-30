@@ -11,8 +11,8 @@ test.describe("Character List", () => {
     const aside = authenticatedPage.locator("aside");
     await expect(aside).toBeVisible({ timeout: 20_000 });
 
-    // At least one contact item (role="button" with aria-selected) should be present
-    const contactItems = aside.locator("[role='button']");
+    // At least one character row should be present in the contact list.
+    const contactItems = aside.locator("button[data-testid^='character-row-']");
     await expect(contactItems.first()).toBeVisible({ timeout: 20_000 });
     expect(await contactItems.count()).toBeGreaterThanOrEqual(1);
   });
@@ -35,8 +35,9 @@ test.describe("Character Creation", () => {
   test("should create a new character via dialog", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/", { waitUntil: "domcontentloaded" });
 
-    // Click the "New chat" / "+" button in the contact list header
-    const newChatButton = authenticatedPage.getByRole("button", { name: /New chat/i }).first();
+    const newChatButton = authenticatedPage
+      .getByRole("button", { name: /新对话|New chat/i })
+      .first();
     await expect(newChatButton).toBeVisible({ timeout: 20_000 });
     await newChatButton.click();
 
@@ -83,50 +84,93 @@ test.describe("Character Settings Side Panel", () => {
   async function openCharacterSettingsPanel(authenticatedPage: Page) {
     await authenticatedPage.goto("/", { waitUntil: "domcontentloaded" });
     const characterRow = authenticatedPage
-      .locator("div[role='button']")
+      .locator("aside button[data-testid^='character-row-']")
       .filter({ hasText: /E2E Real Character/i })
       .first();
     await expect(characterRow).toBeVisible({ timeout: 20_000 });
-    const editButton = characterRow.getByLabel("Edit character");
+    const testId = await characterRow.getAttribute("data-testid");
+    const characterId = testId?.replace(/^character-row-/, "");
+    expect(characterId).toBeTruthy();
+    const characterSection = characterRow.locator("xpath=ancestor::section[1]");
+    const editButton = characterSection.getByLabel(/编辑角色|Edit character/i);
     await editButton.click({ force: true });
     const panel = authenticatedPage.locator("section[aria-label='character-settings']");
     await expect(panel).toBeVisible({ timeout: 20_000 });
-    return panel;
+    return { panel, characterId: characterId! };
   }
 
   test("should open settings side panel from character row edit button", async ({ authenticatedPage }) => {
-    const panel = await openCharacterSettingsPanel(authenticatedPage);
+    const { panel } = await openCharacterSettingsPanel(authenticatedPage);
     await expect(panel.getByText(/角色设置|Character Settings/i)).toBeVisible();
   });
 
   test("should display character name in side panel", async ({ authenticatedPage }) => {
-    const panel = await openCharacterSettingsPanel(authenticatedPage);
-    const nameInput = panel.getByRole("textbox", { name: /名称|Name/i }).first();
+    const { panel } = await openCharacterSettingsPanel(authenticatedPage);
+    const nameInput = panel.locator("input[maxlength='100']").first();
     await expect(nameInput).toBeVisible({ timeout: 10_000 });
     const name = await nameInput.inputValue();
     expect(name).toMatch(/E2E Real Character/i);
   });
 
-  test("should update character name with auto-save in side panel", async ({ authenticatedPage }) => {
-    const panel = await openCharacterSettingsPanel(authenticatedPage);
-    const nameInput = panel.getByRole("textbox", { name: /名称|Name/i }).first();
-    const saveSuccess = panel.getByText(/保存成功|Saved successfully/i).first();
+  test("should update character name with auto-save in side panel", async ({
+    authenticatedPage,
+    authToken,
+  }) => {
+    const { panel, characterId } = await openCharacterSettingsPanel(authenticatedPage);
+    const nameInput = panel.locator("input[maxlength='100']").first();
+    const headers = { Authorization: `Bearer ${authToken}` };
 
     const originalName = await nameInput.inputValue();
     const updatedName = `${originalName} Updated`;
 
+    const waitForName = async (expectedName: string) => {
+      await expect
+        .poll(
+          async () => {
+            const response = await authenticatedPage.request.get(
+              `/api/v1/characters/${characterId}`,
+              { headers },
+            );
+            if (!response.ok()) return null;
+            const body = (await response.json()) as { name: string };
+            return body.name;
+          },
+          { timeout: 10_000 },
+        )
+        .toBe(expectedName);
+    };
+
+    const waitForPatch = (expectedName: string) =>
+      authenticatedPage.waitForResponse(async (response) => {
+        if (
+          response.request().method() !== "PATCH" ||
+          !response.url().includes(`/api/v1/characters/${characterId}`)
+        ) {
+          return false;
+        }
+        if (!response.ok()) {
+          return true;
+        }
+        const body = (await response.json()) as { name?: string };
+        return body.name === expectedName;
+      });
+
+    const updatePatch = waitForPatch(updatedName);
     await nameInput.clear();
     await nameInput.fill(updatedName);
-    await expect(saveSuccess).toBeVisible({ timeout: 10_000 });
+    expect((await updatePatch).ok()).toBeTruthy();
     await expect(nameInput).toHaveValue(updatedName);
+    await waitForName(updatedName);
 
+    const restorePatch = waitForPatch(originalName);
     await nameInput.clear();
     await nameInput.fill(originalName);
-    await expect(saveSuccess).toBeVisible({ timeout: 10_000 });
+    expect((await restorePatch).ok()).toBeTruthy();
+    await waitForName(originalName);
   });
 
   test("should display memory toggle switches in side panel", async ({ authenticatedPage }) => {
-    const panel = await openCharacterSettingsPanel(authenticatedPage);
+    const { panel } = await openCharacterSettingsPanel(authenticatedPage);
     const switches = panel.getByRole("switch");
     await expect(switches.first()).toBeVisible({ timeout: 10_000 });
     expect(await switches.count()).toBeGreaterThanOrEqual(4);

@@ -510,6 +510,7 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .merge(public_api)
         .route("/health", get(|| async move { Json(health_payload()) }))
+        .route("/healthz", get(|| async move { Json(health_payload()) }))
         .route(
             "/_internal/candidate-write/message-start",
             post(candidate_write_message_start),
@@ -5316,12 +5317,7 @@ mod tests {
             payload.observability_dimensions.python_fallback_usage,
             RUNTIME_PYTHON_FALLBACK_USAGE
         );
-        assert_eq!(payload.python_fallback_usage_routes.len(), 4);
-        assert!(
-            payload
-                .python_fallback_usage_routes
-                .contains(&"/api/v1/data backup public-read GET family".to_string())
-        );
+        assert!(payload.python_fallback_usage_routes.is_empty());
         assert_eq!(payload.candidate_domains, candidate_write_domain_names());
         assert_eq!(payload.ownership_surfaces.len(), 9);
         let backup_shadow = payload
@@ -5389,12 +5385,7 @@ mod tests {
             payload.observability_dimensions.python_fallback_usage,
             RUNTIME_PYTHON_FALLBACK_USAGE
         );
-        assert_eq!(payload.python_fallback_usage_routes.len(), 4);
-        assert!(
-            payload
-                .python_fallback_usage_routes
-                .contains(&"/api/v1/data backup public-read GET family".to_string())
-        );
+        assert!(payload.python_fallback_usage_routes.is_empty());
         let backup_restore_followup = payload
             .ownership_surfaces
             .iter()
@@ -6286,13 +6277,12 @@ mod tests {
         assert!(client.is_none());
     }
 
-    #[tokio::test]
-    async fn router_serves_health() {
+    async fn assert_health_endpoint(uri: &str) {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app
             .oneshot(
                 axum::http::Request::builder()
-                    .uri("/health")
+                    .uri(uri)
                     .body(axum::body::Body::empty())
                     .expect("request"),
             )
@@ -6304,6 +6294,16 @@ mod tests {
             .expect("body bytes");
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
         assert_eq!(json, serde_json::json!({ "status": "ok" }));
+    }
+
+    #[tokio::test]
+    async fn router_serves_health() {
+        assert_health_endpoint("/health").await;
+    }
+
+    #[tokio::test]
+    async fn router_serves_healthz_alias() {
+        assert_health_endpoint("/healthz").await;
     }
 
     async fn assert_runtime_state_endpoint(uri: &str) {
@@ -6366,10 +6366,10 @@ mod tests {
                 .as_array()
                 .expect("python_fallback_usage_routes array")
                 .len(),
-            4
+            0
         );
-        assert_eq!(json["python_fallback_usage_route_count"], 4);
-        assert_eq!(json["expected_python_fallback_usage_route_count"], 4);
+        assert_eq!(json["python_fallback_usage_route_count"], 0);
+        assert_eq!(json["expected_python_fallback_usage_route_count"], 0);
         assert_eq!(json["unexpected_python_fallback_usage_route_count"], 0);
         assert_eq!(
             json["unexpected_python_fallback_usage_status"],
@@ -6384,7 +6384,7 @@ mod tests {
                 .as_array()
                 .expect("expected_python_fallback_usage_routes array")
                 .len(),
-            4
+            0
         );
         assert_eq!(
             json["unexpected_python_fallback_usage_routes"]
@@ -6392,13 +6392,6 @@ mod tests {
                 .expect("unexpected_python_fallback_usage_routes array")
                 .len(),
             0
-        );
-        assert!(
-            json["python_fallback_usage_routes"]
-                .as_array()
-                .expect("python_fallback_usage_routes array")
-                .iter()
-                .any(|route| route == "/api/v1/data backup public-read GET family")
         );
         let route_family_readiness = json["route_family_readiness"]
             .as_array()
@@ -6413,7 +6406,7 @@ mod tests {
             .expect("media readiness should exist");
         assert_eq!(
             backup_trigger["rollback_target"],
-            "Python POST /api/v1/data/backup, backup_user_task, and backup_cron_task"
+            "No mounted Python POST /api/v1/data/backup rollback target; restore reviewed Python route mount or approved backup ingress service before rollback; backup_user_task and backup_cron_task remain residual runtime services"
         );
         assert_eq!(media["readiness"], "candidate_write");
         assert!(
@@ -6526,9 +6519,9 @@ mod tests {
                 .as_array()
                 .expect("route_family_readiness array")
                 .len(),
-            20
+            21
         );
-        assert_eq!(json["python_fallback_usage_route_count"], 4);
+        assert_eq!(json["python_fallback_usage_route_count"], 0);
         assert_eq!(
             json["observability_dimensions"],
             serde_json::to_value(runtime_observability_dimensions())
@@ -6611,7 +6604,7 @@ mod tests {
             json["observability_dimensions"]["python_fallback_usage"],
             RUNTIME_PYTHON_FALLBACK_USAGE
         );
-        assert_eq!(json["expected_python_fallback_usage_route_count"], 4);
+        assert_eq!(json["expected_python_fallback_usage_route_count"], 0);
         assert_eq!(json["unexpected_python_fallback_usage_route_count"], 0);
         assert_eq!(
             json["unexpected_python_fallback_usage_status"],
@@ -6665,7 +6658,7 @@ mod tests {
         );
         assert_eq!(app_state.max_upload_size_mb, 50);
         assert!(!app_state.storage_cleanup_owner_enabled);
-        assert!(!app_state.rust_restore_executor_enabled);
+        assert!(app_state.rust_restore_executor_enabled);
         assert!(app_state.provider_validation_public_https_only);
         assert!(!app_state.openai_compat_litellm_enabled);
         assert_eq!(app_state.task_queue_name, "taskiq-custom");
@@ -6851,7 +6844,7 @@ mod tests {
             json["observability_dimensions"]["python_fallback_usage"],
             RUNTIME_PYTHON_FALLBACK_USAGE
         );
-        assert_eq!(json["expected_python_fallback_usage_route_count"], 4);
+        assert_eq!(json["expected_python_fallback_usage_route_count"], 0);
         assert_eq!(json["unexpected_python_fallback_usage_route_count"], 0);
         assert_eq!(
             json["unexpected_python_fallback_usage_status"],
@@ -6862,8 +6855,8 @@ mod tests {
             RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE
         );
         assert_eq!(json["route_family_counts"]["disabled"], 1);
-        assert_eq!(json["route_family_counts"]["shadow"], 2);
-        assert_eq!(json["route_family_counts"]["candidate_write"], 17);
+        assert_eq!(json["route_family_counts"]["shadow"], 1);
+        assert_eq!(json["route_family_counts"]["candidate_write"], 19);
         assert_eq!(json["route_family_counts"]["rust_owner"], 0);
         assert_eq!(json["ownership_surface_counts"]["python"], 0);
         assert_eq!(json["ownership_surface_counts"]["rust"], 9);
@@ -7002,7 +6995,7 @@ mod tests {
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
         assert_eq!(
             json,
-            serde_json::json!({ "detail": "candidate write service is not configured" })
+            serde_json::json!({ "detail": "database pool not configured" })
         );
         let _ = fs::remove_dir_all(storage_root);
     }
@@ -8451,15 +8444,15 @@ mod tests {
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][0]["rust_public_router"],
-            "PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs"
+            "PATCH /api/v1/characters/{character_id}/memory-toggles in rust/crates/api-shell/src/public_api/mod.rs; Python characters router is not mounted"
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][1]["rust_public_router"],
-            "GET/POST /api/v1/characters plus GET/PATCH/DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; create/update/exact DELETE are gateway-routed to Rust"
+            "GET/POST /api/v1/characters plus GET/PATCH/DELETE /api/v1/characters/{character_id} in rust/crates/api-shell/src/public_api/mod.rs; create/update/exact DELETE are gateway-routed to Rust; Python characters router is not mounted"
         );
         assert_eq!(
             json["character_conversation_contracts"]["surfaces"][2]["rust_public_router"],
-            "GET/OPTIONS /api/v1/conversations, GET/OPTIONS /api/v1/conversations/{conversation_id}, GET/OPTIONS /api/v1/conversations/{conversation_id}/messages, and GET/OPTIONS /api/v1/conversations/{conversation_id}/branches in rust/crates/api-shell/src/public_api/mod.rs"
+            "GET/POST/OPTIONS /api/v1/conversations, GET/PATCH/DELETE/OPTIONS /api/v1/conversations/{conversation_id}, GET/POST/OPTIONS /api/v1/conversations/{conversation_id}/messages, GET/OPTIONS /api/v1/conversations/{conversation_id}/branches, POST/OPTIONS /api/v1/conversations/{conversation_id}/branches/switch, PATCH/DELETE/OPTIONS /api/v1/conversations/messages/{message_id}, POST/OPTIONS /api/v1/conversations/messages/{message_id}/regenerate, POST/OPTIONS /api/v1/conversations/{conversation_id}/messages/delete-from, and POST/OPTIONS /api/v1/conversations/{conversation_id}/import in rust/crates/api-shell/src/public_api/mod.rs; Python conversations/chat_import routers are not mounted"
         );
         assert!(
             json["character_conversation_contracts"]["surfaces"][2]["rust_internal_helpers"]
@@ -8505,8 +8498,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|claim| claim
-                    == "not chat import/SSE/message write/regeneration/branch-switch ownership")
+                .any(|claim| claim == "not table_fill/all runtime ownership")
         );
         assert!(
             json["character_conversation_contracts"]["non_claims"]
@@ -8520,14 +8512,14 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|claim| claim == "not full public /api/v1/conversations cutover")
+                .any(|claim| claim == "not storage/artifact handoff")
         );
         assert!(
             json["character_conversation_contracts"]["non_claims"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|claim| claim == "not gateway-routed chat import ownership transfer")
+                .any(|claim| claim == "not Python retirement")
         );
         assert_eq!(
             json["conversation_read_contracts"]["detail_response"]["title"],
@@ -16010,7 +16002,7 @@ mod tests {
             due_auto_fill_json["stop_line"]
                 .as_str()
                 .expect("stop line")
-                .contains("keeps Python memory_writeback_finalize_task opt-in rollback only")
+                .contains("Python memory_writeback_finalize_task is opt-in rollback compatibility only")
         );
 
         let mut table_index_map = std::collections::BTreeMap::new();
@@ -16085,7 +16077,7 @@ mod tests {
             table_fill_parse_json["stop_line"]
                 .as_str()
                 .expect("stop line")
-                .contains("parser/assembler only")
+                .contains("Rust-owned internal parser/assembler primitive")
         );
 
         let table_fill_body = serde_json::to_string(&MemoryTableFillApplyRuntimeRequest {
@@ -16223,7 +16215,7 @@ mod tests {
             table_fill_batch_plan_json["stop_line"]
                 .as_str()
                 .expect("stop line")
-                .contains("does not enqueue table_fill/all rebuild jobs")
+                .contains("does not change public /api/v1/memory routing")
         );
 
         let table_fill_finalize_plan_body = serde_json::to_string(&MemoryTableFillFinalizeInput {
@@ -16264,7 +16256,7 @@ mod tests {
             table_fill_finalize_plan_json["stop_line"]
                 .as_str()
                 .expect("stop line")
-                .contains("does not run auto_fill_if_due")
+                .contains("does not enqueue table_fill/all rebuild jobs")
         );
     }
 
@@ -16342,7 +16334,7 @@ mod tests {
             memory_table_fill_json["stop_line"]
                 .as_str()
                 .expect("stop line")
-                .contains("Phase 2 decision evidence only")
+                .contains("already Rust-owned table_fill/all runtime")
         );
         assert!(
             memory_table_fill_json["stop_line"]

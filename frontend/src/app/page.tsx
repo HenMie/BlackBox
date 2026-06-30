@@ -183,22 +183,17 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (!currentConversationId || !currentChar?.id) {
-      if (!isMediumScreen) {
-        setShowRightPanel(false);
-        setEditingCharacterId(null);
-      }
+    if (isMediumScreen || !showRightPanel || editingCharacterId) {
       return;
     }
 
-    if (isMediumScreen) {
-      return;
-    }
-
-    if (showRightPanel) {
+    if (currentChar?.id) {
       setEditingCharacterId(currentChar.id);
+      return;
     }
-  }, [currentConversationId, currentChar?.id, isMediumScreen, showRightPanel]);
+
+    setShowRightPanel(false);
+  }, [currentChar?.id, editingCharacterId, isMediumScreen, showRightPanel]);
 
   useEffect(() => {
     setMemoryVisibility({

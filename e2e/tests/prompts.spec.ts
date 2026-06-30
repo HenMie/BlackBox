@@ -7,7 +7,11 @@ const PRESETS_API = "/api/v1/model-presets";
 test.describe("Prompt Templates", () => {
   test("should not expose legacy prompts route", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings/prompts", { waitUntil: "domcontentloaded" });
-    await expect(authenticatedPage.getByRole("heading", { name: "404" })).toBeVisible();
+    await expect(
+      authenticatedPage.getByRole("heading", {
+        name: /这页内容暂时找不到了|Page not found|404/i,
+      }),
+    ).toBeVisible();
   });
 
   test("should use canonical settings workspace route", async ({ authenticatedPage }) => {
@@ -448,10 +452,10 @@ test.describe("Prompt Templates", () => {
     const preview = (await previewResp.json()) as {
       rendered_blocks: Array<{ content: string }>;
       total_chars: number;
-      estimated_tokens: number;
+      total_token_estimate: number;
     };
     expect(preview.rendered_blocks.length).toBeGreaterThanOrEqual(1);
     expect(preview.total_chars).toBeGreaterThan(0);
-    expect(preview.estimated_tokens).toBeGreaterThanOrEqual(0);
+    expect(preview.total_token_estimate).toBeGreaterThanOrEqual(0);
   });
 });

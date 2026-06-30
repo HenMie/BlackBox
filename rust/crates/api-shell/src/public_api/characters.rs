@@ -298,8 +298,10 @@ fn memory_recall_field_state(field: &NullablePatchField<Value>) -> MemoryRecallF
 fn create_character_query() -> &'static str {
     "INSERT INTO ai_characters \
      (id, user_id, name, avatar_url, embedding_model, embedding_dim, prompt_template_id, diary_template_id, moment_template_id, \
-      chat_scheme_id, diary_scheme_id, moment_scheme_id, diary_enabled, diary_auto_rule, moment_enabled, moment_auto_rule, festivals_enabled, memory_recall_config) \
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) \
+      chat_scheme_id, diary_scheme_id, moment_scheme_id, is_default, memory_recall_enabled, memory_write_enabled, \
+      memory_recall_visible_in_chat, memory_write_visible_in_chat, diary_enabled, diary_auto_rule, moment_enabled, moment_auto_rule, \
+      festivals_enabled, memory_recall_config) \
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) \
      RETURNING id, created_at, updated_at, name, avatar_url, is_default, embedding_model, embedding_dim, \
      memory_recall_enabled, memory_write_enabled, memory_recall_visible_in_chat, memory_write_visible_in_chat, \
      prompt_template_id, diary_template_id, moment_template_id, chat_scheme_id, diary_scheme_id, moment_scheme_id, \
@@ -722,6 +724,11 @@ pub async fn create_character(
         .bind(chat_scheme_id)
         .bind(diary_scheme_id)
         .bind(moment_scheme_id)
+        .bind(false)
+        .bind(true)
+        .bind(true)
+        .bind(true)
+        .bind(true)
         .bind(body.diary_enabled)
         .bind(diary_auto_rule)
         .bind(body.moment_enabled)
@@ -804,7 +811,7 @@ pub async fn update_character(
     let mut builder: QueryBuilder<Postgres> = QueryBuilder::new("UPDATE ai_characters SET ");
     let mut separated = builder.separated(", ");
     if let Some(name) = body.name.as_ref() {
-        separated.push("name = ").push_bind(name);
+        separated.push("name = ").push_bind_unseparated(name);
     }
     match &body.avatar_url {
         NullablePatchField::Missing => {}
@@ -812,7 +819,7 @@ pub async fn update_character(
             separated.push("avatar_url = NULL");
         }
         NullablePatchField::Value(value) => {
-            separated.push("avatar_url = ").push_bind(value);
+            separated.push("avatar_url = ").push_bind_unseparated(value);
         }
     }
     for (field_name, patch) in [
@@ -826,30 +833,41 @@ pub async fn update_character(
         match patch {
             NullablePatchField::Missing => {}
             NullablePatchField::Null => {
-                separated.push(field_name).push(" = NULL");
+                separated.push(field_name).push_unseparated(" = NULL");
             }
             NullablePatchField::Value(value) => {
-                separated.push(field_name).push(" = ").push_bind(value);
+                separated
+                    .push(field_name)
+                    .push_unseparated(" = ")
+                    .push_bind_unseparated(value);
             }
         }
     }
     if let Some(value) = body.diary_enabled {
-        separated.push("diary_enabled = ").push_bind(value);
+        separated.push("diary_enabled = ").push_bind_unseparated(value);
     }
     if let Some(value) = diary_auto_rule.as_ref() {
-        separated.push("diary_auto_rule = ").push_bind(value);
+        separated
+            .push("diary_auto_rule = ")
+            .push_bind_unseparated(value);
     }
     if let Some(value) = body.moment_enabled {
-        separated.push("moment_enabled = ").push_bind(value);
+        separated.push("moment_enabled = ").push_bind_unseparated(value);
     }
     if let Some(value) = moment_auto_rule.as_ref() {
-        separated.push("moment_auto_rule = ").push_bind(value);
+        separated
+            .push("moment_auto_rule = ")
+            .push_bind_unseparated(value);
     }
     if let Some(value) = body.festivals_enabled {
-        separated.push("festivals_enabled = ").push_bind(value);
+        separated
+            .push("festivals_enabled = ")
+            .push_bind_unseparated(value);
     }
     if let Some(value) = memory_recall_config.as_ref() {
-        separated.push("memory_recall_config = ").push_bind(value);
+        separated
+            .push("memory_recall_config = ")
+            .push_bind_unseparated(value);
     }
     separated.push("updated_at = NOW()");
     builder
@@ -1087,6 +1105,24 @@ mod tests {
         assert!(query.contains("FROM ai_characters"));
         assert!(query.contains("memory_recall_config"));
         assert!(!query.contains("INSERT"));
+        assert!(!query.contains("UPDATE"));
+        assert!(!query.contains("DELETE"));
+    }
+
+    #[test]
+    fn character_create_query_writes_python_side_defaults_explicitly() {
+        let query = super::create_character_query();
+
+        assert!(query.contains("INSERT INTO ai_characters"));
+        assert!(query.contains("is_default"));
+        assert!(query.contains("memory_recall_enabled"));
+        assert!(query.contains("memory_write_enabled"));
+        assert!(query.contains("memory_recall_visible_in_chat"));
+        assert!(query.contains("memory_write_visible_in_chat"));
+        assert!(query.contains("moment_scheme_id, is_default, memory_recall_enabled"));
+        assert!(query.contains("VALUES ($1, $2, $3"));
+        assert!(query.contains("$21, $22, $23"));
+        assert!(query.contains("RETURNING id, created_at, updated_at"));
         assert!(!query.contains("UPDATE"));
         assert!(!query.contains("DELETE"));
     }

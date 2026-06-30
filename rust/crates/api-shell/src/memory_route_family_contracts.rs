@@ -326,7 +326,7 @@ mod tests {
             .expect("memory_rebuild_runtime ownership should exist");
         assert_eq!(rebuild_runtime.owner, "rust");
         assert!(rebuild_runtime.notes.contains(
-            "table_fill/all worker runtime/orchestration, auto_fill_if_due, writeback finalize/result shaping, scheduler/worker handoff, and residual public memory writes outside exact vector-clear DELETE, table-scheme CRUD, table-fill generate/apply, table-fill scheme/block writes, auto-fill config GET/PUT row read/upsert, memory rebuild control-plane, writeback status polling and writeback-progress SSE routes, health/audit/visibility support routes, and memory record CRUD/search/AI-update remain Python-owned/nonclaims"
+            "explicit table_fill/all worker runtime/orchestration runs through the Rust-owned default memory_rebuild runtime lane"
         ));
 
         let queues = runtime_job_queue_contracts();
@@ -335,7 +335,11 @@ mod tests {
             .iter()
             .find(|contract| contract.domain == "memory_rebuild_table_fill_all")
             .expect("table_fill/all queue contract should exist");
-        assert_eq!(table_fill_all.consumer_owner, "python TaskIQ worker");
+        assert!(
+            table_fill_all
+                .consumer_owner
+                .contains("rust memory-rebuild-worker table_fill/all runtime")
+        );
         assert!(table_fill_all.stop_line.contains("table_fill/all"));
     }
 
