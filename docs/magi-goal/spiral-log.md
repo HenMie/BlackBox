@@ -4256,3 +4256,81 @@ Non-claims preserved:
 - This does not prove approval/review gate closure.
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
+
+## Cycle 60 - 审视
+
+Questions:
+
+1. Should Phase E export/backup subplan tests restore deleted ignored
+   `.omx/plans` files, or bind to current tracked backend-rust docs?
+2. Which current tracked docs preserve the same facts without reviving stale
+   local planning artifacts?
+3. Can the tests keep published artifact-worker closure distinct from Phase E
+   storage/artifact handoff and Python retirement?
+
+Findings:
+
+- `backend/tests/docs/test_phase_e_export_backup_subplans.py` and
+  `backend/tests/docs/test_phase_e_storage_artifact_handoff_completion_plan.py`
+  still hard-read deleted `.omx/plans/phase-e-*` files.
+- The current source truth is already tracked in
+  `docs/backend-rust/README.md`,
+  `docs/backend-rust/verification-evidence.md`,
+  `docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md`,
+  and `docs/backend-rust/phase5-decommission-blockers-20260329.md`.
+- Current docs record the `v0.2.12` / `v0.2.13` artifact-worker baseline,
+  published `v0.2.13` exact-match export/backup smoke, 2026-04-28 rust-only
+  writer attribution, and 2026-04-29 rollback-vs-writer evidence layering.
+- The same docs still keep final Python stop-writing acceptance,
+  cleanup-coupled backup handoff, external sign-off, non-Batch-A Phase E lanes,
+  and Phase E completion open.
+
+## Cycle 60 - 执行
+
+Changes:
+
+- Repointed the Phase E export/backup subplan tests from deleted ignored
+  `.omx/plans` files to tracked current backend-rust docs.
+- Replaced stale phrase snapshots with assertions against current source
+  wording for public export trigger/download contracts, published Batch A
+  artifact-worker evidence, export rollback handoff stop-lines, backup
+  stop-writing acceptance, and cleanup-coupled handoff blockers.
+- Kept the tests explicit that published pairs and narrow export/backup
+  acceptances are baseline evidence only, not full Phase E storage/artifact
+  handoff.
+
+Verification:
+
+- `python3 -m py_compile backend/tests/docs/test_phase_e_export_backup_subplans.py backend/tests/docs/test_phase_e_storage_artifact_handoff_completion_plan.py`
+  passed.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle60-phase-e-subplans-focused-10.coverage .venv/bin/python -m pytest tests/docs/test_phase_e_export_backup_subplans.py tests/docs/test_phase_e_storage_artifact_handoff_completion_plan.py -q --maxfail=1`
+  passed: 11 tests.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle60-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past the Phase E subplan cluster and stopped at the next independent
+  cluster:
+  `test_phase_e_local_artifact_worker_live_artifacts.py::test_export_local_live_artifact_keeps_scope_narrow_but_records_rust_written_export`
+  because it hard-reads missing ignored
+  `.omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json`.
+
+## Cycle 60 - 提升
+
+Direction:
+
+- Historical `.omx/plans` files should not be resurrected as test fixtures when
+  tracked docs already carry the current source truth.
+- Docs tests should bind to current evidence layers and stop-lines, not stale
+  sentence forms from deleted local plan artifacts.
+- Continue the next cycle at
+  `test_phase_e_local_artifact_worker_live_artifacts.py`, starting with whether
+  its ignored `.omx/artifacts` summary dependency can be reconstructed from
+  committed docs/tests without weakening the export/backup live-proof
+  nonclaims.
+
+Non-claims preserved:
+
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove export rollback/discoverability handoff acceptance.
+- This does not prove backup cleanup-coupled handoff acceptance.
+- This does not prove external storage sign-off.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
