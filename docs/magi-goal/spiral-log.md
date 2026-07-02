@@ -2943,6 +2943,81 @@ Non-claims preserved:
 - This does not prove broad public `/api` cutover.
 - This does not prove Python retirement.
 
+## Cycle 44 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `route_family_flip_gate_truth`?
+2. Are route-family production flip gates missing, or is the audit still
+   checking older G005/Python-default wording after the repo moved to G048
+   Rust-default public ingress truth?
+3. Can the audit recognize current Rust-default gateway behavior while still
+   refusing route-family owner transfer, Phase 5 completion, storage/artifact
+   handoff, and Python retirement overclaims?
+
+Findings:
+
+- The failure was limited to `fixture_flip_gates_ready=false` and
+  `gateway_default_truth_ready=false`.
+- `public_route_family_migration_contracts.json` no longer uses one uniform
+  G005 phrase for every row. It carries per-family G-coded gates such as G024,
+  G029, G047, G033, and G043, with row-specific blockers and stop-lines.
+- `docker-entrypoint.sh` now defaults `DEFAULT_API_UPSTREAM` to Rust API hosts
+  and explicitly marks legacy Python launch paths as rollback-profile
+  compatibility. The audit was still expecting a Python default upstream.
+- Existing docs already describe G048 broad public `/api` Rust-default ingress
+  as public ingress truth only, not Phase 5 or Python retirement.
+
+## Cycle 44 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_route_family_flip_gate_truth.py` so
+  fixture checks require `cutover_ready=false`, an explicit G-coded
+  route-family gate, row blocker language, matrix-level Python-retirement /
+  storage / runtime boundaries, and runtime-boundary language for
+  job/scheduler-sensitive rows.
+- Updated gateway checks so `nginx.conf` must keep broad `/api` behind
+  `DEFAULT_API_UPSTREAM`, while `docker-entrypoint.sh` must default that
+  upstream to Rust and keep Python paths labeled rollback-profile
+  compatibility.
+- Updated `backend/tests/docs/test_audit_backend_rust_route_family_flip_gate_truth.py`
+  to test current failure modes: missing G-coded gate, missing runtime boundary
+  on a job-sensitive row, direct `RUST_API_UPSTREAM` broad `/api` wiring, and
+  route-family owner-transfer overclaim.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle44-route-family-flip.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_route_family_flip_gate_truth.py -q`
+  passed: 10 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_route_family_flip_gate_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_route_family_flip_gate_truth.py --artifacts-dir .omx/artifacts/magi-cycle44-route-family-flip-gate-truth`
+  passed with `route_family_flip_gate_truth_ready=true`.
+
+## Cycle 44 - 提升
+
+Direction:
+
+- Treat broad public `/api` Rust-default ingress as current repo truth, but keep
+  it separate from route-family owner transfer, Phase 5 completion,
+  storage/artifact handoff, and Python retirement.
+- Prefer row-level semantic assertions over stale contiguous prose anchors when
+  the migration matrix evolves from one uniform gate label into per-family
+  G-coded gate rows.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove route-family owner transfer.
+- This does not prove broad public `/api` ingress is enough for Phase 5
+  completion.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove restore/import runtime closeout.
+- This does not prove approval/review closure.
+- This does not prove Python retirement.
+
 ## Cycle 42 - 审视
 
 Questions:

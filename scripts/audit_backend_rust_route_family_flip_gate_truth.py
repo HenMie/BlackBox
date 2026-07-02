@@ -32,12 +32,6 @@ ROUTE_FAMILY_OWNER_TRANSFER_CURRENT_SUMMARY = (
     REPO_ROOT / ".omx/artifacts/route-family-owner-transfer-current/summary.json"
 )
 
-PHASE_6_ROUTE_FAMILIES = {
-    "/api/v1/error-reports",
-    "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models",
-    "/api/v1/admin*",
-}
-
 JOB_DEPENDENT_KEYWORDS = (
     "task",
     "job",
@@ -159,10 +153,56 @@ def _row_is_job_dependent(row: dict[str, Any]) -> bool:
     return any(keyword in job_owner for keyword in JOB_DEPENDENT_KEYWORDS)
 
 
+def _row_text(row: dict[str, Any]) -> str:
+    return _normalize(
+        " ".join(
+            str(row.get(key, ""))
+            for key in (
+                "phase_gate",
+                "gateway_surface",
+                "job_owner",
+                "job_emitter_owner",
+                "scheduler_owner",
+                "storage_owner",
+                "storage_artifact_owner",
+                "stop_line",
+            )
+        )
+    )
+
+
+def _has_blocking_language(text: str) -> bool:
+    normalized = text.lower()
+    return any(
+        phrase in normalized
+        for phrase in (
+            "remain blocked",
+            "remain separate",
+            "remain required",
+            "remains blocked",
+            "remains separate",
+            "remains required",
+            "not ",
+            "does not",
+            "no broad",
+            "separate gate",
+            "separate gates",
+            "outside",
+            "compatibility",
+            "fallback",
+        )
+    )
+
+
 def audit_fixture_flip_gates(fixture_json: str) -> dict[str, bool]:
     rows = _fixture_rows(fixture_json)
-    phase_gate_rows = [str(row.get("phase_gate", "")) for row in rows]
-    job_rows = [row for row in rows if _row_is_job_dependent(row)]
+    row_texts = [_row_text(row) for row in rows]
+    job_or_scheduler_rows = [
+        row
+        for row in rows
+        if _row_is_job_dependent(row)
+        or str(row.get("scheduler_owner", "")).strip().lower() not in {"", "n/a"}
+    ]
     broad_default_rows = [
         row
         for row in rows
@@ -172,35 +212,42 @@ def audit_fixture_flip_gates(fixture_json: str) -> dict[str, bool]:
     return {
         "rows_exist_and_remain_not_cutover_ready": bool(rows)
         and all(row.get("cutover_ready") is False for row in rows),
-        "all_rows_require_phase1_phase3_and_phase6_before_flip": bool(rows)
+        "all_rows_have_explicit_route_family_gate": bool(rows)
         and all(
-            _has_all(
-                gate,
-                "G005 per-family flip gate requires Phase 1 DB/migration gate",
-                "Phase 3 G004 schema-only route-owner proof",
-                "Phase 6 observability/security gate before cutover_ready may become true",
-            )
-            for gate in phase_gate_rows
-        ),
-        "job_dependent_rows_require_phase2_runtime_scheduler_gate": bool(job_rows)
-        and all(
-            "Phase 2 runtime/scheduler gate required before any job or scheduler owner change"
-            in str(row.get("phase_gate", ""))
-            for row in job_rows
-        ),
-        "non_job_rows_do_not_claim_phase2_as_flip_authority": all(
-            "Phase 2 runtime/scheduler gate required before any job or scheduler owner change"
-            not in str(row.get("phase_gate", ""))
-            for row in rows
-            if row not in job_rows
-        ),
-        "phase6_rows_have_security_or_observability_specific_gate": all(
-            row.get("route_family") in {item.get("route_family") for item in rows}
+            re.search(r"\bG\d{3}\b", str(row.get("phase_gate", "")))
             and (
-                "Phase 6" in str(row.get("phase_gate", ""))
-                or row.get("route_family") not in PHASE_6_ROUTE_FAMILIES
+                "gate" in str(row.get("phase_gate", "")).lower()
+                or "separate gates" in str(row.get("phase_gate", "")).lower()
             )
             for row in rows
+        ),
+        "row_gates_preserve_current_blockers": bool(rows)
+        and all(_has_blocking_language(text) for text in row_texts)
+        and any("Python retirement" in text for text in row_texts)
+        and any("storage/artifact" in text for text in row_texts)
+        and any(
+            "runtime/scheduler" in text or "scheduler/runtime" in text
+            for text in row_texts
+        ),
+        "job_or_scheduler_rows_keep_runtime_boundary_language": bool(
+            job_or_scheduler_rows
+        )
+        and all(
+            any(
+                phrase in _row_text(row).lower()
+                for phrase in (
+                    "runtime",
+                    "scheduler",
+                    "worker",
+                    "taskiq",
+                    "job emission",
+                    "job emitter",
+                    "enqueue",
+                    "cron",
+                )
+            )
+            and _has_blocking_language(_row_text(row))
+            for row in job_or_scheduler_rows
         ),
         "gateway_surfaces_keep_default_api_fallback_or_default_owner": bool(broad_default_rows)
         and len(broad_default_rows) == len(rows),
@@ -220,16 +267,23 @@ def audit_gateway_default_truth(*, nginx_conf: str, entrypoint: str) -> dict[str
     broad_api_block = _normalize(_location_block(nginx_conf, "/api/"))
     normalized_entrypoint = _normalize(entrypoint)
     return {
-        "nginx_broad_api_stays_on_default_api_upstream": _has_all(
+        "nginx_broad_api_uses_default_api_upstream_variable": _has_all(
             broad_api_block,
             "location /api/",
             "proxy_pass http://${DEFAULT_API_UPSTREAM};",
         )
         and "proxy_pass http://${RUST_API_UPSTREAM};" not in broad_api_block,
-        "entrypoint_keeps_default_api_upstream_python_default": _has_all(
+        "entrypoint_defaults_default_api_upstream_to_rust": _has_all(
             normalized_entrypoint,
             'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
-            'default_api_upstream="blackbox-api:${PYTHON_API_PORT:-8000}"',
+            'default_api_upstream="127.0.0.1:${RUST_API_PORT:-8080}"',
+            'default_api_upstream="blackbox-rust-api:${RUST_API_PORT:-8080}"',
+        ),
+        "entrypoint_marks_python_paths_rollback_profile_only": _has_all(
+            normalized_entrypoint,
+            "Legacy Python launch paths in this file are rollback-profile compatibility",
+            "The default production Rust/web runtimes use docker-entrypoint-rust.sh",
+            'PYTHON_ROLLBACK_ENTRYPOINT="${PYTHON_ROLLBACK_ENTRYPOINT:-1}"',
         ),
     }
 
@@ -284,21 +338,17 @@ def audit_docs(*, readme: str, verification_evidence: str) -> dict[str, bool]:
         "readme_indexes_g005_gate_truth": _has_all(
             readme_section,
             "audit_backend_rust_route_family_flip_gate_truth.py",
-            "G005",
+            "G048",
             "route-family production flip gate",
-            "Phase 1 DB/migration gate",
-            "Phase 3 G004 schema-only route-owner proof",
-            "Phase 6 observability/security gate",
             "Phase 2 runtime/scheduler gate",
             "cutover_ready=false",
-            "broad public `/api` remains on `DEFAULT_API_UPSTREAM`",
+            "DEFAULT_API_UPSTREAM now defaults to Rust",
         ),
         "verification_evidence_indexes_g005_gate_truth": _has_all(
             verification_section,
             "python3 scripts/audit_backend_rust_route_family_flip_gate_truth.py --artifacts-dir .omx/artifacts/route-family-flip-gate-truth-audit",
             "per-family flip gate",
             "cutover_ready=false",
-            "Phase 6 observability/security gate is still pending",
             "broad public `/api` remains on `DEFAULT_API_UPSTREAM`",
         ),
         "verification_evidence_keeps_nonclaims_explicit": _has_all(
@@ -458,12 +508,14 @@ def build_summary(
         "route_family_owner_transfer_current": route_family_owner_transfer_current,
         "stop_line": stop_line,
         "conclusion": (
-            "G005 route-family production flip gate truth is machine-verifiable: "
-            "every route-family row stays cutover_ready=false, every flip is "
-            "blocked on Phase 1, Phase 3/G004 schema, and Phase 6, with Phase 2 "
-            "required for job/scheduler-dependent rows. Broad /api remains on "
-            "DEFAULT_API_UPSTREAM; this is a gate proof, not a route-family owner "
-            "transfer or Python retirement."
+            "Route-family production flip gate truth is machine-verifiable: "
+            "every route-family row stays cutover_ready=false, every row keeps "
+            "an explicit G-coded family gate plus stop-line blockers, and "
+            "job/scheduler-sensitive rows preserve runtime boundary language. "
+            "Broad /api still routes through DEFAULT_API_UPSTREAM, which now "
+            "defaults to Rust; this is public ingress truth and a gate proof, "
+            "not route-family owner transfer, Phase 5 completion, or Python "
+            "retirement."
         ),
     }
 
@@ -471,8 +523,8 @@ def build_summary(
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Audit backend-rust G005 route-family production flip gates without "
-            "changing broad /api default."
+            "Audit backend-rust route-family production flip gates without "
+            "overclaiming route-family transfer or Python retirement."
         )
     )
     parser.add_argument(

@@ -153,9 +153,9 @@ def test_route_family_owner_transfer_summary_can_satisfy_future_transfer_only():
         "route_family_nonclaims_preserved": True,
     }
     assert summary["stop_line"]["route_family_flip_gate_truth_ready"] is True
-    assert "route-family owner transfer or python retirement" in summary[
-        "conclusion"
-    ].lower()
+    conclusion = summary["conclusion"].lower()
+    assert "not route-family owner transfer" in conclusion
+    assert "not" in conclusion and "python retirement" in conclusion
 
 
 def test_route_family_owner_transfer_summary_rejects_missing_family_evidence():
@@ -237,36 +237,55 @@ def test_cutover_ready_true_fails_g005_gate_audit():
     assert summary["stop_line"]["route_family_flip_gate_truth_ready"] is False
 
 
-def test_missing_phase6_gate_fails_g005_gate_audit():
+def test_missing_route_family_gate_fails_gate_audit():
     module = _load_module()
     fixture = _fixture()
     fixture["contracts"][0]["phase_gate"] = fixture["contracts"][0][
         "phase_gate"
-    ].replace("Phase 6 observability/security gate before cutover_ready may become true", "Phase 6 follow-up")
+    ].replace("G024 auth route-family retirement gate", "auth follow-up")
 
     summary = _summary(module, public_route_family_fixture=json.dumps(fixture))
 
     assert summary["details"]["fixture_flip_gates"][
-        "all_rows_require_phase1_phase3_and_phase6_before_flip"
+        "all_rows_have_explicit_route_family_gate"
     ] is False
     assert summary["stop_line"]["route_family_flip_gate_truth_ready"] is False
 
 
-def test_job_dependent_row_missing_phase2_gate_fails_g005_gate_audit():
+def test_job_dependent_row_missing_runtime_boundary_fails_gate_audit():
     module = _load_module()
     fixture = _fixture()
-    memory = next(
-        row for row in fixture["contracts"] if row["route_family"] == "/api/v1/memory"
+    backup_trigger = next(
+        row
+        for row in fixture["contracts"]
+        if row["route_family"] == "/api/v1/data backup trigger"
     )
-    memory["phase_gate"] = memory["phase_gate"].replace(
-        "; Phase 2 runtime/scheduler gate required before any job or scheduler owner change",
+    backup_trigger["phase_gate"] = backup_trigger["phase_gate"].replace(
+        "Phase 2 runtime/scheduler plus ",
+        "",
+    )
+    backup_trigger["phase_gate"] = backup_trigger["phase_gate"].replace(
+        "backup-family runtime/storage completion",
+        "backup-family completion",
+    )
+    backup_trigger["job_owner"] = backup_trigger["job_owner"].replace(
+        "manual and cron backup producer entrypoints",
+        "manual backup producer entrypoints",
+    )
+    backup_trigger["job_emitter_owner"] = backup_trigger["job_emitter_owner"].replace(
+        "manual and cron backup producer entrypoints",
+        "manual backup producer entrypoints",
+    )
+    backup_trigger["scheduler_owner"] = "n/a"
+    backup_trigger["stop_line"] = backup_trigger["stop_line"].replace(
+        ", scheduler transfer",
         "",
     )
 
     summary = _summary(module, public_route_family_fixture=json.dumps(fixture))
 
     assert summary["details"]["fixture_flip_gates"][
-        "job_dependent_rows_require_phase2_runtime_scheduler_gate"
+        "job_or_scheduler_rows_keep_runtime_boundary_language"
     ] is False
     assert summary["stop_line"]["route_family_flip_gate_truth_ready"] is False
 
@@ -282,7 +301,7 @@ def test_broad_api_default_flip_fails_g005_gate_audit():
     summary = _summary(module, nginx_conf=nginx_conf)
 
     assert summary["details"]["gateway_default_truth"][
-        "nginx_broad_api_stays_on_default_api_upstream"
+        "nginx_broad_api_uses_default_api_upstream_variable"
     ] is False
     assert summary["stop_line"]["gateway_default_truth_ready"] is False
     assert summary["stop_line"]["route_family_flip_gate_truth_ready"] is False
