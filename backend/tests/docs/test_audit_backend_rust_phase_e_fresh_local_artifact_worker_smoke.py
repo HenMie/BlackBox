@@ -29,20 +29,95 @@ def _json_clone(payload):
     return json.loads(json.dumps(payload))
 
 
+def _drill_entrypoint_fixture():
+    return {
+        "tmp_root": "/tmp/blackbox-phase-e-local-drill",
+        "start_command": [
+            "blackbox-rust-export-worker",
+            "blackbox-rust-backup-worker",
+            "blackbox-gateway",
+        ],
+        "effective_env_overrides": {
+            "COMPOSE_PROJECT_NAME": "blackbox-phase-e-local-drill",
+            "FRONTEND_PORT": "3311",
+        },
+        "rust_artifact_worker_storage_scaffold": {
+            "enabled": True,
+            "storage_mount_path": "/app/backend/storage",
+            "meaning": (
+                "isolated Rust export/backup artifact drills share one tmp storage "
+                "root; does not claim a live shipped-worker artifact proof, Python "
+                "stop-writing proof, Phase 5 decommission, or Python retirement"
+            ),
+            "resolved_compose_storage_visibility": {
+                "docker_compose_config_supported": True,
+                "rust_artifact_worker_storage_mount_services": [
+                    "blackbox-rust-export-worker",
+                    "blackbox-rust-backup-worker",
+                ],
+            },
+        },
+    }
+
+
+def _fresh_smoke_fixture():
+    return {
+        "scope": (
+            "fresh Phase E local artifact-worker smoke against running "
+            "blackbox-phase-e-local-drill stack"
+        ),
+        "base_url": "http://127.0.0.1:3311",
+        "export": {
+            "trigger_status": 200,
+            "completed": True,
+            "download_status": 200,
+        },
+        "backup": {
+            "trigger_status": 200,
+            "completed": True,
+            "restore_trigger_status": 200,
+        },
+        "stop_line": {
+            "fresh_local_export_worker_path_green": True,
+            "fresh_local_backup_worker_path_green": True,
+            "fresh_local_backup_restore_trigger_green": True,
+            "published_image_manifests_present": False,
+            "published_tag_rollback_ready": False,
+            "phase_e_complete": False,
+            "fresh_local_producer_attribution_recorded": True,
+        },
+        "non_claims": [
+            "not Docker Hub publication proof",
+            "not published baseline rollback pair",
+            "not Python stop-writing proof",
+            "not restore/upload/media ownership handoff",
+            "not cleanup-handoff proof",
+            "not external storage sign-off",
+            "not Phase E completion",
+            "producer logs are local attribution only, not global Python stop-writing proof",
+        ],
+        "producer_attribution": {
+            "rust_export_worker_log_mentions_export_job": False,
+            "rust_backup_worker_log_mentions_backup_or_role": False,
+            "python_worker_log_mentions_fresh_export_or_backup_job": False,
+            "export_archive_found_on_shared_storage": True,
+            "backup_archive_found_on_shared_storage": True,
+            "evidence_files": [
+                "08-producer-log-attribution.txt",
+                "09-storage-file-attribution.txt",
+            ],
+            "note": (
+                "docker logs did not expose job-specific worker lines in this "
+                "capture; storage files and API results remain the fresh local proof."
+            ),
+        },
+    }
+
+
 def _summary(module, **overrides):
     payload = {
-        "drill_entrypoint": json.loads(
-            (
-                REPO_ROOT
-                / ".omx/artifacts/phase-e-local-artifact-worker-drill-entrypoint-20260422/summary.json"
-            ).read_text()
-        ),
-        "fresh_smoke": json.loads(
-            (
-                REPO_ROOT
-                / ".omx/artifacts/phase-e-fresh-live-artifact-worker-smoke-20260423/summary.json"
-            ).read_text()
-        ),
+        "drill_entrypoint": _drill_entrypoint_fixture(),
+        "fresh_smoke": _fresh_smoke_fixture(),
         "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
     }
     payload.update(overrides)
@@ -66,13 +141,7 @@ def test_repo_phase_e_fresh_local_artifact_worker_smoke_audit_is_ready():
 
 def test_drill_entrypoint_without_artifact_worker_scaffold_fails_audit():
     module = _load_module()
-    drill_entrypoint = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-local-artifact-worker-drill-entrypoint-20260422/summary.json"
-        ).read_text()
-    )
-    modified = _json_clone(drill_entrypoint)
+    modified = _json_clone(_drill_entrypoint_fixture())
     modified["rust_artifact_worker_storage_scaffold"]["enabled"] = False
 
     summary = _summary(module, drill_entrypoint=modified)
@@ -100,13 +169,7 @@ def test_gateway_without_rust_export_write_route_fails_audit():
 
 def test_fresh_smoke_missing_python_stop_writing_nonclaim_fails_audit():
     module = _load_module()
-    fresh_smoke = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-fresh-live-artifact-worker-smoke-20260423/summary.json"
-        ).read_text()
-    )
-    modified = _json_clone(fresh_smoke)
+    modified = _json_clone(_fresh_smoke_fixture())
     modified["non_claims"] = [
         item
         for item in modified["non_claims"]
@@ -121,13 +184,7 @@ def test_fresh_smoke_missing_python_stop_writing_nonclaim_fails_audit():
 
 def test_fresh_smoke_claiming_phase_e_complete_fails_audit():
     module = _load_module()
-    fresh_smoke = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-fresh-live-artifact-worker-smoke-20260423/summary.json"
-        ).read_text()
-    )
-    modified = _json_clone(fresh_smoke)
+    modified = _json_clone(_fresh_smoke_fixture())
     modified["stop_line"]["phase_e_complete"] = True
 
     summary = _summary(module, fresh_smoke=modified)

@@ -25,84 +25,256 @@ def _load_module():
     return module
 
 
+def _json_clone(payload):
+    return json.loads(json.dumps(payload))
+
+
+def _published_smoke_fixture():
+    return {
+        "project_name": "blackbox-phase-e-published-drill",
+        "scope": (
+            "fresh Phase E local artifact-worker smoke against running "
+            "blackbox-phase-e-published-drill stack"
+        ),
+        "base_url": "http://127.0.0.1:3312",
+        "export": {
+            "trigger_status": 200,
+            "completed": True,
+            "download_status": 200,
+        },
+        "backup": {
+            "trigger_status": 200,
+            "completed": True,
+            "restore_trigger_status": 200,
+        },
+        "stop_line": {
+            "fresh_local_export_worker_path_green": True,
+            "fresh_local_backup_worker_path_green": True,
+            "fresh_local_backup_restore_trigger_green": True,
+            "published_image_manifests_present": True,
+            "published_tag_rollback_ready": True,
+            "phase_e_complete": False,
+            "fresh_local_producer_attribution_recorded": True,
+        },
+        "non_claims": [
+            "published baseline/rollback evidence is prerequisite only, not completion-grade rollback proof",
+            "not Python stop-writing proof",
+            "not restore/upload/media ownership handoff",
+            "not cleanup-handoff proof",
+            "not external storage sign-off",
+            "not Phase E completion",
+            "producer logs are local attribution only, not global Python stop-writing proof",
+        ],
+    }
+
+
+def _runtime_fixture():
+    return {
+        "snapshot": {},
+        "local_image_check": {
+            "all_expected_images_match": True,
+            "services": {
+                "blackbox-gateway": {
+                    "image": "chouann/blackbox-gateway:0.2.13",
+                    "state": "running",
+                    "health": "healthy",
+                    "matches_expected_local_image": True,
+                },
+                "blackbox-rust-api": {
+                    "image": "chouann/blackbox-rust-api:0.2.13",
+                    "state": "running",
+                    "health": "healthy",
+                    "matches_expected_local_image": True,
+                },
+                "blackbox-rust-export-worker": {
+                    "image": "chouann/blackbox-rust-export-worker:0.2.13",
+                    "state": "running",
+                    "health": "healthy",
+                    "matches_expected_local_image": True,
+                },
+                "blackbox-rust-backup-worker": {
+                    "image": "chouann/blackbox-rust-backup-worker:0.2.13",
+                    "state": "running",
+                    "health": "healthy",
+                    "matches_expected_local_image": True,
+                },
+            },
+        },
+    }
+
+
+def _published_image_inspect_fixture():
+    return [
+        {
+            "image": "chouann/blackbox-rust-api:0.2.13",
+            "architecture": "amd64",
+            "repo_digests": ["chouann/blackbox-rust-api@sha256:api"],
+        },
+        {
+            "image": "chouann/blackbox-gateway:0.2.13",
+            "architecture": "amd64",
+            "repo_digests": ["chouann/blackbox-gateway@sha256:gateway"],
+        },
+        {
+            "image": "chouann/blackbox-rust-export-worker:0.2.13",
+            "architecture": "amd64",
+            "repo_digests": ["chouann/blackbox-rust-export-worker@sha256:export"],
+        },
+        {
+            "image": "chouann/blackbox-rust-backup-worker:0.2.13",
+            "architecture": "amd64",
+            "repo_digests": ["chouann/blackbox-rust-backup-worker@sha256:backup"],
+        },
+    ]
+
+
+def _published_rollback_fixture():
+    return {
+        "export_job_id": "9c21314f-9ada-4b8b-b0f9-fb867118ea04",
+        "backup_job_id": "ffa2a505-060b-494a-8b37-a236a1b44f49",
+        "backup_filename": "2026-04-27.tar.gz",
+        "rollback_export_job_status": 200,
+        "rollback_exports_status": 200,
+        "rollback_download_status": 200,
+        "rollback_backup_job_status": 200,
+        "rollback_backups_status": 200,
+        "rollback_restore_status": 200,
+        "restored_export_job_status": 200,
+        "restored_exports_status": 200,
+        "restored_download_status": 200,
+        "restored_backup_job_status": 200,
+        "restored_backups_status": 200,
+        "restored_restore_status": 200,
+    }
+
+
+def _no_python_worker_status_fixture():
+    return "\n".join(
+        [
+            "blackbox-phase-e-published-drill-blackbox-worker-1                         chouann/blackbox-worker:latest                         Exited (0) 4 minutes ago",
+            "blackbox-phase-e-published-drill-blackbox-rust-export-worker-1             chouann/blackbox-rust-export-worker:0.2.13             Up 4 minutes (healthy)",
+            "blackbox-phase-e-published-drill-blackbox-rust-backup-worker-1             chouann/blackbox-rust-backup-worker:0.2.13             Up 4 minutes (healthy)",
+        ]
+    )
+
+
+def _rust_only_export_trigger_fixture():
+    return {
+        "status": 200,
+        "body": {"job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9"},
+    }
+
+
+def _rust_only_export_polls_fixture():
+    job_id = "dec6b422-735a-4eb3-9287-f7130923f9e9"
+    filename = f"{job_id}.tar.gz"
+    return [
+        {
+            "job_status": {
+                "body": {
+                    "id": job_id,
+                    "job_type": "export",
+                    "status": "completed",
+                    "result": {
+                        "download_ready": True,
+                        "filename": filename,
+                        "size_bytes": 747,
+                    },
+                }
+            },
+            "exports": {
+                "body": {
+                    "exports": [
+                        {
+                            "job_id": job_id,
+                            "status": "completed",
+                            "filename": filename,
+                            "download_ready": True,
+                            "size_bytes": 747,
+                        }
+                    ]
+                }
+            },
+        }
+    ]
+
+
+def _rust_only_export_download_fixture():
+    return {
+        "status": 200,
+        "body_bytes": 747,
+        "headers": {
+            "content-disposition": (
+                'attachment; filename="dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz"'
+            )
+        },
+    }
+
+
+def _rust_only_backup_trigger_fixture():
+    return {
+        "status": 200,
+        "body": {
+            "job_id": "c6c83981-d287-4f81-a9f9-2467fbe7297a",
+            "target_date": "2026-04-27",
+        },
+    }
+
+
+def _rust_only_backup_polls_fixture():
+    job_id = "c6c83981-d287-4f81-a9f9-2467fbe7297a"
+    return [
+        {
+            "job_status": {
+                "body": {
+                    "id": job_id,
+                    "job_type": "backup",
+                    "status": "completed",
+                    "result": {
+                        "target_date": "2026-04-27",
+                        "filename": "2026-04-27.tar.gz",
+                        "size_bytes": 747,
+                    },
+                }
+            },
+            "backups": {
+                "body": {
+                    "backups": [
+                        {
+                            "date": "2026-04-27",
+                            "filename": "2026-04-27.tar.gz",
+                            "size_bytes": 747,
+                        }
+                    ]
+                }
+            },
+        }
+    ]
+
+
+def _rust_only_restore_trigger_fixture():
+    return {
+        "status": 502,
+        "body": "502 Bad Gateway",
+        "raw": "502 Bad Gateway",
+    }
+
+
 def _summary(module, **overrides):
     payload = {
-        "published_smoke": json.loads(
-            (
-                REPO_ROOT
-                / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-20260427b/summary.json"
-            ).read_text()
-        ),
-        "published_runtime": json.loads(
-            (
-                REPO_ROOT
-                / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-20260427b/00-runtime-snapshot.json"
-            ).read_text()
-        ),
-        "published_image_inspect": json.loads(
-            (
-                REPO_ROOT
-                / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-20260427b/01-published-image-inspect.json"
-            ).read_text()
-        ),
-        "published_rollback": json.loads(
-            (
-                REPO_ROOT
-                / ".omx/artifacts/phase-e-published-rollback-discoverability-v0213-20260427/summary.json"
-            ).read_text()
-        ),
-        "no_python_worker_smoke": json.loads(
-            (
-                REPO_ROOT
-                / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-no-python-worker-gating-20260427/summary.json"
-            ).read_text()
-        ),
-        "no_python_worker_status": (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-no-python-worker-gating-20260427/10-worker-status.txt"
-        ).read_text(),
-        "rust_only_runtime": json.loads(
-            (
-                REPO_ROOT
-                / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/00-runtime-snapshot.json"
-            ).read_text()
-        ),
-        "rust_only_export_trigger": json.loads(
-            (
-                REPO_ROOT
-                / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/02-export-trigger.json"
-            ).read_text()
-        ),
-        "rust_only_export_polls": json.loads(
-            (
-                REPO_ROOT
-                / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/03-export-polls.json"
-            ).read_text()
-        ),
-        "rust_only_export_download": json.loads(
-            (
-                REPO_ROOT
-                / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/04-export-download.json"
-            ).read_text()
-        ),
-        "rust_only_backup_trigger": json.loads(
-            (
-                REPO_ROOT
-                / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/05-backup-trigger.json"
-            ).read_text()
-        ),
-        "rust_only_backup_polls": json.loads(
-            (
-                REPO_ROOT
-                / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/06-backup-polls.json"
-            ).read_text()
-        ),
-        "rust_only_restore_trigger": json.loads(
-            (
-                REPO_ROOT
-                / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/07-restore-trigger-for-backup.json"
-            ).read_text()
-        ),
+        "published_smoke": _published_smoke_fixture(),
+        "published_runtime": _runtime_fixture(),
+        "published_image_inspect": _published_image_inspect_fixture(),
+        "published_rollback": _published_rollback_fixture(),
+        "no_python_worker_smoke": _published_smoke_fixture(),
+        "no_python_worker_status": _no_python_worker_status_fixture(),
+        "rust_only_runtime": _runtime_fixture(),
+        "rust_only_export_trigger": _rust_only_export_trigger_fixture(),
+        "rust_only_export_polls": _rust_only_export_polls_fixture(),
+        "rust_only_export_download": _rust_only_export_download_fixture(),
+        "rust_only_backup_trigger": _rust_only_backup_trigger_fixture(),
+        "rust_only_backup_polls": _rust_only_backup_polls_fixture(),
+        "rust_only_restore_trigger": _rust_only_restore_trigger_fixture(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -190,13 +362,7 @@ def test_repo_published_phase_e_artifact_worker_audit_is_ready():
 
 def test_published_live_missing_remote_v0213_image_fails_audit():
     module = _load_module()
-    runtime = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-20260427b/00-runtime-snapshot.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(runtime))
+    modified = _json_clone(_runtime_fixture())
     modified["local_image_check"]["services"]["blackbox-rust-api"]["image"] = (
         "chouann/blackbox-rust-api:latest"
     )
@@ -209,13 +375,7 @@ def test_published_live_missing_remote_v0213_image_fails_audit():
 
 def test_published_rollback_missing_restored_download_green_fails_audit():
     module = _load_module()
-    rollback = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-rollback-discoverability-v0213-20260427/summary.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(rollback))
+    modified = _json_clone(_published_rollback_fixture())
     modified["restored_download_status"] = 404
 
     summary = _summary(module, published_rollback=modified)
@@ -226,10 +386,7 @@ def test_published_rollback_missing_restored_download_green_fails_audit():
 
 def test_python_worker_down_candidate_without_exited_python_worker_fails_audit():
     module = _load_module()
-    status = (
-        REPO_ROOT
-        / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-no-python-worker-gating-20260427/10-worker-status.txt"
-    ).read_text()
+    status = _no_python_worker_status_fixture()
     modified = status.replace(
         "blackbox-phase-e-published-drill-blackbox-worker-1                         chouann/blackbox-worker:latest                         Exited (0) 4 minutes ago",
         "blackbox-phase-e-published-drill-blackbox-worker-1                         chouann/blackbox-worker:latest                         Up 4 minutes (healthy)",
@@ -243,13 +400,7 @@ def test_python_worker_down_candidate_without_exited_python_worker_fails_audit()
 
 def test_rust_only_partial_without_python_bound_restore_fails_audit():
     module = _load_module()
-    restore_trigger = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/07-restore-trigger-for-backup.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(restore_trigger))
+    modified = _json_clone(_rust_only_restore_trigger_fixture())
     modified["status"] = 200
 
     summary = _summary(module, rust_only_restore_trigger=modified)
@@ -260,13 +411,7 @@ def test_rust_only_partial_without_python_bound_restore_fails_audit():
 
 def test_acceptance_gap_without_restore_bad_gateway_body_fails_audit():
     module = _load_module()
-    restore_trigger = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/07-restore-trigger-for-backup.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(restore_trigger))
+    modified = _json_clone(_rust_only_restore_trigger_fixture())
     modified["body"] = "restore unavailable"
 
     summary = _summary(module, rust_only_restore_trigger=modified)
@@ -277,13 +422,7 @@ def test_acceptance_gap_without_restore_bad_gateway_body_fails_audit():
 
 def test_rust_only_export_writer_without_absent_python_api_fails_audit():
     module = _load_module()
-    runtime = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/00-runtime-snapshot.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(runtime))
+    modified = _json_clone(_runtime_fixture())
     modified["snapshot"]["blackbox-api"] = {
         "service": "blackbox-api",
         "image": "chouann/blackbox-api:latest",
@@ -299,13 +438,7 @@ def test_rust_only_export_writer_without_absent_python_api_fails_audit():
 
 def test_rust_only_export_writer_without_same_download_filename_fails_audit():
     module = _load_module()
-    export_download = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/04-export-download.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(export_download))
+    modified = _json_clone(_rust_only_export_download_fixture())
     modified["headers"]["content-disposition"] = 'attachment; filename="other.tar.gz"'
 
     summary = _summary(module, rust_only_export_download=modified)
@@ -316,20 +449,8 @@ def test_rust_only_export_writer_without_same_download_filename_fails_audit():
 
 def test_rust_only_export_writer_rejects_bool_size_bytes_fails_audit():
     module = _load_module()
-    export_polls = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/03-export-polls.json"
-        ).read_text()
-    )
-    export_download = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/04-export-download.json"
-        ).read_text()
-    )
-    modified_polls = json.loads(json.dumps(export_polls))
-    modified_download = json.loads(json.dumps(export_download))
+    modified_polls = _json_clone(_rust_only_export_polls_fixture())
+    modified_download = _json_clone(_rust_only_export_download_fixture())
     modified_polls[-1]["job_status"]["body"]["result"]["size_bytes"] = True
     modified_polls[-1]["exports"]["body"]["exports"][0]["size_bytes"] = True
     modified_download["body_bytes"] = True
@@ -346,27 +467,9 @@ def test_rust_only_export_writer_rejects_bool_size_bytes_fails_audit():
 
 def test_rust_only_export_writer_rejects_non_string_job_id():
     module = _load_module()
-    export_trigger = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/02-export-trigger.json"
-        ).read_text()
-    )
-    export_polls = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/03-export-polls.json"
-        ).read_text()
-    )
-    export_download = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/04-export-download.json"
-        ).read_text()
-    )
-    modified_trigger = json.loads(json.dumps(export_trigger))
-    modified_polls = json.loads(json.dumps(export_polls))
-    modified_download = json.loads(json.dumps(export_download))
+    modified_trigger = _json_clone(_rust_only_export_trigger_fixture())
+    modified_polls = _json_clone(_rust_only_export_polls_fixture())
+    modified_download = _json_clone(_rust_only_export_download_fixture())
     modified_trigger["body"]["job_id"] = 1
     modified_polls[-1]["job_status"]["body"]["id"] = 1
     modified_polls[-1]["job_status"]["body"]["result"]["filename"] = "1.tar.gz"
@@ -390,13 +493,7 @@ def test_rust_only_export_writer_rejects_non_string_job_id():
 
 def test_rust_only_export_writer_rejects_non_list_export_history_shape():
     module = _load_module()
-    export_polls = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/03-export-polls.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(export_polls))
+    modified = _json_clone(_rust_only_export_polls_fixture())
     modified[-1]["exports"]["body"]["exports"] = {"job_id": "not-a-list"}
 
     summary = _summary(module, rust_only_export_polls=modified)
@@ -410,13 +507,7 @@ def test_rust_only_export_writer_rejects_non_list_export_history_shape():
 
 def test_rust_only_export_writer_rejects_non_object_job_result_shape():
     module = _load_module()
-    export_polls = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/03-export-polls.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(export_polls))
+    modified = _json_clone(_rust_only_export_polls_fixture())
     modified[-1]["job_status"]["body"]["result"] = ["not-an-object"]
 
     summary = _summary(module, rust_only_export_polls=modified)
@@ -433,13 +524,7 @@ def test_rust_only_export_writer_rejects_non_object_job_result_shape():
 
 def test_rust_only_backup_writer_without_same_backup_size_fails_audit():
     module = _load_module()
-    backup_polls = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/06-backup-polls.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(backup_polls))
+    modified = _json_clone(_rust_only_backup_polls_fixture())
     modified[-1]["backups"]["body"]["backups"][0]["size_bytes"] = 1
 
     summary = _summary(module, rust_only_backup_polls=modified)
@@ -450,13 +535,7 @@ def test_rust_only_backup_writer_without_same_backup_size_fails_audit():
 
 def test_rust_only_backup_writer_rejects_bool_size_bytes_fails_audit():
     module = _load_module()
-    backup_polls = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/06-backup-polls.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(backup_polls))
+    modified = _json_clone(_rust_only_backup_polls_fixture())
     modified[-1]["job_status"]["body"]["result"]["size_bytes"] = True
     modified[-1]["backups"]["body"]["backups"][0]["size_bytes"] = True
 
@@ -468,13 +547,7 @@ def test_rust_only_backup_writer_rejects_bool_size_bytes_fails_audit():
 
 def test_rust_only_backup_writer_rejects_non_list_backup_history_shape():
     module = _load_module()
-    backup_polls = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/06-backup-polls.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(backup_polls))
+    modified = _json_clone(_rust_only_backup_polls_fixture())
     modified[-1]["backups"]["body"]["backups"] = {"filename": "not-a-list"}
 
     summary = _summary(module, rust_only_backup_polls=modified)
@@ -488,13 +561,7 @@ def test_rust_only_backup_writer_rejects_non_list_backup_history_shape():
 
 def test_rust_only_backup_writer_rejects_non_object_job_result_shape():
     module = _load_module()
-    backup_polls = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/06-backup-polls.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(backup_polls))
+    modified = _json_clone(_rust_only_backup_polls_fixture())
     modified[-1]["job_status"]["body"]["result"] = ["not-an-object"]
 
     summary = _summary(module, rust_only_backup_polls=modified)
@@ -514,20 +581,8 @@ def test_rust_only_backup_writer_rejects_non_object_job_result_shape():
 
 def test_rust_only_backup_writer_rejects_non_string_job_id_and_target_date():
     module = _load_module()
-    backup_trigger = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/05-backup-trigger.json"
-        ).read_text()
-    )
-    backup_polls = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/06-backup-polls.json"
-        ).read_text()
-    )
-    modified_trigger = json.loads(json.dumps(backup_trigger))
-    modified_polls = json.loads(json.dumps(backup_polls))
+    modified_trigger = _json_clone(_rust_only_backup_trigger_fixture())
+    modified_polls = _json_clone(_rust_only_backup_polls_fixture())
     modified_trigger["body"]["job_id"] = 1
     modified_trigger["body"]["target_date"] = True
     modified_polls[-1]["job_status"]["body"]["id"] = 1
@@ -551,19 +606,8 @@ def test_rust_only_backup_writer_rejects_non_string_job_id_and_target_date():
 
 def test_acceptance_gap_collapsing_rollback_export_into_rust_only_id_fails_audit():
     module = _load_module()
-    rollback = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-rollback-discoverability-v0213-20260427/summary.json"
-        ).read_text()
-    )
-    export_trigger = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/02-export-trigger.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(rollback))
+    export_trigger = _rust_only_export_trigger_fixture()
+    modified = _json_clone(_published_rollback_fixture())
     modified["export_job_id"] = export_trigger["body"]["job_id"]
 
     summary = _summary(module, published_rollback=modified)
@@ -574,19 +618,8 @@ def test_acceptance_gap_collapsing_rollback_export_into_rust_only_id_fails_audit
 
 def test_acceptance_gap_collapsing_rollback_backup_into_rust_only_id_fails_audit():
     module = _load_module()
-    rollback = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-rollback-discoverability-v0213-20260427/summary.json"
-        ).read_text()
-    )
-    backup_trigger = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/05-backup-trigger.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(rollback))
+    backup_trigger = _rust_only_backup_trigger_fixture()
+    modified = _json_clone(_published_rollback_fixture())
     modified["backup_job_id"] = backup_trigger["body"]["job_id"]
 
     summary = _summary(module, published_rollback=modified)
@@ -597,27 +630,9 @@ def test_acceptance_gap_collapsing_rollback_backup_into_rust_only_id_fails_audit
 
 def test_acceptance_gap_rejects_non_string_distinct_job_ids():
     module = _load_module()
-    rollback = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-rollback-discoverability-v0213-20260427/summary.json"
-        ).read_text()
-    )
-    export_trigger = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/02-export-trigger.json"
-        ).read_text()
-    )
-    backup_trigger = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/05-backup-trigger.json"
-        ).read_text()
-    )
-    modified_rollback = json.loads(json.dumps(rollback))
-    modified_export_trigger = json.loads(json.dumps(export_trigger))
-    modified_backup_trigger = json.loads(json.dumps(backup_trigger))
+    modified_rollback = _json_clone(_published_rollback_fixture())
+    modified_export_trigger = _json_clone(_rust_only_export_trigger_fixture())
+    modified_backup_trigger = _json_clone(_rust_only_backup_trigger_fixture())
     modified_rollback["export_job_id"] = 1
     modified_export_trigger["body"]["job_id"] = 2
     modified_rollback["backup_job_id"] = 3
@@ -645,13 +660,7 @@ def test_acceptance_gap_rejects_non_string_distinct_job_ids():
 
 def test_acceptance_gap_without_same_backup_filename_note_fails_audit():
     module = _load_module()
-    backup_polls = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-published-artifact-worker-smoke-v0213-rust-only-exact-match-20260427/06-backup-polls.json"
-        ).read_text()
-    )
-    modified = json.loads(json.dumps(backup_polls))
+    modified = _json_clone(_rust_only_backup_polls_fixture())
     modified[-1]["job_status"]["body"]["result"]["filename"] = "2026-04-28.tar.gz"
 
     summary = _summary(module, rust_only_backup_polls=modified)

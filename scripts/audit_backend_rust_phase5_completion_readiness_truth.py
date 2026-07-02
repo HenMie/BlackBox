@@ -289,9 +289,12 @@ def audit_phase_e_g_gap_audit(content: str) -> dict[str, bool]:
         ),
         "keeps_phase_g_gap_blocked": _has_all(
             normalized,
-            "Phase G still lacks",
-            "full runtime/storage owner migration",
+            "Phase G no longer treats broad public ingress or source-bound runtime/scheduler as the blocking gaps",
+            "storage/artifact owner migration",
             "approval closure",
+            "Rust-only production verification",
+            "production-path cleanup",
+            "post-retirement rollback/migration-history proof",
             "Python retirement proof",
         ),
     }

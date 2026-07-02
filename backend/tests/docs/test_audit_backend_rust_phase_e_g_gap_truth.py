@@ -456,7 +456,7 @@ def test_phase_g_missing_python_retirement_blocker_phrase_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "Python retirement is still blocked by active Python ownership in public route",
+            "Python retirement is still blocked by active Python ownership in storage/artifact surfaces plus production-path grep, rollback, migration-history, and Rust-only production verification gates.",
             "Python retirement status is tracked elsewhere",
             1,
         ),
@@ -508,13 +508,27 @@ def test_phase_e_gap_rejects_export_storage_owner_manifest_flip_before_signoff()
         module,
         route_owner_manifest=manifest.replace(
             "| `/api/v1/data` export trigger + download (`POST /export`, "
-            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
-            "production | hybrid (Rust public trigger/download handlers; Python router "
-            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
+            "`GET /export/{job_id}/download`) | Rust-owned route-family "
+            "(exact POST /export and download GET -> Rust; no mounted Python "
+            "export public ingress rollback target) | production | Rust "
+            "AsyncJob/export closeout for narrow runtime lane; Python export route "
+            "is compatibility/reference only and not mounted; Python storage/archive "
+            "residuals remain below ingress | Rust for export job emission | "
+            "Rust worker lane only; no broad scheduler handoff | Python | No mounted "
+            "Python POST /api/v1/data/export or export download rollback target; "
+            "restore reviewed Python route mount or approved export service before "
+            "rollback |",
             "| `/api/v1/data` export trigger + download (`POST /export`, "
-            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
-            "production | hybrid (Rust public trigger/download handlers; Python router "
-            "still mounted for rollback) | Rust | Rust | Rust | Python | Gateway:",
+            "`GET /export/{job_id}/download`) | Rust-owned route-family "
+            "(exact POST /export and download GET -> Rust; no mounted Python "
+            "export public ingress rollback target) | production | Rust "
+            "AsyncJob/export closeout for narrow runtime lane; Python export route "
+            "is compatibility/reference only and not mounted; Python storage/archive "
+            "residuals remain below ingress | Rust for export job emission | "
+            "Rust worker lane only; no broad scheduler handoff | Rust | No mounted "
+            "Python POST /api/v1/data/export or export download rollback target; "
+            "restore reviewed Python route mount or approved export service before "
+            "rollback |",
             1,
         ),
     )

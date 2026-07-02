@@ -1,0 +1,2601 @@
+# MAGI Spiral Log
+
+Long-running goal started: 2026-07-02 19:11 CST.
+
+Objective: evolve the BlackBox project through repeated MAGI-style cycles:
+审视 -> 执行 -> 提升.
+
+## Operating Rules
+
+- Work from current repository truth before making changes.
+- Prefer exposed failures and explicit evidence over silent fallbacks.
+- Keep each cycle small enough to verify with concrete commands.
+- Preserve Rust-first / Python-rollback boundaries unless evidence justifies a targeted change.
+- Do not overwrite the historical `.omx/ultragoal` backend migration ledger.
+
+## Current Baseline
+
+- Branch: `main`, ahead of `origin/main` by 1 commit (`c695fe99 fix(audit): restore Rust capability review paths`).
+- Working tree at first check: clean.
+- Project-local `.codex/skills` were not present; applicable global skill read: `ultragoal`.
+- Existing `.omx/ultragoal` is historical backend migration state and is not used as this run's mutable plan.
+
+## Cycle 1 - 审视
+
+Questions to answer:
+
+1. What currently fails in the lowest-cost verification lanes?
+2. Which failure is tied to current committed code rather than environment setup?
+3. What narrow fix improves project truth without weakening explicit boundaries?
+
+Evidence to collect:
+
+- Frontend lint/test signal.
+- Backend focused contract/docs signal.
+- Rust focused compile/test signal.
+- Git diff/status after every edit.
+
+Findings:
+
+- `cd frontend && npm run lint` passed.
+- `cd backend && .venv/bin/python -m pytest tests/contracts/test_public_route_family_migration_contracts.py -q` passed: 10 tests.
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell --lib public_route_family -- --nocapture` passed: 2 tests.
+
+Initial answer:
+
+- The cheapest verification lanes are currently healthy.
+- Next probe should focus on the files changed by the local ahead commit, especially E2E fixtures/pages and Rust observability/memory/character surfaces.
+
+## Cycle 1 - 执行
+
+Expanded probe:
+
+- `cd frontend && npm test` passed: 85 files / 383 tests.
+- `cd backend && .venv/bin/python -m pytest tests/contracts/test_character_conversation_contracts.py tests/contracts/test_memory_route_family_contracts.py tests/docs/test_audit_backend_rust_broad_public_api_blocker_truth.py -q` found 8 failures, all in `tests/docs/test_audit_backend_rust_broad_public_api_blocker_truth.py`.
+- The failing docs audit expected the broad public `/api` blocker row in `docs/backend-rust/phase5-decommission-blockers-20260329.md` to preserve the explicit `scheduler/runtime handoff` non-claim wording.
+
+Root cause:
+
+- The Phase 5 broad public `/api` blocker row already preserved runtime/scheduler ownership as a separate blocker, but not with the exact `scheduler/runtime handoff` anchor required by the audit script.
+- This was a documentation/audit-contract drift, not a runtime routing failure.
+
+Change:
+
+- Updated the broad public `/api` blocker row in `docs/backend-rust/phase5-decommission-blockers-20260329.md` to explicitly preserve `scheduler/runtime handoff` in both ownership truth and Phase 5 non-claim wording.
+- No product/runtime code changed.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_broad_public_api_blocker_truth.py -q` passed: 30 tests.
+- `python3 scripts/audit_backend_rust_broad_public_api_blocker_truth.py --artifacts-dir .omx/artifacts/magi-cycle1-broad-public-api-blocker-truth` passed and wrote a local ignored artifact summary.
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell --lib character_ -- --nocapture` passed: 71 tests.
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell --lib conversation -- --nocapture` passed: 98 tests.
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell --lib memory_ -- --nocapture` passed: 204 tests.
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell --lib observability -- --nocapture` passed: 9 tests.
+- `git diff --check` passed.
+
+## Cycle 1 - 提升
+
+Direction:
+
+- Keep the MAGI loop grounded in executable truth: test first, identify one narrow drift, fix only that drift, then record evidence and non-claims.
+- Treat docs/audit contracts as production safety surfaces for this repo because they protect Rust-first migration boundaries from overclaiming.
+
+Non-claims preserved:
+
+- This does not prove restore/import runtime closeout.
+- This does not prove storage/artifact handoff.
+- This does not prove scheduler/runtime handoff.
+- This does not prove approval/review closure.
+- This does not prove Rust-only production verification.
+- This does not prove Python retirement.
+
+Next questions:
+
+1. Which broader backend or audit lane still fails locally after the Cycle 1 repair?
+2. Are failures caused by stale evidence artifacts, exact wording drift, or runtime logic?
+3. Which next fix can be verified without weakening Rust-first / Python-rollback boundaries?
+
+## Cycle 2 - 审视
+
+Questions:
+
+1. Do the auth and Phase 5 blocker docs still describe the current Rust-default
+   truth without overclaiming Phase 5 completion?
+2. Are failures in the representative auth/Phase 5 audit family rooted in
+   product behavior or in stale truth-source wording?
+3. Can the representative family be repaired while keeping restore/import,
+   storage/artifact, approval, and Python-retirement non-claims explicit?
+
+Findings:
+
+- The auth/Phase 5 representative audit family had wording drift around the
+  public `/api` default, auth rollback target retirement, and Phase 5 blocker
+  decomposition.
+- The current repository truth is narrower than a completed retirement claim:
+  public `/api` defaults to Rust via `DEFAULT_API_UPSTREAM`, auth has no mounted
+  Python rollback target, and runtime/scheduler is source-bound ready for the
+  runtime lane; storage/artifact ownership, approval/review closure, Rust-only
+  production verification, and Python retirement remain blocked.
+
+## Cycle 2 - 执行
+
+Changes:
+
+- Split the auth verification truthful-boundary language into explicit
+  non-claims for restore/import runtime closeout, storage/artifact handoff,
+  runtime/scheduler handoff, approval/review closure, Rust-only production
+  verification, Python retirement, and non-auth Python router retirement.
+- Restored the Phase 5 approval blocker row to point at the current
+  `docs/backend-rust/job-semantics-adr-template.md` evidence.
+- Updated representative docs tests to assert the current facts rather than
+  historical broad-public-API blocker wording.
+- Fixed one negative test mutation so replacing `DEFAULT_API_UPSTREAM` cannot
+  leave the original token as a substring.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_auth_hybrid_truth.py tests/docs/test_audit_backend_rust_auth_review_evidence.py tests/docs/test_audit_backend_rust_auth_retirement_blocker_truth.py tests/docs/test_phase5_decommission_blockers_artifacts.py -q` passed: 61 tests.
+- `python3 scripts/audit_backend_rust_auth_hybrid_truth.py --artifacts-dir .omx/artifacts/magi-cycle2-auth-hybrid-truth` passed.
+- `python3 scripts/audit_backend_rust_auth_review_evidence.py --artifacts-dir .omx/artifacts/magi-cycle2-auth-review-evidence` passed.
+- `python3 scripts/audit_backend_rust_auth_retirement_blocker_truth.py --artifacts-dir .omx/artifacts/magi-cycle2-auth-retirement-blocker-truth` passed.
+- `git diff --check` passed.
+
+Expanded probe:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs tests/contracts -q`
+  still failed.
+- The largest visible failure cluster is stale backup/public-read/restore audit
+  drift: several scripts still look for old route-owner manifest rows such as
+  `backup public-read GET family` and `restore/import writes except trigger`.
+  Current manifest truth now uses `/api/v1/data` Rust-owned public ingress rows
+  with explicit residual restore/import runtime and storage/artifact non-claims.
+
+## Cycle 2 - 提升
+
+Direction:
+
+- Do not try to make the entire docs/contracts suite green by broad weakening.
+  Fix one drift cluster at a time by aligning scripts/tests to the current
+  manifest rows and preserving stop-lines.
+- Next cycle should target the backup public-read / public helper / restore
+  follow-up route-owner manifest lookups first because their failures are clear
+  `StopIteration` drift against renamed/current rows.
+
+Non-claims preserved:
+
+- This does not prove restore/import runtime closeout.
+- This does not prove storage/artifact handoff.
+- This does not prove approval/review closure.
+- This does not prove Rust-only production verification.
+- This does not prove Python retirement.
+
+## Cycle 3 - 审视
+
+Questions:
+
+1. Do backup public-read / helper / restore follow-up audits still match the
+   current `/api/v1/data` route-owner manifest rows?
+2. Are failures caused by runtime behavior, missing evidence summaries, or stale
+   audit/test wording?
+3. Can the route-family truth be synchronized without restoring historical
+   Python public ingress rollback claims?
+
+Findings:
+
+- `backend/app/main.py` no longer mounts Python `/api/v1/data` public ingress.
+- Rust public API registers the backup/export/restore/import public ingress
+  family.
+- `route-owner-manifest-v0.md` now records no mounted Python `/api/v1/data`
+  public ingress rollback target, while restore/import runtime residuals and
+  storage/artifact ownership remain Python-owned below that public ingress
+  boundary.
+- The failing focused tests were stale assertions that still expected old
+  hybrid/download/file-serving handoff wording.
+
+## Cycle 3 - 执行
+
+Changes:
+
+- Updated backup public-read/helper/restore follow-up audit expectations to the
+  current manifest truth: no mounted public ingress rollback target, exact Rust
+  public ingress rows, and Python-owned restore/import runtime plus
+  storage/artifact residuals.
+- Updated reviewer-facing backup public-read approval packet/readme assertions
+  to keep `no-write/no-runtime/no-storage` stop-lines instead of the older
+  download/file-serving wording.
+- Materialized local current summaries for backup public-read, backup public
+  helper, and backup restore follow-up evidence.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_backup_public_helper_truth.py tests/docs/test_audit_backend_rust_backup_public_read_hybrid_truth.py tests/docs/test_audit_backend_rust_backup_restore_followup_truth.py tests/docs/test_audit_backend_rust_backup_public_read_review_evidence.py tests/docs/test_materialize_backend_rust_backup_public_read_current.py tests/docs/test_audit_backend_rust_backup_public_read_live_rollback.py tests/docs/test_route_owner_approval_packet_artifacts.py -q` passed: 74 tests.
+- `python3 scripts/materialize_backend_rust_backup_public_read_current.py --output .omx/artifacts/backup-public-read-current/summary.json` passed.
+- `python3 scripts/materialize_backend_rust_backup_public_helper_current.py --output .omx/artifacts/backup-public-helper-current/summary.json` passed.
+- `python3 scripts/audit_backend_rust_backup_public_read_hybrid_truth.py --artifacts-dir .omx/artifacts/magi-cycle3-backup-public-read` passed.
+- `python3 scripts/audit_backend_rust_backup_public_helper_truth.py --artifacts-dir .omx/artifacts/magi-cycle3-backup-public-helper` passed.
+- `python3 scripts/audit_backend_rust_backup_restore_followup_truth.py --artifacts-dir .omx/artifacts/magi-cycle3-backup-restore-followup` passed.
+- `python3 scripts/audit_backend_rust_backup_public_read_review_evidence.py --artifacts-dir .omx/artifacts/magi-cycle3-backup-public-read-review` passed.
+- `git diff --check` passed.
+
+Expanded probe:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs tests/contracts -q`
+  still failed broadly.
+- The next clearest failure cluster is `backup_shadow_owner_truth`: it still
+  looks for the historical manifest substring `backup public-read GET family`
+  and historical hybrid/Python rollback ownership rows, while the live manifest
+  uses `backup public-read/download/status GET family` and no mounted Python
+  `/api/v1/data` public ingress rollback target.
+
+## Cycle 3 - 提升
+
+Direction:
+
+- Continue one drift cluster at a time. Do not weaken the broader suite to pass;
+  update each audit to the live manifest and preserve explicit stop-lines.
+- Next cycle should repair `backup_shadow_owner_truth` as a compatibility-named
+  audit for current public-read/internal shadow boundary truth, not as a
+  historical Python rollback claim.
+
+Non-claims preserved:
+
+- This does not prove broad public `/api` completion beyond current public
+  ingress truth.
+- This does not prove restore/import runtime closeout.
+- This does not prove scheduler/runtime handoff.
+- This does not prove storage/artifact handoff.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 30 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `phase_e_batch_b_prep_truth`?
+2. Are the failing audit needles stale, or did the Rust implementation regress
+   from the intended safety boundary?
+3. Can the audit track the stronger current implementation without widening
+   restore/import runtime, media generated-image runtime, storage/artifact
+   handoff, broad `/api`, or Python-retirement claims?
+
+Findings:
+
+- The expanded probe failed on stale source and manifest needles, not on a
+  runtime implementation regression.
+- Restore upload staging now uses `rename_restore_path_no_replace(...)` and
+  alias/symlink guards before empty-upload early return, rather than raw
+  `fs::rename(...)`.
+- Media upload/delete now validates same-user storage paths through structured
+  path components and asset-first delete materialization helpers, rather than
+  old prefix/direct-delete needles.
+- The route-owner manifest now records Rust-owned exact restore trigger ingress
+  and Rust-owned media list/upload/file-serving/delete route-family, while
+  keeping restore/import runtime closeout, generated-image/runtime residuals,
+  storage/artifact handoff, broad `/api`, and Python retirement as nonclaims.
+
+## Cycle 30 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_phase_e_batch_b_prep_truth.py` to audit
+  `rename_restore_path_no_replace(...)`, structured media same-user path
+  validation, asset-first media delete materialization, and current
+  route-owner manifest rows.
+- Tightened restore upload-stage mutation detection so `hard_link(...)` cannot
+  appear before the empty-upload guard.
+- Updated manifest negative tests in
+  `backend/tests/docs/test_audit_backend_rust_phase_e_batch_b_prep_truth.py`
+  to mutate current overclaim text instead of obsolete manifest rows.
+- Updated the upload-stage mutation negative test to inject into the current
+  pre-empty-upload-guard location after alias/symlink guards.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle30-batch-b-prep.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_phase_e_batch_b_prep_truth.py -q`
+  passed: 102 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_phase_e_batch_b_prep_truth.py`
+  passed.
+- `git diff --check -- scripts/audit_backend_rust_phase_e_batch_b_prep_truth.py backend/tests/docs/test_audit_backend_rust_phase_e_batch_b_prep_truth.py docs/magi-goal/spiral-log.md`
+  passed.
+
+## Cycle 30 - 提升
+
+Direction:
+
+- Audit truth must follow stronger safety primitives when implementation moves
+  from raw filesystem operations to no-replace and preflight guard helpers.
+- Negative tests should mutate current truth-source text or current code
+  injection points, so a non-matching `replace(...)` cannot produce a false
+  passing signal.
+- Route-family ownership and runtime/storage ownership remain separate proof
+  planes; manifest audits must keep that distinction explicit.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove restore/import runtime closeout handoff.
+- This does not prove generated-image runtime or media auto-tag/Vision
+  side-effect ownership.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove broad `/api` cutover.
+- This does not prove Phase E completion.
+- This does not prove Python retirement.
+
+## Cycle 31 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `phase_e_export_rollback_handoff_acceptance`?
+2. Is the missing `.omx/artifacts/.../summary.json` a stable test input, or
+   generated local evidence that should not be required by docs unit tests?
+3. Does the audit still match the current export route-owner manifest, or is
+   it checking an older hybrid public-ingress row?
+
+Findings:
+
+- The test failed before reaching business assertions because it read
+  generated, gitignored `.omx/artifacts` summaries directly.
+- The same test also referenced old `.omx/plans/phase-e-*` documents that are
+  not present in the current checkout.
+- The audit's route-owner manifest check still expected an older hybrid export
+  row with a mounted Python rollback path, while current truth is Rust-owned
+  exact POST/download ingress with Python storage/archive residuals below that
+  ingress.
+
+## Cycle 31 - 执行
+
+Changes:
+
+- Replaced direct artifact reads in
+  `test_audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py` with
+  inline structured fixtures for acceptance-gap, export stop-writing,
+  published rollback, and same-artifact Python rollback summaries.
+- Replaced old missing plan-file reads in that test with minimal inline
+  document fixtures containing only the audit-required proof-shape text.
+- Updated
+  `scripts/audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py`
+  so the export route-owner manifest check requires the current Rust-owned
+  exact ingress row while preserving Python storage/archive residual nonclaims.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle31-export-rollback-handoff.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py -q`
+  passed: 13 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py`
+  passed.
+- `git diff --check -- scripts/audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py backend/tests/docs/test_audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py docs/magi-goal/spiral-log.md`
+  passed.
+
+## Cycle 31 - 提升
+
+Direction:
+
+- Docs tests should not depend on ignored generated `.omx/artifacts` or old
+  deleted plan files when they only need to validate audit logic.
+- Audit route-owner checks should track current ownership rows and protect the
+  residual stop-line, not preserve obsolete hybrid wording.
+- Keep the CLI audit strict: real CLI execution may still require real
+  generated evidence and fail loudly if the evidence is absent.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove the missing `.omx` evidence bundles exist locally.
+- This does not prove export rollback/discoverability handoff acceptance.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove external storage sign-off.
+- This does not prove Phase E completion.
+- This does not prove Python retirement.
+
+## Cycle 32 - 审视
+
+Questions:
+
+1. Why did the expanded probe next fail in
+   `phase_e_export_stop_writing_acceptance`?
+2. Is the export stop-writing test proving audit behavior, or relying on
+   missing local `.omx/artifacts` and deleted `.omx/plans/phase-e-*` files?
+3. Does the audit still protect current export ownership truth without
+   reverting to obsolete hybrid/Python-mounted rollback wording?
+
+Findings:
+
+- The test loaded generated `.omx/artifacts` JSONs for acceptance-gap,
+  runtime, export trigger, export poll, and export download evidence.
+- The test also loaded old `.omx/plans/phase-e-*` files that are absent in the
+  current checkout.
+- The audit's route-owner manifest check expected an obsolete hybrid export
+  row while the current manifest records Rust-owned exact export trigger and
+  download ingress with Python storage/archive residuals below that boundary.
+
+## Cycle 32 - 执行
+
+Changes:
+
+- Replaced generated artifact reads in
+  `test_audit_backend_rust_phase_e_export_stop_writing_acceptance.py` with
+  inline fixtures for the accepted export job, Rust-only runtime snapshot,
+  trigger response, completed poll/history result, download response, and
+  acceptance-gap layering.
+- Replaced deleted plan-file reads in that test with minimal inline document
+  fixtures for the docs-acceptance checks.
+- Updated
+  `scripts/audit_backend_rust_phase_e_export_stop_writing_acceptance.py` so
+  route-owner manifest validation requires the current Rust-owned exact export
+  ingress row plus Python storage/archive residual nonclaims.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle32-export-stop-writing.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_phase_e_export_stop_writing_acceptance.py -q`
+  passed: 13 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_phase_e_export_stop_writing_acceptance.py`
+  passed.
+- `git diff --check -- scripts/audit_backend_rust_phase_e_export_stop_writing_acceptance.py backend/tests/docs/test_audit_backend_rust_phase_e_export_stop_writing_acceptance.py docs/magi-goal/spiral-log.md`
+  passed.
+
+## Cycle 32 - 提升
+
+Direction:
+
+- Keep converting docs audit unit tests away from local generated evidence
+  when the test only needs structured proof-shape data.
+- Current route-owner checks should verify the precise split: Rust-owned public
+  ingress can be true while storage/archive ownership remains Python/pending.
+- Do not use deleted plan artifacts as stable test fixtures; embed the minimal
+  text needed for audit behavior tests.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove generated `.omx` evidence exists locally.
+- This does not prove full Phase E storage/artifact handoff.
+- This does not prove rollback/discoverability acceptance after real handoff.
+- This does not prove cleanup-handoff proof.
+- This does not prove external storage sign-off.
+- This does not prove Python retirement.
+
+## Cycle 28 - 审视
+
+Questions:
+
+1. Why did the expanded `tests/docs tests/contracts` probe fail inside
+   `phase_e_backup_cleanup_coupled_handoff_acceptance` after Cycle 27?
+2. Is the failure caused by absent generated `.omx` evidence, stale
+   route-owner wording, or both?
+3. Can the audit preserve the current route-owner boundary without
+   reintroducing old Python public-ingress rollback assumptions?
+
+Findings:
+
+- The test still depended on generated, gitignored `.omx/artifacts` and
+  `.omx/plans` inputs.
+- After replacing those unit-test inputs with explicit fixtures, the remaining
+  failure was `route_owner_manifest_boundary_ready=false`.
+- The script still expected the obsolete hybrid backup trigger row saying
+  Python public rollback was mounted.
+- Current manifest truth says the exact backup trigger public ingress is
+  Rust-owned, the Python route is compatibility/reference only and not mounted,
+  Python scheduler remains authoritative, and retention/cleanup/storage remains
+  pending below the ingress boundary.
+
+## Cycle 28 - 执行
+
+Changes:
+
+- Made
+  `test_audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py`
+  use explicit structured fixtures for generated `.omx` evidence and plan
+  text.
+- Updated
+  `audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py`
+  to require the current Rust-owned exact backup trigger ingress row plus the
+  stop-line that storage, cleanup, scheduler transfer, broad `/api`, and
+  Python retirement remain nonclaims.
+- Updated the negative manifest test to mutate the current storage/cleanup
+  pending status instead of the obsolete hybrid row.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle28-backup-cleanup-coupled.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py -q`
+  passed: 12 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py`
+  passed.
+- `git diff --check -- scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py backend/tests/docs/test_audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py`
+  passed.
+
+## Cycle 28 - 提升
+
+Direction:
+
+- Unit tests for audit shape may use explicit fixtures for generated evidence;
+  CLI audits should still require real evidence files and fail loudly when they
+  are absent.
+- Route-owner checks must distinguish public ingress ownership from storage,
+  cleanup, scheduler, and runtime ownership below the ingress boundary.
+- Do not restore Python public router assumptions to make stale tests pass.
+
+Non-claims preserved:
+
+- This does not prove the missing generated `.omx` evidence exists locally.
+- This does not prove backup cleanup-coupled handoff acceptance.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove scheduler transfer.
+- This does not prove broad `/api` cutover.
+- This does not prove Python retirement.
+
+## Cycle 29 - 审视
+
+Questions:
+
+1. Why did the next expanded probe fail in
+   `phase_e_backup_stop_writing_acceptance`?
+2. Which inputs are generated runtime evidence versus stable repo truth?
+3. Does the script also carry stale route-owner wording for the backup trigger
+   boundary?
+
+Findings:
+
+- The first failure was another direct read of
+  `.omx/artifacts/phase-e-published-artifact-worker-smoke-audit-20260429-acceptance-gap/summary.json`.
+- The same test also depended on generated rust-only runtime, trigger, and
+  poll JSONs plus gitignored plan files.
+- The script's route-owner manifest check still expected the obsolete hybrid
+  backup trigger row.
+- The production CLI remains a real-evidence audit and should continue to fail
+  explicitly when those evidence files are missing.
+
+## Cycle 29 - 执行
+
+Changes:
+
+- Added focused fixtures for the acceptance gap summary, rust-only backup
+  runtime snapshot, backup trigger response, backup poll response, backup plan,
+  and completion plan in
+  `test_audit_backend_rust_phase_e_backup_stop_writing_acceptance.py`.
+- Updated negative tests to mutate those fixtures instead of loading local
+  `.omx` artifacts.
+- Updated
+  `audit_backend_rust_phase_e_backup_stop_writing_acceptance.py` so its
+  route-owner manifest boundary matches the current Rust-owned exact backup
+  trigger ingress row while preserving Python scheduler/storage/cleanup
+  nonclaims.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle29-backup-stop-writing.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_phase_e_backup_stop_writing_acceptance.py -q`
+  passed: 13 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_phase_e_backup_stop_writing_acceptance.py`
+  passed.
+
+## Cycle 29 - 提升
+
+Direction:
+
+- Continue converting docs-unit tests away from local `.omx` cache reads one
+  failing cluster at a time, but do not add fallback behavior to audit CLIs.
+- Keep backup stop-writing acceptance narrow: public backup writer stop-line can
+  be closed while cleanup-coupled handoff, storage/artifact ownership, external
+  sign-off, Phase E completion, and Python retirement remain open.
+- Use the expanded `tests/docs tests/contracts --maxfail=1` probe as the next
+  triage driver.
+
+Non-claims preserved:
+
+- This does not prove backup cleanup-coupled handoff acceptance.
+- This does not prove generated `.omx` runtime artifacts exist locally.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove external storage sign-off.
+- This does not prove Phase E completion.
+- This does not prove Python retirement.
+
+## Cycle 22 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail on
+   `test_audit_backend_rust_media_owner_truth.py` after the media route-family
+   manifest already recorded Rust-owned list/upload/file-serving/delete routes?
+2. Is the failing Phase 5 blocker check proving a real owner-boundary gap, or
+   is the media audit still looking for stale Python public-route authority
+   wording?
+3. Can the audit align to current Phase 5 truth without restoring old Python
+   route rollback semantics or widening media ownership?
+
+Findings:
+
+- The failing stop-line was only `phase5_blockers_ready=false`, specifically
+  `phase5_keeps_storage_and_cleanup_python_owned=false`.
+- Runtime sources, media route sources, route-owner manifest, public
+  route-family contract, README, and verification evidence were already true.
+- The Phase 5 blocker document now correctly says public media
+  list/upload/file-serving/delete routes are route-scoped Rust exceptions,
+  while generated-image runtime/storage side effects and broad
+  storage/artifact authority remain Python-owned/pending.
+- The media audit still expected stale wording that Python owned public
+  `/api/v1/data` route authority and that evidence was only narrow
+  public-read routing.
+
+## Cycle 22 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_media_owner_truth.py` so its Phase 5
+  blocker check matches the current storage blocker wording:
+  generated-image/runtime and broad storage/artifact authority remain pending,
+  while exact import and Rust media list/upload/file-serving/delete routes are
+  route-scoped exceptions only.
+- Updated the corresponding negative regression in
+  `backend/tests/docs/test_audit_backend_rust_media_owner_truth.py` from
+  `narrow public-read routing` to
+  `narrow public-read/import/media route evidence`.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle22-media.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_media_owner_truth.py -q`
+  passed: 66 tests.
+- `python3 scripts/audit_backend_rust_media_owner_truth.py --artifacts-dir .omx/artifacts/magi-cycle22-media-owner-truth`
+  passed and wrote `summary.json` with `media_owner_truth_ready=true`.
+- `git diff --check` passed.
+
+## Cycle 22 - 提升
+
+Direction:
+
+- Keep media route-family evidence split into route-scoped public
+  list/upload/file-serving/delete ownership versus generated-image/runtime and
+  broad storage/artifact residuals.
+- When public ingress moves to Rust, update audits toward current
+  route-scoped exception language instead of restoring old Python rollback
+  assumptions.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove generated-image runtime ownership.
+- This does not prove media auto-tag/Vision side-effect ownership.
+- This does not prove broad storage/artifact ownership handoff.
+- This does not prove route-family-complete media cutover for
+  generated-image/runtime paths.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 20 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe next fail in
+   `gate_b5_release_proof` only through `phase5_blockers_ready=false`?
+2. Is the Phase 5 blocker matrix missing Gate B.5 evidence, or is the Gate B.5
+   audit still requiring an obsolete blocker sentence?
+3. Can the audit keep Gate B.5 release-proof truth explicit while accepting
+   current Rust-default public ingress and source-bound runtime/scheduler truth?
+
+Findings:
+
+- The Phase 5 blocker matrix already records the Gate B.5 evidence files:
+  `deploy-split-review.md`, `deploy-unit-restart-drill-20260331.md`,
+  `published-release-image-audit-20260401.md`, and the Gate B.5 audit script.
+- The failure was the audit's stale required phrase:
+  it still expected broader expansion to remain blocked by broad public route
+  families and runtime/scheduler ownership.
+- Current truth is narrower: broad public `/api` ingress is Rust-default, and
+  runtime/scheduler ownership is source-bound ready; Gate B.5 still does not
+  prove route-owner approval, storage/artifact handoff, shipped-path
+  write/stop-writing proof, real-handoff rollback proof, approval/review
+  closure, Phase 5 decommission, or Python retirement.
+
+## Cycle 20 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_gate_b5_release_proof.py` so
+  `phase5_blockers_ready` requires the current Gate B.5 blocker wording:
+  Rust-default public ingress, auth-lane published rollback proof, artifact
+  worker published pairs, and explicit remaining storage/approval/Python
+  stop-lines.
+- Added a regression test to
+  `backend/tests/docs/test_audit_backend_rust_gate_b5_release_proof.py` that
+  fails if the blocker matrix regresses to the old
+  broad-public-route-family/runtime-scheduler blocker claim.
+- Updated the audit conclusion so it no longer says broad public `/api`
+  cutover readiness is simply outside scope; it now says public ingress is
+  Rust-default while the remaining owner-transfer and retirement gates stay
+  outside Gate B.5.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_gate_b5_release_proof.py -q`
+  passed: 6 tests.
+- `python3 scripts/audit_backend_rust_gate_b5_release_proof.py --artifacts-dir .omx/artifacts/magi-cycle20-gate-b5-release-proof`
+  passed and wrote `summary.json`.
+- `git diff --check` passed.
+
+## Cycle 20 - 提升
+
+Direction:
+
+- Release-proof audits should distinguish release artifact readiness from route
+  ownership transfer. A release pair can be proven without proving the storage
+  or Python-retirement gates.
+- When current truth moves a blocker from "open" to "closed/narrowed", update
+  the audit contract and add a negative test against reintroducing the old
+  blocker language.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove route-owner approval.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove shipped-path write/stop-writing acceptance.
+- This does not prove real-handoff rollback proof.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 19 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe fail in
+   `full_replacement_current_plan_truth` with a missing
+   `.omx/plans/backend-full-rust-replacement-current-plan-20260505.md`?
+2. Is the correct repair to recreate the old 2026-05-05 and Phase-F planning
+   artifacts, or to move the audit to the live current plan?
+3. How can the audit represent current Rust-default public ingress without
+   implying Phase 5 decommission, storage/artifact handoff, route-family owner
+   transfer, or Python retirement?
+
+Findings:
+
+- The failure was a stale-plan dependency: the audit and tests still read the
+  old 2026-05-05 full-replacement plan and a Phase-F cutover artifact that are
+  no longer the current execution source.
+- The live current plan is
+  `.omx/plans/backend-rust-full-replacement-remaining-rust-first-plan-20260604.md`.
+- Current repo truth is more advanced than the old audit assumed:
+  `DEFAULT_API_UPSTREAM` defaults public `/api` ingress to Rust, and
+  `phase_f_broad_cutover_ready=true` / `leader_only_f3_cutover_allowed_now=true`
+  are valid ingress facts.
+- The same current truth still blocks broader completion:
+  `broad_api_cutover_ready=false` at the route-family owner-transfer gate,
+  `storage_artifact_handoff_ready=false`,
+  `approval_review_closure_ready=false`, and
+  `python_retirement_ready=false`.
+
+## Cycle 19 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_full_replacement_current_plan_truth.py`
+  to read the 2026-06-04 current plan and remove the obsolete Phase-F plan
+  dependency.
+- Reworked the audit's repo-truth and existing-audit checks around the current
+  split between Rust-default public ingress and still-blocked downstream owner
+  transfer/storage/approval/Python-retirement gates.
+- Updated
+  `backend/tests/docs/test_audit_backend_rust_full_replacement_current_plan_truth.py`
+  so positive and negative cases enforce the new semantics.
+- Updated `docs/backend-rust/README.md`,
+  `docs/backend-rust/verification-evidence.md`, and the 2026-06-04 plan with
+  explicit non-claims for Phase 5, storage/artifact, runtime/scheduler,
+  route-family migration, and Python retirement.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_full_replacement_current_plan_truth.py -q`
+  passed: 20 tests.
+- `python3 scripts/audit_backend_rust_full_replacement_current_plan_truth.py --artifacts-dir .omx/artifacts/magi-cycle19-full-replacement-current-plan-truth`
+  passed and wrote `summary.json`.
+- `git diff --check` passed.
+
+## Cycle 19 - 提升
+
+Direction:
+
+- Treat public ingress truth, broad route-family owner transfer,
+  storage/artifact handoff, approval closure, Phase 5 decommission, and Python
+  retirement as separate gates in every plan/audit.
+- Do not resurrect old `.omx/plans` files to satisfy stale tests when the repo
+  has a newer current plan and current evidence.
+- Keep current-plan audits executable from tracked inputs plus generated output
+  directories; missing old local planning cache should fail the stale reference,
+  not drive fake evidence creation.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove broad route-family owner transfer.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 14 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe next fail in
+   `cleanup_handoff_missing_primitives`?
+2. Is the Phase 5 blocker document stale, or is the missing-primitives audit
+   still expecting an older live-evidence statement?
+3. Can the audit keep the current Python-owned cleanup truth explicit without
+   implying Rust cleanup storage visibility or cleanup-handoff completion?
+
+Findings:
+
+- The failing summary only had `phase5_blockers_ready=false`, which cascaded
+  into `cleanup_handoff_missing_primitives_ready=false`.
+- The Phase 5 blocker document already records the corrected current truth:
+  Python storage-visible services still bind-mounted
+  `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`, while the
+  current Rust services had no `/app/backend/storage` bind mount in
+  `docker inspect`.
+- `scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py` still
+  required the older overclaiming text that Python plus Rust services shared
+  the same `/app/backend/storage` bind mount source.
+
+## Cycle 14 - 执行
+
+Changes:
+
+- Updated `audit_phase5_blockers()` in
+  `scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py` to require
+  the current split boundary: Python services still have the live storage bind
+  mount, while current Rust services have no `/app/backend/storage` bind mount.
+- Added a Phase 5 negative regression in
+  `test_audit_backend_rust_cleanup_handoff_missing_primitives.py` so removing
+  the Rust no-storage-bind-mount boundary fails the audit.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_cleanup_handoff_missing_primitives.py -q`
+  passed: 57 tests.
+- `python3 scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py --artifacts-dir .omx/artifacts/magi-cycle14-cleanup-handoff-missing-primitives`
+  passed and wrote `summary.json`.
+- `git diff --check` passed.
+
+## Cycle 14 - 提升
+
+Direction:
+
+- Treat the current cleanup-authority live field evidence as proof of Python
+  ownership and a blocker for Rust cleanup handoff until Rust services have
+  verified storage visibility and an owner-switch proof.
+- Keep audits aligned to live evidence facts; do not preserve stale needles that
+  would require overclaiming in docs.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove cleanup-handoff or old-cleaner disablement.
+- This does not prove Rust cleanup rollback support.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove restore/import runtime closeout.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 15 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe next fail in
+   `db_migration_ownership_truth`?
+2. Is DB migration ownership evidence incomplete, or is the repo truth index
+   checking stale Phase 5 blocker wording?
+3. Can the DB migration audit acknowledge current broad-ingress and
+   runtime/scheduler progress while still blocking schema cutover and Python
+   retirement?
+
+Findings:
+
+- The audit passed ADR, Alembic schema truth, and Rust SQLx usage mapping.
+- The only failing subgate was
+  `phase5_keeps_python_retirement_blocked_by_active_python_ownership`.
+- The Phase 5 blocker document no longer says broad public `/api` and
+  runtime/scheduler ownership are Python-owned blockers. Current repo truth says
+  broad public ingress and source-bound runtime/scheduler ownership no longer
+  block Phase 5 readiness, while storage/artifact ownership,
+  approval/review closure, Rust-only production verification, active Python
+  ownership surfaces, production-path grep, rollback, migration-history, and
+  Python retirement remain blockers.
+- The DB migration audit still expected the older Phase 5 wording.
+
+## Cycle 15 - 执行
+
+Changes:
+
+- Updated `audit_repo_truth_sources()` in
+  `scripts/audit_backend_rust_db_migration_ownership_truth.py` to require the
+  current Phase 5 truth: broad public ingress and source-bound
+  runtime/scheduler no longer block Phase 5, while storage/artifact ownership
+  and Python-retirement blockers remain explicit.
+- Added a negative regression in
+  `test_audit_backend_rust_db_migration_ownership_truth.py` so deleting the
+  active-Python-ownership Python-retirement blocker makes the repo truth index
+  fail.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_db_migration_ownership_truth.py -q`
+  passed: 12 tests.
+- `python3 scripts/audit_backend_rust_db_migration_ownership_truth.py --artifacts-dir .omx/artifacts/magi-cycle15-db-migration-ownership-truth`
+  passed and wrote `summary.json`.
+- `git diff --check` passed.
+
+## Cycle 15 - 提升
+
+Direction:
+
+- Keep DB migration ownership framed as schema-truth indexing only:
+  Alembic/Python SQLAlchemy remains current schema truth, and Rust SQLx is a
+  runtime query consumer until drift checks, rollback-compatible migration
+  policy, and explicit migration-owner approval exist.
+- Do not use DB migration truth to claim schema cutover, new route-family write
+  ownership, Phase 5 completion, or Python retirement.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove Rust schema migration ownership transfer.
+- This does not prove broad public `/api` cutover completion beyond current
+  ingress truth.
+- This does not prove new production write ownership.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 16 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe next fail in
+   `deploy_unit_restartability_truth`?
+2. Is deploy-unit restartability evidence incomplete, or is the Phase 5 blocker
+   audit checking stale broader-expansion wording?
+3. Can the audit acknowledge artifact-worker published-tag restart progress
+   without turning it into route-owner approval, storage/artifact handoff, or
+   Python shutdown proof?
+
+Findings:
+
+- The failing stop-line only had `phase5_blockers_ready=false`.
+- The storage/artifact blocker decomposition subgate already passed.
+- The broader-expansion row no longer says restartability is merely “not broad
+  public route families.” Current truth is sharper: service-scoped restarts are
+  recorded, broad public `/api` ingress is Rust-default current truth,
+  artifact-worker lanes have a `v0.2.12` / `v0.2.13` published
+  baseline/rollback pair plus a published-tag restart drill, but this still
+  does not prove shipped-path write ownership, Python stop-writing, or
+  real-handoff rollback discoverability.
+
+## Cycle 16 - 执行
+
+Changes:
+
+- Updated `audit_phase5_blockers()` in
+  `scripts/audit_backend_rust_deploy_unit_restartability_truth.py` to require
+  the current broader-expansion row facts rather than the stale broad-route
+  wording.
+- Added a negative regression in
+  `test_audit_backend_rust_deploy_unit_restartability_truth.py` so deleting the
+  “does not prove shipped-path write ownership / Python stop-writing /
+  real-handoff rollback discoverability” boundary fails the Phase 5 subgate.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_deploy_unit_restartability_truth.py -q`
+  passed: 16 tests.
+- `python3 scripts/audit_backend_rust_deploy_unit_restartability_truth.py --artifacts-dir .omx/artifacts/magi-cycle16-deploy-unit-restartability-truth`
+  passed and wrote `summary.json`.
+- `git diff --check` passed.
+
+## Cycle 16 - 提升
+
+Direction:
+
+- Treat deploy-unit restartability as service-unit / release-path operational
+  evidence only. It can strengthen rollback confidence for specific units, but
+  it does not move route ownership, storage ownership, or Python-retirement
+  gates by itself.
+- Keep Phase 5 audits explicit about both progress and boundaries: broad
+  ingress and selected restart drills can advance while storage/artifact,
+  shipped-path write/stop-writing, real-handoff rollback, and approval/review
+  gates remain open.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove published/shipped writer handoff.
+- This does not prove Python stop-writing.
+- This does not prove route-owner approval.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 17 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe next fail in
+   `dry_run_readiness_truth`?
+2. Are dry-run readiness artifacts incomplete, or is the Phase 5 blocker audit
+   still expecting stale broader-expansion wording?
+3. Can the dry-run audit keep generated templates/readiness artifacts scoped to
+   preparation while reflecting current Phase 5 broader-expansion facts?
+
+Findings:
+
+- The failing stop-line only had `phase5_blockers_ready=false`.
+- The storage/artifact blocker decomposition subgate passed.
+- The stale needle was the older “still not broad public cutover or Python
+  shutdown proof” wording.
+- Current Phase 5 text says the broader expansion row is still not
+  route-owner approval, storage/artifact handoff, or Python shutdown proof, and
+  remains blocked by storage/artifact ownership,
+  shipped-path write/stop-writing/real-handoff rollback proof, and
+  approval/review gates.
+
+## Cycle 17 - 执行
+
+Changes:
+
+- Updated `audit_phase5_blockers()` in
+  `scripts/audit_backend_rust_dry_run_readiness_truth.py` to require the
+  current broader-expansion boundary instead of the stale broad-cutover phrase.
+- Added a negative regression in
+  `test_audit_backend_rust_dry_run_readiness_truth.py` so replacing the
+  route-owner approval / storage handoff / Python shutdown nonclaim fails the
+  Phase 5 subgate.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_dry_run_readiness_truth.py -q`
+  passed: 17 tests.
+- `python3 scripts/audit_backend_rust_dry_run_readiness_truth.py --artifacts-dir .omx/artifacts/magi-cycle17-dry-run-readiness-truth`
+  passed and wrote `summary.json`.
+- `git diff --check` passed.
+
+## Cycle 17 - 提升
+
+Direction:
+
+- Keep dry-run templates and generated evidence-bundle scaffolds as
+  preparation/readiness only. They are not route-owner approval, not
+  route-owner/storage sign-off closure, and not executed rollback drills.
+- Keep Phase 5 blocker coupling explicit: dry-run readiness can improve
+  operator readiness, but storage/artifact handoff, Phase 5 decommission, and
+  Python retirement remain blocked until the corresponding proof and approval
+  gates close.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove approved route-owner / rollback-owner artifacts.
+- This does not prove route-owner / storage sign-off row closure.
+- This does not prove a recorded rollback drill.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 4 - 审视
+
+Questions:
+
+1. Why does `backup_shadow_owner_truth` fail before it can report structured
+   checks?
+2. Is the failure a missing runtime route, or an audit that still searches for
+   old hybrid/Python rollback manifest rows?
+3. Can the compatibility-named shadow-owner audit preserve the internal shadow
+   boundary without denying the current exact Rust public `/api/v1/data` ingress
+   truth?
+
+Findings:
+
+- `tests/docs/test_audit_backend_rust_backup_shadow_owner_truth.py` failed
+  17/17 before changes, all starting from `StopIteration` in
+  `audit_route_owner_manifest`.
+- The route-owner manifest now uses
+  `backup public-read/download/status GET family` and exact Rust-owned public
+  ingress rows for backup/export/restore/import.
+- Restore/import runtime closeout residuals, scheduler/runtime, broad
+  storage/artifact authority, broad `/api` completion, Phase 5 decommission,
+  and Python retirement remain nonclaims.
+
+## Cycle 4 - 执行
+
+Changes:
+
+- Updated `audit_backend_rust_backup_shadow_owner_truth.py` to find current
+  manifest rows explicitly and return false checks on missing rows instead of
+  raising `StopIteration`.
+- Reframed shadow-owner assertions around exact Rust public data ingress plus
+  Rust internal shadow lookup boundaries, while keeping runtime/storage/broad
+  completion stop-lines.
+- Updated the focused doc tests to mutate current manifest rows and current
+  nonclaim text.
+- Synchronized `deploy-unit-inventory.md`, `README.md`, and
+  `verification-evidence.md` where this audit still depended on old public
+  `/api` and download/file-serving wording.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_backup_shadow_owner_truth.py -q` passed: 17 tests.
+- `python3 scripts/audit_backend_rust_backup_shadow_owner_truth.py --artifacts-dir .omx/artifacts/magi-cycle4-backup-shadow-owner` passed.
+- `git diff --check` passed.
+
+## Cycle 4 - 提升
+
+Direction:
+
+- Continue with the next `tests/docs tests/contracts` failure cluster after a
+  fresh expanded probe.
+- Keep audits compatibility-named where useful, but make their truth current:
+  exact Rust public ingress rows are not the same thing as restore/import
+  runtime closeout, storage/artifact handoff, broad `/api` completion, Phase 5,
+  or Python retirement.
+
+Non-claims preserved:
+
+- This does not prove restore/import runtime closeout.
+- This does not prove scheduler/runtime handoff.
+- This does not prove storage/artifact handoff.
+- This does not prove broad public `/api` completion.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 5 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe now fail in
+   `batch_a_backup_writer_feasibility`?
+2. Are `repo_local_backup_archive_parity_ready` and
+   `route_owner_manifest_ready` failing because evidence is missing, or because
+   the audit is anchored to older strings?
+3. Can the feasibility audit stay `partial` while recognizing the current
+   exact Rust backup trigger ingress and canonical archive filename guard?
+
+Findings:
+
+- The Rust shared archive writer and probe implementation were already present.
+- The Python regression now uses canonical dated backup filenames
+  (`2026-03-31.tar.gz`) after the Rust probe gained canonical basename guards;
+  the audit still searched for the older `rust-mixed-2026-03-31.tar.gz`.
+- The route-owner manifest now records exact Rust `POST /api/v1/data/backup`
+  public ingress with no mounted Python backup public ingress rollback target,
+  while scheduler/runtime and storage/artifact ownership remain nonclaims.
+
+## Cycle 5 - 执行
+
+Changes:
+
+- Updated `audit_backend_rust_batch_a_backup_writer_feasibility.py` to anchor
+  repo-local archive parity to the current canonical backup filename regression.
+- Updated the route-owner manifest assertion to the current exact Rust backup
+  trigger row, preserving Python scheduler/storage residual stop-lines.
+- Updated the focused test mutation so it breaks the current manifest row
+  instead of the retired hybrid/Python rollback row.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_batch_a_backup_writer_feasibility.py -q` passed: 23 tests.
+- `python3 scripts/audit_backend_rust_batch_a_backup_writer_feasibility.py --artifacts-dir .omx/artifacts/magi-cycle5-backup-writer-feasibility` passed.
+
+## Cycle 5 - 提升
+
+Direction:
+
+- Treat backup-writer feasibility as current and executable but still partial:
+  public/manual + cron producer transfer, repo-local archive/list parity, and
+  branch-level non-Python-writer guards are landed; final Python stop-writing,
+  storage/cleanup ownership transfer, real-handoff rollback discoverability,
+  Phase 5 decommission, and Python retirement remain open.
+- Continue expanded probe one drift cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove backup artifact ownership handoff.
+- This does not prove scheduler owner transfer.
+- This does not prove Python stop-writing proof.
+- This does not prove storage/cleanup ownership transfer.
+- This does not prove rollback discoverability after a real handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 6 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe now fail in
+   `batch_a_export_first_live_writer_feasibility`?
+2. Does the failure point to missing runtime export paths, or audit anchors
+   that still assume a mounted Python public download route?
+3. Can the audit preserve Python storage/catalog residual ownership while
+   recognizing Rust exact-match public trigger/download ingress and Rust
+   no-follow lookup hardening?
+
+Findings:
+
+- The Python public `GET /export/{job_id}/download` route is intentionally no
+  longer mounted; public export trigger/download ingress is tracked as exact
+  Rust-owned public ingress.
+- Python still provides below-ingress catalog/storage visibility through
+  `export_file_path(...)`, `list_export_records(...)`,
+  `export_record_from_job(...)`, and `public_job_result(...)`.
+- Rust export-history and job-status lookup ports now use
+  `export_file_exists_no_follow(...)` with `symlink_metadata(...)` checks
+  across storage root, export parent, user export dir, and archive file. The
+  audit still expected direct `.exists()`.
+
+## Cycle 6 - 执行
+
+Changes:
+
+- Updated `audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`
+  to check Python catalog visibility below public ingress instead of the
+  retired Python mounted download route.
+- Updated Rust lookup-port assertions to require no-follow filesystem
+  visibility semantics and symlink-rejection tests.
+- Added docs-audit mutation coverage for missing Python `public_job_result`
+  visibility and for accidental Rust lookup regression back to plain
+  `.exists()`.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_batch_a_export_first_live_writer_feasibility.py -q`
+  passed: 24 tests.
+- `python3 scripts/audit_backend_rust_batch_a_export_first_live_writer_feasibility.py --artifacts-dir .omx/artifacts/magi-cycle6-export-first-live-writer-feasibility`
+  passed and wrote `summary.json`.
+
+## Cycle 6 - 提升
+
+Direction:
+
+- Keep export-first feasibility as executable but still blocked at handoff
+  readiness: current truth is Rust exact-match public ingress plus Rust
+  internal runtime/lookup hardening, with Python catalog/storage residuals
+  below ingress.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove shipped-path Rust write proof.
+- This does not prove Python stop-writing proof.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove rollback discoverability after a real export owner flip.
+- This does not prove broad `/api` cutover.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 7 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe next fail in
+   `batch_a_live_candidate_selection`?
+2. Is the `phase5_blockers_ready=false` signal a missing Phase 5 blocker fact,
+   or an audit still anchored to older backup public-read wording?
+3. Can candidate selection stay narrow while reflecting newer published Batch A
+   smoke and writer-attribution evidence?
+
+Findings:
+
+- The script still searched for older wording that said Rust serves only the
+  narrow backup public-read GET family while Python owns backup/export/restore
+  writes.
+- Current Phase 5 truth is sharper: exact public `/api/v1/data`
+  backup/export/restore/import/read ingress can land on Rust with no mounted
+  Python public data-ingress rollback target, while restore/import runtime,
+  scheduler/runtime, storage/artifact safety, and final acceptance remain below
+  that public-ingress boundary.
+- Phase 5 now also records published `v0.2.13` exact-match export/backup smoke,
+  same-artifact Python rollback discoverability, and rust-only
+  writer-attribution evidence. The remaining stop-line is final Phase E-wide
+  Python stop-writing acceptance, cleanup-coupled backup handoff acceptance,
+  external storage sign-off, and non-Batch-A Phase E lanes.
+
+## Cycle 7 - 执行
+
+Changes:
+
+- Updated `audit_backend_rust_batch_a_live_candidate_selection.py` to assert the
+  current exact public data-ingress boundary rather than the older narrow
+  backup public-read phrasing.
+- Added a Phase 5 blocker check that keeps published Batch A artifact-worker
+  truth below final acceptance instead of treating published smoke as missing.
+- Updated candidate-selection conclusion and missing-primitives text so it
+  reflects published smoke and writer attribution without claiming Phase E
+  completion.
+- Added a regression test that fails if the Phase 5 blocker loses the published
+  Batch A stop-line distinction.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_batch_a_live_candidate_selection.py -q`
+  passed: 7 tests.
+- `python3 scripts/audit_backend_rust_batch_a_live_candidate_selection.py --artifacts-dir .omx/artifacts/magi-cycle7-live-candidate-selection`
+  passed and wrote `summary.json`.
+
+## Cycle 7 - 提升
+
+Direction:
+
+- Treat candidate selection as current again: exports remain selected first by
+  this audit, but backups now carry stronger published exact-match smoke and
+  writer-attribution evidence than older scaffold-only wording captured.
+- Continue to keep Phase E acceptance, storage/artifact owner flip, external
+  sign-off, and Python retirement separate from public-ingress and writer
+  attribution evidence.
+
+Non-claims preserved:
+
+- This does not prove final Phase E-wide Python stop-writing acceptance.
+- This does not prove cleanup-coupled backup handoff acceptance.
+- This does not prove external storage sign-off.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove Phase E completion.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 8 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe next fail in
+   `broad_api_readiness_gate_truth`?
+2. Is the failure a real broad `/api` regression, or an audit still requiring
+   the older Python-default gateway topology?
+3. Can the readiness gate recognize current Rust-default public ingress while
+   keeping Phase 5, storage/artifact, runtime/scheduler, approval, and Python
+   retirement stop-lines separate?
+
+Findings:
+
+- The gateway no longer defaults broad public `/api` to Python:
+  `DEFAULT_API_UPSTREAM` now defaults to Rust in `docker-entrypoint.sh`,
+  `docker-compose.yml`, `.env.example`, and `.env.dev.example`.
+- `nginx.conf` still routes broad `location /api/` through
+  `DEFAULT_API_UPSTREAM`; the indirection and explicit override remain the
+  rollback knob.
+- The public route-family matrix now has 20 Rust-owned rows and one explicit
+  Python residual row for `/api/v1/data restore/import runtime closeout
+  residuals`; all rows still keep `cutover_ready=false` with rollback, audit,
+  and stop-line evidence.
+- The true boundary is public ingress readiness only: broad default Rust
+  ingress does not prove route-family owner transfer, restore/import runtime
+  closeout, storage/artifact handoff, runtime/scheduler handoff,
+  approval/review closure, Rust-only production verification, Phase 5
+  decommission, or Python retirement.
+
+## Cycle 8 - 执行
+
+Changes:
+
+- Updated `audit_backend_rust_broad_api_readiness_gate_truth.py` so the gateway
+  check asserts Rust-default `DEFAULT_API_UPSTREAM` plus explicit override
+  rollback semantics, instead of requiring Python default ownership.
+- Updated route-family row checks to allow Rust-owned rows and explicit
+  residual rows while still requiring `cutover_ready=false`, rollback targets,
+  audit commands, stop-lines, and `DEFAULT_API_UPSTREAM` gateway fallback
+  evidence.
+- Updated docs-index anchors in `docs/backend-rust/README.md` and
+  `docs/backend-rust/verification-evidence.md` so G008 says broad `/api`
+  remains on `DEFAULT_API_UPSTREAM` while that upstream now defaults to Rust.
+- Updated docs tests to guard the new gateway-indirection semantics and the
+  single residual route-family row.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_broad_api_readiness_gate_truth.py -q`
+  passed: 11 tests.
+- `python3 scripts/audit_backend_rust_broad_api_readiness_gate_truth.py --artifacts-dir .omx/artifacts/magi-cycle8-broad-api-readiness`
+  passed and wrote `broad-api-readiness-gate-truth-summary.json`.
+- `git diff --check` passed.
+
+## Cycle 8 - 提升
+
+Direction:
+
+- Treat broad public `/api` default-to-Rust as a public-ingress fact, not as a
+  Phase 5 closeout fact.
+- Future audits should distinguish gateway default ownership, route-family
+  owner transfer, and downstream completion gates; a true gateway default can
+  coexist with `broad_api_cutover_ready=false` at this readiness layer.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove route-family owner transfer.
+- This does not prove restore/import runtime closeout.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove runtime/scheduler handoff.
+- This does not prove approval/review closure.
+- This does not prove Rust-only production verification.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 9 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe next fail in
+   `broad_public_api_blocker_truth` after the broad `/api` readiness gate was
+   updated?
+2. Is `gateway_docs_ready=false` caused by live gateway drift, or by
+   route-family operator docs still missing the current broad public `/api`
+   Rust-default non-claim wording?
+3. Can the gateway docs say `DEFAULT_API_UPSTREAM` now defaults to Rust while
+   still keeping auth and backup-read rollback drills scoped to their narrow
+   route families?
+
+Findings:
+
+- Gateway, entrypoint, Python mount, owner manifest, Phase 5 blocker, README,
+  and verification-evidence checks were already true.
+- The only false subcheck was
+  `gateway_docs.keeps_auth_and_backup_docs_scoped_beneath_default_public_api`.
+- `docs/backend-rust/public-auth-gateway-verification.md` and
+  `docs/backend-rust/public-backup-read-gateway-verification.md` both kept the
+  `DEFAULT_API_UPSTREAM` boundary and Rust default fact, but neither used the
+  audit-required sentence that this evidence does not prove Python retirement or
+  runtime/storage handoff beyond broad public `/api` default cutover.
+- The backup negative test still mutated an older sentence that no longer
+  existed in the current document, so it stopped proving that removal of the
+  current backup boundary text fails the audit.
+
+## Cycle 9 - 执行
+
+Changes:
+
+- Updated the auth gateway checklist truthful-boundary section to state that
+  broad public `/api` now reaches Rust through `DEFAULT_API_UPSTREAM`, while the
+  checklist still does not prove Python retirement or runtime/storage handoff.
+- Updated the backup public-read gateway checklist truthful-boundary section to
+  state the same broad public `/api` Rust-default non-claim while keeping
+  emergency `BACKUP_READ_API_UPSTREAM` changes scoped below broad default
+  ownership.
+- Updated the backup negative test to remove the current
+  `BACKUP_READ_API_UPSTREAM` boundary phrase instead of an obsolete rollback
+  sentence.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_broad_public_api_blocker_truth.py -q`
+  passed: 30 tests.
+- `python3 scripts/audit_backend_rust_broad_public_api_blocker_truth.py --artifacts-dir .omx/artifacts/magi-cycle9-broad-public-api-blocker`
+  passed and wrote `summary.json`.
+- `git diff --check` passed.
+
+## Cycle 9 - 提升
+
+Direction:
+
+- Keep auth and backup-read gateway checklists as route-family operational
+  evidence, not broad system-retirement evidence.
+- Treat broad public `/api` Rust-default as a repo-facing ingress fact that must
+  appear consistently in operator docs, but do not use it to close Phase 5,
+  storage/artifact, runtime/scheduler, approval/review, or Python-retirement
+  gates.
+- Continue the expanded docs/contracts probe one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove restore/import runtime closeout.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove runtime/scheduler handoff.
+- This does not prove approval/review closure.
+- This does not prove Rust-only production verification.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 10 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe next fail in
+   `calendar_contract_prep_truth`?
+2. Is the calendar route-family row itself wrong, or is the calendar audit
+   still carrying older adjacent sticker/characters boundary assumptions?
+3. Can the calendar audit keep its split-boundary guard while recognizing that
+   sticker and characters route families have also retired mounted Python
+   rollback targets?
+
+Findings:
+
+- Calendar month/festival and anniversary rows already record Rust-owned
+  route-family traffic with no mounted Python calendar rollback target.
+- The independent public route-family matrix audit passed, confirming current
+  matrix truth after broad public `/api` Rust-default cutover.
+- The independent sticker contract audit passed, confirming sticker
+  CRUD/search/match plus POST/OPTIONS auto-tag are now Rust-owned route-family
+  traffic with no mounted Python sticker rollback target.
+- The calendar audit failed because it still required sticker auto-tag to remain
+  Python-owned and required the characters row to mention a mounted Python
+  rollback/direct route owner, both of which are older facts.
+
+## Cycle 10 - 执行
+
+Changes:
+
+- Updated `audit_backend_rust_calendar_contract_prep_truth.py` so its adjacent
+  sticker guard now requires Rust-owned sticker route-family retirement while
+  preserving broad media/generated-image storage and Python-retirement
+  nonclaims.
+- Updated the route-owner manifest check in the same audit so it requires the
+  current no-mounted-Python characters rollback boundary instead of the older
+  mounted Python rollback text.
+- Renamed and updated the calendar negative test so it rejects an improper
+  sticker cutover claim under the current sticker retired-rollback semantics.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_calendar_contract_prep_truth.py -q`
+  passed: 11 tests.
+- `python3 scripts/audit_backend_rust_calendar_contract_prep_truth.py --artifacts-dir .omx/artifacts/magi-cycle10-calendar-contract-prep`
+  passed and wrote `summary.json`.
+- `git diff --check` passed.
+
+## Cycle 10 - 提升
+
+Direction:
+
+- When an audit guards an adjacent route family, bind that guard to the current
+  route-family truth source rather than freezing an old owner topology.
+- Keep calendar, sticker, and characters route-family retirement separate from
+  broad generated-image/media storage, runtime/scheduler, approval/review,
+  Phase 5 decommission, and Python-retirement claims.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove Vision/generated-image runtime ownership transfer.
+- This does not prove broad MediaAsset storage/artifact ownership handoff.
+- This does not prove broad public `/api` cutover as a downstream closeout.
+- This does not prove runtime/scheduler handoff.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 27 - 审视
+
+Questions:
+
+1. Why did the expanded `tests/docs tests/contracts` probe fail in
+   `phase_d_cron_domains_prep_truth` after the Rust cron prep lanes already
+   existed?
+2. Is the failure a real missing Phase D cron-domain primitive, or a stale
+   audit assumption about where scheduler domain constants are defined?
+3. Can the audit keep the prep-only stop-line while tracking the current Rust
+   module boundary?
+
+Findings:
+
+- The expanded probe failed only because `sources_ready=false`; the prep doc
+  and non-claim checks were already true.
+- The two false checks were
+  `rust_backup_scheduler_once_declares_candidate_write_lease_gated_prep` and
+  `rust_moments_diary_scheduler_preview_declares_candidate_write_lease_gated_prep`.
+- `candidate_write.rs` already contains the candidate_write-only roles,
+  skip reasons, Redis scheduler lease store, duplicate suppression, lease-gated
+  dispatch plans, and explicit no-handoff stop-lines.
+- `main.rs` already wires `BLACKBOX_RUST_ROLE=backup-cron-scheduler-once` and
+  `BLACKBOX_RUST_ROLE=moments-diary-cron-scheduler-preview`.
+- The real drift was in the audit script: it expected cron domain constants to
+  be locally declared in the schedule modules, but current Rust truth
+  centralizes them in `scheduler_domains.rs` and imports them into the schedule
+  modules.
+
+## Cycle 27 - 执行
+
+Changes:
+
+- Updated `audit_backend_rust_phase_d_cron_domains_prep_truth.py` to read
+  `rust/crates/api-shell/src/scheduler_domains.rs` as the centralized
+  scheduler-domain truth source.
+- Changed the backup cron schedule check to require both the centralized
+  `BACKUP_CRON_SCHEDULER_DOMAIN` constant and the schedule module's import/use
+  of that constant.
+- Changed the moments/diary schedule check to require centralized moments and
+  diary cron domain constants plus the schedule module import/use of those
+  constants.
+- Added focused negative tests proving the audit fails if centralized backup or
+  moments cron domain constants drift.
+
+Verification:
+
+- `python3 -m py_compile scripts/audit_backend_rust_phase_d_cron_domains_prep_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_phase_d_cron_domains_prep_truth.py --artifacts-dir .omx/artifacts/magi-cycle27-phase-d-cron-domains-prep`
+  passed and wrote `summary.json`.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle27-phase-d-cron.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_phase_d_cron_domains_prep_truth.py -q`
+  passed: 14 tests.
+- `git diff --check -- scripts/audit_backend_rust_phase_d_cron_domains_prep_truth.py backend/tests/docs/test_audit_backend_rust_phase_d_cron_domains_prep_truth.py docs/magi-goal/spiral-log.md`
+  passed.
+
+## Cycle 27 - 提升
+
+Direction:
+
+- Prefer centralized domain constants over repeated local constants when the
+  Rust module boundary already expresses that ownership cleanly.
+- Audits should track source ownership boundaries, not stale textual layouts.
+- Keep Phase D cron-domain prep framed as source-backed readiness only: it can
+  prove candidate_write-only lease-gated prep, but not scheduler/runtime
+  handoff.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove cron runtime ownership handoff.
+- This does not prove scheduler ownership handoff.
+- This does not prove Python TaskIQ scheduler shutdown.
+- This does not prove no-dual-scheduler production state.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 26 - 审视
+
+Questions:
+
+1. Why did `audit_backend_rust_phase5_blocker_truth.py` still fail after the
+   Phase 5 blocker document already recorded Rust-default public ingress?
+2. Which checks were stale truth expectations, and which still represented real
+   blocked Phase 5 dependencies?
+3. Can the audit distinguish current readiness from completion without
+   accepting old Python-default public `/api` wording?
+
+Findings:
+
+- The script still looked for old blocker rows:
+  broad public `/api` landing on Python and runtime/scheduler remaining partly
+  Python.
+- Current repo truth is narrower and newer: broad public `/api` ingress now
+  defaults to Rust through `DEFAULT_API_UPSTREAM`, and runtime/scheduler
+  ownership is source-bound Rust-default readiness through the G100 packets.
+- Storage/artifact handoff, approval/review closure, Rust-only production
+  verification, broad public `/api` completion beyond ingress default, and
+  Python retirement remain blocked.
+
+## Cycle 26 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_phase5_blocker_truth.py` so the Phase 5
+  blocker audit accepts the current Rust-default ingress row and source-bound
+  runtime/scheduler row.
+- Updated the route-owner manifest, README, and verification-evidence checks to
+  match current text: exact `/api/v1/data` public ingress routes are Rust-owned
+  exceptions, while restore/import runtime closeout and storage/artifact cleanup
+  remain below that ingress boundary.
+- Updated `backend/tests/docs/test_audit_backend_rust_phase5_blocker_truth.py`
+  negative cases so each replacement actually removes current required truth
+  text instead of no-op replacing stale phrases.
+
+Verification:
+
+- `python3 -m py_compile scripts/audit_backend_rust_phase5_blocker_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_phase5_blocker_truth.py --artifacts-dir .omx/artifacts/magi-cycle26-phase5-blocker-truth`
+  passed with all top-level stop-line fields true.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle26-phase5-blocker.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_phase5_blocker_truth.py -q`
+  passed: 60 tests.
+- `git diff --check` on the touched Phase 5 audit/test/log files passed.
+
+## Cycle 26 - 提升
+
+Direction:
+
+- Phase 5 blocker audits must separate "no longer blocking readiness" from
+  "complete handoff/decommission".
+- Broad public `/api` Rust-default ingress is not broad public `/api`
+  completion beyond ingress default.
+- Runtime/scheduler source-bound readiness is not storage/artifact handoff,
+  approval/review closure, Rust-only production verification, or completed
+  Python retirement.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove storage/artifact ownership handoff.
+- This does not prove approval/review closure.
+- This does not prove Rust-only production verification.
+- This does not prove broad public `/api` completion beyond ingress default.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 24 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in the observability/security
+   gate truth audit?
+2. Is the audit still checking old Phase 6 pending / cleanup transfer pending
+   / Python fallback count expectations after route-family rollback retirement
+   moved forward?
+3. Can the gate verify the current no-rollback truth without restoring old
+   Python fallback narratives or overclaiming cutover readiness?
+
+Findings:
+
+- The stale audit still expected a Phase 6 observability/security pending gate,
+  admin/error-log cleanup runtime transfer pending language, and runtime
+  fallback route counts of 19.
+- Current route-family truth records Python rollback dependencies retired for
+  the auth, error-report, provider/model/prompt/settings, and admin route
+  families, while their `cutover_ready=false` state remains tied to approval,
+  Phase 5, broad `/api`, and Python-retirement non-claims.
+- Current runtime-state truth records expected Python fallback route count 0,
+  and admin cleanup is now a narrow Rust maintenance-worker cleanup ownership
+  slice, not broad admin/runtime transfer.
+
+## Cycle 24 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_observability_security_gate_truth.py` to
+  assert the current route-family retirement gate names, no-rollback stop-lines,
+  maintenance-worker Rust cleanup ownership, and runtime fallback counts of 0.
+- Updated the admin/error-log non-claim wording from pending cleanup runtime
+  transfer to "broad admin/runtime transfer beyond maintenance cleanup".
+- Added a negative regression test proving the audit fails if the admin route
+  row loses the `maintenance-worker cleanup runtime is Rust-owned` boundary.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle24-observability-security.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_observability_security_gate_truth.py -q`
+  passed: 14 tests.
+- `python3 scripts/audit_backend_rust_observability_security_gate_truth.py --artifacts-dir .omx/artifacts/magi-cycle24-observability-security-gate-truth`
+  passed with `observability_security_gate_truth_ready=true`.
+- `git diff --check` passed.
+
+## Cycle 24 - 提升
+
+Direction:
+
+- Truth audits must follow the current no-rollback contract: a retired Python
+  rollback dependency should not be converted back into a "pending fallback"
+  blocker to keep old audit text passing.
+- `cutover_ready=false` still matters, but here it means approval / Phase 5 /
+  broad public `/api` / Python-retirement non-completion, not restored Python
+  route fallback.
+- Preserve narrow ownership vocabulary: maintenance-worker cleanup runtime can
+  be Rust-owned while broad admin/runtime transfer remains unproved.
+
+Non-claims preserved:
+
+- This does not prove production security sign-off.
+- This does not prove auth route-family owner transfer.
+- This does not prove full provider/model/prompt/settings cutover.
+- This does not prove broad admin/runtime transfer beyond maintenance cleanup.
+- This does not prove broad public `/api` completion.
+- This does not prove Python retirement.
+
+## Cycle 25 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe next fail in the P0-P3 status truth
+   audit?
+2. Is the audit still checking older P0-P3 status language after auth rollback
+   retirement, broad public ingress Rust default, and source-bound
+   runtime/scheduler readiness moved forward?
+3. Can the P0-P3 audit preserve current non-claims without restoring old Python
+   route fallback or public-ingress blocker wording?
+
+Findings:
+
+- The audit still expected Phase B as "auth hybrid but not retired", public
+  route ownership as still Python, and Phase 5 blockers as public ingress /
+  job runtime / scheduler / storage all remaining active Python blockers.
+- Current repo truth records auth as Rust-owned with no mounted Python auth
+  rollback target, broad public `/api` as Rust-default ingress only, and
+  runtime/scheduler ownership as source-bound ready for the runtime lane.
+- The remaining Phase 5 stop-line is narrower and more precise:
+  storage/artifact ownership, approval/review closure, Rust-only production
+  verification, broad `/api` completion beyond ingress default, and Python
+  retirement remain unproved.
+
+## Cycle 25 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_p0_p3_status_truth.py` to assert current
+  P0-P3 facts: approval-ready Phase A, Rust-owned auth with no Python rollback
+  target, Gate B.5 auth-lane rollback proof, landed Phase C read/control-plane
+  internalization, broad public `/api` ingress-default truth, source-bound
+  runtime/scheduler readiness, and decomposed storage/artifact blockers.
+- Updated README and verification-evidence P0-P3 index text so they no longer
+  say auth is still rollback-hybrid or public route ownership is still Python.
+- Updated the P0-P3 negative tests to fail on loss of current no-rollback /
+  ingress-only / storage-artifact stop-line evidence rather than stale
+  pre-retirement strings.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle25-p0p3.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_p0_p3_status_truth.py -q`
+  passed: 28 tests.
+- `python3 scripts/audit_backend_rust_p0_p3_status_truth.py --artifacts-dir .omx/artifacts/magi-cycle25-p0-p3-status-truth-v3`
+  passed with `p0_p3_status_truth_ready=true`.
+- `git diff --check` passed.
+
+## Cycle 25 - 提升
+
+Direction:
+
+- Repo-facing truth audits should advance their assertions when the repo has
+  retired a Python rollback target; stale "hybrid/pending fallback" text is now
+  a regression, not a safe blocker.
+- Broad public `/api` must be phrased as Rust-default ingress only until
+  storage/artifact, approval/review, Rust-only production verification, and
+  Python-retirement gates close.
+- Runtime/scheduler source-bound readiness can be recorded without implying
+  storage/artifact handoff, Phase 5 decommission, or completed Python
+  retirement.
+
+Non-claims preserved:
+
+- This does not prove completed Phase A external sign-off.
+- This does not prove completed Phase B auth retirement as Python retirement.
+- This does not prove broad public `/api` completion beyond ingress default.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove approval/review closure.
+- This does not prove Rust-only production verification.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 23 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe fail in
+   `test_audit_backend_rust_memory_rebuild_phase_c_truth.py` after the media
+   owner truth repair?
+2. Is the failing audit still looking for the old Phase 5 runtime blocker row,
+   or is it catching a real missing stop-line in the current README index?
+3. Can the repair preserve the current runtime/scheduler source-bound truth
+   without restoring historical Python public route-authority wording?
+
+Findings:
+
+- The initial `StopIteration` came from
+  `scripts/audit_backend_rust_memory_rebuild_phase_c_truth.py` looking for the
+  old `Job runtime and scheduler ownership still remain partly Python` blocker.
+- Current Phase 5 truth uses `Runtime/scheduler ownership is source-bound Rust
+  default`: Python TaskIQ worker/scheduler services are rollback-profile-only,
+  Python cron/worker/emitter gates default off, and persistent Rust
+  scheduler/worker services default on.
+- After aligning the audit with that current row, the remaining failing check
+  was `backend_rust_readme.keeps_phase_c_index_truthful=false`.
+- The README entry for the narrow Phase C memory rebuild audit indexed the
+  executable storage/artifact blocker decomposition, but did not explicitly
+  restate that this audit is not full public `/api/v1/memory` route-family
+  cutover, not storage/artifact ownership handoff, and not Python retirement.
+
+## Cycle 23 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_memory_rebuild_phase_c_truth.py` so the
+  Phase 5 portion audits the current runtime/scheduler source-bound row instead
+  of the retired partly-Python runtime blocker.
+- Updated the negative docs test to remove the current `memory rebuild` runtime
+  binding from the source-bound runtime row, proving the new guard detects loss
+  of current evidence rather than old vectors-lane wording.
+- Added an explicit README stop-line under
+  `audit_backend_rust_memory_rebuild_phase_c_truth.py`: not full public
+  `/api/v1/memory` route-family cutover, not full `memory_rebuild_runtime`
+  domain handoff, not storage/artifact ownership handoff, and not Python
+  retirement.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle23-memory-phase-c.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_memory_rebuild_phase_c_truth.py -q`
+  passed: 15 tests.
+- `python3 scripts/audit_backend_rust_memory_rebuild_phase_c_truth.py --artifacts-dir .omx/artifacts/magi-cycle23-memory-rebuild-phase-c-truth`
+  passed with `memory_rebuild_phase_c_truth_ready=true`.
+- `git diff --check` passed.
+
+## Cycle 23 - 提升
+
+Direction:
+
+- Treat Phase C memory rebuild truth as a layered historical/current record:
+  the old narrow C1 record remains narrow, while current runtime/scheduler
+  source-bound readiness can be indexed separately without implying storage or
+  retirement completion.
+- README/index layers must carry the same stop-lines as executable audits, or
+  they become overclaim surfaces.
+- Continue probing `backend/tests/docs` and `backend/tests/contracts` with
+  `--maxfail=1`, fixing the next stale truth contract only after reproducing
+  its exact failure.
+
+Non-claims preserved:
+
+- This does not prove full `memory_rebuild_runtime` domain handoff.
+- This does not prove full public `/api/v1/memory` route-family cutover.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 21 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe fail in
+   `long_tail_crud_owner_truth` and its current materializers after public
+   long-tail route-family retirement?
+2. Is the repo missing Python router mounts, or are the audit/materializer
+   scripts still encoded around obsolete Python-mounted rollback assumptions?
+3. Can the scripts be aligned to current truth without weakening residual
+   runtime/storage/approval/Python-retirement stop-lines?
+
+Findings:
+
+- `backend/app/main.py` intentionally no longer imports or mounts the long-tail
+  public routers for characters, calendar, stickers, provider/model/prompt
+  settings, user-profiles, and exact error-report create.
+- `docs/backend-rust/route-owner-manifest-v0.md` records these as Rust-owned
+  public route families with no mounted Python rollback targets.
+- The long-tail audit was still looking for the older
+  `table_fill/all worker runtime execution` residual wording, while the live
+  manifest uses `table_fill-all`.
+- The error-report current materializer still consumed old
+  `python_frontend_create_reference_ready`,
+  `exact_create_exception_current_ready`, and
+  `python_cleanup_boundary_preserved` keys even though the source audit now
+  exposes `python_frontend_create_reference_not_mounted_ready`,
+  `route_family_retirement_current_ready`, and
+  `maintenance_cleanup_boundary_preserved`.
+
+## Cycle 21 - 执行
+
+Changes:
+
+- Updated `audit_backend_rust_long_tail_crud_owner_truth.py` to validate the
+  current no-mounted-Python-rollback boundary and the live `table_fill-all`
+  residual runtime wording.
+- Updated `materialize_backend_rust_error_report_current.py` and its tests to
+  materialize the Rust-owned exact `/api/v1/error-reports` route-family with no
+  mounted Python error-report rollback target, while keeping maintenance
+  cleanup as a separate narrow Rust runtime boundary.
+- Updated `materialize_backend_rust_long_tail_crud_current.py` to consume the
+  new error-report current keys and to preserve long-tail non-claims.
+- Wrote refreshed current summaries for error-report current and long-tail CRUD
+  current.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle21-longtail.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_long_tail_crud_owner_truth.py -q`
+  passed: 14 tests.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle21-error-current.coverage .venv/bin/python -m pytest tests/docs/test_materialize_backend_rust_error_report_current.py -q`
+  passed: 4 tests.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle21-longtail-current.coverage .venv/bin/python -m pytest tests/docs/test_materialize_backend_rust_long_tail_crud_current.py -q`
+  passed: 6 tests.
+- `python3 scripts/audit_backend_rust_long_tail_crud_owner_truth.py --artifacts-dir .omx/artifacts/magi-cycle21-long-tail-crud-owner-truth`
+  passed.
+- `python3 scripts/materialize_backend_rust_error_report_current.py --output .omx/artifacts/error-report-current/summary.json`
+  passed.
+- `python3 scripts/materialize_backend_rust_long_tail_crud_current.py --output .omx/artifacts/long-tail-crud-current/summary.json`
+  passed.
+- `git diff --check` passed.
+
+## Cycle 21 - 提升
+
+Direction:
+
+- Treat no-mounted-Python-rollback route-family retirement as its own current
+  truth, not as a reason to resurrect Python router mounts in FastAPI.
+- Keep materializers consuming source-audit stop-line keys by meaning, not by
+  stale historical field names.
+- Continue the expanded docs/contracts probe one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove generated-image/media Vision or broad storage/artifact
+  ownership handoff.
+- This does not prove cron/TaskIQ diary or moments runtime handoff.
+- This does not prove auto_fill_if_due/table_fill-all/writeback finalize
+  ownership transfer.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 18 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe next fail in
+   `export_restore_owner_truth`?
+2. Is the export/restore owner-boundary audit still checking the old hybrid
+   Python-mounted rollback model, or has the route-owner manifest moved to
+   Rust-owned public ingress with Python residual services below ingress?
+3. Can the audit preserve the storage/artifact stop-line without reintroducing
+   the stale “broad `/api` cutover blocks Phase 5” framing?
+
+Findings:
+
+- The focused test failed only on `phase5_blockers_ready=false` and
+  `route_owner_manifest_ready=false`.
+- The Phase 5 blocker matrix now says broad public `/api` ingress is
+  Rust-default, while storage/artifact ownership, restore/import runtime
+  closeout, approval/review closure, Rust-only production verification, and
+  Python retirement remain separate blockers.
+- The route-owner manifest now says exact public `/api/v1/data`
+  backup/export/restore/import/read ingress routes are Rust-owned exceptions
+  with no mounted Python public ingress rollback target.
+- Restore/import runtime closeout, archive/import follow-up, and
+  storage/artifact cleanup remain Python-owned below those exact Rust public
+  ingress exceptions.
+- The audit script still expected old hybrid rows where Python remained mounted
+  as a public rollback target.
+
+## Cycle 18 - 执行
+
+Changes:
+
+- Updated `audit_backend_rust_export_restore_owner_truth.py` to check the
+  current Phase 5 storage/artifact blocker language: Python still owns
+  discoverability, archive layout, restore safety, cleanup,
+  generated-image runtime/storage side effects, and broad storage/artifact
+  authority.
+- Updated the manifest audit needles to require Rust-owned exact export and
+  restore public ingress rows plus the separate Python-owned restore/import
+  residual closeout row.
+- Updated the manifest negative test to break the current residual closeout row
+  instead of the removed old “restore/import writes except trigger” row.
+- Added a Phase 5 negative test that fails if the public data ingress exception
+  is widened into a storage/artifact ownership handoff claim.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_export_restore_owner_truth.py -q`
+  passed: 15 tests.
+- `python3 scripts/audit_backend_rust_export_restore_owner_truth.py --artifacts-dir .omx/artifacts/magi-cycle18-export-restore-owner-truth`
+  passed and wrote `summary.json`.
+
+## Cycle 18 - 提升
+
+Direction:
+
+- Treat public `/api/v1/data` ingress ownership and storage/artifact/runtime
+  ownership as separate layers in every audit.
+- A missing mounted Python public rollback target is not proof that Python
+  residual runtime/storage ownership has ended.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove backup/export/restore runtime ownership handoff.
+- This does not prove archive/storage ownership handoff.
+- This does not prove restore/import status closeout handoff.
+- This does not prove cleanup-handoff completion.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 12 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe next fail in
+   `cleanup_authority_truth` after the live-evidence audit already passed?
+2. Is cleanup-authority truth missing from the documents, or is this older
+   audit still requiring pre-cutover route-owner topology?
+3. How can the audit protect cleanup authority without reverting the current
+   truth that public `/api/v1/data` ingress is no longer mounted in Python?
+
+Findings:
+
+- The focused audit failed on `phase5_blockers_ready=false` and
+  `route_owner_manifest_ready=false`.
+- The Phase 5 blocker row already stated that cleanup authority and broad
+  storage/artifact ownership remain Python-owned/pending, but the audit still
+  searched for an older narrower phrase.
+- The route-owner manifest now records Rust-owned public data ingress rows with
+  no mounted Python public ingress rollback target, while restore/import
+  runtime closeout, archive/import follow-up, and storage/artifact cleanup
+  remain Python-owned below the ingress boundary.
+- The cleanup-authority truth audit was still searching for older hybrid rows
+  that said Python routers were still mounted for rollback, which is no longer
+  the repo truth.
+
+## Cycle 12 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_cleanup_authority_truth.py` so Phase 5
+  validation requires the current broad Python-owned/pending cleanup and
+  storage/artifact residual wording.
+- Updated the same audit's route-owner manifest validation to require the
+  current Rust-owned public data ingress rows plus explicit Python-owned
+  storage/cleanup residuals below that ingress boundary.
+- Updated the negative manifest test to mutate the current
+  `restore/import runtime closeout residuals` row instead of an obsolete
+  collapsed restore/import writes row.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_cleanup_authority_truth.py -q`
+  passed: 24 tests.
+- `python3 scripts/audit_backend_rust_cleanup_authority_truth.py --artifacts-dir .omx/artifacts/magi-cycle12-cleanup-authority-truth`
+  passed and wrote `summary.json`.
+
+## Cycle 12 - 提升
+
+Direction:
+
+- For cleanup-authority audits, separate public ingress ownership from storage
+  and cleanup authority. Public `/api/v1/data` can be Rust-owned while cleanup
+  and storage residuals remain Python-owned below that ingress.
+- Never reintroduce old "Python public ingress rollback is mounted" assumptions
+  just to satisfy cleanup ownership checks.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove old-cleaner disablement.
+- This does not prove cleanup-handoff completion.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove restore/import runtime closeout.
+- This does not prove broad `/api` as a downstream closeout.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 13 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe fail before any
+   `cleanup_handoff_backup_packet_truth` business assertion runs?
+2. Is the missing `.omx/artifacts/.../summary.json` file an input that should
+   be generated during tests, or is the test depending on local ignored state?
+3. Can the test keep verifying the same packet semantics without adding fake
+   production success paths or hiding missing-artifact failures in the CLI?
+
+Findings:
+
+- The failure was a direct `FileNotFoundError` while the test loaded
+  `.omx/artifacts/phase-e-published-artifact-worker-smoke-audit-20260429-acceptance-gap/summary.json`.
+- `.omx/artifacts` is repo-local generated state and is not tracked as stable
+  test input.
+- The script's CLI is still allowed to require real artifact JSONs and fail
+  explicitly when those evidence files are absent; the unit test should not
+  depend on that local cache being present.
+- The test only needs the shape and values used by `build_summary(...)`, so a
+  small inline fixture can preserve the real proof semantics without fabricating
+  runtime success in production code.
+
+## Cycle 13 - 执行
+
+Changes:
+
+- Replaced direct `.omx/artifacts` reads in
+  `test_audit_backend_rust_cleanup_handoff_backup_packet_truth.py` with inline
+  structured fixtures for the acceptance gap, backup stop-writing, backup
+  same-artifact rollback, backup cleanup-disabled window, export stop-writing,
+  export same-artifact rollback, export cleanup-disabled live precheck, and
+  fresh export cleanup candidate summaries.
+- Updated the destructive negative tests to mutate deep copies of those
+  fixtures instead of loading local artifact JSON files.
+- Left the audit script's real artifact reads unchanged, so direct CLI use
+  still exposes missing evidence files rather than silently degrading.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_cleanup_handoff_backup_packet_truth.py -q`
+  passed: 13 tests.
+
+## Cycle 13 - 提升
+
+Direction:
+
+- Docs/unit tests that prove audit logic should be self-contained when their
+  inputs are generated, gitignored evidence bundles.
+- CLI audit scripts may still require real evidence bundles and fail loudly;
+  do not add empty defaults or fake-success fallbacks.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove the missing `.omx` evidence bundles exist locally.
+- This does not prove cleanup-handoff completion.
+- This does not prove export cleanup-path disablement for the accepted artifact.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove Phase E completion.
+- This does not prove Python retirement.
+
+## Cycle 34 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `phase_e_g_gap_truth`?
+2. Is the Phase E/G gap audit still checking an old hybrid-ingress manifest,
+   or the current Rust-owned public ingress with lower-layer blockers?
+3. Can the audit preserve current blocker truth without reintroducing broad
+   `/api`, Phase E, Phase G, or Python-retirement overclaims?
+
+Findings:
+
+- The failed audit still expected old route-owner rows where export, backup,
+  restore, import, and media public ingress were described as hybrid with
+  mounted Python public rollback targets.
+- Current route-owner truth is newer: those public route families are
+  Rust-owned/no mounted Python public ingress rollback target, while
+  storage/archive, cleanup authority, approval/review, Rust-only production
+  verification, production-path cleanup, rollback/migration-history, and
+  Python retirement remain blocked below or after ingress.
+- Phase G should no longer frame broad public ingress or source-bound
+  runtime/scheduler ownership as the blocking gaps, but it must keep
+  storage/artifact handoff, approval closure, Rust-only verification, and
+  Python retirement as explicit blockers.
+
+## Cycle 34 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_phase_e_g_gap_truth.py` to check the
+  current route-owner manifest shape through a shared
+  `_manifest_keeps_current_storage_residuals(...)` helper.
+- Reframed Phase G missing gaps from old broad-ingress/default blockers to
+  current storage/artifact, approval/review, Rust-only production
+  verification, production-path cleanup, rollback/migration-history, and
+  Python-retirement blockers.
+- Updated
+  `backend/tests/docs/test_audit_backend_rust_phase_e_g_gap_truth.py` so
+  negative cases mutate the current blocker and manifest text instead of old
+  hybrid-ingress rows.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle34-phase-e-g-gap.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_phase_e_g_gap_truth.py -q`
+  passed: 18 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_phase_e_g_gap_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_phase_e_g_gap_truth.py --artifacts-dir .omx/artifacts/magi-cycle34-phase-e-g-gap-final-probe`
+  passed and wrote `summary.json`.
+- `git diff --check -- scripts/audit_backend_rust_phase_e_g_gap_truth.py backend/tests/docs/test_audit_backend_rust_phase_e_g_gap_truth.py docs/magi-goal/spiral-log.md`
+  passed.
+
+## Cycle 34 - 提升
+
+Direction:
+
+- Keep Phase E/G audits synchronized with the live route-owner manifest rather
+  than stale hybrid rollback rows.
+- Treat Rust-owned public ingress as a narrower truth than storage/artifact
+  ownership handoff or Python retirement.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove storage/artifact ownership handoff.
+- This does not prove cleanup-authority transfer.
+- This does not prove approval/review closure.
+- This does not prove Rust-only production verification.
+- This does not prove production-path Python cleanup.
+- This does not prove post-retirement rollback or migration-history readiness.
+- This does not prove Phase E or Phase G completion.
+- This does not prove Python retirement.
+
+## Cycle 35 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `phase5_completion_readiness_truth` after Cycle 34?
+2. Is Phase 5 readiness still reading the old Phase E/G conclusion text?
+3. Can the readiness gate preserve the current Phase G blocker shape without
+   weakening the truthful "Phase 5 is not complete" answer?
+
+Findings:
+
+- `phase5_completion_readiness_truth` failed only because
+  `phase_e_g_gap_audit_ready=false`, which made the aggregate
+  `phase5_completion_truth_ready=false`.
+- The downstream audit still matched old text where Phase G lacked broad public
+  cutover and full runtime/storage owner migration.
+- The upstream Phase E/G audit now correctly says broad public ingress and
+  source-bound runtime/scheduler are no longer the blocking gaps; remaining
+  blockers are storage/artifact owner migration, approval closure,
+  Rust-only production verification, production-path cleanup,
+  rollback/migration-history proof, and Python retirement proof.
+
+## Cycle 35 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_phase5_completion_readiness_truth.py` so
+  its Phase E/G source-text guard matches the current Cycle 34 blocker shape.
+- Updated the inline Phase E/G partial-progress fixture in
+  `backend/tests/docs/test_audit_backend_rust_phase5_completion_readiness_truth.py`
+  to stop preserving the stale broad-ingress/runtime blocker wording.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle35-phase5-completion.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_phase5_completion_readiness_truth.py -q`
+  passed: 26 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_phase5_completion_readiness_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_phase5_completion_readiness_truth.py --artifacts-dir .omx/artifacts/magi-cycle35-phase5-completion-readiness`
+  passed and wrote `summary.json`.
+
+## Cycle 35 - 提升
+
+Direction:
+
+- Treat source-text guard audits as downstream consumers of truth wording; when
+  route-owner semantics change, update the guards that intentionally read
+  those source contracts.
+- Preserve the truthful Phase 5 answer: broad public ingress and
+  source-bound runtime are ready, but storage/artifact handoff,
+  approval/review closure, and Python retirement remain blocked.
+
+Non-claims preserved:
+
+- This does not prove Phase 5 decommission.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove approval/review closure.
+- This does not prove Python retirement.
+
+## Cycle 36 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `phase_e_published_artifact_worker_smoke`?
+2. Are the missing published smoke JSON files stable repo fixtures or local
+   generated evidence?
+3. Can the unit tests exercise audit semantics without weakening the CLI's
+   strict requirement for real published evidence files?
+
+Findings:
+
+- The test loaded several `.omx/artifacts/...` JSON and text files directly,
+  including the published smoke summary, runtime snapshot, image inspect,
+  rollback summary, no-Python worker status, and rust-only export/backup
+  drill files.
+- Those files are generated/ignored local evidence bundles, so the docs unit
+  suite failed with `FileNotFoundError` before reaching audit logic.
+- The audit CLI should remain strict: missing real published evidence must
+  still fail loudly outside the unit-level `build_summary(...)` tests.
+
+## Cycle 36 - 执行
+
+Changes:
+
+- Added structured inline fixtures to
+  `backend/tests/docs/test_audit_backend_rust_phase_e_published_artifact_worker_smoke.py`
+  for published smoke, runtime/image inspect, rollback, no-Python worker
+  status, rust-only export/backup attribution, and restore 502 evidence.
+- Updated all negative cases to clone and mutate those fixtures instead of
+  reading generated `.omx` files.
+- Left
+  `scripts/audit_backend_rust_phase_e_published_artifact_worker_smoke.py`
+  strict about real artifact files.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle36-published-artifact-worker.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_phase_e_published_artifact_worker_smoke.py -q`
+  passed: 22 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_phase_e_published_artifact_worker_smoke.py`
+  passed.
+- `git diff --check -- scripts/audit_backend_rust_phase5_completion_readiness_truth.py backend/tests/docs/test_audit_backend_rust_phase5_completion_readiness_truth.py backend/tests/docs/test_audit_backend_rust_phase_e_published_artifact_worker_smoke.py docs/magi-goal/spiral-log.md`
+  passed.
+
+## Cycle 36 - 提升
+
+Direction:
+
+- Docs unit tests that validate pure summary/audit semantics should use
+  inline structured fixtures when the source evidence is generated and
+  gitignored.
+- CLI audit scripts should continue to fail on missing evidence bundles so
+  publication/runtime proof does not silently degrade.
+
+Non-claims preserved:
+
+- This does not prove the generated published smoke artifacts exist locally.
+- This does not prove final Phase E stop-writing acceptance.
+- This does not prove cleanup-coupled backup handoff acceptance.
+- This does not prove external storage sign-off.
+- This does not prove restore/upload/media ownership handoff.
+- This does not prove cleanup-handoff proof.
+- This does not prove Phase E completion.
+
+## Cycle 37 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `prompt_model_provider_internal_truth`?
+2. Is the prompt/model/provider audit still matching old Phase 5 blocker
+   language where broad public ingress and runtime/scheduler were blockers?
+3. Can the internal-helper audit keep its narrow nonclaim boundary while
+   adopting current Phase 5 blocker truth?
+
+Findings:
+
+- The route-owner manifest, README, and verification checks were ready.
+- `phase5_blockers_ready=false` because the prompt/model/provider audit still
+  required the old phrases "Broad public `/api` route ownership still lands on
+  Python" and Python retirement blocked by public route ingress, job runtime,
+  scheduler, and storage/artifact surfaces.
+- Current Phase 5 truth says broad public ingress and source-bound
+  runtime/scheduler no longer block Phase 5 readiness; storage/artifact,
+  approval/review closure, Rust-only production verification,
+  production-path cleanup, rollback/migration-history, and Python retirement
+  remain blocked.
+
+## Cycle 37 - 执行
+
+Changes:
+
+- Updated
+  `scripts/audit_backend_rust_prompt_model_provider_internal_truth.py` so its
+  Phase 5 blocker guard matches the current blocker statement.
+- Kept the audit's main purpose intact: prompt/model/provider internal helper
+  evidence remains below storage/artifact handoff, admin/settings ownership
+  transfer, route-owner/storage sign-off closure, broad public cutover, and
+  Python retirement.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle37-prompt-provider.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_prompt_model_provider_internal_truth.py -q`
+  passed: 17 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_prompt_model_provider_internal_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_prompt_model_provider_internal_truth.py --artifacts-dir .omx/artifacts/magi-cycle37-prompt-model-provider-internal`
+  passed and wrote `summary.json`.
+
+## Cycle 37 - 提升
+
+Direction:
+
+- Keep narrow route-family/internal-helper audits synchronized with the top
+  Phase 5 blocker matrix when the global blocker vocabulary changes.
+- Do not let provider/model/prompt/settings route retirement imply
+  storage/artifact handoff, admin route transfer, approval closure, or Python
+  retirement.
+
+Non-claims preserved:
+
+- This does not prove admin/settings route ownership transfer.
+- This does not prove route-owner/storage sign-off closure.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove broad public cutover beyond the current default-ingress
+  truth.
+- This does not prove Python retirement.
+
+## Cycle 11 - 审视
+
+Questions:
+
+1. Why does the expanded docs/contracts probe next fail in
+   `cleanup_authority_live_evidence`?
+2. Is the cleanup-authority audit stale, or is the Phase 5 blocker document
+   overclaiming what the live field evidence proves?
+3. Can the Phase 5 text index the live cleanup evidence without implying
+   storage/artifact handoff, cleanup-handoff, or Rust cleanup mount readiness?
+
+Findings:
+
+- The audit failed only on `phase5_blockers_ready=false`.
+- The live evidence records a present-state Python-owned cleanup probe:
+  the original worker container bind-mounted `/tmp/blackbox-rust-drill/storage`
+  into `/app/backend/storage`.
+- The same refreshed evidence records current Python storage-visible services
+  still having that bind mount, while the current Rust services had no
+  `/app/backend/storage` bind mount in `docker inspect`.
+- The Phase 5 blocker document still described Python and Rust
+  storage-visible services as sharing the same storage bind mount, which
+  contradicted the live evidence and weakened the stop-line.
+
+## Cycle 11 - 执行
+
+Changes:
+
+- Updated `docs/backend-rust/phase5-decommission-blockers-20260329.md` so the
+  original cleanup probe says only the worker bind-mounted
+  `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.
+- Updated the fresh-refresh paragraph so it says Python storage-visible
+  services still had the storage bind mount while Rust services had no
+  `/app/backend/storage` bind mount in `docker inspect`.
+
+Verification:
+
+- `cd backend && .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_cleanup_authority_live_evidence.py -q`
+  passed: 22 tests.
+- `python3 scripts/audit_backend_rust_cleanup_authority_live_evidence.py --artifacts-dir .omx/artifacts/magi-cycle11-cleanup-authority-live-evidence`
+  passed and wrote `summary.json`.
+
+## Cycle 11 - 提升
+
+Direction:
+
+- Treat cleanup-authority live evidence as present-state Python cleanup
+  ownership proof unless a separate Rust cleanup runtime path has verified
+  storage visibility and an explicit owner switch.
+- Keep Phase 5 documents precise about bind mounts: Python storage-visible
+  services can still prove current Python ownership, while Rust services
+  lacking `/app/backend/storage` remain a blocker for cleanup handoff.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove cleanup-handoff or old-cleaner disablement.
+- This does not prove Rust cleanup rollback support.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove runtime/scheduler handoff.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
+## Cycle 33 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `phase_e_fresh_local_artifact_worker_smoke`?
+2. Are the missing `.omx/artifacts/.../summary.json` files stable test inputs,
+   or generated local evidence bundles?
+3. Can the docs unit test keep proving audit semantics while leaving the CLI
+   audit strict about real evidence files?
+
+Findings:
+
+- The failure was a direct `FileNotFoundError` while the test loaded
+  `.omx/artifacts/phase-e-local-artifact-worker-drill-entrypoint-20260422/summary.json`
+  and the fresh local smoke summary.
+- Those summaries are generated, gitignored evidence bundles, not stable
+  repository fixtures.
+- The audit script's CLI should still fail loudly if real artifact evidence is
+  absent; only the unit test needed self-contained structured inputs.
+
+## Cycle 33 - 执行
+
+Changes:
+
+- Replaced direct `.omx/artifacts` reads in
+  `test_audit_backend_rust_phase_e_fresh_local_artifact_worker_smoke.py` with
+  inline fixtures for the local drill entrypoint and fresh smoke summaries.
+- Updated negative tests to mutate deep copies of those inline fixtures.
+- Left `scripts/audit_backend_rust_phase_e_fresh_local_artifact_worker_smoke.py`
+  unchanged, so direct CLI audit execution still requires real artifact files.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle33-fresh-local-artifact-worker.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_phase_e_fresh_local_artifact_worker_smoke.py -q`
+  passed: 5 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_phase_e_fresh_local_artifact_worker_smoke.py`
+  passed.
+- `git diff --check -- scripts/audit_backend_rust_phase_e_fresh_local_artifact_worker_smoke.py backend/tests/docs/test_audit_backend_rust_phase_e_fresh_local_artifact_worker_smoke.py docs/magi-goal/spiral-log.md`
+  passed.
+
+## Cycle 33 - 提升
+
+Direction:
+
+- Keep docs audit unit tests self-contained when they only exercise
+  `build_summary(...)` proof-shape logic.
+- Keep CLI audit scripts strict about generated evidence bundles so missing
+  runtime proof remains visible instead of silently degrading.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove the generated `.omx` evidence bundles exist locally.
+- This does not prove Docker Hub publication proof.
+- This does not prove published tag rollback readiness.
+- This does not prove Python stop-writing proof.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove Phase E completion.
+- This does not prove Python retirement.

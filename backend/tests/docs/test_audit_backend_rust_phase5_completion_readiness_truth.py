@@ -328,8 +328,11 @@ def _phase_e_g_gap_partial_progress_summary():
             "Phase E still lacks old-cleaner disablement, rollback "
             "discoverability after a real handoff, cleanup authority "
             "single-chain transfer, and external storage sign-off, while "
-            "Phase G still lacks broad public `/api` cutover, full "
-            "runtime/storage owner migration, approval closure, and Python "
+            "Phase G no longer treats broad public ingress or source-bound "
+            "runtime/scheduler as the blocking gaps but still lacks "
+            "storage/artifact owner migration, approval closure, Rust-only "
+            "production verification, production-path cleanup, "
+            "post-retirement rollback/migration-history proof, and Python "
             "retirement proof."
         ),
     }

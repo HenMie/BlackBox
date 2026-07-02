@@ -254,8 +254,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "keeps_prompt_model_provider_helpers_out_of_retirement_claims": _has_all(
             normalized,
             "The current code proves a narrow internal helper cut, not full-route or full-runtime replacement",
-            "Broad public `/api` route ownership still lands on Python",
-            "Python retirement is still blocked by active Python ownership in public route ingress, job runtime, scheduler, and storage/artifact surfaces.",
+            "Broad public `/api` ingress and source-bound runtime/scheduler ownership no longer block Phase 5 readiness",
+            "storage/artifact ownership, approval/review closure, Rust-only production verification, and Python retirement remain blocked by current repo truth.",
+            "Python retirement is still blocked by active Python ownership in storage/artifact surfaces plus production-path grep, rollback, migration-history, and Rust-only production verification gates.",
         ),
         "keeps_internal_helper_lane_below_storage_artifact_blocker_truth": _has_all(
             normalized,

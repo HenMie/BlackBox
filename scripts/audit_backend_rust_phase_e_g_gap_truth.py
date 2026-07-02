@@ -117,6 +117,39 @@ def _section(markdown: str, heading: str) -> str:
     return "\n".join(lines[start:end])
 
 
+def _manifest_keeps_current_storage_residuals(manifest: str) -> bool:
+    return _has_all(
+        manifest,
+        "storage/artifact owner = Python",
+        "download/file-serving",
+        "Rollback target",
+        "| `/api/v1/data` export trigger + download (`POST /export`, "
+        "`GET /export/{job_id}/download`) | Rust-owned route-family",
+        "Python storage/archive residuals remain below ingress",
+        "Rust for export job emission | Rust worker lane only; no broad "
+        "scheduler handoff | Python | No mounted Python POST "
+        "/api/v1/data/export or export download rollback target",
+        "archive discoverability and storage owner chain remain Python-owned "
+        "until later handoff",
+        "| `/api/v1/data` backup trigger (`POST /backup`) | Rust-owned route-family",
+        "backup_user_task and backup_cron_task remain residual runtime services",
+        "retention/cleanup/storage owner chain remains pending below the ingress "
+        "boundary",
+        "| `/api/v1/data` restore trigger (`POST /restore`) | Rust-owned "
+        "route-family",
+        "restore executor and import closeout remain Python-owned below ingress",
+        "| `/api/v1/data` import trigger (`POST /import`) | Rust-owned route-family",
+        "Python for broad backup/export/restore artifacts and cleanup authority",
+        "| `/api/v1/data` restore/import runtime closeout residuals | Python for "
+        "restore/import runtime closeout residuals below public ingress",
+        "| `/api/v1/media` media/image pipeline | Rust-owned route-family",
+        "Rust route-scoped user media only; broad storage/artifact ownership "
+        "handoff remains Python/pending",
+        "generated-image runtime, media auto-tag/Vision side effects, broad "
+        "storage/artifact handoff",
+    )
+
+
 def audit_phase_e_gap_truth(*, remaining_flow_ralplan: str, phase5_blockers: str, route_owner_manifest: str, storage_migration_adr: str, storage_mixed_drill: str, route_owner_packet: str, cleanup_missing_primitives_audit: str, cleanup_feasibility_audit: str, storage_artifact_blocker_audit: str, storage_approval_readiness_audit: str) -> dict[str, bool]:
     phase_e_section = _normalize(_section(remaining_flow_ralplan, "### Phase E — Storage / artifact ownership handoff（leader 主导，team 做 compatibility/drill/evidence）"))
     manifest = _normalize(route_owner_manifest)
@@ -133,35 +166,8 @@ def audit_phase_e_gap_truth(*, remaining_flow_ralplan: str, phase5_blockers: str
             "old cleaner disablement proof 完整。",
             "cleanup authority 单链明确。",
         ),
-        "phase_e_gap_keeps_python_storage_owner_active": _has_all(
-            manifest,
-            "storage/artifact owner = Python",
-            "storage/artifact owner = Python",
-            "download/file-serving",
-            "Rollback target",
-            "| `/api/v1/data` export trigger + download (`POST /export`, "
-            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
-            "production | hybrid (Rust public trigger/download handlers; Python router "
-            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust public "
-            "trigger handler; Python router still mounted for rollback) | Rust | "
-            "Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust "
-            "restore-start AsyncJob creation; Python restore worker still owns "
-            "running/completed/failed closeout) | Rust | Python | Python | "
-            "Python | Gateway:",
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | "
-            "Python | production | Python | Python | Python | Python | Python |",
-            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | "
-            "production metadata-list exception with candidate_write internal helpers | hybrid "
-            "(Rust metadata-list read plus direct upload/delete sidecars and candidate_write MediaAsset upload/delete helpers and "
-            "list/lookup truth; Python production public writes/file-serving/generated-image runtime) | Python | "
-            "n/a | Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; "
-            "no storage handoff) | Python |",
-            "storage/artifact ownership remains Python until storage ADR approval",
+        "phase_e_gap_keeps_python_storage_owner_active": _manifest_keeps_current_storage_residuals(
+            manifest
         ),
         "phase_e_gap_keeps_missing_cleanup_primitives_explicit": _has_all(
             missing_primitives,
@@ -171,7 +177,8 @@ def audit_phase_e_gap_truth(*, remaining_flow_ralplan: str, phase5_blockers: str
             "cleanup_handoff_current_summary",
             "proof_runner_supported = cleanup_handoff_current_summary",
             "satisfied_by_cleanup_handoff_current_summary",
-            "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only; do not claim or attempt a truthful cleanup-handoff rollback drill yet.",
+            "Use the repo-side Rust cleanup-owner candidate mount scaffold",
+            "Record live old-cleaner disablement proof for the target class before any cleaner handoff is claimed.",
         ) and _has_all(
             feasibility,
             "Python old-cleaner stop-writing now has a standalone default-off Rust cleanup owner",
@@ -183,7 +190,7 @@ def audit_phase_e_gap_truth(*, remaining_flow_ralplan: str, phase5_blockers: str
             "backup_restore_vector_rebuild_followup",
             "not restore runtime ownership handoff",
             "not restore/import status closeout handoff",
-            "not upload/media runtime or storage ownership handoff",
+            "**not** upload/media runtime or storage ownership handoff",
         ),
         "phase_e_gap_keeps_rollback_discoverability_and_signoff_pending": _has_all(
             storage_adr,
@@ -227,45 +234,20 @@ def audit_phase_g_gap_truth(*, remaining_flow_ralplan: str, remaining_flow_prd: 
         ),
         "phase_g_gap_keeps_broad_public_runtime_and_storage_blockers_open": _has_all(
             blockers,
-            "Python retirement is still blocked by active Python ownership in public route ingress, job runtime, scheduler, and storage/artifact surfaces.",
+            "Broad public `/api` ingress and source-bound runtime/scheduler ownership no longer block Phase 5 readiness",
+            "storage/artifact ownership, approval/review closure, Rust-only production verification, and Python retirement remain blocked by current repo truth.",
+            "Python retirement is still blocked by active Python ownership in storage/artifact surfaces plus production-path grep, rollback, migration-history, and Rust-only production verification gates.",
             "Python retirement is also still blocked by open approval/review gates",
             "No truthful repo-side statement can currently claim:",
-            "- broad public `/api` cutover to Rust",
             "- storage/artifact ownership handoff",
-            "- full scheduler/runtime ownership handoff",
+            "- full scheduler/runtime ownership handoff beyond the source-bound default",
             "- completed Phase 5 Python decommission",
-        ) and _has_all(
-            manifest,
-            "storage/artifact owner = Python",
-            "download/file-serving",
-            "Rollback target",
-            "| `/api/v1/data` export trigger + download (`POST /export`, "
-            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
-            "production | hybrid (Rust public trigger/download handlers; Python router "
-            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust public "
-            "trigger handler; Python router still mounted for rollback) | Rust | "
-            "Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust "
-            "restore-start AsyncJob creation; Python restore worker still owns "
-            "running/completed/failed closeout) | Rust | Python | Python | "
-            "Python | Gateway:",
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | "
-            "Python | production | Python | Python | Python | Python | Python |",
-            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | "
-            "production metadata-list exception with candidate_write internal helpers | hybrid "
-            "(Rust metadata-list read plus direct upload/delete sidecars and candidate_write MediaAsset upload/delete helpers and "
-            "list/lookup truth; Python production public writes/file-serving/generated-image runtime) | Python | "
-            "n/a | Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; "
-            "no storage handoff) | Python |",
-        ),
+        )
+        and _manifest_keeps_current_storage_residuals(manifest),
         "phase_g_gap_keeps_auth_hybrid_and_approval_nonclaims_explicit": _has_all(
             blockers,
-            "Python retirement is still blocked by active Python ownership in public route",
-            "job runtime, scheduler, and storage/artifact surfaces.",
+            "Python retirement is still blocked by active Python ownership in storage/artifact surfaces plus production-path grep, rollback, migration-history, and Rust-only production verification gates.",
+            "Python retirement is also still blocked by open approval/review gates",
             "The Phase 4 review/approval packet set is materially prepared.",
         ) and _has_all(
             remaining_flow,
@@ -685,14 +667,14 @@ def build_summary(*, remaining_flow_ralplan: str, remaining_flow_prd: str, remai
             "external_storage_signoff_pending",
         ],
         "phase_g_missing_gaps": [
-            "broad_public_api_default_still_python",
-            "auth_route_family_still_hybrid_not_retired",
-            "job_runtime_and_scheduler_still_partly_python",
             "storage_artifact_owner_migration_incomplete",
             "approval_review_gates_still_open",
+            "rust_only_production_verification_not_ready",
+            "production_path_grep_cleanup_pending",
+            "post_retirement_rollback_and_migration_history_pending",
             "python_retirement_truth_not_ready",
         ],
-        "conclusion": "Phase E/G gap truth is now explicit and executable across the remaining-flow plan, Phase 5 blocker matrix, storage ADR/drill, route-owner packet, README index, and verification map. The repo keeps both phases grounded as blocker-burn-down truth only: Phase E still lacks old-cleaner disablement, rollback discoverability after a real handoff, cleanup authority single-chain transfer, and external storage sign-off, while Phase G still lacks broad public `/api` cutover, full runtime/storage owner migration, approval closure, and Python retirement proof.",
+        "conclusion": "Phase E/G gap truth is now explicit and executable across the remaining-flow plan, Phase 5 blocker matrix, storage ADR/drill, route-owner packet, README index, and verification map. The repo keeps both phases grounded as blocker-burn-down truth only: Phase E still lacks old-cleaner disablement, rollback discoverability after a real handoff, cleanup authority single-chain transfer, and external storage sign-off, while Phase G no longer treats broad public ingress or source-bound runtime/scheduler as the blocking gaps but still lacks storage/artifact owner migration, approval closure, Rust-only production verification, production-path cleanup, post-retirement rollback/migration-history proof, and Python retirement proof.",
     }
 
 
