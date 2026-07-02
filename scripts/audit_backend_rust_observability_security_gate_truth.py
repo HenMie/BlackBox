@@ -195,13 +195,13 @@ def audit_request_id_error_logging(
         ).get("request_id_header")
         == "x-request-id"
         and error_report_fixture.get("persistence", {}).get("cleanup_owner")
-        == "Rust maintenance-worker cleanup runtime owns cleanup; Python cleanup_error_logs_task rollback fallback remains separate"
+        == "Rust maintenance-worker cleanup runtime owns cleanup; Python cleanup_error_logs_task remains compatibility/reference only and is not a mounted public error-report rollback route target"
         and _has_all(
             normalized_contracts,
             "request_id_header: \"x-request-id\".to_string()",
-            "cleanup_owner: \"Rust maintenance-worker cleanup runtime owns cleanup; Python cleanup_error_logs_task rollback fallback remains separate\".to_string()",
+            "cleanup_owner: \"Rust maintenance-worker cleanup runtime owns cleanup; Python cleanup_error_logs_task remains compatibility/reference only and is not a mounted public error-report rollback route target\".to_string()",
             "error_report_contracts_match_shared_truth_source",
-            "existing exact-match frontend create exception only",
+            "Rust-owned exact frontend create route-family only",
         )
         and _has_all(
             normalized_rust_public,
@@ -234,9 +234,10 @@ def audit_admin_error_log_surfaces(
             "pub async fn cleanup_error_logs(",
             "ERROR_LOG_CLEANUP_EXECUTE_TASK_NAME",
             "error_log_cleanup_public_handler_prep_matches_taskiq_payload_shape",
-            "cleanup worker/runtime",
-            "residual admin writes",
+            "maintenance cleanup nuance is now narrow Rust maintenance-worker ownership below scheduler handoff",
+            "Python cleanup_error_logs_task remains compatibility/reference fallback only, not a mounted admin rollback route target",
             "no broad Rust admin write/runtime cutover",
+            "no broad Rust admin runtime transfer beyond maintenance cleanup",
         ),
         "route_family_admin_row_keeps_cleanup_runtime_and_broad_admin_blocked": admin_row.get(
             "cutover_ready"
@@ -246,16 +247,16 @@ def audit_admin_error_log_surfaces(
         == "python3 scripts/audit_backend_rust_admin_owner_truth.py --artifacts-dir .omx/artifacts/admin-owner-truth-audit"
         and _has_all(
             admin_row.get("phase_gate", ""),
-            "Phase 6 observability/security gate before cutover_ready may become true",
-            "Phase 2 runtime/scheduler gate required before any job or scheduler owner change",
-            "Phase 6 observability/admin audit/error-log gate before broad admin ownership",
+            "G032 admin route-family Python rollback retirement gate",
+            "broad public /api",
+            "non-maintenance worker/runtime transfer",
+            "Python retirement remain blocked",
         )
         and _has_all(
             admin_row.get("stop_line", ""),
-            "Admin GET/OPTIONS read plus system-settings PATCH",
-            "error-log delete",
-            "cleanup trigger",
-            "not broad admin user/model/settings write ownership",
+            "Admin route-family Python rollback dependency is retired",
+            "maintenance-worker cleanup runtime is Rust-owned",
+            "Python cleanup_error_logs_task remains compatibility/reference fallback only, not a mounted admin rollback route target",
             "not non-maintenance worker/runtime transfer",
             "not broad /api cutover",
             "not Python retirement",
@@ -266,8 +267,9 @@ def audit_admin_error_log_surfaces(
             "audit-logs",
             "error-logs/stats",
             "error-logs/cleanup",
-            "Python rollback/direct route owner",
-            "without widening into broad admin user/model/settings write ownership, broad admin audit-write transfer, error-log cleanup worker/runtime, admin/auth boundary merge, broad `/api` cutover, or Python retirement",
+            "Rust for admin reads, admin user create/update/delete, system-settings PATCH, admin model-preset create/update/delete/validation/decrypt, token usage reprice on preset mutations, error-log delete, task-default assignment PATCH, cleanup trigger enqueue, and maintenance-worker cleanup deletes",
+            "Python cleanup_error_logs_task compatibility/reference fallback only, not a mounted admin rollback route target",
+            "without widening into broad admin audit-write transfer beyond system-settings/admin-user/admin-model-preset/task-default side effects, scheduler ownership transfer, non-maintenance worker/runtime transfer, admin/auth boundary merge, broad `/api` cutover, or Python retirement",
         ),
     }
 
@@ -447,22 +449,43 @@ def audit_route_owner_observability_security_boundaries(
     selected = {name: rows[name] for name in OBSERVABILITY_ROUTE_FAMILIES}
     normalized_manifest = _normalize(route_owner_manifest)
     return {
-        "route_family_rows_keep_phase6_gate_and_cutover_false": all(
+        "route_family_rows_keep_retirement_gate_and_cutover_false": all(
             row.get("cutover_ready") is False
             and row.get("audit_command")
-            and "Phase 6 observability/security gate before cutover_ready may become true"
-            in row.get("phase_gate", "")
+            and "route-family" in row.get("phase_gate", "")
+            and "broad public /api" in row.get("phase_gate", "")
+            and "Python retirement remain blocked" in row.get("phase_gate", "")
             for row in selected.values()
+        )
+        and _has_all(
+            selected["/api/v1/auth"].get("phase_gate", ""),
+            "G024 auth route-family retirement gate",
+        )
+        and _has_all(
+            selected["/api/v1/error-reports"].get("phase_gate", ""),
+            "G029 error-report route-family Python rollback retirement gate",
+        )
+        and _has_all(
+            selected[
+                "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
+            ].get("phase_gate", ""),
+            "G028 provider/model/prompt/settings route-family retirement gate",
+        )
+        and _has_all(
+            selected["/api/v1/admin*"].get("phase_gate", ""),
+            "G032 admin route-family Python rollback retirement gate",
         ),
         "route_family_rows_keep_stop_lines_for_security_observability_scope": _has_all(
             selected["/api/v1/auth"].get("stop_line", ""),
-            "Auth hybrid is not broad /api cutover",
+            "Auth route-family Python rollback dependency is retired",
+            "not broad /api cutover",
             "Python retirement",
         )
         and _has_all(
             selected["/api/v1/error-reports"].get("stop_line", ""),
-            "Error-report create hybrid is not long-tail CRUD cutover",
-            "admin/error-log cleanup worker transfer",
+            "Error-report route-family Python rollback dependency is retired",
+            "not long-tail admin error-log CRUD cutover",
+            "not broad admin/runtime transfer beyond maintenance cleanup",
             "broad /api cutover",
             "Python retirement",
         )
@@ -470,11 +493,14 @@ def audit_route_owner_observability_security_boundaries(
             selected[
                 "/api/v1/providers/credentials + /api/v1/prompts + /api/v1/prompt-schemes + /api/v1/model-presets + /api/v1/settings/models"
             ].get("stop_line", ""),
-            "must preserve public HTTPS-only custom base_url validation",
+            "not public HTTPS-only custom base_url validation weakening",
             "not broad /api cutover",
         )
         and _has_all(
             selected["/api/v1/admin*"].get("stop_line", ""),
+            "Admin route-family Python rollback dependency is retired",
+            "maintenance-worker cleanup runtime is Rust-owned",
+            "Python cleanup_error_logs_task remains compatibility/reference fallback only, not a mounted admin rollback route target",
             "not broad admin audit-write transfer",
             "not non-maintenance worker/runtime transfer",
             "not broad /api cutover",
@@ -502,8 +528,8 @@ def audit_existing_audit_chain(
         "error_report_audit_keeps_request_id_and_cleanup_boundary": _has_all(
             _normalize(error_report_audit_script),
             "\"request_id_header\": \"x-request-id\"",
-            "Rust maintenance-worker cleanup runtime owns cleanup; Python cleanup_error_logs_task rollback fallback remains separate",
-            "long-tail CRUD cutover",
+            "Rust maintenance-worker cleanup runtime owns cleanup; Python cleanup_error_logs_task remains compatibility/reference only and is not a mounted public error-report rollback route target",
+            "long-tail admin error-log CRUD cutover",
             "Python retirement",
         ),
         "admin_audit_keeps_audit_error_log_sidecars_below_runtime_transfer": _has_all(
@@ -511,13 +537,17 @@ def audit_existing_audit_chain(
             "read_admin_audit_logs",
             "read_error_logs",
             "cleanup_error_logs",
-            "cleanup worker/runtime",
+            "maintenance cleanup nuance is now narrow Rust maintenance-worker ownership below scheduler handoff",
+            "Python cleanup_error_logs_task remains compatibility/reference fallback only, not a mounted admin rollback route target",
             "no broad Rust admin write/runtime cutover",
+            "no broad Rust admin runtime transfer beyond maintenance cleanup",
             "Python retirement",
         ),
         "provider_audits_keep_base_url_security_and_scope_boundaries": _has_all(
             _normalize(provider_credentials_audit_script),
-            "provider credential validation uses stored credentials with `base_url=None`",
+            'mock_plan.assert_awaited_once_with(provider="openai", base_url=None)',
+            "provider credential CRUD and official stored-credential",
+            "validation as a Rust-owned public route-family",
             "HTTPS-only enforcement",
             "localhost/private-network blocking",
             "embedded",
@@ -571,8 +601,8 @@ def audit_runtime_state_storage_owner_shape(
             "runtime_owner_mode_summary_exposes_current_owner_values_without_transfer_claims",
             "assert_eq!(summary.job_owner_mode, \"rust\");",
             "runtime_python_fallback_usage_routes(&route_family_readiness)",
-            "payload.python_fallback_usage_routes.len(), 19",
-            "payload.python_fallback_usage_route_count, 19",
+            "payload.python_fallback_usage_routes.len(), 0",
+            "payload.python_fallback_usage_route_count, 0",
             "payload.unexpected_python_fallback_usage_routes.len(), 0",
             "payload.unexpected_python_fallback_usage_route_count, 0",
             "assert_eq!(payload.owner_modes.job_owner_mode, \"rust\");",
@@ -705,7 +735,7 @@ def audit_runtime_state_storage_owner_shape(
             '"unexpected_python_fallback_usage_route_count"',
             '"unexpected_python_fallback_usage_status"',
             "RUNTIME_UNEXPECTED_PYTHON_FALLBACK_USAGE_STOP_LINE",
-            "python_fallback_usage_routes.len(), 19",
+            "python_fallback_usage_routes.len(), 0",
             "unexpected_python_fallback_usage_routes.len(), 0",
             "runtime_state_payload_with_config(",
         ),
@@ -742,7 +772,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "python3 scripts/audit_backend_rust_observability_security_gate_truth.py --artifacts-dir .omx/artifacts/observability-security-gate-truth-audit",
             "request-id propagation and unhandled-error persistence stay machine-verifiable through",
             "runtime-state `storage_owner` shape, runtime expected/unexpected fallback-route counts, runtime queue-name visibility, safe auth config metadata, and exact error-report create contracts",
-            "admin audit/error-log surfaces remain bounded hybrid sidecars below cleanup runtime transfer",
+            "admin audit/error-log surfaces remain bounded hybrid sidecars below broad runtime transfer beyond maintenance cleanup",
             "provider custom `base_url` validation stays public HTTPS-only",
             "credential crypto parity stays locked to AES-256-GCM",
         ),
@@ -751,7 +781,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "does **not** prove production security sign-off",
             "does **not** prove auth route-family owner transfer",
             "does **not** prove full provider/model/prompt/settings cutover",
-            "does **not** prove admin/error-log cleanup runtime transfer",
+            "does **not** prove broad admin/runtime transfer beyond maintenance cleanup",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove Python retirement",
         ),
@@ -822,7 +852,7 @@ def observability_security_signoff_current_summary_gates(
     non_claims = " ".join(signoff_summary.get("non_claims", []))
     nonclaims_preserved = (
         "It does not prove full provider/model/prompt/settings cutover." in non_claims
-        and "It does not prove admin/error-log cleanup runtime transfer." in non_claims
+        and "It does not prove broad admin/runtime transfer beyond maintenance cleanup." in non_claims
         and "It does not prove broad public /api cutover." in non_claims
         and "It does not prove Python retirement." in non_claims
     )
@@ -1022,8 +1052,8 @@ def build_summary(
             "provider custom base_url validation, and AES-256-GCM credential crypto "
             "parity are machine-verifiable. This remains a gate proof only: no "
             "production security sign-off, auth route-family owner transfer, full "
-            "provider/model/prompt/settings cutover, admin/error-log cleanup runtime "
-            "transfer, broad /api cutover, or Python retirement is claimed."
+            "provider/model/prompt/settings cutover, broad admin/runtime transfer "
+            "beyond maintenance cleanup, broad /api cutover, or Python retirement is claimed."
         ),
     }
 

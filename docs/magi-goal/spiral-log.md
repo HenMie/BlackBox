@@ -2212,6 +2212,78 @@ Non-claims preserved:
 - This does not prove Phase E completion.
 - This does not prove Python retirement.
 
+## Cycle 39 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `observability_security_gate_truth` after Cycle 38?
+2. Is the observability/security top gate stale, or did the provider
+   credential child audit lose its base_url security boundary?
+3. Can the top gate track the current provider credential route-family wording
+   without weakening HTTPS-only, private-network, embedded-credential, or
+   provider-runtime nonclaims?
+
+Findings:
+
+- The failure was limited to `existing_audit_chain_ready=false`.
+- Its failing child check was
+  `provider_audits_keep_base_url_security_and_scope_boundaries=false`.
+- The provider credentials audit now correctly states provider credential CRUD
+  and official stored-credential validation as a Rust-owned public
+  route-family, while keeping custom `base_url` probing, provider runtime
+  migration, admin model-preset/task-default ownership, storage/artifact
+  ownership, approval/review closure, Phase 5 decommission, and Python
+  retirement out of scope.
+- The top gate needle initially missed because `_normalize(...)` preserves
+  adjacent Python string-literal quotes, so the long prose sentence was not
+  contiguous in source text.
+
+## Cycle 39 - 执行
+
+Changes:
+
+- Updated
+  `scripts/audit_backend_rust_observability_security_gate_truth.py` so its
+  provider child-audit chain checks the current provider credentials ownership
+  text with stable adjacent facts:
+  provider credential CRUD plus official stored-credential validation, and
+  validation as a Rust-owned public route-family.
+- Kept the existing checks for stored-credential `base_url=None`, HTTPS-only
+  enforcement, localhost/private-network blocking, embedded-credential
+  rejection, and no provider-runtime migration.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle39-observability-security.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_observability_security_gate_truth.py -q`
+  passed: 14 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_observability_security_gate_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_observability_security_gate_truth.py --artifacts-dir .omx/artifacts/magi-cycle39-observability-security-gate`
+  passed and wrote `summary.json`.
+
+## Cycle 39 - 提升
+
+Direction:
+
+- Keep downstream audit-chain guards synchronized with current route-family
+  ownership vocabulary after each child-audit ownership update.
+- Prefer multiple stable source-text needles over one long prose needle when
+  the proof depends on Python-adjacent string literals.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove production security sign-off.
+- This does not prove full provider/model/prompt/settings cutover.
+- This does not prove Rust provider runtime migration.
+- This does not prove broad admin/runtime transfer beyond maintenance cleanup.
+- This does not prove broad public `/api` cutover.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 34 - 审视
 
 Questions:
