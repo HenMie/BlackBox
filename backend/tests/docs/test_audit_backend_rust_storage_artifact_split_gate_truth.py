@@ -550,3 +550,39 @@ def test_external_signoff_boundary_missing_from_storage_approval_audit_fails():
 
     assert summary["stop_line"]["existing_audit_chain_ready"] is False
     assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is False
+
+
+def test_cleanup_default_python_owner_gate_missing_from_audit_fails():
+    module = _load_module()
+    cleanup_authority = (
+        REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_authority_audit=cleanup_authority.replace(
+            "PYTHON_STORAGE_CLEANUP_ENABLED: bool = True",
+            "PYTHON_STORAGE_CLEANUP_ENABLED: bool = False",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["existing_audit_chain_ready"] is False
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is False
+
+
+def test_cleanup_future_proof_stop_line_missing_from_audit_fails():
+    module = _load_module()
+    cleanup_authority = (
+        REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_authority_audit=cleanup_authority.replace(
+            "proof rather than a completed handoff.",
+            "proof and completed handoff.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["existing_audit_chain_ready"] is False
+    assert summary["stop_line"]["storage_artifact_split_gate_truth_ready"] is False

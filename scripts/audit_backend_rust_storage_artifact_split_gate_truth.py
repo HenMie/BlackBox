@@ -456,8 +456,17 @@ def audit_existing_audit_chain(
         ),
         "cleanup_and_storage_approval_audits_keep_external_signoff_missing": _has_all(
             _normalize(cleanup_authority_audit),
+            "PYTHON_STORAGE_CLEANUP_ENABLED: bool = True",
+            "RUST_STORAGE_CLEANUP_OWNER_ENABLED: bool = False",
             "Cleanup handoff requires positive disablement of the old cleaner.",
-            "cleanup authority are still Python-owned",
+            "keep cleanup authority excluded from any current sign-off until old-cleaner disablement and rollback discoverability proof are both recorded",
+            "cleanup_authority_current_ready",
+            "old_python_cleaner_disabled_ready",
+            "rust_cleanup_execution_ready",
+            "rollback_discoverability_ready",
+            "cleanup_authority_nonclaims_preserved",
+            "Python-only and still treats old-cleaner disablement as a missing future",
+            "proof rather than a completed handoff.",
         )
         and _has_all(
             _normalize(cleanup_live_evidence_audit),

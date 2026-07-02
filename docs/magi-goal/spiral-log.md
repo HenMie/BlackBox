@@ -3385,3 +3385,79 @@ Non-claims preserved:
 - This does not prove broad public `/api` cutover.
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
+
+## Cycle 49 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `storage_artifact_split_gate_truth` after the storage artifact blocker audit
+   passed?
+2. Is the existing audit chain actually missing external sign-off proof, or is
+   the split-gate audit still matching stale cleanup-authority wording?
+3. Can the split-gate chain require the current cleanup-authority gates without
+   treating cleanup authority, storage/artifact ownership, or external sign-off
+   as complete?
+
+Findings:
+
+- The focused failure was isolated to
+  `cleanup_and_storage_approval_audits_keep_external_signoff_missing=false`.
+- `scripts/audit_backend_rust_storage_artifact_split_gate_truth.py` still
+  matched the old cleanup-authority prose needle
+  `cleanup authority are still Python-owned`.
+- The current cleanup-authority audit now preserves the same stop-line through
+  executable gates: Python cleanup defaults on, Rust cleanup-owner defaults
+  off, old-cleaner disablement remains a missing future proof, Rust cleanup
+  execution and rollback discoverability remain unproved, and nonclaims remain
+  explicit.
+
+## Cycle 49 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_storage_artifact_split_gate_truth.py` so
+  the existing audit-chain check requires the current cleanup-authority gate
+  shape instead of stale prose.
+- Added negative coverage to
+  `backend/tests/docs/test_audit_backend_rust_storage_artifact_split_gate_truth.py`
+  for losing the default Python-cleaner owner gate and for rewriting future
+  cleanup proof into a false completed-handoff claim.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle49-storage-artifact-split-gate.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_storage_artifact_split_gate_truth.py -q`
+  passed: 18 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_storage_artifact_split_gate_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_storage_artifact_split_gate_truth.py --artifacts-dir .omx/artifacts/magi-cycle49-storage-artifact-split-gate-truth`
+  passed with `storage_artifact_split_gate_truth_ready=true`,
+  `storage_artifact_handoff_ready=false`, `cleanup_ownership_ready=false`, and
+  `external_storage_signoff_ready=false`.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle49-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past `storage_artifact_split_gate_truth` and stopped at the next
+  independent cluster:
+  `test_audit_backend_rust_table_fill_auto_fill_owner_truth.py::test_repo_table_fill_auto_fill_owner_truth_audit_is_ready`
+  with `phase5_blockers_ready=false`.
+
+## Cycle 49 - 提升
+
+Direction:
+
+- Keep split-gate truth anchored to current executable cleanup-authority gates,
+  not deprecated wording.
+- Treat storage/artifact split-gate readiness as a truth-audit boundary only:
+  it can be executable while the actual handoff, cleanup ownership, and
+  external sign-off remain blocked.
+- Continue the next cycle at `table_fill_auto_fill_owner_truth`, specifically
+  its Phase 5 blocker boundary.
+
+Non-claims preserved:
+
+- This does not prove cleanup-handoff / old-cleaner-disablement completion.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove external storage sign-off.
+- This does not prove route-owner manifest storage flip.
+- This does not prove broad public `/api` cutover.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
