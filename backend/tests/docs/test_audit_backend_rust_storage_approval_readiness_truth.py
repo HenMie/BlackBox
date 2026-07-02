@@ -418,7 +418,7 @@ def test_route_owner_manifest_collapsed_restore_import_row_fails_audit():
     assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
 
 
-def test_cleanup_authority_truth_missing_python_owned_stop_line_fails_audit():
+def test_cleanup_authority_truth_missing_default_python_cleaner_gate_fails_audit():
     module = _load_module()
     cleanup_truth = (
         REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_truth.py"
@@ -426,8 +426,27 @@ def test_cleanup_authority_truth_missing_python_owned_stop_line_fails_audit():
     summary = _summary(
         module,
         cleanup_authority_truth=cleanup_truth.replace(
-            "cleanup authority are still Python-owned",
-            "cleanup authority can now move",
+            "PYTHON_STORAGE_CLEANUP_ENABLED: bool = True",
+            "PYTHON_STORAGE_CLEANUP_ENABLED: bool = False",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["cleanup_authority_truth_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
+def test_cleanup_authority_truth_missing_old_cleaner_future_proof_fails_audit():
+    module = _load_module()
+    cleanup_truth = (
+        REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_authority_truth=cleanup_truth.replace(
+            "Python-only and still treats old-cleaner disablement as a missing future",
+            "Rust cleanup is now fully handed off.",
+            1,
         ),
     )
 

@@ -163,9 +163,18 @@ def audit_cleanup_authority_truth(content: str) -> dict[str, bool]:
     return {
         "cleanup_authority_truth_keeps_python_stop_line": _has_all(
             normalized,
+            "PYTHON_STORAGE_CLEANUP_ENABLED: bool = True",
+            "RUST_STORAGE_CLEANUP_OWNER_ENABLED: bool = False",
             "Cleanup handoff requires positive disablement of the old cleaner.",
             "keep cleanup authority excluded from any current sign-off until old-cleaner disablement and rollback discoverability proof are both recorded",
-            "cleanup authority are still Python-owned",
+            "cleanup_authority_current_ready",
+            "old_python_cleaner_disabled_ready",
+            "rust_cleanup_execution_ready",
+            "rollback_discoverability_ready",
+            "cleanup_authority_nonclaims_preserved",
+            "still Python-owned",
+            "Python-only and still treats old-cleaner disablement as a missing future",
+            "proof rather than a completed handoff.",
             "does **not** prove cleanup-handoff / old-cleaner-disablement proof completion",
         ),
     }

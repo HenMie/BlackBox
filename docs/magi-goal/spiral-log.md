@@ -3243,3 +3243,73 @@ Non-claims preserved:
 - This does not prove storage/artifact ownership handoff.
 - This does not prove broad public `/api` cutover.
 - This does not prove Python retirement.
+
+## Cycle 47 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `storage_approval_readiness_truth`?
+2. Is cleanup authority proof missing, or is storage approval readiness still
+   matching stale cleanup-authority audit wording?
+3. Can storage approval readiness follow the current cleanup-authority truth
+   structure without turning approval-chain readiness into cleanup handoff,
+   storage/artifact handoff, or Python retirement?
+
+Findings:
+
+- The failure was isolated to `cleanup_authority_truth_ready=false`.
+- `scripts/audit_backend_rust_storage_approval_readiness_truth.py` still
+  expected old cleanup-authority source text including the former
+  `cleanup authority are still Python-owned` needle.
+- The current cleanup-authority audit now exposes the same stop-line through
+  concrete gates: Python cleaner default enabled, Rust cleanup owner switch
+  default disabled, current-summary gates for old cleaner disablement, Rust
+  execution, confinement, rollback discoverability, and nonclaims.
+
+## Cycle 47 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_storage_approval_readiness_truth.py` so
+  cleanup-authority source checks require the current executable gate shape
+  instead of the stale single prose needle.
+- Kept the audit anchored to explicit stop-lines: default Python cleanup still
+  enabled, Rust cleanup owner switch default-off, old-cleaner disablement still
+  a missing future proof, and cleanup-handoff completion still unproven.
+- Updated focused docs tests with negative coverage for losing the default
+  Python cleaner gate and for rewriting the old-cleaner future-proof boundary
+  into a false handoff claim.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle47-storage-approval.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_storage_approval_readiness_truth.py -q`
+  passed: 35 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_storage_approval_readiness_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_storage_approval_readiness_truth.py --artifacts-dir .omx/artifacts/magi-cycle47-storage-approval-readiness-truth`
+  passed with `storage_approval_readiness_truth_ready=true`.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle47-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past `storage_approval_readiness_truth` and stopped at the next
+  independent cluster:
+  `test_audit_backend_rust_storage_artifact_blocker_truth.py::test_repo_storage_artifact_blocker_truth_audit_is_ready`
+  with `phase5_blockers_ready=false`.
+
+## Cycle 47 - 提升
+
+Direction:
+
+- Treat storage approval readiness as approval-chain evidence only.
+- Keep cleanup authority truth coupled to executable gates rather than brittle
+  stale prose.
+- Continue the next cycle at `storage_artifact_blocker_truth` and inspect the
+  Phase 5 blocker matrix before changing assertions.
+
+Non-claims preserved:
+
+- This does not prove cleanup-handoff / old-cleaner-disablement completion.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove external approver sign-off.
+- This does not prove broad public `/api` cutover.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
