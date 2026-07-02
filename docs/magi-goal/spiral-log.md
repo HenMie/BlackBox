@@ -3313,3 +3313,75 @@ Non-claims preserved:
 - This does not prove broad public `/api` cutover.
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
+
+## Cycle 48 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `storage_artifact_blocker_truth` after storage approval readiness passed?
+2. Is the Phase 5 blocker matrix missing a storage/artifact blocker, or is the
+   audit still enforcing stale same-stack mount wording?
+3. Can the blocker audit track current cleanup-authority live evidence without
+   implying cleanup rollback, storage/artifact handoff, or Phase 5 completion?
+
+Findings:
+
+- The focused audit failed only at
+  `phase5_blockers.keeps_storage_blocker_as_python_only_stop_line=false`.
+- The current committed cleanup-authority live evidence records that Python
+  storage-visible services still bind-mount `/tmp/blackbox-rust-drill/storage`
+  into `/app/backend/storage`, while the current Rust services had no
+  `/app/backend/storage` bind mount in `docker inspect`.
+- `scripts/audit_backend_rust_storage_artifact_blocker_truth.py` still expected
+  the older phrasing that Python and Rust storage-visible services all shared
+  the same `/app/backend/storage` bind mount source.
+
+## Cycle 48 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_storage_artifact_blocker_truth.py` so the
+  Phase 5 blocker check requires the current cleanup-authority live evidence:
+  Python worker-backed cleanup has mounted storage, and current Rust services
+  lack the cleanup storage bind mount.
+- Updated focused negative tests so removing the worker mount line or the Rust
+  no-bind-mount line fails the blocker audit.
+- Included the related Phase 5 blocker text hunk that keeps the same current
+  fact visible in the reader-facing blocker matrix.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle48-storage-artifact-blocker.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_storage_artifact_blocker_truth.py -q`
+  passed: 78 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_storage_artifact_blocker_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_storage_artifact_blocker_truth.py --artifacts-dir .omx/artifacts/magi-cycle48-storage-artifact-blocker-truth`
+  passed with `storage_artifact_blocker_truth_ready=true`.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle48-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past `storage_artifact_blocker_truth` and stopped at the next
+  independent cluster:
+  `test_audit_backend_rust_storage_artifact_split_gate_truth.py::test_repo_storage_artifact_split_gate_truth_audit_is_ready_but_handoff_blocked`
+  with `existing_audit_chain_ready=false`.
+
+## Cycle 48 - 提升
+
+Direction:
+
+- Treat same-stack cleanup field evidence as present-state Python cleanup
+  evidence only.
+- Keep the current Rust no-storage-bind-mount fact explicit because it makes
+  cleanup rollback and cleanup-owner transfer less, not more, claimable.
+- Continue the next cycle at `storage_artifact_split_gate_truth`, specifically
+  its existing audit-chain check.
+
+Non-claims preserved:
+
+- This does not prove live cleanup-handoff readiness.
+- This does not prove rollback discoverability after a real cleanup handoff.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove route-owner manifest storage flip.
+- This does not prove external storage sign-off.
+- This does not prove broad public `/api` cutover.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.

@@ -1310,7 +1310,7 @@ def test_phase5_blocker_missing_tmp_compose_scope_statement_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "That recorded probe is specific to the current `blackbox-rust-drill` tmp\n  compose stack, whose Python and Rust storage-visible services all\n  bind-mount `/app/backend/storage` from `/tmp/blackbox-rust-drill/storage`\n  in `docker inspect`.\n",
+            "That recorded probe is specific to the current `blackbox-rust-drill` tmp\n  compose stack, whose worker bind-mounts\n  `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.\n",
             "",
             1,
         ),
@@ -1364,7 +1364,7 @@ def test_phase5_blocker_missing_storage_visibility_split_statement_fails_audit()
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "That same refresh also records the current Python storage-visible services\n  `blackbox-rust-drill-blackbox-api-1`,\n  `blackbox-rust-drill-blackbox-worker-1`, and\n  `blackbox-rust-drill-blackbox-scheduler-1` plus current Rust services\n  `blackbox-rust-drill-blackbox-rust-api-1`,\n  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` all sharing\n  the same `/app/backend/storage` bind mount source in `docker inspect`.\n",
+            "That same refresh also records the current Python storage-visible services\n  `blackbox-rust-drill-blackbox-api-1`,\n  `blackbox-rust-drill-blackbox-worker-1`, and\n  `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounted\n  `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`, while\n  the current Rust services\n  `blackbox-rust-drill-blackbox-rust-api-1`,\n  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` had no\n  `/app/backend/storage` bind mount in `docker inspect`.\n",
             "",
             1,
         ),
