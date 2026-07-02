@@ -74,6 +74,8 @@ def _build_truth_summary() -> dict[str, Any]:
     compat_gate = AUTH_COMPAT_GATE.read_text()
     readme = BACKEND_RUST_README.read_text()
     evidence = VERIFICATION_EVIDENCE.read_text()
+    normalized_verification_doc = _normalize(verification_doc)
+    normalized_runbook = _normalize(runbook)
 
     checks = {
         "gateway_auth_boundary_present": _has_all(
@@ -112,16 +114,18 @@ def _build_truth_summary() -> dict[str, Any]:
             "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
         ),
         "verification_doc_records_no_python_auth_rollback": _has_all(
-            verification_doc,
+            normalized_verification_doc,
             "no Python auth rollback target",
-            "does **not** prove broad public `/api` cutover",
+            "broad public `/api` default now reaches Rust through `DEFAULT_API_UPSTREAM`",
+            "does **not** prove restore/import runtime closeout",
             "does **not** prove Python retirement",
+            "does **not** prove non-auth Python router retirement",
         ),
         "runbook_records_no_python_auth_rollback": _has_all(
-            runbook,
+            normalized_runbook,
             "Python auth router is no longer mounted",
             "no longer a Python auth rollback target",
-            "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
+            "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`, which is Rust-default current truth",
         ),
         "auth_compat_gate_records_retired_python_auth_route": _has_all(
             compat_gate,

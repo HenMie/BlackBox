@@ -3605,3 +3605,85 @@ Non-claims preserved:
 - This does not prove approval/review closure.
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
+
+## Cycle 52 - 审视
+
+Questions:
+
+1. Why did auth retirement materialization report
+   `current_binding_ready=false` after deploy split artifacts passed?
+2. Is the auth route-family actually no longer Rust-owned/no-Python-rollback,
+   or did the materializer still match old broad `/api` wording?
+3. Can auth retirement current truth follow the new broad public `/api`
+   Rust-default ingress statement without expanding auth evidence into Python
+   retirement, runtime/storage handoff, or approval closure?
+
+Findings:
+
+- The materializer checks showed route binding, Rust public auth handlers,
+  unmounted Python `auth.router`, manifest, README, and verification evidence
+  were all ready.
+- The failing checks were `verification_doc_records_no_python_auth_rollback`
+  and `runbook_records_no_python_auth_rollback`.
+- `public-auth-gateway-verification.md` had moved to current truth:
+  broad public `/api` default now reaches Rust through `DEFAULT_API_UPSTREAM`,
+  but auth verification still does not prove restore/import runtime closeout,
+  storage/artifact handoff, runtime/scheduler handoff, approval/review closure,
+  Rust-only production verification, non-auth router retirement, or Python
+  retirement.
+- The runbook truth was present, but the script matched raw multi-line text
+  instead of normalized prose.
+
+## Cycle 52 - 执行
+
+Changes:
+
+- Updated `scripts/materialize_backend_rust_auth_hybrid_current.py` to match
+  current auth verification semantics: broad public `/api` now defaults to
+  Rust, while auth evidence remains route-family scoped and non-retirement.
+- Normalized the runbook text before matching the
+  `DEFAULT_API_UPSTREAM` Rust-default current-truth sentence.
+- Added regression coverage in
+  `backend/tests/docs/test_materialize_backend_rust_auth_hybrid_current.py` for
+  losing the broad `/api` default boundary and for losing the runbook
+  current-truth boundary.
+- Included the corresponding `public-auth-gateway-verification.md` auth
+  boundary hunk so clean checkouts contain the new truth source.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle52-auth-materializer.coverage .venv/bin/python -m pytest tests/docs/test_materialize_backend_rust_auth_hybrid_current.py -q`
+  passed: 7 tests.
+- `python3 -m py_compile scripts/materialize_backend_rust_auth_hybrid_current.py`
+  passed.
+- `python3 scripts/materialize_backend_rust_auth_hybrid_current.py --output .omx/artifacts/magi-cycle52-auth-retirement-current/summary.json`
+  passed with `auth_retirement_ready=true`,
+  `auth_route_family_owner_transfer_ready=true`,
+  `auth_python_rollback_removed_ready=true`, and
+  `auth_review_signoff_ready=true`.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle52-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past auth retirement materialization and stopped at the next
+  independent cluster:
+  `test_materialize_backend_rust_calendar_current.py::test_calendar_current_materializes_rollback_scoped_regex_exceptions_only`
+  because `materialize_backend_rust_calendar_current.py` calls the calendar
+  truth audit without the new required `backend_main` argument.
+
+## Cycle 52 - 提升
+
+Direction:
+
+- Treat auth retirement current evidence as route-family scoped even after the
+  broad public `/api` default became Rust.
+- Keep materializers aligned with current truth-source signatures instead of
+  stale prose or missing arguments.
+- Continue the next cycle at calendar current materialization and the missing
+  `backend_main` dependency injection.
+
+Non-claims preserved:
+
+- This does not prove broad public `/api` ingress is enough for Phase 5.
+- This does not prove non-auth Python router retirement.
+- This does not prove restore/import runtime closeout.
+- This does not prove storage/artifact handoff.
+- This does not prove approval/review closure.
+- This does not prove Python retirement.

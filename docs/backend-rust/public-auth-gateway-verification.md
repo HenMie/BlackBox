@@ -65,15 +65,26 @@ public `/api/v1/auth` retired Python rollback target**).
 ## Truthful boundary
 
 This checklist verifies only the current Rust-owned auth route-family with no
-Python auth rollback target. It does **not** prove Python retirement or runtime/storage handoff beyond broad public `/api` default cutover,
-and it does **not** prove Python retirement. It also does **not** prove
-non-auth Python router retirement, storage/artifact handoff, runtime/scheduler
-handoff, or approval/review closure. The Python auth router is no longer mounted.
-Any auth fallback by
-changing `AUTH_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM`
-public `/api/` default unchanged. Rolling auth back by changing `AUTH_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged. `backend/app/main.py` no longer mounts
-`auth.router`, so `backend/app/routers/auth.py` is no longer a mounted
-production/rollback route target.
+Python auth rollback target. The broad public `/api` default now reaches Rust
+through `DEFAULT_API_UPSTREAM`, but this checklist does **not** prove Python
+retirement or runtime/storage handoff beyond broad public `/api` default
+cutover.
+
+- It does **not** prove restore/import runtime closeout.
+- It does **not** prove storage/artifact handoff.
+- It does **not** prove runtime/scheduler handoff.
+- It does **not** prove approval/review closure.
+- It does **not** prove Rust-only production verification.
+- It does **not** prove Python retirement.
+- It does **not** prove non-auth Python router retirement.
+
+The Python auth router is no longer mounted. Any auth fallback by changing
+`AUTH_API_UPSTREAM` should leave the broader public `/api/` default unchanged.
+Rolling auth back by changing `AUTH_API_UPSTREAM` should leave the broader
+`DEFAULT_API_UPSTREAM` public `/api/` default unchanged.
+`backend/app/main.py` no longer mounts `auth.router`, so
+`backend/app/routers/auth.py` is no longer a mounted production/rollback route
+target.
 
 ## Repo-backed truth-source audit
 

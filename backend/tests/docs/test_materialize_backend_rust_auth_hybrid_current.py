@@ -87,6 +87,32 @@ def test_auth_hybrid_current_rejects_missing_review_packet():
     assert summary["auth_review_signoff"]["ready"] is False
 
 
+def test_auth_retirement_current_rejects_missing_broad_api_default_boundary():
+    module = _load_module()
+    truth = copy.deepcopy(_truth_summary(module))
+    truth["checks"]["verification_doc_records_no_python_auth_rollback"] = False
+
+    summary = module.build_summary(truth_summary=truth)
+
+    assert summary["current_binding_ready"] is False
+    assert summary["checks"]["verification_doc_records_no_python_auth_rollback"] is False
+    assert summary["checks"]["auth_python_rollback_removed_ready"] is False
+    assert summary["python_rollback_removed"]["ready"] is False
+
+
+def test_auth_retirement_current_rejects_missing_runbook_current_truth():
+    module = _load_module()
+    truth = copy.deepcopy(_truth_summary(module))
+    truth["checks"]["runbook_records_no_python_auth_rollback"] = False
+
+    summary = module.build_summary(truth_summary=truth)
+
+    assert summary["current_binding_ready"] is False
+    assert summary["checks"]["runbook_records_no_python_auth_rollback"] is False
+    assert summary["checks"]["auth_python_rollback_removed_ready"] is False
+    assert summary["python_rollback_removed"]["ready"] is False
+
+
 def test_auth_retirement_current_rejects_missing_truth_nonclaims():
     module = _load_module()
     truth = copy.deepcopy(_truth_summary(module))
