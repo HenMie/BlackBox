@@ -44,18 +44,23 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     `rust-moments-diary-worker-dispose-once`,
     `rust-moments-diary-worker`, and `all`
 - `nginx.conf:5-225`
-  - env-driven upstream selection now exists for the current narrow
-    candidate-write internals (`CHAT_API_UPSTREAM`,
-    `TOKEN_USAGE_API_UPSTREAM`, `MEMORY_WRITEBACK_API_UPSTREAM`) while the
-    public `/api/` surface still defaults to Python
+  - env-driven upstream selection now exists for `DEFAULT_API_UPSTREAM`,
+    `CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`,
+    `MEMORY_WRITEBACK_API_UPSTREAM`, `BACKUP_READ_API_UPSTREAM`, and
+    `AUTH_API_UPSTREAM`; the default public `/api/` upstream now defaults to
+    Rust through `DEFAULT_API_UPSTREAM`, but that is public ingress only and
+    does not prove restore/import runtime closeout, storage/artifact handoff,
+    runtime/scheduler handoff, approval/review closure, Phase 5 decommission,
+    or Python retirement
   - backup public-read shadow lookup traffic is a separate internal
     control-plane lane, and the same upstream now also carries the narrow
     public backup-read GET family: Python client code can steer
     `/_internal/backup/job-status|export-history|list/lookup`, while nginx can
     route `GET /api/v1/data/backups`, `GET /api/v1/data/exports`, and
+    `GET /api/v1/data/export/{job_id}/download`, and
     `GET /api/v1/data/jobs/{job_id}` through `BACKUP_READ_API_UPSTREAM`
-    without changing backup/export/restore writes, download/file-serving, or
-    the Python runtime/storage owner chain
+    without changing restore/import runtime closeout, scheduler/runtime, broad
+    storage/artifact authority, or the Python runtime/storage owner chain
 - `docker-compose.yml:38-335`
   - compose now exposes separate runtime services for `blackbox-api`,
     `blackbox-worker`, `blackbox-scheduler`, `blackbox-frontend`,
@@ -167,8 +172,9 @@ Current remaining limitations:
 - `BACKUP_READ_API_UPSTREAM` now carries backup shadow-read control-plane
   traffic plus the narrow backup public-read GET family, but it is still not a
   public backup/export/restore route-owner handoff
-- writes, download/file-serving, and storage/artifact ownership are still
-  intentionally Python-owned
+- restore/import runtime closeout, scheduler/runtime, and storage/artifact
+  ownership are still intentionally Python-owned below the exact Rust public
+  ingress rows
 - storage/artifact ownership is still intentionally Python-owned
 - recorded rollback evidence beyond gateway-only narrow drills is still missing
 - `blackbox-rust-export-worker` and `blackbox-rust-backup-worker` no-deps restart evidence are still missing from

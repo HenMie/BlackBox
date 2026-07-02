@@ -3538,3 +3538,70 @@ Non-claims preserved:
 - This does not prove Rust-only production verification.
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
+
+## Cycle 51 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in the deploy split artifact
+   test after table-fill owner truth passed?
+2. Did `deploy-unit-inventory.md` lose backup public-read boundaries, or did
+   the test still require old `writes, download/file-serving` wording?
+3. Can the inventory record the newer exact public ingress shape without
+   claiming restore/import runtime closeout, broad storage/artifact handoff, or
+   Python retirement?
+
+Findings:
+
+- The failure was isolated to
+  `test_deploy_unit_inventory_tracks_stage_targeted_runtime_base`.
+- `docs/backend-rust/deploy-unit-inventory.md` already had a related unstaged
+  update: it expanded `BACKUP_READ_API_UPSTREAM` from narrow internal lookup
+  traffic to the narrow backup public-read GET family and exact export download
+  ingress.
+- The updated inventory no longer uses the old
+  `writes, download/file-serving` phrase; it preserves the boundary through
+  restore/import runtime closeout, scheduler/runtime, broad storage/artifact
+  authority, and the Python runtime/storage owner chain.
+
+## Cycle 51 - 执行
+
+Changes:
+
+- Included the deploy-unit inventory wording that records
+  `DEFAULT_API_UPSTREAM`, `BACKUP_READ_API_UPSTREAM`, exact
+  `GET /api/v1/data/export/{job_id}/download`, and the remaining
+  restore/import runtime plus storage/artifact stop-lines.
+- Updated `backend/tests/docs/test_deploy_split_artifacts.py` to assert the
+  current exact public ingress and residual ownership wording instead of the
+  stale `writes, download/file-serving` text.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle51-deploy-split.coverage .venv/bin/python -m pytest tests/docs/test_deploy_split_artifacts.py -q`
+  passed: 30 tests.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle51-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past deploy split artifacts and stopped at the next independent
+  cluster:
+  `test_materialize_backend_rust_auth_hybrid_current.py::test_auth_retirement_current_materializes_rust_owned_auth_without_python_rollback`
+  with `current_binding_ready=false`.
+
+## Cycle 51 - 提升
+
+Direction:
+
+- Keep deploy-unit inventory aligned with exact current ingress lanes rather
+  than older backup/download shorthand.
+- Treat exact backup/export public read/download ingress as route-scoped
+  evidence only.
+- Continue the next cycle at auth retirement materializer current-binding
+  readiness.
+
+Non-claims preserved:
+
+- This does not prove restore/import runtime closeout.
+- This does not prove scheduler/runtime completion beyond source-bound lanes.
+- This does not prove broad storage/artifact handoff.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.

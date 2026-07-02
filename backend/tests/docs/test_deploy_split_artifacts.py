@@ -521,7 +521,9 @@ def test_deploy_unit_inventory_tracks_stage_targeted_runtime_base():
     assert "deploy-unit-restart-drill-20260331.md" in content
     assert "backup public-read shadow lookup traffic is a separate internal" in content
     assert "GET /api/v1/data/backups" in content
-    assert "writes, download/file-serving" in content
+    assert "GET /api/v1/data/export/{job_id}/download" in content
+    assert "without changing restore/import runtime closeout" in content
+    assert "broad storage/artifact authority" in normalized_content
     assert "explicit Docker build target / release" in content
     assert "public route-owner split is still narrow" in content
     assert "service-scoped runtime-unit restartability" in normalized_content
