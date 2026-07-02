@@ -132,7 +132,7 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
         and _has_all(
             route_owner_ready_row["Remaining repo-side blocker"],
             "external approver identity and verdict are still missing",
-            "auth gateway hybrid now also needs to be explicitly frozen into the reviewed scope",
+            "auth Rust-owned/no-Python-rollback scope now also needs to be explicitly frozen into the reviewed scope",
         )
         and _has_all(
             route_owner_ready_row["Why this still matters in Phase A"],
@@ -179,30 +179,27 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             "Until a domain is explicitly approved for migration:",
             "- traffic owner = Python",
             "- storage/artifact owner = Python",
-            "| `/api/v1/auth` auth/session | hybrid (gateway default → Rust) | "
-            "production | hybrid (Rust public handlers; Python router still mounted) | "
-            "Python | n/a | Python | Python | Gateway:",
-            "| `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, "
-            "`/jobs/{job_id}`) | hybrid (gateway default → Rust) | production | "
-            "hybrid (Rust public-read query handlers; Python router still mounted "
-            "for rollback) | Python | Python | Python | Python | Gateway:",
-            "| `/api/v1/data` export trigger + download (`POST /export`, "
-            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
-            "production | hybrid (Rust public trigger/download handlers; Python router "
-            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust public "
-            "trigger handler; Python router still mounted for rollback) | Rust | "
-            "Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust "
-            "restore-start AsyncJob creation; Python restore worker still owns "
-            "running/completed/failed closeout) | Rust | Python | Python | "
-            "Python | Gateway:",
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | Python | production | Python | Python | "
-            "Python | Python | Python |",
-            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | production metadata-list exception with candidate_write internal helpers | hybrid (Rust metadata-list read plus direct upload/delete sidecars and candidate_write MediaAsset upload/delete helpers and list/lookup truth; Python production public writes/file-serving/generated-image runtime) | Python | n/a | Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; no storage handoff) | Python | Gateway:",
+            "This is a schema proof only. It does not authorize broad public `/api` cutover",
+            "does not authorize route-family owner transfer",
+            "does not authorize storage/artifact ownership handoff",
+            "does not authorize runtime/scheduler handoff",
+            "does not authorize Python retirement",
+            "| `/api/v1/auth` auth/session | Rust-owned route-family (gateway default → Rust; no Python auth rollback target)",
+            "Python FastAPI: `backend/app/main.py` intentionally does not import or include `auth.router`",
+            "Rollback: restore a reviewed Python auth route target in code or point `AUTH_API_UPSTREAM` to another approved auth service",
+            "| `/api/v1/data` backup public-read/download/status GET family (`/backups`, `/exports`, `/export/{job_id}/download`, `/jobs/{job_id}`) | Rust-owned route-family",
+            "Python app has no mounted /api/v1/data public ingress rollback target",
+            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | Rust-owned route-family",
+            "archive discoverability and storage owner chain remain Python-owned until later handoff",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | Rust-owned route-family",
+            "Python scheduler remains authoritative; Rust has no full scheduler handoff",
+            "| `/api/v1/data` restore trigger (`POST /restore`) | Rust-owned route-family",
+            "Python owns restore runtime/import closeout below ingress",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Python for restore/import runtime closeout residuals below public ingress",
+            "| `/api/v1/media` media/image pipeline | Rust-owned route-family (gateway exact/UUID media list/upload/file-serving/delete exceptions → Rust; no mounted Python media rollback target)",
+            "Python generated-image runtime, media auto-tag/Vision side effects, and residual broad storage-backed flows remain outside this slice",
+            "broad storage/artifact ownership handoff remains Python/pending",
+            "Rollback: no mounted Python media rollback target remains",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
             "If storage/artifact owner changes, the storage migration ADR must be linked",
         )

@@ -3100,6 +3100,84 @@ Non-claims preserved:
 - This does not prove approval/review closure.
 - This does not prove Python retirement.
 
+## Cycle 46 - 审视
+
+Questions:
+
+1. Why did expanded docs/contracts next fail in
+   `route_owner_artifact_readiness_truth`?
+2. Is route-owner artifact readiness missing repo evidence, or is the audit
+   still requiring older hybrid/Python-mounted route-owner prose after the
+   route-family rows moved to Rust-owned/no-mounted-Python rollback truth?
+3. Can the route-owner artifact audit accept the current packet and manifest
+   truth without implying approved sign-off, broad cutover, storage/artifact
+   handoff, Phase 5 decommission, or Python retirement?
+
+Findings:
+
+- The failure was limited to `route_owner_packet_ready=false` and
+  `route_owner_manifest_ready=false`.
+- The approval packet now says the auth route-family is Rust-owned with no
+  mounted Python auth rollback target and still requires external review scope
+  freeze. The audit still searched for old `auth gateway hybrid` wording.
+- The route-owner manifest now records auth, data ingress, and media rows as
+  Rust-owned route families with no mounted Python public rollback targets for
+  those ingress routes, while keeping restore/import runtime closeout,
+  scheduler/runtime, generated-image/Vision, and broad storage/artifact
+  ownership outside the slice. The audit still expected old hybrid rows and
+  Python router-mounted rollback text.
+
+## Cycle 46 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py`
+  so packet checks require the current auth Rust-owned/no-Python-rollback
+  review scope while preserving external verdict pending.
+- Updated manifest checks to accept current Rust-owned route-family rows for
+  auth, public data ingress rows, and media metadata/upload/file-serving/delete,
+  while still requiring explicit residual boundaries for restore/import
+  closeout, scheduler/runtime, generated-image/Vision, and broad
+  storage/artifact handoff.
+- Added regression tests for missing auth no-Python review scope and missing
+  media storage boundary.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle46-route-owner-artifact.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_route_owner_artifact_readiness_truth.py -q`
+  passed: 24 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py --artifacts-dir .omx/artifacts/magi-cycle46-route-owner-artifact-readiness-truth`
+  passed with `route_owner_artifact_readiness_truth_ready=true`.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle46-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past `route_owner_artifact_readiness_truth` and stopped at the next
+  independent cluster:
+  `test_audit_backend_rust_storage_approval_readiness_truth.py::test_repo_storage_approval_readiness_truth_audit_is_ready`
+  with `cleanup_authority_truth_ready=false`.
+
+## Cycle 46 - 提升
+
+Direction:
+
+- Treat route-owner artifact readiness as reviewer-packet readiness, not
+  approval closure.
+- Keep no-mounted-Python route-family retirement distinct from approved
+  route-owner transfer, storage/artifact handoff, Phase 5 decommission, and
+  Python retirement.
+- Continue the expanded docs/contracts probe at the next independent cluster:
+  storage approval readiness and cleanup-authority truth.
+
+Non-claims preserved:
+
+- This does not prove approved route-owner / rollback-owner sign-off.
+- This does not prove route-family owner transfer approval.
+- This does not prove broad public `/api` cutover.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove runtime/scheduler handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 42 - 审视
 
 Questions:
