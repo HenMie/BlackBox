@@ -4334,3 +4334,85 @@ Non-claims preserved:
 - This does not prove external storage sign-off.
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
+
+## Cycle 61 - 审视
+
+Questions:
+
+1. Should local artifact-worker live proof tests restore deleted ignored
+   `.omx/artifacts` JSON bundles, or bind to tracked source truth?
+2. Can the Phase D backup/export/restore current materializer reconstruct the
+   same export runtime evidence from committed docs/tests without weakening its
+   checks?
+3. Which sources preserve exact job ids, runtime visibility, rollback
+   supplement status, and nonclaim boundaries?
+
+Findings:
+
+- `backend/tests/docs/test_phase_e_local_artifact_worker_live_artifacts.py`
+  hard-read missing ignored local artifact JSON files.
+- Current tracked source truth already exists in
+  `docs/backend-rust/README.md`,
+  `docs/backend-rust/verification-evidence.md`,
+  `docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md`,
+  and `docs/backend-rust/phase5-decommission-blockers-20260329.md`.
+- The Phase D materializer also depended on the old local artifact test wording
+  for export evidence reconstruction, so rewriting the test to tracked docs
+  exposed a stale materializer gate.
+- The exact export live job id
+  `3e1acfd9-f0cd-47c5-b182-9111d2434a17` and rollback supplement job id
+  `0fe9dcf8-2076-4600-8927-7df91a52f5ee` remain available through committed
+  docs/tests.
+
+## Cycle 61 - 执行
+
+Changes:
+
+- Repointed `test_phase_e_local_artifact_worker_live_artifacts.py` from ignored
+  `.omx/artifacts` JSON files to current tracked backend-rust docs.
+- Kept assertions for local repo-head export/backup live proofs, rollback
+  supplement visibility, published `v0.2.13` Batch A artifact-worker truth,
+  attribution layering, and Phase E / Phase 5 / Python-retirement nonclaims.
+- Updated `materialize_backend_rust_phase_d_backup_export_restore_current.py`
+  so `_recorded_export_evidence_from_docs()` gates on current tracked docs and
+  Batch A packet test facts instead of stale artifact-test sentence snapshots.
+
+Verification:
+
+- `python3 -m py_compile backend/tests/docs/test_phase_e_local_artifact_worker_live_artifacts.py scripts/materialize_backend_rust_phase_d_backup_export_restore_current.py`
+  passed.
+- `python3 scripts/materialize_backend_rust_phase_d_backup_export_restore_current.py --output /tmp/blackbox-cycle61-phase-d-diag-after.json`
+  reported all four evidence blocks ready and
+  `phase_d_backup_export_restore_current_ready=true`.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle61-local-artifact-focused-final.coverage .venv/bin/python -m pytest tests/docs/test_phase_e_local_artifact_worker_live_artifacts.py -q --maxfail=1`
+  passed: 7 tests.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle61-phase-d-current-focused.coverage .venv/bin/python -m pytest tests/docs/test_materialize_backend_rust_phase_d_backup_export_restore_current.py -q --maxfail=1`
+  passed: 7 tests.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle61-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past the local artifact-worker and Phase D materializer clusters and
+  stopped at the next independent cluster:
+  `test_prepare_backend_rust_batch_a_evidence_packet.py::test_prepare_batch_a_packet_can_ground_existing_local_artifact_baseline`
+  because `scripts/prepare_backend_rust_batch_a_evidence_packet.py` still
+  hard-reads missing ignored
+  `.omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json`.
+
+## Cycle 61 - 提升
+
+Direction:
+
+- Treat missing ignored local proof bundles as historical evidence references,
+  not fixtures that must be restored into the worktree.
+- When a materializer needs those facts, reconstruct from tracked docs/tests
+  with exact ids and explicit nonclaims rather than broad fallback behavior.
+- Continue the next cycle at
+  `prepare_backend_rust_batch_a_evidence_packet.py`, which still needs the same
+  tracked-source reconstruction boundary for Batch A packet generation.
+
+Non-claims preserved:
+
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove export rollback/discoverability handoff acceptance.
+- This does not prove backup cleanup-coupled handoff acceptance.
+- This does not prove external storage sign-off.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.

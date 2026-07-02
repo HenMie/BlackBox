@@ -52,6 +52,9 @@ BACKUP_SERVICE_TESTS = REPO_ROOT / "backend/tests/unit/services/test_backup_serv
 PHASE_E_LOCAL_ARTIFACT_TESTS = (
     REPO_ROOT / "backend/tests/docs/test_phase_e_local_artifact_worker_live_artifacts.py"
 )
+BATCH_A_EVIDENCE_PACKET_TESTS = (
+    REPO_ROOT / "backend/tests/docs/test_prepare_backend_rust_batch_a_evidence_packet.py"
+)
 RESTORE_EXECUTION_EFFECTS_TESTS = (
     REPO_ROOT
     / "backend/tests/docs/test_materialize_backend_rust_restore_execution_effects_live_packet.py"
@@ -232,18 +235,26 @@ def _recorded_export_evidence_from_docs(
     rollback_job_id = "0fe9dcf8-2076-4600-8927-7df91a52f5ee"
     live_filename = _export_filename(live_job_id)
     rollback_filename = _export_filename(rollback_job_id)
-    tests = PHASE_E_LOCAL_ARTIFACT_TESTS.read_text()
-    docs = f"{phase_e_board_doc}\n{verification_evidence}\n{tests}"
+    local_artifact_tests = PHASE_E_LOCAL_ARTIFACT_TESTS.read_text()
+    batch_a_packet_tests = BATCH_A_EVIDENCE_PACKET_TESTS.read_text()
+    docs = _normalize(
+        f"{phase_e_board_doc}\n{verification_evidence}\n"
+        f"{local_artifact_tests}\n{batch_a_packet_tests}"
+    )
     if not _has_all(
         docs,
         ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json",
         ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json",
         live_job_id,
         rollback_job_id,
-        "Rust export worker can complete an export job and write a downloadable archive under the shared normal export root",
+        "local `blackbox-rust-api`, `blackbox-rust-export-worker`, and `blackbox-gateway` images can complete a gateway exact-match `POST /api/v1/data/export`",
+        "write `3e1acfd9-f0cd-47c5-b182-9111d2434a17.tar.gz` under the shared normal export root",
+        "GET /api/v1/data/jobs/{job_id}`, `GET /api/v1/data/exports`, and `GET /api/v1/data/export/{job_id}/download` observe that Rust-produced archive as `completed` / `download_ready=true`",
+        "the separate rollback-supplement Rust-produced export job returned 200 for job status, export list, and download",
+        "after restoring the gateway baseline, those rollback-supplement checks still returned 200",
         "Python stop-writing proof",
-        "post-handoff rollback discoverability after a real owner flip",
-        "Phase E completion or Phase 5 decommission",
+        "storage/artifact handoff",
+        "completion-grade published/shipped rollback proof",
     ):
         return {
             "live_summary": {},
