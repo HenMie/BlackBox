@@ -4406,6 +4406,75 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 64 - 审视
+
+Questions:
+
+1. Should `test_run_backend_rust_phase_e_fresh_local_artifact_worker_smoke.py`
+   keep reading ignored `.omx/artifacts` summaries, or use local fixtures for
+   parser/summary unit coverage?
+2. Does changing the test risk weakening the run-smoke CLI's strict requirement
+   for real entrypoint and publication evidence files?
+3. Are there additional ignored artifact reads in the same test file that would
+   fail after the entrypoint summary is fixed?
+
+Findings:
+
+- Expanded docs/contracts stopped at
+  `test_run_backend_rust_phase_e_fresh_local_artifact_worker_smoke.py::test_load_drill_context_reads_phase_e_local_entrypoint_summary`
+  because the test directly read the missing ignored
+  `.omx/artifacts/phase-e-local-artifact-worker-drill-entrypoint-20260422/summary.json`.
+- The same test file also hard-read ignored published-release and tag-restart
+  summary files in `test_load_publication_evidence_accepts_closed_published_pair`.
+- Cycle 33 already established the correct nearby pattern: unit tests for
+  proof-shape logic can use self-contained fixtures, while CLI scripts remain
+  strict about real generated evidence bundles.
+
+## Cycle 64 - 执行
+
+Changes:
+
+- Replaced the entrypoint-summary file read with a temporary env/override
+  fixture that exercises `load_drill_context(...)` without depending on
+  ignored `.omx/artifacts`.
+- Replaced the published release/restart summary file reads with temporary JSON
+  fixtures that still satisfy `load_publication_evidence(...)` validation:
+  published image manifests must be present for export/backup artifact workers,
+  and image-tag rollback proof must be true.
+- Left `scripts/run_backend_rust_phase_e_fresh_local_artifact_worker_smoke.py`
+  unchanged, so direct CLI execution still requires the real artifact paths
+  unless explicit paths are supplied.
+
+Verification:
+
+- `python3 -m py_compile backend/tests/docs/test_run_backend_rust_phase_e_fresh_local_artifact_worker_smoke.py`
+  passed.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle64-fresh-smoke.coverage .venv/bin/python -m pytest tests/docs/test_run_backend_rust_phase_e_fresh_local_artifact_worker_smoke.py -q --maxfail=1`
+  passed: 7 tests.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle64-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  passed through 100%.
+
+## Cycle 64 - 提升
+
+Direction:
+
+- Keep unit tests deterministic when they only validate parsing and summary
+  logic; keep runtime smoke CLIs strict when real generated evidence is required.
+- The `tests/docs tests/contracts` lane is now green for this worktree state;
+  the next cycle should choose a broader but still bounded verification lane
+  rather than reopening ignored local artifact bundles.
+
+Non-claims preserved:
+
+- This does not prove the generated `.omx` evidence bundles exist locally.
+- This does not prove Docker Hub publication proof.
+- This does not prove completion-grade published/shipped rollback proof.
+- This does not prove Python stop-writing proof.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove Phase E completion.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 62 - 审视
 
 Questions:

@@ -28,15 +28,50 @@ def _load_module():
     return module
 
 
-def test_load_drill_context_reads_phase_e_local_entrypoint_summary():
-    module = _load_module()
-    summary = json.loads(
-        (
-            REPO_ROOT
-            / ".omx/artifacts/phase-e-local-artifact-worker-drill-entrypoint-20260422/summary.json"
-        ).read_text()
-    )
+def _write_json(path: Path, payload: dict) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+    return path
 
+
+def _write_entrypoint_fixture(tmp_path: Path) -> dict:
+    env_path = tmp_path / "out" / "blackbox-rust-drill.env"
+    override_path = tmp_path / "out" / "blackbox-rust-drill.override.yml"
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    env_path.write_text(
+        "\n".join(
+            [
+                "BLACKBOX_RUST_EXPORT_WORKER_IMAGE=local/blackbox-rust-export-worker:phase-e-local",
+                "BLACKBOX_RUST_BACKUP_WORKER_IMAGE=local/blackbox-rust-backup-worker:phase-e-local",
+                "BLACKBOX_RUST_API_IMAGE=local/blackbox-rust-api:phase-e-local",
+                "BLACKBOX_GATEWAY_IMAGE=local/blackbox-gateway:phase-e-local",
+            ]
+        )
+        + "\n"
+    )
+    override_path.write_text("services: {}\n")
+    return {
+        "env_output_path": env_path.as_posix(),
+        "override_output_path": override_path.as_posix(),
+        "tmp_root": "/tmp/blackbox-phase-e-local-drill",
+        "effective_env_overrides": {
+            "COMPOSE_PROJECT_NAME": "blackbox-phase-e-local-drill",
+            "FRONTEND_PORT": "3311",
+        },
+        "services": {
+            "all": [
+                "blackbox-gateway",
+                "blackbox-rust-api",
+                "blackbox-rust-export-worker",
+                "blackbox-rust-backup-worker",
+            ],
+        },
+    }
+
+
+def test_load_drill_context_reads_phase_e_local_entrypoint_summary(tmp_path):
+    module = _load_module()
+    summary = _write_entrypoint_fixture(tmp_path)
     context = module.load_drill_context(summary)
 
     assert context["project_name"] == "blackbox-phase-e-local-drill"
@@ -294,15 +329,32 @@ def test_capture_producer_log_attribution_ignores_python_restore_filename_only_h
     assert "2026-04-27.tar.gz" in output
 
 
-def test_load_publication_evidence_accepts_closed_published_pair():
+def test_load_publication_evidence_accepts_closed_published_pair(tmp_path):
     module = _load_module()
-    release_summary = (
-        REPO_ROOT
-        / ".omx/artifacts/ralph-artifact-worker-published-release-v0212-v0213-20260423/summary.json"
+    release_summary = _write_json(
+        tmp_path / "published-release" / "summary.json",
+        {
+            "stop_line": {"published_image_manifests_present": True},
+            "runtime_images": {
+                "blackbox-rust-export-worker": {
+                    "image": "chouann/blackbox-rust-export-worker:v0.2.13"
+                },
+                "blackbox-rust-backup-worker": {
+                    "image": "chouann/blackbox-rust-backup-worker:v0.2.13"
+                },
+            },
+            "release_tags": ["v0.2.12", "v0.2.13"],
+        },
     )
-    restart_summary = (
-        REPO_ROOT
-        / ".omx/artifacts/ralph-artifact-worker-published-tag-restart-drill-v0212-v0213-amd64-prepulled-20260423/summary.json"
+    restart_summary = _write_json(
+        tmp_path / "published-tag-restart" / "summary.json",
+        {
+            "stop_line": {"image_tag_rollback_proof": True},
+            "services": [
+                "blackbox-rust-export-worker",
+                "blackbox-rust-backup-worker",
+            ],
+        },
     )
 
     evidence, manifests_present, rollback_ready = module.load_publication_evidence(
@@ -312,9 +364,10 @@ def test_load_publication_evidence_accepts_closed_published_pair():
 
     assert manifests_present is True
     assert rollback_ready is True
-    assert evidence["published_release_summary"] == (
-        ".omx/artifacts/ralph-artifact-worker-published-release-v0212-v0213-20260423/summary.json"
-    )
-    assert evidence["published_tag_restart_summary"] == (
-        ".omx/artifacts/ralph-artifact-worker-published-tag-restart-drill-v0212-v0213-amd64-prepulled-20260423/summary.json"
-    )
+    assert evidence["published_release_summary"] == release_summary.as_posix()
+    assert evidence["published_release_tags"] == ["v0.2.12", "v0.2.13"]
+    assert evidence["published_tag_restart_summary"] == restart_summary.as_posix()
+    assert evidence["published_tag_restart_services"] == [
+        "blackbox-rust-export-worker",
+        "blackbox-rust-backup-worker",
+    ]
