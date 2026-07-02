@@ -11,29 +11,6 @@ SCRIPT_PATH = (
     / "scripts"
     / "materialize_backend_rust_full_replacement_current_plan_current.py"
 )
-CURRENT_PLAN_TRUTH = (
-    REPO_ROOT / ".omx/artifacts/full-replacement-current-plan-after-phase-d-current/summary.json"
-)
-PUBLIC_ROUTE_FAMILY_MATRIX = (
-    REPO_ROOT
-    / ".omx/artifacts/public-route-family-matrix-current/public-route-family-matrix-truth-summary.json"
-)
-ROUTE_OWNER_SCHEMA = (
-    REPO_ROOT
-    / ".omx/artifacts/route-owner-manifest-schema-current-binding/route-owner-manifest-schema-truth-summary.json"
-)
-STORAGE_ARTIFACT_BLOCKER = (
-    REPO_ROOT / ".omx/artifacts/storage-artifact-after-phase-d-current-rerun/summary.json"
-)
-BROAD_API_READINESS = (
-    REPO_ROOT
-    / ".omx/artifacts/broad-api-readiness-after-broad-public-blocker-fields-v4/broad-api-readiness-gate-truth-summary.json"
-)
-PHASE5_COMPLETION = (
-    REPO_ROOT / ".omx/artifacts/phase5-readiness-after-phase-d-current-rerun/summary.json"
-)
-
-
 def _load_module():
     spec = importlib.util.spec_from_file_location(
         "materialize_backend_rust_full_replacement_current_plan_current", SCRIPT_PATH
@@ -47,22 +24,16 @@ def _load_module():
 
 
 def _fixture_payload(module):
-    return {
-        "current_plan_truth": module._read_json(CURRENT_PLAN_TRUTH),
-        "public_route_family_matrix": module._read_json(PUBLIC_ROUTE_FAMILY_MATRIX),
-        "route_owner_schema": module._read_json(ROUTE_OWNER_SCHEMA),
-        "storage_artifact_blocker": module._read_json(STORAGE_ARTIFACT_BLOCKER),
-        "broad_api_readiness": module._read_json(BROAD_API_READINESS),
-        "phase5_completion": module._read_json(PHASE5_COMPLETION),
-        "source_refs": {
-            "current_plan_truth": ".omx/artifacts/full-replacement-current-plan-after-phase-d-current/summary.json",
-            "public_route_family_matrix": ".omx/artifacts/public-route-family-matrix-current/public-route-family-matrix-truth-summary.json",
-            "route_owner_schema": ".omx/artifacts/route-owner-manifest-schema-current-binding/route-owner-manifest-schema-truth-summary.json",
-            "storage_artifact_blocker": ".omx/artifacts/storage-artifact-after-phase-d-current-rerun/summary.json",
-            "broad_api_readiness": ".omx/artifacts/broad-api-readiness-after-broad-public-blocker-fields-v4/broad-api-readiness-gate-truth-summary.json",
-            "phase5_completion": ".omx/artifacts/phase5-readiness-after-phase-d-current-rerun/summary.json",
-        },
-    }
+    return module._build_payload(
+        {
+            "current_plan_truth": module.CURRENT_PLAN_TRUTH,
+            "public_route_family_matrix": module.PUBLIC_ROUTE_FAMILY_MATRIX,
+            "route_owner_schema": module.ROUTE_OWNER_SCHEMA,
+            "storage_artifact_blocker": module.STORAGE_ARTIFACT_BLOCKER,
+            "broad_api_readiness": module.BROAD_API_READINESS,
+            "phase5_completion": module.PHASE5_COMPLETION,
+        }
+    )
 
 
 def _summary(module, **overrides):

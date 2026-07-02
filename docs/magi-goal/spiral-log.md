@@ -3844,3 +3844,84 @@ Non-claims preserved:
 - This does not prove table_fill/all runtime ownership.
 - This does not prove approval/review closure.
 - This does not prove Python retirement.
+
+## Cycle 55 - 审视
+
+Questions:
+
+1. Why did full replacement current-plan materialization fail after character
+   and conversation materialization passed?
+2. Were the missing `.omx/artifacts/*` summaries authoritative repo inputs, or
+   generated ignored artifacts that made the test non-reproducible?
+3. Can the current-plan materializer rebuild the same bounded evidence from
+   source audits while preserving stop-lines for broad `/api`, storage/artifact
+   handoff, approval closure, and Python retirement?
+
+Findings:
+
+- The focused repro failed with `FileNotFoundError` for
+  `.omx/artifacts/full-replacement-current-plan-after-phase-d-current/summary.json`.
+- The materializer and test hard-read six ignored generated summaries instead
+  of rebuilding their truth from repo source audits when those summaries were
+  absent.
+- Source-built storage and Phase 5 readiness still report
+  `storage_artifact_handoff_ready=false`,
+  `approval_review_closure_ready=false`, `python_retirement_ready=false`, and
+  `restore_artifact_partial_prerequisites_ready=true`.
+- Source-built broad API readiness still reports broad API cutover, route-family
+  owner transfer, and Python retirement as blocked.
+
+## Cycle 55 - 执行
+
+Changes:
+
+- Updated
+  `scripts/materialize_backend_rust_full_replacement_current_plan_current.py`
+  to load existing summary artifacts when present, or rebuild the required
+  current-plan, route-family matrix, route-owner schema, storage blocker, broad
+  API readiness, and Phase 5 summaries from their source audit modules when
+  ignored artifacts are absent.
+- Bound source-built `source_refs` to concrete audit scripts and
+  `#build_summary`, rather than implicit generated artifact paths.
+- Changed the full replacement current-plan test fixture to use the
+  materializer's `_build_payload` path, so the regression covers missing
+  generated artifacts directly.
+- Kept overclaim tests intact: broad API cutover, route-family cutover, and
+  Python retirement flips still make the materializer report not-ready evidence.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle55-full-replacement-plan-repro.coverage .venv/bin/python -m pytest tests/docs/test_materialize_backend_rust_full_replacement_current_plan_current.py -q --maxfail=1`
+  reproduced the original `FileNotFoundError`.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle55-full-replacement-current-plan.coverage .venv/bin/python -m pytest tests/docs/test_materialize_backend_rust_full_replacement_current_plan_current.py -q`
+  passed: 4 tests.
+- `python3 -m py_compile scripts/materialize_backend_rust_full_replacement_current_plan_current.py`
+  passed.
+- `python3 scripts/materialize_backend_rust_full_replacement_current_plan_current.py --output .omx/artifacts/magi-cycle55-full-replacement-current-plan-current/summary.json`
+  passed with all four current evidence gates true.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle55-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past the full replacement current-plan cluster and stopped at the
+  next independent cluster:
+  `test_materialize_backend_rust_media_current.py::test_media_current_materializes_metadata_exception_only`
+  because `current_binding_ready` is false.
+
+## Cycle 55 - 提升
+
+Direction:
+
+- Materializers should not depend on ignored generated artifacts as mandatory
+  inputs when equivalent source audit modules can rebuild the truth.
+- Missing artifacts may be rebuilt only from explicit repo truth sources and
+  audit scripts; this is not a fallback success path and must still expose false
+  readiness if source stop-lines are not satisfied.
+- Continue the next cycle at `media_current`, starting with why its current
+  binding is false.
+
+Non-claims preserved:
+
+- This does not prove broad public `/api` cutover.
+- This does not prove route-family migration completion.
+- This does not prove storage/artifact handoff.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
