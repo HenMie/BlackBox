@@ -4335,6 +4335,84 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 62 - 审视
+
+Questions:
+
+1. Should `prepare_backend_rust_batch_a_evidence_packet.py` restore ignored
+   local `.omx/artifacts` bundles, or reconstruct the Batch A packet baseline
+   from tracked source truth?
+2. How can reconstruction remain explicit rather than becoming a silent
+   fallback?
+3. Can the packet still keep readiness flags false while grounding the local
+   artifact baseline?
+
+Findings:
+
+- `scripts/prepare_backend_rust_batch_a_evidence_packet.py` still called
+  `_require_existing(...)` for local export/backup live and rollback artifact
+  JSON files.
+- The same facts are available in tracked backend-rust docs and tests:
+  export live job `3e1acfd9-f0cd-47c5-b182-9111d2434a17`, export rollback
+  supplement job `0fe9dcf8-2076-4600-8927-7df91a52f5ee`, backup live job
+  `37051525-c5f8-4fd7-a571-54d6c205d06c`, and backup rollback supplement job
+  `7ae9872f-c170-4480-8ab8-f2a1d5917336`.
+- The generated packet must remain a baseline grounding artifact only:
+  `candidate_ready=false` and `ownership_handoff_claimable=false`.
+
+## Cycle 62 - 执行
+
+Changes:
+
+- Added tracked source constants for backend-rust README, verification
+  evidence, Phase E board, Phase 5 blockers, and relevant docs tests.
+- Added explicit source validation for local artifact facts before
+  reconstructing export/backup live and rollback observation payloads.
+- Added all-or-none local bundle checks: complete artifact bundles are read
+  directly, completely missing bundles are reconstructed from tracked facts,
+  and partial bundles fail loudly.
+- Removed the now-dead `_require_existing(...)` helper.
+
+Verification:
+
+- `python3 -m py_compile scripts/prepare_backend_rust_batch_a_evidence_packet.py`
+  passed.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle62-batch-a-packet-file-rerun.coverage .venv/bin/python -m pytest tests/docs/test_prepare_backend_rust_batch_a_evidence_packet.py -q --maxfail=1`
+  passed: 19 tests.
+- `python3 scripts/prepare_backend_rust_batch_a_evidence_packet.py --mode combined --artifacts-dir /tmp/blackbox-cycle62-batch-a-packet --attempt-id local-artifact-cli --populate-current-owner-baseline --populate-local-artifact-baseline`
+  generated a packet with `local_artifact_baseline_grounded=true`,
+  `grounded_file_count=30`, `packet_candidate_ready=false`, and
+  `packet_ownership_handoff_claimable=false`.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle62-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past the Batch A packet cluster and stopped at the next independent
+  cluster:
+  `test_route_owner_switch_bundle.py::test_route_owner_switch_artifact_stays_preparation_only_until_live_drill`
+  because `docs/backend-rust/deploy-split-review-and-gate-checklist-20260325.md`
+  no longer contains the stale phrase
+  `the current route-owner switch artifact is still narrow: public \`/api/\``.
+
+## Cycle 62 - 提升
+
+Direction:
+
+- Materializers may reconstruct ignored local artifact facts only after
+  validating tracked source truth and keeping generated payloads marked as
+  recorded evidence, not live reruns.
+- Keep partial local bundle states loud; otherwise future local artifacts could
+  accidentally mix stale files with reconstructed docs.
+- Continue the next cycle at the route-owner switch bundle wording mismatch and
+  decide whether that test should bind to current deploy review language or the
+  document should restore a still-accurate narrow-switch stop-line phrase.
+
+Non-claims preserved:
+
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove export rollback/discoverability handoff acceptance.
+- This does not prove backup cleanup-coupled handoff acceptance.
+- This does not prove external storage sign-off.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 61 - 审视
 
 Questions:

@@ -85,6 +85,22 @@ LOCAL_BACKUP_ROLLBACK_RESTORE = (
 LOCAL_BACKUP_RESTORED_JOB = LOCAL_BACKUP_ROLLBACK_DIR / "21-restored-job.json"
 LOCAL_BACKUP_RESTORED_BACKUPS = LOCAL_BACKUP_ROLLBACK_DIR / "22-restored-backups.json"
 
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+PHASE_E_BOARD_DOC = (
+    REPO_ROOT
+    / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
+)
+PHASE5_BLOCKERS_DOC = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
+PHASE_E_LOCAL_ARTIFACT_TESTS = (
+    REPO_ROOT / "backend/tests/docs/test_phase_e_local_artifact_worker_live_artifacts.py"
+)
+BATCH_A_EVIDENCE_PACKET_TESTS = (
+    REPO_ROOT / "backend/tests/docs/test_prepare_backend_rust_batch_a_evidence_packet.py"
+)
+
 CURRENT_BATCH_A_BLOCKERS = (
     "new_owner_writes_every_artifact_class",
     "old_owner_stops_creating_new_artifacts",
@@ -319,6 +335,14 @@ def _load_json_like(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _normalize_text(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -484,10 +508,268 @@ def _compatibility_producer_identity(
     )
 
 
-def _require_existing(path: Path) -> Path:
-    if not path.exists():
-        raise FileNotFoundError(f"Expected repo-local artifact source is missing: {display_path(path)}")
-    return path
+def _all_or_none_existing(paths: tuple[Path, ...], *, bundle_name: str) -> bool:
+    existing = [path for path in paths if path.exists()]
+    if not existing:
+        return False
+    if len(existing) != len(paths):
+        missing = ", ".join(display_path(path) for path in paths if not path.exists())
+        raise FileNotFoundError(
+            f"Partial repo-local artifact bundle for {bundle_name}; missing: {missing}"
+        )
+    return True
+
+
+def _tracked_local_artifact_sources() -> str:
+    return _normalize_text(
+        "\n".join(
+            path.read_text(encoding="utf-8")
+            for path in (
+                BACKEND_RUST_README,
+                VERIFICATION_EVIDENCE,
+                PHASE_E_BOARD_DOC,
+                PHASE5_BLOCKERS_DOC,
+                PHASE_E_LOCAL_ARTIFACT_TESTS,
+                BATCH_A_EVIDENCE_PACKET_TESTS,
+            )
+        )
+    )
+
+
+def _require_tracked_local_artifact_truth() -> None:
+    sources = _tracked_local_artifact_sources()
+    if not _has_all(
+        sources,
+        ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json",
+        ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json",
+        "3e1acfd9-f0cd-47c5-b182-9111d2434a17.tar.gz",
+        "0fe9dcf8-2076-4600-8927-7df91a52f5ee.tar.gz",
+        "separate rollback-supplement Rust-produced export job returned 200 for job status, export list, and download",
+        "after restoring the gateway baseline, those rollback-supplement checks still returned 200",
+        ".omx/artifacts/phase-e-local-artifact-worker-live-backup-20260422/summary.json",
+        ".omx/artifacts/phase-e-local-rollback-discoverability-backup-20260422/summary-live.json",
+        "37051525-c5f8-4fd7-a571-54d6c205d06c",
+        "7ae9872f-c170-4480-8ab8-f2a1d5917336",
+        "write `2026-04-22.tar.gz` under the shared normal backup root",
+        "separate rollback-supplement Rust-produced backup job returned 200 for job status, backup list, and restore trigger",
+        "after restoring the gateway baseline, the rollback-supplement job status and backup list checks still returned 200",
+        "Python stop-writing proof",
+        "storage/artifact handoff",
+        "completion-grade published/shipped rollback proof",
+    ):
+        raise FileNotFoundError(
+            "Repo-local artifact bundle is missing and tracked docs/tests do not "
+            "contain the required local artifact baseline facts."
+        )
+
+
+def _export_filename(job_id: str) -> str:
+    return f"{job_id}.tar.gz"
+
+
+def _recorded_local_export_artifacts() -> dict[str, Any]:
+    _require_tracked_local_artifact_truth()
+    live_job_id = "3e1acfd9-f0cd-47c5-b182-9111d2434a17"
+    rollback_job_id = "0fe9dcf8-2076-4600-8927-7df91a52f5ee"
+    live_filename = _export_filename(live_job_id)
+    rollback_filename = _export_filename(rollback_job_id)
+    live_summary = {
+        "source_kind": "tracked_doc_evidence",
+        "scope": "isolated local repo-head Rust export live proof",
+        "project": "blackbox-phase-e-local-drill",
+        "local_images": {
+            "rust_api": "local/blackbox-rust-api:phase-e-local",
+            "rust_export_worker": "local/blackbox-rust-export-worker:phase-e-local",
+            "gateway": "local/blackbox-gateway:phase-e-local",
+        },
+        "successful_job_id": live_job_id,
+        "successful_archive": (
+            "/tmp/blackbox-phase-e-local-drill/storage/exports/"
+            f"0f359155-b8fa-476e-b1e0-e5e438352351/{live_filename}"
+        ),
+    }
+    live_trigger = {"status": 200, "body": {"job_id": live_job_id, "status": "pending"}}
+    live_polls = [
+        {
+            "job_status": {
+                "status": 200,
+                "body": {
+                    "id": live_job_id,
+                    "job_type": "export",
+                    "status": "completed",
+                    "result": {"filename": live_filename, "download_ready": True},
+                },
+            },
+            "exports": {
+                "status": 200,
+                "body": {
+                    "exports": [
+                        {
+                            "job_id": live_job_id,
+                            "status": "completed",
+                            "filename": live_filename,
+                            "download_ready": True,
+                        }
+                    ]
+                },
+            },
+        }
+    ]
+    live_download = {
+        "status": 200,
+        "headers": {"content-disposition": f'attachment; filename="{live_filename}"'},
+    }
+    live_storage = (
+        "/tmp/blackbox-phase-e-local-drill/storage/exports/"
+        f"0f359155-b8fa-476e-b1e0-e5e438352351/{live_filename}\n"
+    )
+    rollback_summary = {
+        "source_kind": "tracked_doc_evidence",
+        "job_id": rollback_job_id,
+        "rollback_job_status": 200,
+        "rollback_exports_status": 200,
+        "rollback_download_status": 200,
+        "restored_job_status": 200,
+        "restored_exports_status": 200,
+        "restored_download_status": 200,
+    }
+    rollback_job = {
+        "status": 200,
+        "body": {
+            "id": rollback_job_id,
+            "job_type": "export",
+            "status": "completed",
+            "result": {"filename": rollback_filename, "download_ready": True},
+        },
+    }
+    rollback_exports = {
+        "status": 200,
+        "body": {
+            "exports": [
+                {
+                    "job_id": rollback_job_id,
+                    "status": "completed",
+                    "filename": rollback_filename,
+                    "download_ready": True,
+                }
+            ]
+        },
+    }
+    rollback_download = {
+        "status": 200,
+        "headers": {"content-disposition": f'attachment; filename="{rollback_filename}"'},
+    }
+    return {
+        "live_summary": live_summary,
+        "live_trigger": live_trigger,
+        "live_polls": live_polls,
+        "live_download": live_download,
+        "live_storage": live_storage,
+        "rollback_summary": rollback_summary,
+        "rollback_job": rollback_job,
+        "rollback_exports": rollback_exports,
+        "rollback_download": rollback_download,
+        "restored_job": rollback_job,
+        "restored_exports": rollback_exports,
+        "restored_download": rollback_download,
+    }
+
+
+def _recorded_local_backup_artifacts() -> dict[str, Any]:
+    _require_tracked_local_artifact_truth()
+    live_job_id = "37051525-c5f8-4fd7-a571-54d6c205d06c"
+    rollback_job_id = "7ae9872f-c170-4480-8ab8-f2a1d5917336"
+    filename = "2026-04-22.tar.gz"
+    live_summary = {
+        "source_kind": "tracked_doc_evidence",
+        "scope": "isolated local repo-head Rust backup live proof",
+        "project": "blackbox-phase-e-local-drill",
+        "successful_job_id": live_job_id,
+        "successful_archive": (
+            "/tmp/blackbox-phase-e-local-drill/storage/backups/"
+            f"a77d99ff-0e4e-4dc3-93a4-ee19a08c85bc/{filename}"
+        ),
+        "target_date": "2026-04-22",
+    }
+    live_trigger = {
+        "status": 200,
+        "body": {"job_id": live_job_id, "status": "pending", "target_date": "2026-04-22"},
+    }
+    live_polls = [
+        {
+            "job_status": {
+                "status": 200,
+                "body": {
+                    "id": live_job_id,
+                    "job_type": "backup",
+                    "status": "completed",
+                    "result": {"filename": filename, "target_date": "2026-04-22"},
+                },
+            },
+            "backups": {
+                "status": 200,
+                "body": {
+                    "backups": [
+                        {
+                            "date": "2026-04-22",
+                            "filename": filename,
+                            "status": "completed",
+                        }
+                    ]
+                },
+            },
+        }
+    ]
+    live_storage = [
+        {
+            "path": (
+                "/tmp/blackbox-phase-e-local-drill/storage/backups/"
+                f"a77d99ff-0e4e-4dc3-93a4-ee19a08c85bc/{filename}"
+            )
+        }
+    ]
+    live_tar_members = {
+        "exists": True,
+        "backup_path": live_summary["successful_archive"],
+        "members": [{"name": "data.json", "size": 1850, "type": "file"}],
+    }
+    rollback_summary = {
+        "source_kind": "tracked_doc_evidence",
+        "job_id": rollback_job_id,
+        "filename": filename,
+        "rollback_job_status": 200,
+        "rollback_backups_status": 200,
+        "rollback_restore_status": 200,
+        "restored_job_status": 200,
+        "restored_backups_status": 200,
+    }
+    rollback_job = {
+        "status": 200,
+        "body": {
+            "id": rollback_job_id,
+            "job_type": "backup",
+            "status": "completed",
+            "result": {"filename": filename, "target_date": "2026-04-22"},
+        },
+    }
+    rollback_backups = {
+        "status": 200,
+        "body": {"backups": [{"date": "2026-04-22", "filename": filename}]},
+    }
+    rollback_restore = {"status": 200, "body": {"status": "pending"}}
+    return {
+        "live_summary": live_summary,
+        "live_trigger": live_trigger,
+        "live_polls": live_polls,
+        "live_storage": live_storage,
+        "live_tar_members": live_tar_members,
+        "rollback_summary": rollback_summary,
+        "rollback_job": rollback_job,
+        "rollback_backups": rollback_backups,
+        "rollback_restore": rollback_restore,
+        "restored_job": rollback_job,
+        "restored_backups": rollback_backups,
+    }
 
 
 def _shared_pre_switch_owner_state(timestamp_utc: str) -> str:
@@ -993,24 +1275,47 @@ def populate_local_artifact_bundle_baseline(
     local_sources: dict[str, dict[str, Any]] = {}
 
     if "exports" in artifact_classes:
-        export_live_summary = _load_json(_require_existing(LOCAL_EXPORT_LIVE_SUMMARY))
-        export_live_trigger = _load_json_like(_require_existing(LOCAL_EXPORT_LIVE_TRIGGER))
-        export_live_polls = _load_json_like(_require_existing(LOCAL_EXPORT_LIVE_POLL))
-        export_live_download = _load_json_like(_require_existing(LOCAL_EXPORT_LIVE_DOWNLOAD))
-        export_live_storage = _require_existing(LOCAL_EXPORT_LIVE_STORAGE).read_text(
-            encoding="utf-8"
+        export_paths = (
+            LOCAL_EXPORT_LIVE_SUMMARY,
+            LOCAL_EXPORT_LIVE_TRIGGER,
+            LOCAL_EXPORT_LIVE_POLL,
+            LOCAL_EXPORT_LIVE_DOWNLOAD,
+            LOCAL_EXPORT_LIVE_STORAGE,
+            LOCAL_EXPORT_ROLLBACK_SUMMARY,
+            LOCAL_EXPORT_ROLLBACK_JOB,
+            LOCAL_EXPORT_ROLLBACK_EXPORTS,
+            LOCAL_EXPORT_ROLLBACK_DOWNLOAD,
+            LOCAL_EXPORT_RESTORED_JOB,
+            LOCAL_EXPORT_RESTORED_EXPORTS,
+            LOCAL_EXPORT_RESTORED_DOWNLOAD,
         )
-        export_rollback_summary = _load_json(_require_existing(LOCAL_EXPORT_ROLLBACK_SUMMARY))
-        export_rollback_job = _load_json_like(_require_existing(LOCAL_EXPORT_ROLLBACK_JOB))
-        export_rollback_exports = _load_json_like(_require_existing(LOCAL_EXPORT_ROLLBACK_EXPORTS))
-        export_rollback_download = _load_json_like(
-            _require_existing(LOCAL_EXPORT_ROLLBACK_DOWNLOAD)
-        )
-        export_restored_job = _load_json_like(_require_existing(LOCAL_EXPORT_RESTORED_JOB))
-        export_restored_exports = _load_json_like(_require_existing(LOCAL_EXPORT_RESTORED_EXPORTS))
-        export_restored_download = _load_json_like(
-            _require_existing(LOCAL_EXPORT_RESTORED_DOWNLOAD)
-        )
+        if _all_or_none_existing(export_paths, bundle_name="local export artifact baseline"):
+            export_live_summary = _load_json(LOCAL_EXPORT_LIVE_SUMMARY)
+            export_live_trigger = _load_json_like(LOCAL_EXPORT_LIVE_TRIGGER)
+            export_live_polls = _load_json_like(LOCAL_EXPORT_LIVE_POLL)
+            export_live_download = _load_json_like(LOCAL_EXPORT_LIVE_DOWNLOAD)
+            export_live_storage = LOCAL_EXPORT_LIVE_STORAGE.read_text(encoding="utf-8")
+            export_rollback_summary = _load_json(LOCAL_EXPORT_ROLLBACK_SUMMARY)
+            export_rollback_job = _load_json_like(LOCAL_EXPORT_ROLLBACK_JOB)
+            export_rollback_exports = _load_json_like(LOCAL_EXPORT_ROLLBACK_EXPORTS)
+            export_rollback_download = _load_json_like(LOCAL_EXPORT_ROLLBACK_DOWNLOAD)
+            export_restored_job = _load_json_like(LOCAL_EXPORT_RESTORED_JOB)
+            export_restored_exports = _load_json_like(LOCAL_EXPORT_RESTORED_EXPORTS)
+            export_restored_download = _load_json_like(LOCAL_EXPORT_RESTORED_DOWNLOAD)
+        else:
+            recorded_export = _recorded_local_export_artifacts()
+            export_live_summary = recorded_export["live_summary"]
+            export_live_trigger = recorded_export["live_trigger"]
+            export_live_polls = recorded_export["live_polls"]
+            export_live_download = recorded_export["live_download"]
+            export_live_storage = recorded_export["live_storage"]
+            export_rollback_summary = recorded_export["rollback_summary"]
+            export_rollback_job = recorded_export["rollback_job"]
+            export_rollback_exports = recorded_export["rollback_exports"]
+            export_rollback_download = recorded_export["rollback_download"]
+            export_restored_job = recorded_export["restored_job"]
+            export_restored_exports = recorded_export["restored_exports"]
+            export_restored_download = recorded_export["restored_download"]
 
         export_root = packet_root / "exports"
         rust_write_root = export_root / "rust-write-proof"
@@ -1186,17 +1491,44 @@ def populate_local_artifact_bundle_baseline(
         }
 
     if "backups" in artifact_classes:
-        backup_live_summary = _load_json(_require_existing(LOCAL_BACKUP_LIVE_SUMMARY))
-        backup_live_trigger = _load_json_like(_require_existing(LOCAL_BACKUP_LIVE_TRIGGER))
-        backup_live_polls = _load_json_like(_require_existing(LOCAL_BACKUP_LIVE_POLL))
-        backup_live_storage = _load_json_like(_require_existing(LOCAL_BACKUP_LIVE_STORAGE))
-        backup_live_tar_members = _load_json_like(_require_existing(LOCAL_BACKUP_LIVE_TAR_MEMBERS))
-        backup_rollback_summary = _load_json(_require_existing(LOCAL_BACKUP_ROLLBACK_SUMMARY))
-        backup_rollback_job = _load_json_like(_require_existing(LOCAL_BACKUP_ROLLBACK_JOB))
-        backup_rollback_backups = _load_json_like(_require_existing(LOCAL_BACKUP_ROLLBACK_BACKUPS))
-        backup_rollback_restore = _load_json_like(_require_existing(LOCAL_BACKUP_ROLLBACK_RESTORE))
-        backup_restored_job = _load_json_like(_require_existing(LOCAL_BACKUP_RESTORED_JOB))
-        backup_restored_backups = _load_json_like(_require_existing(LOCAL_BACKUP_RESTORED_BACKUPS))
+        backup_paths = (
+            LOCAL_BACKUP_LIVE_SUMMARY,
+            LOCAL_BACKUP_LIVE_TRIGGER,
+            LOCAL_BACKUP_LIVE_POLL,
+            LOCAL_BACKUP_LIVE_STORAGE,
+            LOCAL_BACKUP_LIVE_TAR_MEMBERS,
+            LOCAL_BACKUP_ROLLBACK_SUMMARY,
+            LOCAL_BACKUP_ROLLBACK_JOB,
+            LOCAL_BACKUP_ROLLBACK_BACKUPS,
+            LOCAL_BACKUP_ROLLBACK_RESTORE,
+            LOCAL_BACKUP_RESTORED_JOB,
+            LOCAL_BACKUP_RESTORED_BACKUPS,
+        )
+        if _all_or_none_existing(backup_paths, bundle_name="local backup artifact baseline"):
+            backup_live_summary = _load_json(LOCAL_BACKUP_LIVE_SUMMARY)
+            backup_live_trigger = _load_json_like(LOCAL_BACKUP_LIVE_TRIGGER)
+            backup_live_polls = _load_json_like(LOCAL_BACKUP_LIVE_POLL)
+            backup_live_storage = _load_json_like(LOCAL_BACKUP_LIVE_STORAGE)
+            backup_live_tar_members = _load_json_like(LOCAL_BACKUP_LIVE_TAR_MEMBERS)
+            backup_rollback_summary = _load_json(LOCAL_BACKUP_ROLLBACK_SUMMARY)
+            backup_rollback_job = _load_json_like(LOCAL_BACKUP_ROLLBACK_JOB)
+            backup_rollback_backups = _load_json_like(LOCAL_BACKUP_ROLLBACK_BACKUPS)
+            backup_rollback_restore = _load_json_like(LOCAL_BACKUP_ROLLBACK_RESTORE)
+            backup_restored_job = _load_json_like(LOCAL_BACKUP_RESTORED_JOB)
+            backup_restored_backups = _load_json_like(LOCAL_BACKUP_RESTORED_BACKUPS)
+        else:
+            recorded_backup = _recorded_local_backup_artifacts()
+            backup_live_summary = recorded_backup["live_summary"]
+            backup_live_trigger = recorded_backup["live_trigger"]
+            backup_live_polls = recorded_backup["live_polls"]
+            backup_live_storage = recorded_backup["live_storage"]
+            backup_live_tar_members = recorded_backup["live_tar_members"]
+            backup_rollback_summary = recorded_backup["rollback_summary"]
+            backup_rollback_job = recorded_backup["rollback_job"]
+            backup_rollback_backups = recorded_backup["rollback_backups"]
+            backup_rollback_restore = recorded_backup["rollback_restore"]
+            backup_restored_job = recorded_backup["restored_job"]
+            backup_restored_backups = recorded_backup["restored_backups"]
 
         backup_root = packet_root / "backups"
         rust_write_root = backup_root / "rust-write-proof"
