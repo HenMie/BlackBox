@@ -171,7 +171,7 @@ def _source_checks(
             backend_config,
             "PYTHON_MEMORY_REBUILD_VECTORS_WORKER_ENABLED: bool = False",
             "PYTHON_MEMORY_REBUILD_WORKER_ENABLED: bool = False",
-            "PYTHON_MEMORY_REBUILD_EMITTER_ENABLED: bool = True",
+            "PYTHON_MEMORY_REBUILD_EMITTER_ENABLED: bool = False",
         )
         and _has_all(
             memory_rebuild_service,
@@ -180,6 +180,10 @@ def _source_checks(
             "python_memory_rebuild_worker_disabled",
             "rebuild_table_fill",
             "rebuild_all",
+        ),
+        "python_memory_rebuild_emitter_gate_source_ready": _has_all(
+            backend_config,
+            "PYTHON_MEMORY_REBUILD_EMITTER_ENABLED: bool = False",
         ),
     }
 

@@ -4006,3 +4006,88 @@ Non-claims preserved:
 - This does not prove route-family-complete generated-image/runtime cutover.
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
+
+## Cycle 57 - 审视
+
+Questions:
+
+1. Why did memory rebuild/table-fill owner-flip current binding report false
+   after Phase D current and runtime queue truth were already true?
+2. Was the false gate caused by a real Python residual worker regression, or by
+   stale materializer expectations around memory rebuild emitter defaults?
+3. Can the current packet bind the default-off worker/emitter gates while still
+   preserving the stop-lines for runtime/scheduler handoff, storage/artifact
+   handoff, and Python retirement?
+
+Findings:
+
+- The focused repro failed only at `current_binding_ready=false`; Phase D
+  current, runtime job queue truth, Rust handoff evidence, owner-flip guard,
+  queue partition plan, and runtime start gate checks were already true.
+- The failing check was `python_residual_gate_source_ready=false`.
+- Current `backend/app/config.py` has
+  `PYTHON_MEMORY_REBUILD_WORKER_ENABLED: bool = False` and
+  `PYTHON_MEMORY_REBUILD_EMITTER_ENABLED: bool = False`.
+- Current `backend/app/services/memory_rebuild.py::memory_rebuild_task` still
+  skips `table_fill` / `all` when
+  `settings.PYTHON_MEMORY_REBUILD_WORKER_ENABLED` is false and returns
+  `python_memory_rebuild_worker_disabled`.
+- Therefore the materializer was stale: it still required
+  `PYTHON_MEMORY_REBUILD_EMITTER_ENABLED: bool = True`, even though the current
+  Rust-first stop-writing direction makes that emitter default-off.
+
+## Cycle 57 - 执行
+
+Changes:
+
+- Updated
+  `scripts/materialize_backend_rust_memory_rebuild_table_fill_owner_flip_current.py`
+  so `python_residual_gate_source_ready` binds the current default-off memory
+  rebuild worker and emitter gates.
+- Added an explicit
+  `python_memory_rebuild_emitter_gate_source_ready` source check for the
+  default-off memory rebuild emitter gate.
+- Added a regression test proving that changing
+  `PYTHON_MEMORY_REBUILD_EMITTER_ENABLED` back to default-on makes the owner
+  flip current packet fail.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle57-owner-flip-repro.coverage .venv/bin/python -m pytest tests/docs/test_materialize_backend_rust_memory_rebuild_table_fill_owner_flip_current.py -q --maxfail=1`
+  reproduced `current_binding_ready=false`.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle57-owner-flip-focused-after-test.coverage .venv/bin/python -m pytest tests/docs/test_materialize_backend_rust_memory_rebuild_table_fill_owner_flip_current.py -q`
+  passed: 6 tests.
+- `python3 -m py_compile scripts/materialize_backend_rust_memory_rebuild_table_fill_owner_flip_current.py backend/tests/docs/test_materialize_backend_rust_memory_rebuild_table_fill_owner_flip_current.py`
+  passed.
+- `python3 scripts/materialize_backend_rust_memory_rebuild_table_fill_owner_flip_current.py --output .omx/artifacts/magi-cycle57-owner-flip-current/summary.json`
+  passed with `current_binding_ready=true`,
+  `memory_rebuild_table_fill_handoff_packet_bound=true`, and
+  `python_retirement_ready=false`.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle57-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past the owner-flip current cluster and stopped at the next
+  independent cluster:
+  `test_materialize_backend_rust_phase_d_backup_export_restore_current.py::test_phase_d_current_materializes_export_restore_and_backup_transfer_evidence_only`
+  because it hard-read a missing ignored `.omx/artifacts` summary.
+
+## Cycle 57 - 提升
+
+Direction:
+
+- Current packet materializers should treat default-off Python worker/emitter
+  gates as explicit source truth, not as regressions, when the surrounding
+  runtime contract already records Rust-owned default lanes and opt-in rollback
+  compatibility.
+- Source checks should name independently important gates so future default
+  drift fails at the precise gate instead of collapsing into a generic current
+  binding false.
+- Continue the next cycle at Phase D backup/export/restore current
+  materialization, starting with why it still depends on missing ignored
+  `.omx/artifacts` live summaries.
+
+Non-claims preserved:
+
+- This does not prove full runtime/scheduler handoff.
+- This does not prove broad public `/api` cutover.
+- This does not prove storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.

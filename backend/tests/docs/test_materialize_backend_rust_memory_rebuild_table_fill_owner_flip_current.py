@@ -115,6 +115,21 @@ def test_owner_flip_current_rejects_python_gate_default_on_regression():
     assert summary["stop_line"]["rust_owner_flip_allowed"] is False
 
 
+def test_owner_flip_current_rejects_memory_rebuild_emitter_default_on_regression():
+    module = _load_module()
+    backend_config = module._read(module.BACKEND_CONFIG).replace(
+        "PYTHON_MEMORY_REBUILD_EMITTER_ENABLED: bool = False",
+        "PYTHON_MEMORY_REBUILD_EMITTER_ENABLED: bool = True",
+    )
+
+    summary = _summary(module, backend_config=backend_config)
+
+    assert summary["current_binding_ready"] is False
+    assert summary["checks"]["python_residual_gate_source_ready"] is False
+    assert summary["checks"]["python_memory_rebuild_emitter_gate_source_ready"] is False
+    assert summary["stop_line"]["rust_owner_flip_allowed"] is False
+
+
 def test_owner_flip_current_rejects_phase_runtime_handoff_regression():
     module = _load_module()
     phase = copy.deepcopy(module._build_phase_d_current_summary())
