@@ -172,9 +172,10 @@ def audit_prerequisite_truth_sources(
         "phase2_runtime_scheduler_gate_remains_blocker_truth": _has_all(
             _normalize(runtime_scheduler_audit),
             "runtime_scheduler_blocker_truth_ready",
-            "backup creation / cron, moments/diary scheduled execution, `table_fill` / auto-fill orchestration, scheduler ownership, and broader job-runtime/scheduler ownership remain on Python",
-            "full runtime/scheduler handoff",
-            "Python retirement",
+            "runtime/scheduler handoff is now a completed source-bound readiness dependency for the runtime/scheduler lane only",
+            "**not** storage/artifact handoff",
+            "**not** completed Python retirement",
+            "Python TaskIQ files remain rollback/reference and historical evidence",
         ),
         "phase3_route_owner_schema_gate_is_machine_verifiable_schema_only": _has_all(
             _normalize(route_owner_schema_audit),
@@ -192,10 +193,13 @@ def audit_prerequisite_truth_sources(
             _normalize(route_family_flip_audit),
             "route_family_flip_gate_truth_ready",
             "every route-family row stays cutover_ready=false",
-            "Phase 1",
-            "Phase 3/G004",
-            "Phase 6",
-            "broad public `/api` remains on `DEFAULT_API_UPSTREAM`",
+            "an explicit G-coded family gate plus stop-line blockers",
+            "job/scheduler-sensitive rows preserve runtime boundary language",
+            "Broad /api still routes through DEFAULT_API_UPSTREAM",
+            "defaults to Rust",
+            "not route-family owner transfer",
+            "Phase 5 completion",
+            "Python retirement",
         ),
         "phase5_storage_split_gate_is_ready_but_handoff_blocked": _has_all(
             _normalize(storage_split_audit),
@@ -203,9 +207,10 @@ def audit_prerequisite_truth_sources(
             "storage_artifact_handoff_ready",
             "cleanup_ownership_ready",
             "external_storage_signoff_ready",
-            "restore has no-dual-consumer",
-            "media remains",
-            "no broad /api cutover",
+            "restore_artifact_partial_prerequisites_ready",
+            "not storage/artifact ownership handoff",
+            "not broad public `/api` cutover",
+            "not Python retirement",
         ),
         "phase6_observability_security_gate_is_ready_but_not_signoff": _has_all(
             _normalize(observability_security_audit),
@@ -213,7 +218,9 @@ def audit_prerequisite_truth_sources(
             "production_security_signoff_ready",
             "broad_api_cutover_ready",
             "python_retirement_ready",
-            "proof only: no production security sign-off",
+            "not production security sign-off",
+            "not broad public `/api` cutover",
+            "not Python retirement",
         ),
     }
 
@@ -248,6 +255,25 @@ def audit_route_family_rows_and_rollback_evidence(
             if row.get("traffic_owner", "").startswith("Python")
             or row.get("traffic_owner", "").startswith("hybrid")
         ],
+        "rust_owned_rows": [
+            row["route_family"]
+            for row in rows
+            if row.get("traffic_owner", "").startswith("Rust")
+        ],
+        "non_rust_residual_rows": [
+            row["route_family"]
+            for row in rows
+            if not row.get("traffic_owner", "").startswith("Rust")
+        ],
+        "rows_with_unclassified_owner": [
+            row["route_family"]
+            for row in rows
+            if not (
+                row.get("traffic_owner", "").startswith("Rust")
+                or row.get("traffic_owner", "").startswith("Python")
+                or row.get("traffic_owner", "").startswith("hybrid")
+            )
+        ],
     }
 
     required_rows = {
@@ -275,32 +301,40 @@ def audit_route_family_rows_and_rollback_evidence(
         and row_summary["rows_missing_audit_command"] == []
         and row_summary["rows_missing_stop_line"] == []
         and row_summary["rows_without_default_api_fallback"] == [],
-        "route_family_rows_remain_python_or_hybrid_not_broad_rust_owned": len(
-            row_summary["python_owned_or_hybrid_rows"]
+        "route_family_rows_are_rust_owned_or_explicit_residual_not_cutover": len(
+            row_summary["rust_owned_rows"]
         )
-        == len(rows)
+        > 0
+        and row_summary["rows_with_unclassified_owner"] == []
+        and row_summary["cutover_ready_true_rows"] == []
         and all(
-            not row.get("traffic_owner", "").startswith("Rust")
+            "residual" in row.get("traffic_owner", "").lower()
+            or "residual" in row.get("route_family", "").lower()
+            or "residual" in row.get("stop_line", "").lower()
             for row in rows
+            if not row.get("traffic_owner", "").startswith("Rust")
         ),
         "manifest_and_existing_matrix_audits_keep_broad_api_blocked": _has_all(
             manifest_normalized,
             "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
-            "Observability/security rows must carry row-level `audit_command`",
-            "must not be reframed as production security sign-off, broad route ownership",
+            "does not authorize broad public `/api` cutover",
+            "does not authorize Python retirement",
         )
         and _has_all(
             broad_audit_normalized,
             "phase_f_broad_cutover_ready",
             "leader_only_f3_cutover_allowed_now",
-            "DEFAULT_API_UPSTREAM and broad location /api/ still point to Python",
-            "remaining public route-family parity matrix is not approved",
+            "DEFAULT_API_UPSTREAM now defaults to Rust",
+            "explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+            "storage/artifact",
+            "Python retirement",
         )
         and _has_all(
             matrix_audit_normalized,
             "public_route_family_matrix_truth_ready",
-            "direct sidecar registrations do not change Python production traffic ownership",
-            "this does not authorize broad",
+            "broad public `/api` now lands on Rust through `DEFAULT_API_UPSTREAM`",
+            "route-family exact/regex exceptions remain executable beneath the Rust default",
+            "restore/import runtime closeout beyond those routes, scheduler/runtime, storage/artifact handoff, approval/review closure, and Python retirement remain nonclaims",
         ),
     }, row_summary
 
@@ -559,12 +593,12 @@ def audit_gateway_default_and_blocker_truth(
         (
             row
             for row in blocker_rows
-            if row.get("Blocker") == "Broad public `/api` route ownership still lands on Python"
+            if row.get("Blocker") == "Broad public `/api` route ownership now defaults to Rust"
         ),
         {},
     )
     return {
-        "nginx_broad_api_default_still_points_to_default_api_upstream": _has_all(
+        "nginx_broad_api_uses_default_api_upstream_indirection": _has_all(
             normalized_nginx,
             "env DEFAULT_API_UPSTREAM;",
             "location /api/ {",
@@ -572,7 +606,7 @@ def audit_gateway_default_and_blocker_truth(
         )
         and "proxy_pass http://${DEFAULT_API_UPSTREAM};" in broad_api_block
         and "proxy_pass http://${DEFAULT_API_UPSTREAM};" in default_fallback_block,
-        "entrypoint_default_api_upstream_still_python_default": _has_all(
+        "entrypoint_default_api_upstream_defaults_to_rust_with_override": _has_all(
             normalized_entrypoint,
             'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
             'export RUST_API_UPSTREAM="${RUST_API_UPSTREAM:-$rust_api_upstream}"',
@@ -581,22 +615,30 @@ def audit_gateway_default_and_blocker_truth(
             'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'export ERROR_REPORTS_API_UPSTREAM="${ERROR_REPORTS_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
         )
-        and (
-            'default_api_upstream="blackbox-api:${PYTHON_API_PORT:-8000}"'
-            in normalized_entrypoint
-            or 'default_api_upstream="127.0.0.1:${PYTHON_API_PORT:-8000}"'
-            in normalized_entrypoint
-        ),
-        "phase5_blocker_matrix_keeps_broad_api_blocked": _has_all(
+        and 'default_api_upstream="127.0.0.1:${RUST_API_PORT:-8080}"'
+        in normalized_entrypoint
+        and 'default_api_upstream="blackbox-rust-api:${RUST_API_PORT:-8080}"'
+        in normalized_entrypoint,
+        "phase5_blocker_matrix_keeps_rust_ingress_downstream_nonclaims": _has_all(
             broad_row.get("Current ownership truth", ""),
-            "default public traffic owner",
-            "gateway default/prefix/exact-match → Rust hybrid exceptions",
-            "exact backup/export/restore trigger exceptions",
+            "DEFAULT_API_UPSTREAM now defaults to Rust",
+            "public ingress only",
+            "restore/import runtime closeout",
+            "storage/artifact ownership",
+            "scheduler/runtime handoff",
+            "approval/review closure",
+            "Rust-only production verification",
+            "Python retirement",
         )
         and _has_all(
             broad_row.get("Why Phase 5 is still blocked", ""),
-            "Rust has not taken broad public route ownership",
-            "Python cannot be retired",
+            "Broad public `/api` ingress no longer blocks Phase 5",
+            "does not prove restore/import runtime closeout",
+            "does not prove storage/artifact handoff",
+            "does not prove scheduler/runtime handoff",
+            "does not prove approval/review closure",
+            "does not prove Rust-only production verification",
+            "does not prove Python retirement",
         ),
     }
 
@@ -616,7 +658,9 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "Phase 1-6 prerequisite gates are now machine-verifiable",
             "all route-family rows still keep `cutover_ready=false`",
             "broad public `/api` remains on `DEFAULT_API_UPSTREAM`",
-            "not broad public `/api` cutover",
+            "DEFAULT_API_UPSTREAM now defaults to Rust",
+            "public ingress only",
+            "not route-family owner transfer",
             "not Python retirement",
             "broad public API blocker current partial-progress context",
             "p0_p3_status_current_partial_progress",
@@ -624,18 +668,18 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "broad_api_readiness_gate_truth_ready=true",
             "phase_f_broad_cutover_still_blocked=true",
             "leader_only_f3_cutover_still_blocked=true",
-            "broad public `/api`, storage/artifact ownership handoff, and Python retirement remain blocked",
+            "storage/artifact ownership handoff, runtime/scheduler handoff, approval/review closure, and Python retirement remain blocked",
         ),
         "verification_indexes_broad_api_readiness_gate_truth_command": _has_all(
             verification_normalized,
             "python3 scripts/audit_backend_rust_broad_api_readiness_gate_truth.py --artifacts-dir .omx/artifacts/broad-api-readiness-gate-truth-audit",
             "Phase 1-6 prerequisite gate artifacts are present and machine-verifiable",
             "all route-family rows keep rollback evidence, audit commands, stop-lines, and `cutover_ready=false`",
-            "broad public `/api` remains on `DEFAULT_API_UPSTREAM`",
+            "broad public `/api` remains on `DEFAULT_API_UPSTREAM` while DEFAULT_API_UPSTREAM now defaults to Rust",
         ),
         "verification_keeps_broad_api_readiness_nonclaims_explicit": _has_all(
             verification_section,
-            "does **not** prove broad public `/api` cutover",
+            "does **not** prove broad public `/api` ingress is enough for Phase 5 completion",
             "does **not** prove route-family owner transfer",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove runtime/scheduler handoff",
@@ -649,7 +693,7 @@ def audit_docs_index(*, backend_rust_readme: str, verification_evidence: str) ->
             "broad_api_readiness_gate_truth_ready=true",
             "phase_f_broad_cutover_still_blocked=true",
             "leader_only_f3_cutover_still_blocked=true",
-            "broad public `/api`, storage/artifact ownership handoff, and Python retirement remain blocked",
+            "storage/artifact ownership handoff, runtime/scheduler handoff, approval/review closure, and Python retirement remain blocked",
         ),
     }
 
@@ -716,7 +760,7 @@ def build_summary(
     stop_line = {
         "phase1_6_prerequisite_truth_ready": _ready(prerequisites),
         "route_family_rows_machine_pass_with_rollback_evidence": _ready(route_rows),
-        "gateway_default_still_python_ready": _ready(gateway_default),
+        "gateway_default_rust_ingress_nonclaim_ready": _ready(gateway_default),
         "docs_index_ready": _ready(docs_index),
         "broad_api_readiness_gate_truth_ready": False,
         "broad_api_cutover_ready": False,
@@ -727,7 +771,7 @@ def build_summary(
         [
             stop_line["phase1_6_prerequisite_truth_ready"],
             stop_line["route_family_rows_machine_pass_with_rollback_evidence"],
-            stop_line["gateway_default_still_python_ready"],
+            stop_line["gateway_default_rust_ingress_nonclaim_ready"],
             stop_line["docs_index_ready"],
             not stop_line["broad_api_cutover_ready"],
             not stop_line["route_family_owner_transfer_ready"],
@@ -780,10 +824,12 @@ def build_summary(
             "G008 broad /api readiness gate truth is executable: Phase 1-6 "
             "prerequisite gates are machine-verifiable and every route-family row "
             "has rollback/audit/stop-line evidence while remaining cutover_ready=false. "
-            "The broad public /api default still points to DEFAULT_API_UPSTREAM/Python, "
-            "so this is readiness gate proof only, not broad /api cutover, route-family "
-            "owner transfer, storage/artifact handoff, runtime/scheduler handoff, or "
-            "Python retirement."
+            "The broad public /api location still uses DEFAULT_API_UPSTREAM, and "
+            "DEFAULT_API_UPSTREAM now defaults to Rust while preserving explicit "
+            "override as the rollback knob. This is public ingress readiness proof "
+            "only, not route-family owner transfer, storage/artifact handoff, "
+            "runtime/scheduler handoff, approval/review closure, Phase 5 "
+            "decommission, or Python retirement."
         ),
     }
 

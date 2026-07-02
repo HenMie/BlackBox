@@ -79,7 +79,7 @@ def test_repo_broad_api_readiness_gate_truth_is_ready_but_not_cutover():
     assert summary["stop_line"] == {
         "phase1_6_prerequisite_truth_ready": True,
         "route_family_rows_machine_pass_with_rollback_evidence": True,
-        "gateway_default_still_python_ready": True,
+        "gateway_default_rust_ingress_nonclaim_ready": True,
         "docs_index_ready": True,
         "broad_api_readiness_gate_truth_ready": True,
         "broad_api_cutover_ready": False,
@@ -88,6 +88,12 @@ def test_repo_broad_api_readiness_gate_truth_is_ready_but_not_cutover():
     }
     assert summary["row_summary"]["cutover_ready_true_rows"] == []
     assert summary["row_summary"]["rows_missing_rollback"] == []
+    assert summary["row_summary"]["python_owned_or_hybrid_rows"] == [
+        "/api/v1/data restore/import runtime closeout residuals"
+    ]
+    assert len(summary["row_summary"]["rust_owned_rows"]) == (
+        summary["row_summary"]["total_rows"] - 1
+    )
     assert summary["broad_api_cutover_current"] == {
         "broad_api_cutover_current_ready": False,
         "all_route_families_owner_transfer_ready": False,
@@ -115,7 +121,29 @@ def test_repo_broad_api_readiness_gate_truth_is_ready_but_not_cutover():
         "phase_f_broad_cutover_still_blocked": False,
         "leader_only_f3_cutover_still_blocked": False,
     }
-    assert "readiness gate proof only" in summary["conclusion"]
+    assert "public ingress readiness proof only" in summary["conclusion"]
+
+
+def test_stale_route_family_flip_gate_prose_fails_prerequisite_truth():
+    module = _load_module()
+    route_family_flip_audit = (
+        REPO_ROOT / "scripts/audit_backend_rust_route_family_flip_gate_truth.py"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        route_family_flip_audit=route_family_flip_audit.replace(
+            "an explicit G-coded family gate plus stop-line blockers",
+            "a route-family gate",
+            1,
+        ),
+    )
+
+    assert summary["details"]["phase1_6_prerequisite_truth"][
+        "phase4_route_family_flip_gate_keeps_all_rows_cutover_false"
+    ] is False
+    assert summary["stop_line"]["phase1_6_prerequisite_truth_ready"] is False
+    assert summary["stop_line"]["broad_api_readiness_gate_truth_ready"] is False
 
 
 def test_broad_public_api_blocker_artifact_tracks_blocker_fields():
@@ -350,7 +378,7 @@ def test_route_family_cutover_ready_claim_fails_broad_api_readiness_gate():
     assert summary["stop_line"]["broad_api_readiness_gate_truth_ready"] is False
 
 
-def test_gateway_broad_api_default_flip_fails_broad_api_readiness_gate():
+def test_gateway_broad_api_default_indirection_removal_fails_broad_api_readiness_gate():
     module = _load_module()
     nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
 
@@ -365,7 +393,9 @@ def test_gateway_broad_api_default_flip_fails_broad_api_readiness_gate():
         ),
     )
 
-    assert summary["stop_line"]["gateway_default_still_python_ready"] is False
+    assert (
+        summary["stop_line"]["gateway_default_rust_ingress_nonclaim_ready"] is False
+    )
     assert summary["stop_line"]["broad_api_readiness_gate_truth_ready"] is False
 
 
@@ -383,8 +413,8 @@ def test_missing_docs_index_fails_broad_api_readiness_gate():
             before
             + heading
             + section_and_after.replace(
-                "does **not** prove broad public `/api` cutover",
-                "proves broad public `/api` cutover",
+                "does **not** prove broad public `/api` ingress is enough for Phase 5 completion",
+                "proves broad public `/api` ingress is enough for Phase 5 completion",
                 1,
             )
         ),

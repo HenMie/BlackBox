@@ -3018,6 +3018,88 @@ Non-claims preserved:
 - This does not prove approval/review closure.
 - This does not prove Python retirement.
 
+## Cycle 45 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `broad_api_readiness_gate_truth` after Cycle 44 passed?
+2. Is G008 broad `/api` readiness missing evidence, or is it still checking
+   stale route-family flip prose from before G048 Rust-default public ingress?
+3. Can G008 recognize current route-family flip proof while still refusing
+   route-family owner transfer, Phase 5 completion, storage/artifact handoff,
+   runtime/scheduler handoff, approval/review closure, and Python retirement
+   overclaims?
+
+Findings:
+
+- The failure was limited to
+  `phase4_route_family_flip_gate_keeps_all_rows_cutover_false=false`, which
+  made `phase1_6_prerequisite_truth_ready=false`.
+- All other G008 inputs were already ready: row rollback/audit/stop-line
+  evidence, gateway Rust-default ingress nonclaim, docs index, storage split,
+  runtime/scheduler, DB migration, route-owner schema, and observability
+  security gates.
+- The stale check still expected older route-family flip prose such as
+  `Phase 1`, `Phase 3/G004`, `Phase 6`, and broad public `/api` remaining on
+  `DEFAULT_API_UPSTREAM` without recognizing the Cycle 44 contract:
+  per-family G-coded gates, `cutover_ready=false`, runtime-boundary language
+  for job/scheduler-sensitive rows, and Rust-default public ingress through
+  `DEFAULT_API_UPSTREAM`.
+
+## Cycle 45 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_broad_api_readiness_gate_truth.py` so
+  the Phase 4 prerequisite check accepts the current
+  `route_family_flip_gate_truth` semantics: G-coded family gates, stop-line
+  blockers, runtime-boundary language, broad `/api` through
+  `DEFAULT_API_UPSTREAM` defaulting to Rust, and explicit nonclaims.
+- Kept G008 stop-lines unchanged: `broad_api_cutover_ready=false`,
+  `route_family_owner_transfer_ready=false`, and
+  `python_retirement_ready=false`.
+- Added a focused regression test proving stale or weakened route-family flip
+  prose fails the G008 prerequisite chain.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle45-broad-api-readiness.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_broad_api_readiness_gate_truth.py -q`
+  passed: 12 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_broad_api_readiness_gate_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_broad_api_readiness_gate_truth.py --artifacts-dir .omx/artifacts/magi-cycle45-broad-api-readiness-gate-truth`
+  passed with `broad_api_readiness_gate_truth_ready=true`,
+  `broad_api_cutover_ready=false`,
+  `route_family_owner_transfer_ready=false`, and
+  `python_retirement_ready=false`.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle45-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past `broad_api_readiness_gate_truth` and stopped at the next
+  independent cluster:
+  `test_audit_backend_rust_route_owner_artifact_readiness_truth.py::test_repo_route_owner_artifact_readiness_truth_audit_is_ready`.
+
+## Cycle 45 - 提升
+
+Direction:
+
+- When one audit consumes another audit's source as prerequisite evidence,
+  anchor on stable semantic fragments rather than obsolete contiguous prose.
+- Keep G048 Rust-default public ingress distinct from broad API cutover,
+  route-family owner transfer, Phase 5 completion, storage/artifact handoff,
+  runtime/scheduler handoff, approval/review closure, and Python retirement.
+- Continue the expanded docs/contracts probe one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove broad public `/api` cutover.
+- This does not prove route-family owner transfer.
+- This does not prove broad public `/api` ingress is enough for Phase 5
+  completion.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove runtime/scheduler handoff.
+- This does not prove approval/review closure.
+- This does not prove Python retirement.
+
 ## Cycle 42 - 审视
 
 Questions:
