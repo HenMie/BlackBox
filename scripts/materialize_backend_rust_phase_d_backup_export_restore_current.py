@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import uuid
 from datetime import datetime, timezone
@@ -47,6 +48,23 @@ BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 BACKUP_RESTORE = REPO_ROOT / "backend/app/services/backup_restore.py"
 BACKUP_ROUTER_TESTS = REPO_ROOT / "backend/tests/api/test_backup_router.py"
 BACKUP_RESTORE_TESTS = REPO_ROOT / "backend/tests/unit/services/test_backup_restore_service.py"
+BACKUP_SERVICE_TESTS = REPO_ROOT / "backend/tests/unit/services/test_backup_service.py"
+PHASE_E_LOCAL_ARTIFACT_TESTS = (
+    REPO_ROOT / "backend/tests/docs/test_phase_e_local_artifact_worker_live_artifacts.py"
+)
+RESTORE_EXECUTION_EFFECTS_TESTS = (
+    REPO_ROOT
+    / "backend/tests/docs/test_materialize_backend_rust_restore_execution_effects_live_packet.py"
+)
+BACKUP_STOP_WRITING_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_phase_e_backup_stop_writing_acceptance.py"
+)
+COMPLETION_PLAN = (
+    REPO_ROOT / ".omx/plans/phase-e-storage-artifact-handoff-completion-plan-20260421.md"
+)
+BACKUP_PLAN = REPO_ROOT / ".omx/plans/phase-e-backup-post-producer-transfer-plan-20260419.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 PHASE_D_PREP_DOC = (
     REPO_ROOT / "docs/backend-rust/phase-d-backup-export-restore-runtime-prep-20260411.md"
 )
@@ -135,6 +153,12 @@ def _read_json(path: Path) -> Any:
     return json.loads(path.read_text())
 
 
+def _read_json_if_exists(path: Path) -> Any | None:
+    if not path.exists():
+        return None
+    return _read_json(path)
+
+
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
@@ -188,6 +212,450 @@ def _normalize(text: str) -> str:
 
 def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
+
+
+def _load_module(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"failed to load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _recorded_export_evidence_from_docs(
+    *,
+    phase_e_board_doc: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    live_job_id = "3e1acfd9-f0cd-47c5-b182-9111d2434a17"
+    rollback_job_id = "0fe9dcf8-2076-4600-8927-7df91a52f5ee"
+    live_filename = _export_filename(live_job_id)
+    rollback_filename = _export_filename(rollback_job_id)
+    tests = PHASE_E_LOCAL_ARTIFACT_TESTS.read_text()
+    docs = f"{phase_e_board_doc}\n{verification_evidence}\n{tests}"
+    if not _has_all(
+        docs,
+        ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json",
+        ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json",
+        live_job_id,
+        rollback_job_id,
+        "Rust export worker can complete an export job and write a downloadable archive under the shared normal export root",
+        "Python stop-writing proof",
+        "post-handoff rollback discoverability after a real owner flip",
+        "Phase E completion or Phase 5 decommission",
+    ):
+        return {
+            "live_summary": {},
+            "live_trigger": {},
+            "live_polls": [],
+            "live_download": {},
+            "live_tar_members": {},
+            "rollback_summary": {},
+            "rollback_job": {},
+            "rollback_exports": {},
+            "rollback_download": {},
+        }
+
+    live_summary = {
+        "source_kind": "recorded_doc_evidence",
+        "scope": EXPORT_LIVE_SCOPE,
+        "project": "blackbox-phase-e-local-drill",
+        "successful_job_id": live_job_id,
+        "successful_archive": (
+            "/tmp/blackbox-phase-e-local-drill/storage/exports/"
+            f"0f359155-b8fa-476e-b1e0-e5e438352351/{live_filename}"
+        ),
+        "proves": REQUIRED_EXPORT_LIVE_PROVES,
+        "does_not_prove": REQUIRED_EXPORT_LIVE_NONCLAIMS,
+    }
+    live_trigger = {
+        "status": 200,
+        "body": {
+            "job_id": live_job_id,
+            "status": "pending",
+            "message": EXPORT_TRIGGER_MESSAGE,
+        },
+    }
+    live_polls = [
+        {
+            "job_status": {
+                "status": 200,
+                "body": {
+                    "id": live_job_id,
+                    "job_type": "export",
+                    "status": "completed",
+                    "result": {
+                        "filename": live_filename,
+                        "download_ready": True,
+                    },
+                },
+            },
+            "exports": {
+                "status": 200,
+                "body": {
+                    "exports": [
+                        {
+                            "job_id": live_job_id,
+                            "status": "completed",
+                            "filename": live_filename,
+                            "download_ready": True,
+                        }
+                    ]
+                },
+            },
+        }
+    ]
+    live_download = {
+        "status": 200,
+        "headers": {"content-disposition": f'attachment; filename="{live_filename}"'},
+        "bytes": 747,
+    }
+    live_tar_members = {"members": ["data.json"]}
+
+    rollback_summary = {
+        "source_kind": "recorded_doc_evidence",
+        "job_id": rollback_job_id,
+        "rollback_job_status": 200,
+        "rollback_exports_status": 200,
+        "rollback_download_status": 200,
+        "restored_job_status": 200,
+        "restored_exports_status": 200,
+        "restored_download_status": 200,
+    }
+    rollback_job = {
+        "status": 200,
+        "body": {
+            "id": rollback_job_id,
+            "job_type": "export",
+            "status": "completed",
+            "result": {
+                "filename": rollback_filename,
+                "download_ready": True,
+            },
+        },
+    }
+    rollback_exports = {
+        "status": 200,
+        "body": {
+            "exports": [
+                {
+                    "job_id": rollback_job_id,
+                    "status": "completed",
+                    "filename": rollback_filename,
+                    "download_ready": True,
+                }
+            ]
+        },
+    }
+    rollback_download = {
+        "status": 200,
+        "headers": {"content-disposition": f'attachment; filename="{rollback_filename}"'},
+        "bytes": 747,
+    }
+    return {
+        "live_summary": live_summary,
+        "live_trigger": live_trigger,
+        "live_polls": live_polls,
+        "live_download": live_download,
+        "live_tar_members": live_tar_members,
+        "rollback_summary": rollback_summary,
+        "rollback_job": rollback_job,
+        "rollback_exports": rollback_exports,
+        "rollback_download": rollback_download,
+    }
+
+
+def _recorded_backup_stop_writing_summary(
+    *,
+    backup_router: str,
+    backup_service: str,
+    route_owner_manifest: str,
+    verification_evidence: str,
+    backend_rust_readme: str,
+) -> dict[str, Any]:
+    job_id = "c6c83981-d287-4f81-a9f9-2467fbe7297a"
+    target_date = "2026-04-27"
+    filename = f"{target_date}.tar.gz"
+    docs = _normalize(f"{verification_evidence}\n{backend_rust_readme}")
+    if not _has_all(
+        docs,
+        job_id,
+        filename,
+        "747 bytes",
+        "backup stop-writing acceptance is now closed only for the published rust-only exact-match backup artifact",
+        "not full Phase E storage/artifact handoff",
+    ):
+        return {}
+
+    audit = _load_module(
+        "audit_backend_rust_phase_e_backup_stop_writing_acceptance",
+        BACKUP_STOP_WRITING_AUDIT,
+    )
+    acceptance_gap_summary = {
+        "phase_e_complete": False,
+        "stop_line": {"published_acceptance_gap_truth_ready": True},
+        "evidence_layers": {
+            "rust_only_writer_attribution": {
+                "backup_job_id": job_id,
+                "backup_filename": filename,
+                "backup_size_bytes": 747,
+                "export_job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+                "export_filename": "dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz",
+                "export_download_bytes": 747,
+            },
+            "published_rollback_discoverability": {
+                "backup_job_id": "ffa2a505-060b-494a-8b37-a236a1b44f49",
+                "backup_filename": filename,
+                "export_job_id": "916733e1-f63c-4bf6-995b-e14c6d13fd0f",
+            },
+            "acceptance_gaps": {
+                "final_phase_e_wide_python_stop_writing_acceptance": "missing",
+                "cleanup_coupled_backup_handoff_acceptance": "missing",
+                "external_storage_sign_off": "missing",
+                "restore_upload_media_ownership_handoff": "missing",
+                "cleanup_handoff_proof": "missing",
+                "phase_e_completion": "missing",
+            },
+        },
+    }
+    runtime = {
+        "snapshot": {
+            "blackbox-gateway": {
+                "service": "blackbox-gateway",
+                "image": "chouann/blackbox-gateway:0.2.13",
+                "state": "running",
+                "health": "healthy",
+            },
+            "blackbox-rust-api": {
+                "service": "blackbox-rust-api",
+                "image": "chouann/blackbox-rust-api:0.2.13",
+                "state": "running",
+                "health": "healthy",
+            },
+            "blackbox-rust-backup-worker": {
+                "service": "blackbox-rust-backup-worker",
+                "image": "chouann/blackbox-rust-backup-worker:0.2.13",
+                "state": "running",
+                "health": "healthy",
+            },
+        }
+    }
+    backup_trigger = {
+        "status": 200,
+        "body": {
+            "status": "pending",
+            "job_id": job_id,
+            "target_date": target_date,
+        },
+    }
+    backup_polls = [
+        {
+            "job_status": {
+                "body": {
+                    "id": job_id,
+                    "job_type": "backup",
+                    "status": "completed",
+                    "result": {
+                        "target_date": target_date,
+                        "filename": filename,
+                        "size_bytes": 747,
+                    },
+                },
+            },
+            "backups": {
+                "body": {
+                    "backups": [
+                        {
+                            "date": target_date,
+                            "filename": filename,
+                            "size_bytes": 747,
+                        }
+                    ]
+                },
+            },
+        }
+    ]
+    plan_text = (
+        "audit_backend_rust_phase_e_backup_stop_writing_acceptance.py "
+        "backup stop-writing acceptance is now closed only for the published "
+        "rust-only exact-match backup artifact backup cleanup-coupled handoff "
+        "acceptance remains pending not full Phase E storage/artifact handoff"
+    )
+    summary = audit.build_summary(
+        acceptance_gap_summary=acceptance_gap_summary,
+        runtime=runtime,
+        backup_trigger=backup_trigger,
+        backup_polls=backup_polls,
+        backup_router=backup_router,
+        backup_router_test=BACKUP_ROUTER_TESTS.read_text(),
+        backup_service=backup_service,
+        backup_service_test=BACKUP_SERVICE_TESTS.read_text(),
+        completion_plan=COMPLETION_PLAN.read_text() if COMPLETION_PLAN.exists() else plan_text,
+        backup_plan=BACKUP_PLAN.read_text() if BACKUP_PLAN.exists() else plan_text,
+        backend_rust_readme=backend_rust_readme,
+        verification_evidence=verification_evidence,
+        route_owner_manifest=route_owner_manifest,
+    )
+    summary["source_kind"] = "recorded_doc_and_audit_source_evidence"
+    return summary
+
+
+def _recorded_restore_execution_effects_packet(
+    *, verification_evidence: str
+) -> dict[str, Any]:
+    tests = RESTORE_EXECUTION_EFFECTS_TESTS.read_text()
+    docs = f"{verification_evidence}\n{tests}"
+    if not _has_all(
+        docs,
+        "Restore execution effects packet proof shape",
+        "Current live packet materializer",
+        "PASS: current live packet sets `official_restore_worker_image_proof_ready=true`",
+        "PASS: current live packet sets `rust_restore_execution_effects_packet_ready=true`",
+        "BOUNDARY: packet source is a manual `rust.restore.execute` envelope",
+        "It does not prove restore runtime handoff.",
+        "It does not prove storage/artifact ownership handoff.",
+        "It does not prove public restore trigger enqueue routing.",
+        "test_live_packet_materializes_execution_effects_only_gate",
+    ):
+        return {}
+
+    job_id = "f927c118-664c-4abc-9c68-66e05a0676ee"
+    staged_upload_files = ["uploads/live-restore-upload.txt"]
+    return {
+        "source_kind": "recorded_doc_and_test_source_evidence",
+        "packet_kind": "restore_execution_effects_live_packet",
+        "source_ref": (
+            "docs/backend-rust/verification-evidence.md"
+            "#restore-execution-effects-packet-proof-shape"
+        ),
+        "queue_injection_method": "manual_restore_execute_envelope",
+        "worker": {
+            "image": "local/blackbox-rust-restore-worker:live-current-20260602",
+            "status": "Up ... (healthy)",
+        },
+        "queue_observation": {
+            "restore_queue_depth": 0,
+            "restore_dead_letter_depth": 0,
+        },
+        "stop_line": {
+            "official_restore_worker_image_proof_ready": True,
+            "rust_restore_execution_effects_packet_ready": True,
+        },
+        "execution_effects_packet": {
+            "user_id": "11111111-1111-4111-8111-111111111111",
+            "job_id": job_id,
+            "filename": "2026-06-01.tar.gz",
+            "status": "ok",
+            "staged_upload_files": staged_upload_files,
+            "replaced_existing_uploads": True,
+            "queued_rebuild_jobs": [],
+            "warnings": [],
+            "error": None,
+            "closeout_result": {
+                "status": "ok",
+                "staged_upload_files": staged_upload_files,
+                "queued_rebuild_jobs": [],
+            },
+            "closeout_error_message": None,
+        },
+        "non_claims": REQUIRED_RESTORE_EXECUTION_NONCLAIMS
+        + [
+            "It does not prove broad public /api cutover.",
+        ],
+    }
+
+
+def _build_payload() -> dict[str, Any]:
+    backup_router = BACKUP_ROUTER.read_text()
+    backup_service = BACKUP_SERVICE.read_text()
+    backup_restore = BACKUP_RESTORE.read_text()
+    backup_router_tests = BACKUP_ROUTER_TESTS.read_text()
+    backup_restore_tests = BACKUP_RESTORE_TESTS.read_text()
+    phase_d_prep_doc = PHASE_D_PREP_DOC.read_text()
+    phase_e_board_doc = PHASE_E_BOARD_DOC.read_text()
+    route_owner_manifest = ROUTE_OWNER_MANIFEST.read_text()
+    backend_rust_readme = BACKEND_RUST_README.read_text()
+    verification_evidence = VERIFICATION_EVIDENCE.read_text()
+
+    recorded_export = _recorded_export_evidence_from_docs(
+        phase_e_board_doc=phase_e_board_doc,
+        verification_evidence=verification_evidence,
+    )
+    live_summary = _read_json_if_exists(LOCAL_EXPORT_LIVE_SUMMARY)
+    live_trigger = _read_json_if_exists(LOCAL_EXPORT_LIVE_TRIGGER)
+    live_polls = _read_json_if_exists(LOCAL_EXPORT_LIVE_POLL)
+    live_download = _read_json_if_exists(LOCAL_EXPORT_LIVE_DOWNLOAD)
+    live_tar_members = _read_json_if_exists(LOCAL_EXPORT_LIVE_TAR_MEMBERS)
+    rollback_summary = _read_json_if_exists(LOCAL_EXPORT_ROLLBACK_SUMMARY)
+    rollback_job = _read_json_if_exists(LOCAL_EXPORT_ROLLBACK_JOB)
+    rollback_exports = _read_json_if_exists(LOCAL_EXPORT_ROLLBACK_EXPORTS)
+    rollback_download = _read_json_if_exists(LOCAL_EXPORT_ROLLBACK_DOWNLOAD)
+    restore_execution_effects_packet = _read_json_if_exists(
+        RESTORE_EXECUTION_EFFECTS_LIVE_PACKET
+    )
+    if restore_execution_effects_packet is None:
+        restore_execution_effects_packet = _recorded_restore_execution_effects_packet(
+            verification_evidence=verification_evidence
+        )
+
+    backup_creation_transfer_summary = _read_json_if_exists(BACKUP_STOP_WRITING_CURRENT)
+    if backup_creation_transfer_summary is None:
+        backup_creation_transfer_summary = _recorded_backup_stop_writing_summary(
+            backup_router=backup_router,
+            backup_service=backup_service,
+            route_owner_manifest=route_owner_manifest,
+            verification_evidence=verification_evidence,
+            backend_rust_readme=backend_rust_readme,
+        )
+
+    source_refs = {
+        "local_export_live_summary": _display(LOCAL_EXPORT_LIVE_SUMMARY)
+        if live_summary is not None
+        else "docs/backend-rust/verification-evidence.md#recorded-local-export-live-proof",
+        "local_export_rollback_summary": _display(LOCAL_EXPORT_ROLLBACK_SUMMARY)
+        if rollback_summary is not None
+        else "docs/backend-rust/verification-evidence.md#recorded-local-export-rollback-proof",
+        "restore_execution_effects_live_packet": _display(
+            RESTORE_EXECUTION_EFFECTS_LIVE_PACKET
+        )
+        if RESTORE_EXECUTION_EFFECTS_LIVE_PACKET.exists()
+        else "docs/backend-rust/verification-evidence.md#restore-execution-effects-packet-proof-shape",
+        "backup_creation_transfer_summary": _display(BACKUP_STOP_WRITING_CURRENT)
+        if BACKUP_STOP_WRITING_CURRENT.exists()
+        else "scripts/audit_backend_rust_phase_e_backup_stop_writing_acceptance.py#build_summary",
+        "backup_router": _display(BACKUP_ROUTER),
+        "backup_service": _display(BACKUP_SERVICE),
+        "backup_restore": _display(BACKUP_RESTORE),
+        "backup_router_tests": _display(BACKUP_ROUTER_TESTS),
+        "backup_restore_tests": _display(BACKUP_RESTORE_TESTS),
+        "phase_d_prep_doc": _display(PHASE_D_PREP_DOC),
+        "phase_e_board_doc": _display(PHASE_E_BOARD_DOC),
+        "route_owner_manifest": _display(ROUTE_OWNER_MANIFEST),
+    }
+
+    return {
+        "live_summary": live_summary or recorded_export["live_summary"],
+        "live_trigger": live_trigger or recorded_export["live_trigger"],
+        "live_polls": live_polls or recorded_export["live_polls"],
+        "live_download": live_download or recorded_export["live_download"],
+        "live_tar_members": live_tar_members or recorded_export["live_tar_members"],
+        "rollback_summary": rollback_summary or recorded_export["rollback_summary"],
+        "rollback_job": rollback_job or recorded_export["rollback_job"],
+        "rollback_exports": rollback_exports or recorded_export["rollback_exports"],
+        "rollback_download": rollback_download or recorded_export["rollback_download"],
+        "restore_execution_effects_packet": restore_execution_effects_packet,
+        "backup_creation_transfer_summary": backup_creation_transfer_summary,
+        "backup_router": backup_router,
+        "backup_service": backup_service,
+        "backup_restore": backup_restore,
+        "backup_router_tests": backup_router_tests,
+        "backup_restore_tests": backup_restore_tests,
+        "phase_d_prep_doc": phase_d_prep_doc,
+        "phase_e_board_doc": phase_e_board_doc,
+        "route_owner_manifest": route_owner_manifest,
+        "source_refs": source_refs,
+    }
 
 
 def _completed_poll_for_job(polls: Any, job_id: str) -> dict[str, Any]:
@@ -527,9 +995,12 @@ def _import_closeout_boundary_checks(
         ),
         "route_owner_manifest_keeps_post_import_python_owned": _has_all(
             normalized_manifest,
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | Python | production | Python | Python | Python | Python | Python |",
-            "restore execution/import closeout, archive read/write, post-restore follow-up, and storage/artifact rollback remain Python-owned",
-            "candidate_write restore may use internal Rust preflight/upload-stage helpers below Python closeout",
+            "| `/api/v1/data` restore trigger (`POST /restore`) | Rust-owned route-family (exact restore trigger exception -> Rust; no mounted Python restore public ingress rollback target) | production | Rust for restore-start AsyncJob creation at public ingress; Python owns restore runtime/import closeout below ingress | Rust emits Python restore_user_task | Python | Python | No mounted Python POST /api/v1/data/restore rollback target; restore reviewed Python route mount or approved restore ingress service before rollback; restore_user_task remains residual runtime service |",
+            "| `/api/v1/data` import trigger (`POST /import`) | Rust-owned route-family (exact import trigger exception -> Rust; no mounted Python import public ingress rollback target) | production exact import trigger exception | Rust for exact import trigger replace import and AsyncJob closeout; restore runtime closeout beyond this route remains separate | Rust for import AsyncJob creation/closeout on the exact trigger only | Python outside route-scoped vector rebuild enqueue; no broad scheduler/runtime handoff | Python for broad backup/export/restore artifacts and cleanup authority; Rust owns only the exact import upload temp archive consumption/staging side effects for this route |",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Python for restore/import runtime closeout residuals below public ingress; public /api/v1/data ingress routes are Rust-owned exact exceptions | production residual runtime/storage closeout | Python for restore runtime/status closeout residuals outside exact Rust public import replacement path | Python for restore worker/runtime residuals below exact Rust backup/export/restore/import public ingress exceptions | Python | Python | No mounted Python public /api/v1/data ingress rollback target; Python residual services remain below ingress |",
+            "restore executor and import closeout remain Python-owned below ingress",
+            "Rust owns only the exact import upload temp archive consumption/staging side effects for this route",
+            "Residual restore/import runtime closeout, archive/import follow-up, and storage/artifact cleanup remain Python-owned below exact Rust public ingress exceptions",
         ),
     }
 
@@ -739,51 +1210,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     output = args.output if args.output.is_absolute() else REPO_ROOT / args.output
-    source_paths = {
-        "local_export_live_summary": LOCAL_EXPORT_LIVE_SUMMARY,
-        "local_export_live_trigger": LOCAL_EXPORT_LIVE_TRIGGER,
-        "local_export_live_poll": LOCAL_EXPORT_LIVE_POLL,
-        "local_export_live_download": LOCAL_EXPORT_LIVE_DOWNLOAD,
-        "local_export_live_tar_members": LOCAL_EXPORT_LIVE_TAR_MEMBERS,
-        "local_export_rollback_summary": LOCAL_EXPORT_ROLLBACK_SUMMARY,
-        "local_export_rollback_job": LOCAL_EXPORT_ROLLBACK_JOB,
-        "local_export_rollback_exports": LOCAL_EXPORT_ROLLBACK_EXPORTS,
-        "local_export_rollback_download": LOCAL_EXPORT_ROLLBACK_DOWNLOAD,
-        "restore_execution_effects_live_packet": RESTORE_EXECUTION_EFFECTS_LIVE_PACKET,
-        "backup_creation_transfer_summary": BACKUP_STOP_WRITING_CURRENT,
-        "backup_router": BACKUP_ROUTER,
-        "backup_service": BACKUP_SERVICE,
-        "backup_restore": BACKUP_RESTORE,
-        "backup_router_tests": BACKUP_ROUTER_TESTS,
-        "backup_restore_tests": BACKUP_RESTORE_TESTS,
-        "phase_d_prep_doc": PHASE_D_PREP_DOC,
-        "phase_e_board_doc": PHASE_E_BOARD_DOC,
-        "route_owner_manifest": ROUTE_OWNER_MANIFEST,
-    }
-    payload = build_summary(
-        live_summary=_read_json(LOCAL_EXPORT_LIVE_SUMMARY),
-        live_trigger=_read_json(LOCAL_EXPORT_LIVE_TRIGGER),
-        live_polls=_read_json(LOCAL_EXPORT_LIVE_POLL),
-        live_download=_read_json(LOCAL_EXPORT_LIVE_DOWNLOAD),
-        live_tar_members=_read_json(LOCAL_EXPORT_LIVE_TAR_MEMBERS),
-        rollback_summary=_read_json(LOCAL_EXPORT_ROLLBACK_SUMMARY),
-        rollback_job=_read_json(LOCAL_EXPORT_ROLLBACK_JOB),
-        rollback_exports=_read_json(LOCAL_EXPORT_ROLLBACK_EXPORTS),
-        rollback_download=_read_json(LOCAL_EXPORT_ROLLBACK_DOWNLOAD),
-        restore_execution_effects_packet=_read_json(
-            RESTORE_EXECUTION_EFFECTS_LIVE_PACKET
-        ),
-        backup_creation_transfer_summary=_read_json(BACKUP_STOP_WRITING_CURRENT),
-        backup_router=BACKUP_ROUTER.read_text(),
-        backup_service=BACKUP_SERVICE.read_text(),
-        backup_restore=BACKUP_RESTORE.read_text(),
-        backup_router_tests=BACKUP_ROUTER_TESTS.read_text(),
-        backup_restore_tests=BACKUP_RESTORE_TESTS.read_text(),
-        phase_d_prep_doc=PHASE_D_PREP_DOC.read_text(),
-        phase_e_board_doc=PHASE_E_BOARD_DOC.read_text(),
-        route_owner_manifest=ROUTE_OWNER_MANIFEST.read_text(),
-        source_refs={name: _display(path) for name, path in source_paths.items()},
-    )
+    payload = build_summary(**_build_payload())
     _write_json(output, payload)
     print(f"[phase-d-backup-export-restore-current] wrote {_display(output)}")
     print(

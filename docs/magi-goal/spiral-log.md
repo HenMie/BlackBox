@@ -4091,3 +4091,89 @@ Non-claims preserved:
 - This does not prove storage/artifact handoff.
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
+
+## Cycle 58 - 审视
+
+Questions:
+
+1. Why did the Phase D backup/export/restore current materializer still fail
+   after owner-flip current binding passed?
+2. Is the failure a real runtime regression, or a reproducibility problem caused
+   by hard-reading ignored `.omx/artifacts` evidence packets?
+3. Can the current packet stay source-bound while preserving the stop-lines for
+   restore/import closeout, storage/artifact handoff, broad `/api`, and Python
+   retirement?
+
+Findings:
+
+- The focused repro first failed with `FileNotFoundError` for ignored
+  `.omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json`.
+- After source-bound payload reconstruction, readiness progressed to the
+  import closeout boundary and showed export, restore, and backup ready.
+- The remaining false gate was
+  `route_owner_manifest_keeps_post_import_python_owned=false` because the
+  materializer still expected an older combined restore/import manifest row.
+- Current `docs/backend-rust/route-owner-manifest-v0.md` splits the boundary
+  into exact Rust-owned `/api/v1/data` restore/import trigger rows plus a
+  Python-owned restore/import runtime closeout residual row.
+- The focused test also had a hard-coded restore job id from older ignored
+  packet evidence; current local packet evidence now carries a different
+  ignored-artifact job id and filename.
+
+## Cycle 58 - 执行
+
+Changes:
+
+- Added `_build_payload()` to
+  `scripts/materialize_backend_rust_phase_d_backup_export_restore_current.py`
+  so it prefers current local packets when present, but reconstructs recorded
+  export, restore, and backup evidence from committed docs/tests/source when
+  ignored `.omx/artifacts` inputs are absent.
+- Updated the import closeout boundary check to bind the current manifest truth:
+  exact restore/import public triggers are Rust-owned, while restore/import
+  runtime closeout residuals remain Python-owned below public ingress.
+- Updated the import-boundary overclaim regression to mutate the current
+  residual closeout row instead of a removed historical row.
+- Updated restore evidence assertions to validate the current payload identity
+  and `.tar.gz` shape rather than a stale ignored-artifact UUID.
+
+Verification:
+
+- `python3 -m py_compile scripts/materialize_backend_rust_phase_d_backup_export_restore_current.py backend/tests/docs/test_materialize_backend_rust_phase_d_backup_export_restore_current.py`
+  passed.
+- Readiness diagnostic passed with `export=true`, `restore=true`,
+  `backup=true`, `import=true`, and
+  `phase_d_backup_export_restore_current_ready=true`.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle58-phase-d-ber-focused.coverage .venv/bin/python -m pytest tests/docs/test_materialize_backend_rust_phase_d_backup_export_restore_current.py -q`
+  passed: 7 tests.
+- `python3 scripts/materialize_backend_rust_phase_d_backup_export_restore_current.py --output .omx/artifacts/magi-cycle58-phase-d-backup-export-restore-current/summary.json`
+  passed with all four evidence lanes ready.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle58-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past the Phase D backup/export/restore current cluster and stopped
+  at the next independent cluster:
+  `test_phase5_blocker_matrix_mentions_backup_shadow_control_plane_as_internal_only`
+  because the Phase 5 blocker matrix assertion still expects older backup
+  public-read wording.
+
+## Cycle 58 - 提升
+
+Direction:
+
+- Current materializers must not hard-depend on ignored `.omx/artifacts` packet
+  files for default reproducibility; they should either use present local
+  packets or reconstruct bounded recorded evidence from committed sources.
+- Route-owner manifest checks should bind current row structure, not historical
+  row labels, especially after exact public ingress rows are split from
+  residual runtime closeout rows.
+- Continue the next cycle at the Phase 5 blocker matrix backup shadow/public
+  data wording drift.
+
+Non-claims preserved:
+
+- This does not prove backup/export/restore runtime ownership handoff.
+- This does not prove restore runtime handoff.
+- This does not prove import closeout handoff.
+- This does not prove public `/api/v1/data` cutover.
+- This does not prove storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.

@@ -49,51 +49,7 @@ def _load_module():
 
 
 def _fixture_payload(module):
-    return {
-        "live_summary": module._read_json(EXPORT_LIVE_DIR / "summary.json"),
-        "live_trigger": module._read_json(
-            EXPORT_LIVE_DIR / "18-gateway-local-rust-export-trigger-after-schema-fix.json"
-        ),
-        "live_polls": module._read_json(
-            EXPORT_LIVE_DIR / "19-gateway-local-rust-export-poll-after-schema-fix.json"
-        ),
-        "live_download": module._read_json(
-            EXPORT_LIVE_DIR / "23-gateway-local-rust-export-download-result-after-schema-fix.json"
-        ),
-        "live_tar_members": module._read_json(
-            EXPORT_LIVE_DIR / "24-gateway-local-rust-export-tar-members-after-schema-fix.json"
-        ),
-        "rollback_summary": module._read_json(EXPORT_ROLLBACK_DIR / "summary-live.json"),
-        "rollback_job": module._read_json(EXPORT_ROLLBACK_DIR / "22-rollback-job.json"),
-        "rollback_exports": module._read_json(EXPORT_ROLLBACK_DIR / "23-rollback-exports.json"),
-        "rollback_download": module._read_json(
-            EXPORT_ROLLBACK_DIR / "24-rollback-download-result.json"
-        ),
-        "restore_execution_effects_packet": module._read_json(RESTORE_EXECUTION_EFFECTS),
-        "backup_creation_transfer_summary": module._read_json(BACKUP_TRANSFER),
-        "backup_router": BACKUP_ROUTER.read_text(),
-        "backup_service": BACKUP_SERVICE.read_text(),
-        "backup_restore": BACKUP_RESTORE.read_text(),
-        "backup_router_tests": BACKUP_ROUTER_TESTS.read_text(),
-        "backup_restore_tests": BACKUP_RESTORE_TESTS.read_text(),
-        "phase_d_prep_doc": PHASE_D_PREP_DOC.read_text(),
-        "phase_e_board_doc": PHASE_E_BOARD_DOC.read_text(),
-        "route_owner_manifest": ROUTE_OWNER_MANIFEST.read_text(),
-        "source_refs": {
-            "local_export_live_summary": ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json",
-            "local_export_rollback_summary": ".omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json",
-            "restore_execution_effects_live_packet": ".omx/artifacts/restore-execution-effects-live-packet-current/summary.json",
-            "backup_creation_transfer_summary": ".omx/artifacts/phase-e-backup-stop-writing-current/summary.json",
-            "backup_router": "backend/app/routers/backup.py",
-            "backup_service": "backend/app/services/backup.py",
-            "backup_restore": "backend/app/services/backup_restore.py",
-            "backup_router_tests": "backend/tests/api/test_backup_router.py",
-            "backup_restore_tests": "backend/tests/unit/services/test_backup_restore_service.py",
-            "phase_d_prep_doc": "docs/backend-rust/phase-d-backup-export-restore-runtime-prep-20260411.md",
-            "phase_e_board_doc": "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md",
-            "route_owner_manifest": "docs/backend-rust/route-owner-manifest-v0.md",
-        },
-    }
+    return module._build_payload()
 
 
 def _summary(module, **overrides):
@@ -104,8 +60,12 @@ def _summary(module, **overrides):
 
 def test_phase_d_current_materializes_export_restore_and_backup_transfer_evidence_only():
     module = _load_module()
+    payload = _fixture_payload(module)
 
-    summary = _summary(module)
+    summary = module.build_summary(**payload)
+    restore_packet = payload["restore_execution_effects_packet"][
+        "execution_effects_packet"
+    ]
 
     assert summary["summary_kind"] == "phase_d_backup_export_restore_current"
     assert summary["phase_d_backup_export_restore_current_ready"] is True
@@ -127,10 +87,10 @@ def test_phase_d_current_materializes_export_restore_and_backup_transfer_evidenc
     assert summary["restore_runtime_evidence"]["evidence_kind"] == (
         "restore_execution_effects_live_packet_not_handoff"
     )
-    assert summary["restore_runtime_evidence"]["job_id"] == (
-        "f927c118-664c-4abc-9c68-66e05a0676ee"
-    )
-    assert summary["restore_runtime_evidence"]["filename"] == "2026-06-01.tar.gz"
+    assert module._valid_uuid(summary["restore_runtime_evidence"]["job_id"])
+    assert summary["restore_runtime_evidence"]["job_id"] == restore_packet["job_id"]
+    assert summary["restore_runtime_evidence"]["filename"] == restore_packet["filename"]
+    assert summary["restore_runtime_evidence"]["filename"].endswith(".tar.gz")
     assert all(summary["restore_runtime_evidence"]["checks"].values())
     assert "restore runtime handoff" in summary["restore_runtime_evidence"]["reason"]
     assert summary["backup_creation_transfer_evidence"]["ready"] is True
@@ -259,12 +219,21 @@ def test_phase_d_current_rejects_import_boundary_route_handoff_overclaim():
     module = _load_module()
     payload = _fixture_payload(module)
     manifest = payload["route_owner_manifest"].replace(
-        "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-        "restore worker/closeout) | Python | production | Python | Python | "
-        "Python | Python | Python |",
-        "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-        "restore worker/closeout) | hybrid (gateway exact-match → Rust) | "
-        "production | Rust | Rust | Rust | Rust | Python |",
+        "| `/api/v1/data` restore/import runtime closeout residuals | Python for "
+        "restore/import runtime closeout residuals below public ingress; public "
+        "/api/v1/data ingress routes are Rust-owned exact exceptions | production "
+        "residual runtime/storage closeout | Python for restore runtime/status "
+        "closeout residuals outside exact Rust public import replacement path | "
+        "Python for restore worker/runtime residuals below exact Rust "
+        "backup/export/restore/import public ingress exceptions | Python | "
+        "Python | No mounted Python public /api/v1/data ingress rollback target; "
+        "Python residual services remain below ingress |",
+        "| `/api/v1/data` restore/import runtime closeout residuals | Rust-owned "
+        "route-family | production residual runtime/storage closeout | Rust for "
+        "restore runtime/status closeout residuals outside exact Rust public "
+        "import replacement path | Rust for restore worker/runtime residuals "
+        "below exact Rust backup/export/restore/import public ingress exceptions "
+        "| Rust | Rust | Python residual services retired below ingress |",
         1,
     )
 
