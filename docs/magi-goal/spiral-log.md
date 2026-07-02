@@ -2212,6 +2212,73 @@ Non-claims preserved:
 - This does not prove Phase E completion.
 - This does not prove Python retirement.
 
+## Cycle 40 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `remaining_flow_plan_truth`?
+2. Did remaining-flow planning lose its Phase 5 blocker boundary, or was it
+   still checking stale Phase 5 readiness wording?
+3. Can the remaining-flow audit preserve the truthful "is P5 complete? no"
+   answer while acknowledging current source-bound runtime/scheduler readiness?
+
+Findings:
+
+- The failure was limited to
+  `phase5_completion_readiness_audit_ready=false` inside the remaining-flow
+  plan truth audit.
+- The remaining-flow audit still required old Phase 5 child-audit wording:
+  `full runtime/scheduler handoff` and `retirement all remain blocked`.
+- The current Phase 5 completion readiness audit says runtime/scheduler
+  handoff is source-bound ready, while storage/artifact handoff,
+  approval/review closure, and Python retirement remain blocked.
+- The negative test for missing `truthful no` only replaced the first
+  occurrence, but the Phase 5 readiness script now has two conclusion branches
+  that both preserve the phrase.
+
+## Cycle 40 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_remaining_flow_plan_truth.py` so the
+  Phase 5 child-audit chain checks the current `runtime/scheduler handoff is
+  source-bound ready` wording.
+- Kept the child-chain proof anchored on the `truthful no` answer,
+  `approval/review closure`, and `Python retirement remain blocked`.
+- Updated the missing-`truthful no` negative test to replace all occurrences,
+  so it still proves the intended guard across both Phase 5 conclusion
+  branches.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle40-remaining-flow.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_remaining_flow_plan_truth.py -q`
+  passed: 39 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_remaining_flow_plan_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_remaining_flow_plan_truth.py --artifacts-dir .omx/artifacts/magi-cycle40-remaining-flow-plan-truth`
+  passed and wrote `summary.json`.
+
+## Cycle 40 - 提升
+
+Direction:
+
+- When a downstream audit has multiple conclusion branches, negative tests must
+  break every relevant branch or target a uniquely stable guard.
+- Keep remaining-flow as approval-first planning truth only; source-bound
+  readiness on one dependency must not be rewritten as Phase 5 completion.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove Phase A/B gates are complete.
+- This does not prove Gate B.5 closure.
+- This does not prove Phase 5 completion.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove approval/review closure.
+- This does not prove broad public route transfer.
+- This does not prove Python retirement.
+
 ## Cycle 39 - 审视
 
 Questions:

@@ -261,9 +261,9 @@ def audit_phase5_completion_readiness_audit(content: str) -> dict[str, bool]:
             normalized,
             "Phase 5 completion readiness truth is now explicit and executable",
             "the repo can answer 'is P5 complete?' with a truthful no.",
-            "full runtime/scheduler handoff",
+            "runtime/scheduler handoff is source-bound ready",
             "approval/review closure",
-            "retirement all remain blocked.",
+            "Python retirement remain blocked.",
         )
     }
 

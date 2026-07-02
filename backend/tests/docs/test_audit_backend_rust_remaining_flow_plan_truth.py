@@ -889,7 +889,6 @@ def test_phase5_completion_readiness_audit_missing_truthful_no_phrase_fails_audi
         phase5_completion_readiness_audit=completion.replace(
             "truthful no",
             "later answer",
-            1,
         ),
     )
 
