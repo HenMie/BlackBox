@@ -111,22 +111,22 @@ def audit_runtime_restore_rollback_contracts(
     return {
         "restore_trigger_contract_keeps_python_rollback_and_drain_policy": (
             trigger["rollback_target"]
-            == "Python POST /api/v1/data/restore router and restore_user_task"
+            == "Python restore_user_task opt-in rollback fallback (PYTHON_RESTORE_WORKER_ENABLED=true) plus Python POST /api/v1/data/restore router fallback outside candidate_write"
             and trigger["in_flight_rollback_policy"].startswith("drain:")
             and "already-enqueued Python restore_user_task jobs remain on Python"
             in trigger["in_flight_rollback_policy"]
-            and "disabling Rust restore executor sends new exact-match restore trigger jobs back to Python TaskIQ"
+            and "before explicitly enabling Python restore_user_task rollback for new restore jobs"
             in trigger["in_flight_rollback_policy"]
-            and "Rust restore executor and Python restore_user_task must not run in parallel"
+            and "Rust restore-worker and Python restore_user_task must not run in parallel"
             in trigger["dual_completion_window"]
         ),
         "restore_executor_contract_keeps_python_rollback_and_dead_letter_policy": (
             executor["rollback_target"]
-            == "Python restore_user_task and Python POST /api/v1/data/restore router"
+            == "Python restore_user_task opt-in rollback fallback (PYTHON_RESTORE_WORKER_ENABLED=true); Python POST /api/v1/data/restore router fallback requires leaving candidate_write or an explicit control-plane rollback"
             and executor["in_flight_rollback_policy"].startswith("drain:")
             and "active Rust restore job_id finishes through Rust closeout or fails/dead-letters"
             in executor["in_flight_rollback_policy"]
-            and "Python restore_user_task rollback handles new restore jobs"
+            and "before explicitly enabling Python restore_user_task rollback for new restore jobs"
             in executor["in_flight_rollback_policy"]
             and "Python restore_user_task and Rust restore-worker must not both import/close out"
             in executor["dual_completion_window"]
@@ -136,23 +136,24 @@ def audit_runtime_restore_rollback_contracts(
         "rust_source_materializes_same_restore_rollback_contracts": _has_all(
             source,
             'domain: "restore_trigger_to_python_taskiq".to_string()',
-            'rollback_target: "Python POST /api/v1/data/restore router and restore_user_task".to_string()',
+            "PYTHON_RESTORE_WORKER_ENABLED=true",
+            "Python POST /api/v1/data/restore router fallback outside candidate_write",
             "already-enqueued Python restore_user_task jobs remain on Python",
-            "disabling Rust restore executor sends new exact-match restore trigger jobs back to Python TaskIQ",
+            "before explicitly enabling Python restore_user_task rollback for new restore jobs",
             'domain: "restore_artifact_execute".to_string()',
-            'rollback_target: "Python restore_user_task and Python POST /api/v1/data/restore router".to_string()',
+            "Python POST /api/v1/data/restore router fallback requires leaving candidate_write or an explicit control-plane rollback",
             "active Rust restore job_id finishes through Rust closeout or fails/dead-letters",
-            "Python restore_user_task rollback handles new restore jobs",
+            "Rust restore-worker owns the default restore artifact execute runtime",
         ),
         "contract_tests_pin_restore_rollback_policy_rows": _has_all(
             tests,
             "test_runtime_job_queue_contract_records_in_flight_rollback_policy_for_every_domain",
             '_row("restore_trigger_to_python_taskiq")',
             '"already-enqueued Python restore_user_task jobs remain on Python"',
-            '"disabling Rust restore executor sends new exact-match restore trigger jobs back to Python TaskIQ"',
+            "Python restore_user_task opt-in rollback compatibility",
             '_row("restore_artifact_execute")',
             '"active Rust restore job_id finishes through Rust closeout or fails/dead-letters"',
-            '"Python restore_user_task rollback handles new restore jobs"',
+            "Rust restore-worker owns the default restore artifact execute runtime",
         ),
     }
 

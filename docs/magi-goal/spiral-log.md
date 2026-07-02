@@ -2877,3 +2877,69 @@ Non-claims preserved:
 - This does not prove storage/artifact ownership handoff.
 - This does not prove broad public `/api` cutover.
 - This does not prove Python retirement.
+
+## Cycle 42 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `restore_rollback_policy_truth`?
+2. Are restore rollback policies missing, or is the audit still requiring old
+   Python rollback-target wording after Rust restore-worker became the default
+   runtime?
+3. Can the rollback-policy proof-gate track opt-in Python rollback semantics
+   without claiming live rollback-after-effects evidence or ownership handoff?
+
+Findings:
+
+- The failure was limited to
+  `restore_runtime_rollback_contract_ready=false`.
+- Runtime fixture/source/tests now describe Python `restore_user_task` as
+  opt-in rollback fallback via `PYTHON_RESTORE_WORKER_ENABLED=true`, while the
+  exact restore trigger and restore artifact execution default to Rust.
+- The old audit expected plainer rollback targets and old wording about
+  disabling Rust sending new restore jobs back to Python TaskIQ.
+- Current contracts still preserve drain policy, no-dual closeout,
+  dead-letter behavior, and explicit nonclaims that live rollback and
+  storage/artifact handoff are not proven.
+
+## Cycle 42 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_restore_rollback_policy_truth.py` so
+  runtime rollback contract checks require the current opt-in Python rollback
+  target wording for both restore trigger and restore executor lanes.
+- Synced source-text checks with current candidate_write/control-plane rollback
+  boundary language, including leaving candidate_write or using an explicit
+  control-plane rollback for the Python API fallback.
+- Synced contract-test checks with current assertions for
+  `PYTHON_RESTORE_WORKER_ENABLED=true`, Rust restore-worker default runtime,
+  and active Rust job drain/dead-letter behavior.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle42-restore-rollback.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_restore_rollback_policy_truth.py -q`
+  passed: 13 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_restore_rollback_policy_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_restore_rollback_policy_truth.py --artifacts-dir .omx/artifacts/magi-cycle42-restore-rollback-policy-truth`
+  passed and wrote `summary.json`.
+
+## Cycle 42 - 提升
+
+Direction:
+
+- Treat restore rollback policy as plan evidence unless live
+  rollback-after-effects evidence is present.
+- Keep opt-in Python rollback compatibility explicit and bounded when Rust
+  owns the default restore runtime.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove live rollback-after-Rust-effects evidence.
+- This does not prove restore runtime handoff.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove broad public `/api` cutover.
+- This does not prove Python retirement.
