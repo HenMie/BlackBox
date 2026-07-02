@@ -4177,3 +4177,82 @@ Non-claims preserved:
 - This does not prove storage/artifact handoff.
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
+
+## Cycle 59 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts gate stop after Phase D current evidence
+   materialization passed?
+2. Are the Phase 5 blocker matrix assertions still checking older pre-cutover
+   wording instead of current source-bound Rust ingress/runtime truth?
+3. Can the assertions preserve the remaining nonclaims for storage/artifact,
+   approval gates, shipped-path rollback proof, and Python retirement?
+
+Findings:
+
+- The expanded gate reached
+  `test_phase5_blocker_matrix_mentions_backup_shadow_control_plane_as_internal_only`
+  because the test still expected older backup public-read wording that left
+  backup/export/restore writes and download/file-serving broadly Python-owned.
+- Current blocker-matrix truth now splits exact public `/api/v1/data`
+  export/download, backup, restore, and import trigger ingress as narrow Rust
+  gateway exceptions while keeping restore/import runtime closeout,
+  storage/artifact safety, and broad rollback authority below that boundary as
+  separate nonclaims.
+- The focused Phase 5 file then exposed a second stale assertion around cleanup
+  live field evidence: current refresh evidence says Python storage-visible
+  services still bind-mount `/tmp/blackbox-rust-drill/storage` into
+  `/app/backend/storage`, while current Rust services have no
+  `/app/backend/storage` bind mount.
+
+## Cycle 59 - 执行
+
+Changes:
+
+- Updated `backend/tests/docs/test_phase5_decommission_blockers_artifacts.py`
+  to bind current Phase 5 blocker matrix wording after Rust default ingress and
+  source-bound runtime/scheduler readiness, while preserving Phase 5 nonclaims.
+- Replaced stale backup-shadow assertions with the current split between exact
+  Rust gateway exceptions and Python-owned residual runtime/storage/rollback
+  boundaries.
+- Replaced the cleanup live field mount assertion with the current Python vs
+  Rust service mount split from the healthy-at-probe refresh evidence.
+
+Verification:
+
+- `python3 -m py_compile backend/tests/docs/test_phase5_decommission_blockers_artifacts.py`
+  passed.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle59-phase5-blockers-focused.coverage .venv/bin/python -m pytest tests/docs/test_phase5_decommission_blockers_artifacts.py -q --maxfail=1`
+  passed: 18 tests.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle59-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past the Phase 5 blocker matrix cluster and stopped at the next
+  independent cluster:
+  `test_phase_e_export_backup_subplans.py::test_export_gap_plan_keeps_published_pair_closed_but_export_incomplete`
+  because `.omx/plans/phase-e-export-shipped-writer-gap-plan-20260419.md` is
+  missing.
+
+## Cycle 59 - 提升
+
+Direction:
+
+- Treat blocker-matrix tests as current source-truth guards, not historical
+  phrase snapshots, when route ownership and runtime/scheduler ownership have
+  moved forward.
+- Keep exact public ingress exceptions distinct from residual runtime,
+  storage/artifact, rollback, and approval gates so the test can advance without
+  implying Phase 5 completion.
+- Continue the next cycle at the Phase E export/backup subplan failure, starting
+  with whether the missing `.omx/plans` file should be committed source truth or
+  reconstructed from committed artifacts/tests.
+
+Non-claims preserved:
+
+- This does not prove backup/export/restore runtime ownership handoff.
+- This does not prove restore/import closeout handoff.
+- This does not prove storage/artifact handoff.
+- This does not prove shipped-path write/stop-writing/real-handoff rollback
+  proof.
+- This does not prove approval/review gate closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.

@@ -12,15 +12,16 @@ def _read(path: Path) -> str:
     return path.read_text()
 
 
-def test_phase5_blocker_matrix_stays_precutover_and_nonclaiming():
+def test_phase5_blocker_matrix_stays_nonclaiming_after_rust_default_ingress():
     content = _read(BLOCKERS_PATH)
 
     assert "Status: evidence-grounding draft (not a decommission approval)" in content
     assert "This artifact does **not** approve Phase 5 decommission." in content
-    assert "Broad public `/api` route ownership still lands on Python" in content
-    assert "Auth route-family is hybrid, not retired" in content
+    assert "Broad public `/api` route ownership now defaults to Rust" in content
+    assert "Broad public `/api` ingress no longer blocks Phase 5" in content
+    assert "Auth route-family Python rollback dependency is retired" in content
     assert "Candidate-write routing is still narrow and hybrid" in content
-    assert "Job runtime and scheduler ownership still remain partly Python" in content
+    assert "Runtime/scheduler ownership is source-bound Rust default" in content
     assert "Storage / artifact ownership still remains Python" in content
     assert "Approval and shadow-review gates remain open" in content
     assert "Broader expansion beyond the reviewed narrow lanes is still unapproved" in content
@@ -83,7 +84,18 @@ def test_phase5_blocker_matrix_mentions_backup_shadow_control_plane_as_internal_
     assert "BACKUP_READ_API_UPSTREAM" in content
     assert "backup public-read shadow lookup" in content
     assert "GET /api/v1/data/backups" in content
-    assert "backup/export/restore writes, download/file-serving, storage ownership, and rollback target remain Python-owned" in content
+    assert (
+        "backup/export/restore writes outside exact public ingress rows, "
+        "restore/import runtime closeout, storage ownership, and broad rollback "
+        "authority remain separate Python-owned residuals"
+        in content
+    )
+    assert (
+        "Exact export trigger/download, exact backup trigger, exact restore "
+        "trigger, and exact import trigger are now narrow Rust gateway exceptions "
+        "only"
+        in content
+    )
 
 
 def test_phase5_blocker_matrix_names_published_release_image_gap_explicitly():
@@ -92,7 +104,7 @@ def test_phase5_blocker_matrix_names_published_release_image_gap_explicitly():
     assert "truthful split-runtime pair `v0.2.9` and `v0.2.11` exists for the auth-lane trio" in content
     assert "recorded published-image rollback artifact proves that pair can be exercised" in content
     assert "published auth-lane rollback proof is now closed for the reviewed trio" in content
-    assert "broader expansion remains unapproved because broad public route families, runtime/scheduler ownership, storage/artifact ownership, shipped-path write/stop-writing/real-handoff rollback proof, and approval/review gates remain open" in content
+    assert "broader expansion remains unapproved because storage/artifact ownership, shipped-path write/stop-writing/real-handoff rollback proof, and approval/review gates remain open" in content
 
 
 def test_backend_rust_readme_links_exact_phase5_blocker_matrix():
@@ -102,7 +114,7 @@ def test_backend_rust_readme_links_exact_phase5_blocker_matrix():
     assert "phase5-decommission-blockers-20260329.md" in readme
     assert "Phase 5 decommission is still blocked." in readme
     assert "future reviews name exact Python-owned files and open approval gates" in readme
-    assert "narrow switch/drill evidence plus the auth hybrid evidence as route-family-specific confidence only" in normalized_readme
+    assert "current narrow switch/drill evidence plus the Rust-owned auth evidence as route-family-specific confidence only" in normalized_readme
     assert "not as approval for broader route-owner" in normalized_readme
     assert (
         "backup public-read shadow compare remains a Rust **internal control-plane only** surface"
@@ -117,8 +129,9 @@ def test_phase5_blocker_matrix_treats_auth_truth_audit_as_route_family_confidenc
     assert "scripts/audit_backend_rust_auth_hybrid_truth.py" in content
     assert (
         "treat the executable auth truth audit as route-family-specific confidence "
-        "only, not as approval for auth retirement, broader route-owner expansion, "
-        "or Phase 5 decommission."
+        "only, not as approval for broader route-owner expansion, broad public "
+        "`/api` cutover, non-auth Python router retirement, or Phase 5 "
+        "decommission."
         in normalized
     )
 
@@ -154,11 +167,17 @@ def test_phase5_blocker_matrix_keeps_backup_public_helper_truth_narrow():
 
     assert "scripts/audit_backend_rust_backup_public_helper_truth.py" in content
     assert (
-        "Rust now serves the narrow public `/api/v1/data` backup public-read GET "
-        "family (`/backups`, `/exports`, `/jobs/{job_id}`) through gateway-scoped "
-        "hybrid routing, while Python still owns backup/export/restore writes, "
-        "`GET /api/v1/data/export/{job_id}/download`, file-serving, storage/artifact "
-        "safety, and rollback target."
+        "Rust now serves the public `/api/v1/data` backup/export/restore/import/read "
+        "ingress routes (`/backups`, `/exports`, `/export/{job_id}/download`, "
+        "`/jobs/{job_id}`, `/backup`, `/export`, `/restore`, and `/import`) "
+        "through exact gateway-scoped Rust routing with no mounted Python "
+        "`/api/v1/data` public ingress rollback target."
+        in normalized
+    )
+    assert (
+        "Restore/import runtime closeout beyond exact trigger routes, scheduler/runtime, "
+        "storage/artifact safety, and broad `/api` ownership stay below that public "
+        "ingress boundary and remain separate nonclaims."
         in normalized
     )
 
@@ -264,10 +283,19 @@ def test_phase5_blocker_matrix_keeps_live_cleanup_field_evidence_narrow():
         in normalized
     )
     assert (
-        "That recorded probe is specific to the current `blackbox-rust-drill` "
-        "tmp compose stack, whose Python and Rust storage-visible services all "
-        "bind-mount `/app/backend/storage` from `/tmp/blackbox-rust-drill/storage` "
-        "in `docker inspect`."
+        "That same refresh also records the current Python storage-visible services "
+        "`blackbox-rust-drill-blackbox-api-1`, "
+        "`blackbox-rust-drill-blackbox-worker-1`, and "
+        "`blackbox-rust-drill-blackbox-scheduler-1` still bind-mounted "
+        "`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`"
+        in normalized
+    )
+    assert (
+        "while the current Rust services "
+        "`blackbox-rust-drill-blackbox-rust-api-1`, "
+        "`blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and "
+        "`blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` had no "
+        "`/app/backend/storage` bind mount in `docker inspect`."
         in normalized
     )
     assert ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/" in content
@@ -299,23 +327,19 @@ def test_phase5_blocker_matrix_keeps_runtime_scheduler_blocker_decomposed():
     assert "scripts/audit_backend_rust_moments_diary_cron_owner_truth.py" in content
     assert "scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py" in content
     assert (
-        "The job-runtime/scheduler blocker now points back to executable Phase C "
-        "memory-runtime / internal-read parity truth plus backup creation / cron, "
-        "moments/diary cron, and table-fill / auto-fill owner-boundary audits instead "
-        "of a single prose-only runtime blocker summary."
+        "The runtime/scheduler handoff now points back to executable G100 current "
+        "packets for scheduler_owner and worker_owner source-bound Rust defaults instead "
+        "of a prose-only runtime blocker summary."
         in normalized
     )
     assert (
-        "In Phase 5 closeout wording, that same runtime/scheduler blocker now also "
-        "points back to executable vectors-only memory-rebuild, backup creation / cron, "
-        "moments/diary cron, and table-fill / auto-fill owner-boundary audits instead "
-        "of a single prose-only runtime blocker summary."
+        "The runtime/scheduler handoff now also points back to executable "
+        "`scripts/materialize_backend_rust_runtime_scheduler_handoff_current.py` truth"
         in normalized
     )
     assert (
-        "backup creation runtime, moments/diary scheduled execution, table-fill / "
-        "auto-fill orchestration, and broader scheduler/runtime ownership remain "
-        "Python-owned."
+        "runtime/scheduler handoff is now a completed source-bound readiness "
+        "dependency for the runtime/scheduler lane only."
         in normalized
     )
     assert "scripts/audit_backend_rust_auth_review_evidence.py" in content
@@ -333,12 +357,15 @@ def test_phase_d_cron_domain_prep_stays_prep_only_across_shared_sync_docs():
     normalized_readme = " ".join(readme.split())
     normalized_verification = " ".join(verification.split())
 
+    assert "Runtime/scheduler ownership is source-bound Rust default" in normalized_blockers
+    assert "Python cron/worker/emitter gates default off" in normalized_blockers
     assert (
-        "Current Phase D cron-domain work therefore stays prep-only beneath that same "
-        "runtime/scheduler stop line" in normalized_blockers
+        "persistent Rust scheduler/worker services default on for backup cron, "
+        "moments/diary cron, and moments/diary worker execution"
+        in normalized_blockers
     )
-    assert "lease/lock owner, observation command, and rollback behavior" in normalized_blockers
-    assert "it is **not** a serial owner flip, **not** a scheduler handoff, and **not** additional Phase 5 progress." in normalized_blockers
+    assert "Runtime/scheduler handoff no longer blocks Phase 5 readiness" in normalized_blockers
+    assert "**not** completed Python retirement" in normalized_blockers
 
     assert (
         "Phase D cron-domain prep remains prep-only in shared integration docs"
