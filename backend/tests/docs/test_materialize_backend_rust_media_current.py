@@ -25,9 +25,7 @@ def _fixture_payload(module):
     return {
         "truth_summary": module._build_truth_summary(),
         "media_fixture_row": module._media_fixture_row(),
-        "storage_artifact_handoff_summary": module._read_json_if_exists(
-            module.STORAGE_HANDOFF_CURRENT
-        ),
+        "storage_artifact_handoff_summary": None,
     }
 
 
@@ -54,10 +52,12 @@ def test_media_current_materializes_metadata_exception_only():
         "route_family_cutover_blocked": True,
         "storage_artifact_handoff_blocked": True,
     }
-    assert "It does not prove media upload/delete/file-serving ownership handoff." in summary[
+    assert "It does not prove broad storage/artifact ownership handoff." in summary[
         "non_claims"
     ]
-    assert "metadata-list GET/OPTIONS Rust exception" in summary["conclusion"]
+    assert "metadata-list/upload/file-serving/delete Rust route-family" in summary[
+        "conclusion"
+    ]
 
 
 def test_media_current_rejects_missing_metadata_exception():
@@ -91,8 +91,7 @@ def test_media_current_rejects_missing_helper_boundary():
 def test_media_current_rejects_storage_handoff_overclaim():
     module = _load_module()
     payload = _fixture_payload(module)
-    storage = copy.deepcopy(payload["storage_artifact_handoff_summary"])
-    storage["stop_line"]["storage_artifact_handoff_ready"] = True
+    storage = {"stop_line": {"storage_artifact_handoff_ready": True}}
 
     summary = _summary(module, storage_artifact_handoff_summary=storage)
 

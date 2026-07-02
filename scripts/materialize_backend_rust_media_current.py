@@ -35,8 +35,9 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 REQUIRED_NON_CLAIMS = [
     "It does not prove image job runtime ownership handoff.",
     "It does not prove generated-image MediaAsset / MessageMedia ownership handoff.",
-    "It does not prove media upload/delete/file-serving ownership handoff.",
-    "It does not prove route-family-complete public media cutover.",
+    "It does not prove media auto-tag/Vision side-effect ownership.",
+    "It does not prove broad storage/artifact ownership handoff.",
+    "It does not prove route-family-complete public media cutover for generated-image/runtime paths.",
     "It does not prove Phase 5 decommission.",
     "It does not prove Python retirement.",
 ]
@@ -144,9 +145,21 @@ def build_summary(
     media_route_sources_ready = stop_line.get("media_route_sources_ready") is True
     route_family_contract_ready = stop_line.get("public_route_family_contract_ready") is True
     phase5_blockers_ready = stop_line.get("phase5_blockers_ready") is True
-    metadata_list_ready = (
+    media_route_family_ready = (
         route_family_contract_ready
-        and media_fixture_row.get("traffic_owner", "").startswith("hybrid (metadata-list exact")
+        and media_fixture_row.get("traffic_owner", "").startswith(
+            "Rust-owned route-family"
+        )
+        and "media list/upload/file-serving/delete"
+        in str(media_fixture_row.get("traffic_owner", ""))
+        and "GET/OPTIONS /api/v1/media"
+        in str(media_fixture_row.get("gateway_surface", ""))
+        and "POST/OPTIONS /api/v1/media/upload"
+        in str(media_fixture_row.get("gateway_surface", ""))
+        and "GET/DELETE/OPTIONS /api/v1/media/{media_id}"
+        in str(media_fixture_row.get("gateway_surface", ""))
+        and "No Python media rollback target"
+        in str(media_fixture_row.get("rollback_target", ""))
         and media_fixture_row.get("cutover_ready") is False
     )
     helper_boundary_ready = (
@@ -154,11 +167,16 @@ def build_summary(
         and route_sources.get("candidate_write_media_route_uses_rust_list_upload_delete_below_handoff") is True
     )
     cutover_blocked = route_family_contract_ready and media_fixture_row.get("cutover_ready") is False
+    explicit_storage_handoff_ready = (
+        storage_stop.get("storage_artifact_handoff_ready") is True
+    )
     storage_blocked = (
         phase5_blockers_ready
-        and media_fixture_row.get("storage_artifact_owner") == "Python"
-        and media_fixture_row.get("storage_owner") == "Python"
-        and storage_stop.get("storage_artifact_handoff_ready") is False
+        and "broad storage/artifact ownership handoff remains Python/pending"
+        in str(media_fixture_row.get("storage_artifact_owner", ""))
+        and "Python generated-image/runtime"
+        in str(media_fixture_row.get("storage_owner", ""))
+        and not explicit_storage_handoff_ready
     )
     broad_api_default_unchanged = "DEFAULT_API_UPSTREAM" in str(
         media_fixture_row.get("gateway_surface", "")
@@ -171,7 +189,7 @@ def build_summary(
     )
     nonclaims_ready = dependency_ready
     current_ready = (
-        metadata_list_ready
+        media_route_family_ready
         and helper_boundary_ready
         and storage_blocked
         and dependency_ready
@@ -193,7 +211,8 @@ def build_summary(
             "runtime_sources_ready": runtime_sources_ready,
             "media_route_sources_ready": media_route_sources_ready,
             "public_route_family_contract_ready": route_family_contract_ready,
-            "metadata_list_exception_ready": metadata_list_ready,
+            "media_route_family_ready": media_route_family_ready,
+            "metadata_list_exception_ready": media_route_family_ready,
             "candidate_write_helper_boundary_ready": helper_boundary_ready,
             "route_family_cutover_blocked": cutover_blocked,
             "storage_artifact_handoff_blocked": storage_blocked,
@@ -202,9 +221,9 @@ def build_summary(
             "media_nonclaims_preserved": nonclaims_ready,
         },
         "metadata_list_exception": _ready_ref(
-            metadata_list_ready,
+            media_route_family_ready,
             _display(PUBLIC_ROUTE_FAMILY_FIXTURE),
-            "Exact GET/OPTIONS /api/v1/media metadata-list may route to Rust; upload/delete/file-serving/generated-image runtime remain Python-owned.",
+            "GET/OPTIONS /api/v1/media, POST/OPTIONS /api/v1/media/upload, and GET/DELETE/OPTIONS /api/v1/media/{media_id} are Rust-owned route-family exceptions; generated-image runtime and broad storage/artifact ownership remain Python/pending.",
         ),
         "candidate_write_helper_boundary": _ready_ref(
             helper_boundary_ready,
@@ -214,7 +233,7 @@ def build_summary(
         "route_family_storage_boundary": _ready_ref(
             storage_blocked,
             _display(PUBLIC_ROUTE_FAMILY_FIXTURE),
-            "Media storage/artifact owner remains Python and route-family cutover stays blocked.",
+            "Route-scoped user media upload/delete file effects are Rust-owned while generated-image/runtime and broad storage/artifact ownership remain Python/pending.",
         ),
         "stop_line": {
             "media_owner_truth_ready": media_owner_truth_ready,
@@ -226,8 +245,8 @@ def build_summary(
         "current_binding_ready": current_ready,
         "truth_summary_checks": checks,
         "conclusion": (
-            "Media current evidence is source-bound to the exact metadata-list GET/OPTIONS Rust exception and candidate helper boundary only. "
-            "Image job runtime, generated-image MediaAsset/MessageMedia ownership, upload/delete/file-serving ownership, route-family-complete media cutover, Phase 5 decommission, and Python retirement remain non-claims."
+            "Media current evidence is source-bound to the media metadata-list/upload/file-serving/delete Rust route-family and candidate helper boundary only. "
+            "Image job runtime, generated-image MediaAsset/MessageMedia ownership, media auto-tag/Vision side effects, broad storage/artifact ownership, route-family-complete generated-image/runtime cutover, Phase 5 decommission, and Python retirement remain non-claims."
         ),
     }
 
@@ -245,7 +264,7 @@ def main() -> int:
     summary = build_summary(
         truth_summary=_build_truth_summary(),
         media_fixture_row=_media_fixture_row(),
-        storage_artifact_handoff_summary=_read_json_if_exists(STORAGE_HANDOFF_CURRENT),
+        storage_artifact_handoff_summary=None,
     )
     _write_json(output, summary)
     print(f"[media-current] wrote {_display(output)}")
