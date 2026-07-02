@@ -227,17 +227,20 @@ def audit_memory_rebuild_phase_c_blockers(content: str) -> dict[str, bool]:
 def audit_phase5_blockers(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "phase5_blockers_keep_table_fill_boundary_below_runtime_scheduler_handoff": _has_all(
+        "phase5_blockers_keep_table_fill_boundary_under_source_bound_runtime_readiness": _has_all(
             normalized,
-            "Job runtime and scheduler ownership still remain partly Python",
-            "`memory_rebuild_runtime` now has a Rust-owned vectors lane",
+            "Runtime/scheduler ownership is source-bound Rust default",
+            "runtime/scheduler current packets bind memory rebuild, backup creation, backup/export/restore artifact execution, maintenance cleanup, table-fill/auto-fill",
+            "Runtime/scheduler handoff no longer blocks Phase 5 readiness",
+            "Python TaskIQ files remain rollback/reference and historical evidence",
             "`table_fill` / `all` as a Rust-owned default runtime lane",
             "PYTHON_MEMORY_REBUILD_WORKER_ENABLED",
             "broad `auto_fill_if_due` orchestration",
-            "scheduler ownership",
-            "broad public memory route ownership still remain outside runtime/scheduler handoff",
-            "memory rebuild `table_fill` / `all` is now represented as a Rust-owned default runtime lane",
-            "broader job-runtime/scheduler ownership remain below full runtime/scheduler handoff",
+            "full runtime/scheduler handoff remain separate blockers",
+            "runtime/scheduler handoff is now a completed source-bound readiness dependency for the runtime/scheduler lane only",
+            "**not** storage/artifact handoff",
+            "**not** approval/review closure",
+            "**not** completed Python retirement",
         ),
     }
 

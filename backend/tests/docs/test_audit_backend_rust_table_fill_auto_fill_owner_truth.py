@@ -289,6 +289,42 @@ def test_route_owner_manifest_missing_python_owned_row_fails_audit():
     assert summary["stop_line"]["table_fill_auto_fill_owner_truth_ready"] is False
 
 
+def test_phase5_blockers_missing_source_bound_runtime_readiness_fails_audit():
+    module = _load_module()
+    phase5_blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=phase5_blockers.replace(
+            "Runtime/scheduler handoff no longer blocks Phase 5 readiness",
+            "Runtime/scheduler handoff is still pending",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["table_fill_auto_fill_owner_truth_ready"] is False
+
+
+def test_phase5_blockers_missing_auto_fill_orchestration_stop_line_fails_audit():
+    module = _load_module()
+    phase5_blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=phase5_blockers.replace(
+            "broad `auto_fill_if_due` orchestration",
+            "full auto_fill_if_due orchestration is Rust-owned",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["table_fill_auto_fill_owner_truth_ready"] is False
+
+
 def test_phase3_execution_plan_missing_python_owned_conclusion_fails_audit():
     module = _load_module()
     execution_plan = (

@@ -3461,3 +3461,80 @@ Non-claims preserved:
 - This does not prove broad public `/api` cutover.
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
+
+## Cycle 50 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `table_fill_auto_fill_owner_truth` after storage split-gate truth passed?
+2. Is the Phase 5 blocker text still missing table-fill / auto-fill
+   stop-lines, or is this audit enforcing old runtime/scheduler wording?
+3. Can table-fill owner truth follow current source-bound runtime/scheduler
+   readiness while still preventing Phase 5, storage/schema, approval, broad
+   auto-fill, or Python-retirement overclaims?
+
+Findings:
+
+- The focused failure was isolated to `phase5_blockers_ready=false`.
+- Current Phase 5 truth already records runtime/scheduler ownership as a
+  source-bound Rust default and says runtime/scheduler handoff no longer blocks
+  Phase 5 readiness.
+- The table-fill audit still expected older prose that job runtime/scheduler
+  ownership remained partly Python and that broader job-runtime/scheduler
+  ownership remained below full runtime/scheduler handoff.
+- The current safe boundary is more precise: source-bound runtime/scheduler
+  readiness can be true while broad `auto_fill_if_due`, storage/artifact,
+  approval/review, Rust-only production verification, and Python retirement
+  remain nonclaims.
+
+## Cycle 50 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py` so
+  the Phase 5 blocker check anchors to current source-bound runtime/scheduler
+  readiness and table-fill / auto-fill binding evidence instead of obsolete
+  partial-Python runtime wording.
+- Added negative coverage to
+  `backend/tests/docs/test_audit_backend_rust_table_fill_auto_fill_owner_truth.py`
+  for losing the source-bound runtime readiness statement and for rewriting the
+  broad `auto_fill_if_due` stop-line into a false full-orchestration claim.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle50-table-fill-auto-fill.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_table_fill_auto_fill_owner_truth.py -q`
+  passed: 14 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py --artifacts-dir .omx/artifacts/magi-cycle50-table-fill-auto-fill-owner-truth`
+  passed with `table_fill_auto_fill_owner_truth_ready=true`.
+- Extra guard: built the table-fill summary against `HEAD:docs/backend-rust/phase5-decommission-blockers-20260329.md`
+  and confirmed `phase5_blockers_ready=true`, so this cycle does not depend on
+  the unrelated unstaged Phase 5 blocker document edits in the working tree.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle50-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past `table_fill_auto_fill_owner_truth` and stopped at the next
+  independent cluster:
+  `test_deploy_split_artifacts.py::test_deploy_unit_inventory_tracks_stage_targeted_runtime_base`
+  because the deploy-unit inventory test still expects the older
+  `writes, download/file-serving` wording.
+
+## Cycle 50 - 提升
+
+Direction:
+
+- Treat source-bound runtime/scheduler readiness as current truth without
+  expanding it into Phase 5 completion.
+- Keep table-fill / auto-fill owner truth limited to the memory-writeback
+  due-case finalize path plus explicit public table-fill route evidence.
+- Continue the next cycle at `test_deploy_split_artifacts.py`, specifically the
+  deploy-unit inventory's backup public-read / exact public ingress wording.
+
+Non-claims preserved:
+
+- This does not prove broad Rust `auto_fill_if_due` orchestration migration.
+- This does not prove scheduler, schema, or storage owner handoff.
+- This does not prove approval/review closure.
+- This does not prove Rust-only production verification.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
