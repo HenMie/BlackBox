@@ -90,10 +90,13 @@ def _section(markdown: str, heading: str) -> str:
 def audit_main_app(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "main_app_mounts_providers_router_on_python": _has_all(
+        "main_app_keeps_providers_router_unmounted": _has_all(
             normalized,
-            "app.include_router(providers.router)",
-        ),
+            'app = FastAPI(title="BlackBox API", version="1.0.0")',
+            '@app.get("/health")',
+        )
+        and "app.include_router(providers.router)" not in normalized
+        and "from app.routers import providers" not in normalized,
     }
 
 
@@ -194,16 +197,28 @@ def audit_rust_validation_helper(content: str) -> dict[str, bool]:
 def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "manifest_keeps_provider_credentials_rust_exception_bounded": _has_all(
+        "manifest_keeps_provider_credentials_rust_owned_no_rollback_bounded": _has_all(
             normalized,
-            "| `/api/v1/providers/credentials` provider credential CRUD + official validation | hybrid (gateway exact/regex → Rust for provider credential CRUD/official-validation) | production provider-credential exception | hybrid (Rust for provider credential create/delete/is_valid status writes; Python rollback router remains mounted) | Python | n/a | Python | Python |",
+            "| `/api/v1/providers/credentials` provider credential CRUD + official validation | Rust-owned route-family",
+            "no mounted Python provider/model/prompt/settings rollback target",
+            "production provider/model/prompt/settings route-family retirement",
+            "Rust public provider credential create/delete/is_valid status writes; Python providers router not mounted",
+            "| n/a | n/a | n/a | n/a |",
             "GET/POST/OPTIONS /api/v1/providers/credentials",
             "GET/DELETE/OPTIONS /api/v1/providers/credentials/{credential_id}",
             "POST/OPTIONS /api/v1/providers/credentials/{credential_id}/validate",
-            "provider credential validation uses stored credentials with `base_url=None`",
-            "model-preset CRUD writes",
-            "`backend/app/main.py:76`, `backend/app/routers/providers.py`, `backend/app/services/provider_validation.py`",
-            "without widening into model-preset CRUD write ownership, prompt/model/settings writes, broad `/api` cutover, storage/artifact ownership, or Python retirement",
+            "rust/crates/api-shell/src/public_api/providers.rs::list_credentials",
+            "create_credential",
+            "delete_credential",
+            "validate_credential",
+            "broader `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "Python FastAPI has no mounted Python provider/model/prompt/settings rollback target",
+            "no longer imports or includes `backend/app/routers/providers.py`",
+            "Rollback: No Python provider/model/prompt/settings rollback target",
+            "do not use broad `/api` fallback",
+            "admin model-preset/admin task-default widening",
+            "storage/artifact ownership",
+            "Python retirement",
         ),
     }
 
@@ -412,14 +427,16 @@ def build_summary(
     if stop_line["provider_credentials_owner_truth_ready"]:
         conclusion = (
             "Provider credentials / validation owner-boundary truth is explicit "
-            "and executable across the Python providers router, the Python "
-            "validation service, the current API/contract tests, the shared "
-            "validation fixture, the Rust parity helper, the route-owner "
-            "manifest, the Phase 3 stop-line, the README index, and the "
-            "verification map. The repo keeps provider credential CRUD and official "
-            "stored-credential validation as a narrow Rust gateway exception while "
-            "custom base_url probing, provider runtime migration, prompt/model/settings "
-            "residual writes, broad /api cutover, and Python retirement remain out of scope."
+            "and executable across the unmounted Python app surface, the "
+            "compatibility/reference providers router, the Python validation "
+            "service, the current API/contract tests, the shared validation "
+            "fixture, the Rust parity helper, the route-owner manifest, the "
+            "Phase 3 stop-line, the README index, and the verification map. "
+            "The repo keeps provider credential CRUD and official stored-credential "
+            "validation as a Rust-owned public route-family while custom base_url "
+            "probing, provider runtime migration, admin model-preset/task-default "
+            "ownership, storage/artifact ownership, approval/review closure, "
+            "Phase 5 decommission, and Python retirement remain out of scope."
         )
     else:
         conclusion = (

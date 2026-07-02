@@ -210,12 +210,12 @@ def test_provider_credentials_summary_rejects_runtime_overclaim():
     assert summary["stop_line"]["provider_credentials_owner_truth_ready"] is True
 
 
-def test_main_app_missing_providers_router_mount_fails_audit():
+def test_main_app_remounting_providers_router_fails_audit():
     module = _load_module()
     main_app = (REPO_ROOT / "backend/app/main.py").read_text()
     summary = _summary(
         module,
-        main_app=main_app.replace("app.include_router(providers.router)\n", "", 1),
+        main_app=main_app + "\nfrom app.routers import providers\napp.include_router(providers.router)\n",
     )
 
     assert summary["stop_line"]["main_app_ready"] is False
@@ -292,14 +292,14 @@ def test_rust_helper_missing_parity_fixture_binding_fails_audit():
     assert summary["stop_line"]["provider_credentials_owner_truth_ready"] is False
 
 
-def test_route_owner_manifest_missing_python_owned_row_fails_audit():
+def test_route_owner_manifest_remounting_python_rollback_row_fails_audit():
     module = _load_module()
     manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/providers/credentials` provider credential CRUD + official validation | hybrid (gateway exact/regex → Rust for provider credential CRUD/official-validation) | production provider-credential exception | hybrid (Rust for provider credential create/delete/is_valid status writes; Python rollback router remains mounted) | Python | n/a | Python | Python |",
-            "| `/api/v1/providers/credentials` provider credential CRUD + official validation | Rust | production | Rust | Rust | n/a | Rust | Rust |",
+            "| `/api/v1/providers/credentials` provider credential CRUD + official validation | Rust-owned route-family (RUST_API_UPSTREAM exact/regex exceptions; no mounted Python provider/model/prompt/settings rollback target) | production provider/model/prompt/settings route-family retirement | Rust public provider credential create/delete/is_valid status writes; Python providers router not mounted | n/a | n/a | n/a | n/a |",
+            "| `/api/v1/providers/credentials` provider credential CRUD + official validation | hybrid (gateway exact/regex -> Rust for provider credential CRUD/official-validation) | production provider-credential exception | hybrid (Rust for provider credential create/delete/is_valid status writes; Python rollback router remains mounted) | Python | n/a | Python | Python |",
             1,
         ),
     )

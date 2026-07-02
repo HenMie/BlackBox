@@ -2475,6 +2475,76 @@ Non-claims preserved:
   truth.
 - This does not prove Python retirement.
 
+## Cycle 38 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `provider_credentials_owner_truth`?
+2. Is the provider-credentials audit still expecting the old mounted Python
+   provider router, while the route-owner manifest now marks the route family
+   Rust-owned?
+3. Can the audit preserve provider validation safety and nonclaims while
+   acknowledging the current no-mounted-Python-rollback route-family truth?
+
+Findings:
+
+- The failure was limited to `main_app_ready=false` and
+  `route_owner_manifest_ready=false`.
+- `backend/app/main.py` no longer imports or mounts `providers.router`.
+- `docs/backend-rust/route-owner-manifest-v0.md` now records
+  `/api/v1/providers/credentials` as a Rust-owned provider/model/prompt/settings
+  route-family with no mounted Python rollback target.
+- The old audit was still checking the historical hybrid row and a mounted
+  Python `providers.router`, while the rest of the audit already preserved
+  provider validation safety, tests, Rust parity fixtures, README, and
+  verification nonclaims.
+
+## Cycle 38 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_provider_credentials_owner_truth.py` so
+  `audit_main_app(...)` requires the Python providers router to remain
+  unmounted rather than mounted.
+- Updated its manifest check to require the current Rust-owned route-family,
+  no mounted Python provider/model/prompt/settings rollback target, and bounded
+  rollback/nonclaim language.
+- Updated
+  `backend/tests/docs/test_audit_backend_rust_provider_credentials_owner_truth.py`
+  so negative tests fail on reintroducing a Python router mount or stale
+  hybrid/Python rollback manifest row.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle38-provider-credentials.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_provider_credentials_owner_truth.py -q`
+  passed: 14 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_provider_credentials_owner_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_provider_credentials_owner_truth.py --artifacts-dir .omx/artifacts/magi-cycle38-provider-credentials-owner`
+  passed and wrote `summary.json`.
+
+## Cycle 38 - 提升
+
+Direction:
+
+- Treat provider credentials as part of the current Rust-owned
+  provider/model/prompt/settings route-family, not as a mounted Python owner
+  boundary.
+- Keep provider validation/security semantics visible through the compatibility
+  Python service/tests and Rust parity helper until broader provider runtime
+  migration is explicitly proven.
+
+Non-claims preserved:
+
+- This does not prove Rust provider runtime migration.
+- This does not prove provider/auth boundary merge.
+- This does not prove admin model-preset/task-default ownership transfer.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 11 - 审视
 
 Questions:
