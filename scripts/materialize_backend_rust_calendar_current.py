@@ -24,6 +24,7 @@ PUBLIC_ROUTE_FAMILY_FIXTURE = (
     REPO_ROOT / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
 )
 CALENDAR_ROUTER = REPO_ROOT / "backend/app/routers/calendar.py"
+BACKEND_MAIN = REPO_ROOT / "backend/app/main.py"
 CALENDAR_PUBLIC_API_RS = REPO_ROOT / "rust/crates/api-shell/src/public_api/calendar.rs"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
@@ -85,6 +86,7 @@ def _build_calendar_truth_summary() -> dict[str, Any]:
         route_owner_manifest=ROUTE_OWNER_MANIFEST.read_text(),
         backend_rust_readme=BACKEND_RUST_README.read_text(),
         verification_evidence=VERIFICATION_EVIDENCE.read_text(),
+        backend_main=BACKEND_MAIN.read_text(),
         calendar_summary=None,
     )
 
@@ -244,6 +246,7 @@ def build_summary(
             "calendar_fixture": _display(CALENDAR_FIXTURE),
             "public_route_family_fixture": _display(PUBLIC_ROUTE_FAMILY_FIXTURE),
             "calendar_router": _display(CALENDAR_ROUTER),
+            "backend_main": _display(BACKEND_MAIN),
             "calendar_public_api_rs": _display(CALENDAR_PUBLIC_API_RS),
             "nginx_conf": _display(NGINX_CONF),
             "route_owner_manifest": _display(ROUTE_OWNER_MANIFEST),

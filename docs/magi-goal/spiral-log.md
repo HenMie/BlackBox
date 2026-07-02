@@ -3687,3 +3687,82 @@ Non-claims preserved:
 - This does not prove storage/artifact handoff.
 - This does not prove approval/review closure.
 - This does not prove Python retirement.
+
+## Cycle 53 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe stop in calendar current
+   materialization after auth retirement passed?
+2. Did the calendar truth audit require a new semantic input, or was this only
+   a stale test expectation?
+3. Can the materializer bind the Python calendar rollback-retirement truth
+   without widening calendar evidence into full route-family ownership, broad
+   `/api` cutover, storage/artifact handoff, or Python retirement?
+
+Findings:
+
+- The focused repro failed in
+  `test_materialize_backend_rust_calendar_current.py::test_calendar_current_materializes_rollback_scoped_regex_exceptions_only`
+  with `TypeError: build_summary() missing 1 required keyword-only argument:
+  'backend_main'`.
+- `scripts/audit_backend_rust_calendar_contract_prep_truth.py` now uses
+  `backend_main` to check that `backend/app/main.py` no longer imports or
+  mounts `calendar.router`.
+- `scripts/materialize_backend_rust_calendar_current.py` still called the audit
+  using the old signature, so the calendar current materializer could not
+  evaluate the retired Python calendar rollback boundary.
+
+## Cycle 53 - 执行
+
+Changes:
+
+- Added `BACKEND_MAIN = backend/app/main.py` to
+  `scripts/materialize_backend_rust_calendar_current.py`.
+- Passed `backend_main=BACKEND_MAIN.read_text()` into the calendar contract
+  prep truth audit.
+- Exposed `backend_main` in the materialized `source_refs`.
+- Added regression assertions in
+  `backend/tests/docs/test_materialize_backend_rust_calendar_current.py` that
+  the materializer records `backend/app/main.py` and that the underlying truth
+  summary proves `python_calendar_router_not_mounted=true`.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle53-calendar-materializer.coverage .venv/bin/python -m pytest tests/docs/test_materialize_backend_rust_calendar_current.py -q`
+  passed: 5 tests.
+- `python3 -m py_compile scripts/materialize_backend_rust_calendar_current.py`
+  passed.
+- `python3 scripts/materialize_backend_rust_calendar_current.py --output .omx/artifacts/magi-cycle53-calendar-current/summary.json`
+  passed with all calendar current checks true.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle53-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past calendar current materialization and stopped at the next
+  independent cluster:
+  `test_materialize_backend_rust_character_conversation_current.py::test_character_conversation_current_materializes_current_boundaries_only`
+  because the expected conclusion mentions
+  `branch-switch, message edit/delete, delete-from, and chat-import Rust public
+  ownership` but the current materializer conclusion does not.
+
+## Cycle 53 - 提升
+
+Direction:
+
+- Keep materializers signature-compatible with their truth-source audits and
+  expose every semantic input used for ownership/rollback decisions.
+- Treat calendar current readiness as rollback-retirement evidence only:
+  month/festival reads and anniversary writes can be Rust-bound without
+  claiming full production calendar ownership.
+- Continue the next cycle at character/conversation current conclusion
+  alignment, starting from whether the expected Rust public ownership language
+  is missing evidence or stale test text.
+
+Non-claims preserved:
+
+- This does not prove full production `/api/v1/calendar` route-family
+  ownership.
+- This does not prove Vision auto-tag runtime transfer.
+- This does not prove MediaAsset storage/artifact ownership transfer.
+- This does not prove broad public `/api` cutover.
+- This does not prove runtime/scheduler handoff.
+- This does not prove approval/review closure.
+- This does not prove Python retirement.

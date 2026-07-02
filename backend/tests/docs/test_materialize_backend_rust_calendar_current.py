@@ -42,6 +42,10 @@ def test_calendar_current_materializes_rollback_scoped_regex_exceptions_only():
     assert summary["calendar_month_read_boundary"]["ready"] is True
     assert summary["anniversary_write_boundary"]["ready"] is True
     assert summary["approval_boundary"]["ready"] is True
+    assert summary["source_refs"]["backend_main"] == "backend/app/main.py"
+    assert summary["truth_summary_checks"]["python_calendar_router"][
+        "python_calendar_router_not_mounted"
+    ] is True
     assert summary["stop_line"] == {
         "calendar_contract_prep_truth_ready": True,
         "public_route_family_matrix_truth_ready": True,
