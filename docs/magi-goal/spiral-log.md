@@ -2878,6 +2878,71 @@ Non-claims preserved:
 - This does not prove broad public `/api` cutover.
 - This does not prove Python retirement.
 
+## Cycle 43 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `restore_stage_swap_parity_truth`?
+2. Is Rust missing stage/swap helper evidence, or did the audit keep checking
+   the older raw `fs::rename(...)` calls after the implementation moved to a
+   safer helper?
+3. Can the audit follow the current no-replace swap helper without claiming
+   uploads extraction owner transfer, restore runtime handoff, or
+   storage/artifact handoff?
+
+Findings:
+
+- The failure was limited to `rust_stage_swap_helper_ready=false`.
+- Current Rust restore archive code uses
+  `rename_restore_path_no_replace(...)` for the uploads backup and staged
+  uploads replacement swaps.
+- The helper is stricter than the old direct `fs::rename(...)` anchor and
+  still keeps backup restore-on-failure and cleanup behavior visible.
+- The same audit still correctly reports stage/swap parity as a truthful yes
+  while keeping live handoff and Python retirement statuses false.
+
+## Cycle 43 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_restore_stage_swap_parity_truth.py` so
+  the Rust stage/swap helper audit requires
+  `rename_restore_path_no_replace(uploads_dir, backup_dir)` and
+  `rename_restore_path_no_replace(stage_dir, uploads_dir)`.
+- Kept the backup restore-on-failure, cleanup, extraction owner-transfer,
+  rollback-after-effects, restore runtime handoff, storage/artifact handoff,
+  and Python retirement checks unchanged.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle43-restore-stage-swap.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_restore_stage_swap_parity_truth.py -q`
+  passed: 13 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_restore_stage_swap_parity_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_restore_stage_swap_parity_truth.py --artifacts-dir .omx/artifacts/magi-cycle43-restore-stage-swap-parity-truth`
+  passed and wrote `summary.json`.
+
+## Cycle 43 - 提升
+
+Direction:
+
+- Audit anchors should follow stable semantic helper APIs when the
+  implementation replaces lower-level filesystem calls with safer wrappers.
+- Keep stage/swap parity separate from live uploads extraction owner transfer,
+  rollback-after-effects proof, restore runtime handoff, and storage/artifact
+  handoff.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove live uploads extraction owner transfer.
+- This does not prove rollback-after-Rust-effects evidence.
+- This does not prove restore runtime handoff.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove broad public `/api` cutover.
+- This does not prove Python retirement.
+
 ## Cycle 42 - 审视
 
 Questions:
