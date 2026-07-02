@@ -233,7 +233,7 @@ def build_summary(
         "truth_summary_stop_line": conversation_stop,
         "conclusion": (
             "Character/conversation current evidence binds the existing hybrid character gateway exceptions, conversation read exceptions, and G012 Rust-owned non-streaming conversation mutation and chat-import boundary. "
-            "It proves character list/detail/create/update/exact DELETE plus conversation create/update/delete, branch-switch, message edit/delete, delete-from, chat-import, and gateway-routed streaming message send/regenerate SSE Rust public ownership but does not prove full conversation cutover, broad public /api cutover, storage/artifact handoff, or Python retirement."
+            "It proves character list/detail/create/update/exact DELETE plus conversation create/update/delete Rust public ownership, branch-switch, message edit/delete, delete-from, and chat-import Rust public ownership, and gateway-routed streaming message send/regenerate SSE Rust public ownership, but does not prove full conversation cutover, broad public /api cutover, storage/artifact handoff, or Python retirement."
         ),
     }
 
