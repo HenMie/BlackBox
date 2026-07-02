@@ -2808,3 +2808,72 @@ Non-claims preserved:
 - This does not prove storage/artifact ownership handoff.
 - This does not prove Phase E completion.
 - This does not prove Python retirement.
+
+## Cycle 41 - 审视
+
+Questions:
+
+1. Why did the expanded docs/contracts probe fail in
+   `restore_handoff_evidence_truth`?
+2. Are restore runtime/storage contracts missing evidence, or is the audit
+   still checking old Python-default restore wording?
+3. Can the restore handoff proof-gate acknowledge the current Rust
+   restore-worker default runtime while preserving live-handoff and
+   storage-handoff blockers?
+
+Findings:
+
+- The failure was limited to `restore_runtime_storage_contract_ready=false`
+  and `restore_guard_chain_ready=false`.
+- Current runtime contracts now say the exact restore trigger defaults to
+  `rust.restore.execute`, Rust restore-worker owns the default restore artifact
+  execute runtime, and Python `restore_user_task` is default-disabled opt-in
+  rollback compatibility.
+- Current storage contracts keep restore/import/uploads extraction below
+  storage handoff until live drain/no-dual-consumer/rollback evidence,
+  external sign-off, and manifest flip close the handoff gate.
+- The no-dual-consumer child audit proves default-gate and unit-level guard
+  evidence only, not live queue-drain proof or storage/artifact handoff.
+
+## Cycle 41 - 执行
+
+Changes:
+
+- Updated `scripts/audit_backend_rust_restore_handoff_evidence_truth.py` so
+  runtime contract checks target current Rust default restore-worker ownership
+  and Python opt-in rollback compatibility.
+- Updated storage contract checks to require current restore handoff
+  proof-gate language and live handoff blockers.
+- Updated the no-dual child-chain needle to match its current nonclaim:
+  unit-level guard evidence only, not storage/artifact handoff or live
+  queue-drain proof.
+
+Verification:
+
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle41-restore-handoff.coverage .venv/bin/python -m pytest tests/docs/test_audit_backend_rust_restore_handoff_evidence_truth.py -q`
+  passed: 17 tests.
+- `python3 -m py_compile scripts/audit_backend_rust_restore_handoff_evidence_truth.py`
+  passed.
+- `python3 scripts/audit_backend_rust_restore_handoff_evidence_truth.py --artifacts-dir .omx/artifacts/magi-cycle41-restore-handoff-evidence-truth`
+  passed and wrote `summary.json`.
+
+## Cycle 41 - 提升
+
+Direction:
+
+- Keep restore audits split between default runtime ownership, proof-gate
+  readiness, and live handoff evidence; do not collapse them into one status.
+- When runtime ownership advances, refresh downstream proof-gate text without
+  removing live drain/no-dual-consumer, rollback, external sign-off, or manifest
+  flip blockers.
+- Continue expanded docs/contracts probing one failing cluster at a time.
+
+Non-claims preserved:
+
+- This does not prove live restore executor handoff.
+- This does not prove live old-consumer shutdown proof.
+- This does not prove queue-drain/no-dual-consumer observation.
+- This does not prove restore runtime handoff.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove broad public `/api` cutover.
+- This does not prove Python retirement.
