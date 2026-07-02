@@ -105,7 +105,7 @@ def test_route_owner_switch_template_requires_auth_hybrid_truth_audit():
     assert "auth hybrid truth audit artifact: `.omx/artifacts/auth-hybrid-truth-audit/summary.json`" in template
 
 
-def test_route_owner_switch_artifact_stays_preparation_only_until_live_drill():
+def test_route_owner_switch_artifact_stays_preparation_only_without_approval():
     deploy_review = DEPLOY_REVIEW_PATH.read_text()
     template = TEMPLATE_PATH.read_text()
 
@@ -117,8 +117,11 @@ def test_route_owner_switch_artifact_stays_preparation_only_until_live_drill():
         "does **not** satisfy the approved route-owner / rollback-owner artifact gate by itself."
         in template
     )
-    assert "the current route-owner switch artifact is still narrow: public `/api/`" in deploy_review
-    assert "traffic remains Python-owned" in deploy_review
+    assert "default public `/api/` upstream now defaults to Rust" in deploy_review
+    assert "public ingress only" in deploy_review
+    assert "runtime/scheduler handoff" in deploy_review
+    assert "approval/review closure" in deploy_review
+    assert "Python retirement" in deploy_review
     assert "current draft narrow route-owner switch scaffold has now been exercised" in deploy_review
     assert "no **approved** route-owner manifest / switch artifact" in deploy_review
     assert "remaining gap is approval status" in deploy_review

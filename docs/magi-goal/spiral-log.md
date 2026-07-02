@@ -4335,6 +4335,77 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 63 - 审视
+
+Questions:
+
+1. Should `test_route_owner_switch_bundle.py` restore the older deploy-review
+   sentence that said public `/api/` traffic remained Python-owned, or should it
+   bind to current ingress truth?
+2. Which source now owns the deploy split route-owner boundary: the dry-run
+   template, the deploy review, or the obsolete assertion phrase?
+3. Can the test keep the route-owner switch scaffold preparation-only boundary
+   without undoing the current broad public `/api/` ingress statement?
+
+Findings:
+
+- Focused reproduction stopped at
+  `test_route_owner_switch_bundle.py::test_route_owner_switch_artifact_stays_preparation_only_until_live_drill`.
+- `docs/backend-rust/deploy-split-review.md` now states that the default public
+  `/api/` upstream defaults to Rust through `DEFAULT_API_UPSTREAM`, but this is
+  public ingress only and does not prove restore/import runtime closeout,
+  storage/artifact handoff, runtime/scheduler handoff, approval/review closure,
+  Phase 5 decommission, or Python retirement.
+- The dry-run template still preserves the preparation-only stop line, including
+  no broad `/api` cutover approval, no storage/artifact ownership transfer, and
+  no Phase 5 Python retirement.
+
+## Cycle 63 - 执行
+
+Changes:
+
+- Updated `test_route_owner_switch_bundle.py` to assert the current deploy
+  review truth instead of the stale public `/api/` Python-owned phrase.
+- Renamed the focused test to
+  `test_route_owner_switch_artifact_stays_preparation_only_without_approval`
+  so the test name reflects the remaining approval blocker rather than an
+  already-exercised live-drill scaffold gap.
+- Kept assertions that the draft narrow switch scaffold has been exercised, that
+  there is still no approved route-owner manifest / switch artifact for broader
+  production cutover, and that the remaining gap is approval status.
+
+Verification:
+
+- `python3 -m py_compile backend/tests/docs/test_route_owner_switch_bundle.py`
+  passed.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle63-route-owner-switch.coverage .venv/bin/python -m pytest tests/docs/test_route_owner_switch_bundle.py -q --maxfail=1`
+  passed: 8 tests.
+- `cd backend && COVERAGE_FILE=/tmp/blackbox-cycle63-expanded-after.coverage .venv/bin/python -m pytest tests/docs tests/contracts -q --maxfail=1`
+  advanced past the route-owner switch bundle and stopped at the next independent
+  cluster:
+  `test_run_backend_rust_phase_e_fresh_local_artifact_worker_smoke.py::test_load_drill_context_reads_phase_e_local_entrypoint_summary`
+  because that smoke test still hard-reads missing ignored
+  `.omx/artifacts/phase-e-local-artifact-worker-drill-entrypoint-20260422/summary.json`.
+
+## Cycle 63 - 提升
+
+Direction:
+
+- Route-owner switch tests should distinguish current public ingress routing
+  from approval, runtime, scheduler, storage/artifact, Phase 5, and Python
+  retirement gates.
+- Continue the next cycle at the Phase E fresh local artifact-worker smoke test,
+  applying the same tracked-source reconstruction principle used in Cycles 61
+  and 62 rather than restoring ignored `.omx/artifacts` fixtures.
+
+Non-claims preserved:
+
+- This does not prove storage/artifact handoff.
+- This does not prove runtime/scheduler handoff.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 62 - 审视
 
 Questions:
