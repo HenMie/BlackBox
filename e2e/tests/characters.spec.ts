@@ -81,22 +81,24 @@ test.describe("Character Creation", () => {
 // ── 3.3 Character Settings Side Panel ───────────────────────────
 
 test.describe("Character Settings Side Panel", () => {
-  async function openCharacterSettingsPanel(authenticatedPage: Page) {
+  async function openCharacterSettingsPanel(authenticatedPage: Page, characterId?: string) {
     await authenticatedPage.goto("/", { waitUntil: "domcontentloaded" });
-    const characterRow = authenticatedPage
-      .locator("aside button[data-testid^='character-row-']")
-      .filter({ hasText: /E2E Real Character/i })
-      .first();
+    const characterRow = characterId
+      ? authenticatedPage.locator(`aside button[data-testid='character-row-${characterId}']`)
+      : authenticatedPage
+          .locator("aside button[data-testid^='character-row-']")
+          .filter({ hasText: /E2E Real Character/i })
+          .first();
     await expect(characterRow).toBeVisible({ timeout: 20_000 });
     const testId = await characterRow.getAttribute("data-testid");
-    const characterId = testId?.replace(/^character-row-/, "");
-    expect(characterId).toBeTruthy();
+    const resolvedCharacterId = testId?.replace(/^character-row-/, "");
+    expect(resolvedCharacterId).toBeTruthy();
     const characterSection = characterRow.locator("xpath=ancestor::section[1]");
     const editButton = characterSection.getByLabel(/编辑角色|Edit character/i);
     await editButton.click({ force: true });
     const panel = authenticatedPage.locator("section[aria-label='character-settings']");
     await expect(panel).toBeVisible({ timeout: 20_000 });
-    return { panel, characterId: characterId! };
+    return { panel, characterId: resolvedCharacterId! };
   }
 
   test("should open settings side panel from character row edit button", async ({ authenticatedPage }) => {
@@ -116,57 +118,77 @@ test.describe("Character Settings Side Panel", () => {
     authenticatedPage,
     authToken,
   }) => {
-    const { panel, characterId } = await openCharacterSettingsPanel(authenticatedPage);
-    const nameInput = panel.locator("input[maxlength='100']").first();
     const headers = { Authorization: `Bearer ${authToken}` };
+    const originalName = `E2E Autosave Character ${Date.now()}`;
 
-    const originalName = await nameInput.inputValue();
-    const updatedName = `${originalName} Updated`;
+    const createResp = await authenticatedPage.request.post("/api/v1/characters", {
+      headers,
+      data: {
+        name: originalName,
+        persona: "Disposable character for auto-save isolation",
+      },
+    });
+    expect(createResp.status()).toBe(201);
+    const created = (await createResp.json()) as { id: string };
+    const characterId = created.id;
+    expect(characterId).toBeTruthy();
 
-    const waitForName = async (expectedName: string) => {
-      await expect
-        .poll(
-          async () => {
-            const response = await authenticatedPage.request.get(
-              `/api/v1/characters/${characterId}`,
-              { headers },
-            );
-            if (!response.ok()) return null;
-            const body = (await response.json()) as { name: string };
-            return body.name;
-          },
-          { timeout: 10_000 },
-        )
-        .toBe(expectedName);
-    };
+    try {
+      const { panel } = await openCharacterSettingsPanel(authenticatedPage, characterId);
+      const nameInput = panel.locator("input[maxlength='100']").first();
 
-    const waitForPatch = (expectedName: string) =>
-      authenticatedPage.waitForResponse(async (response) => {
-        if (
-          response.request().method() !== "PATCH" ||
-          !response.url().includes(`/api/v1/characters/${characterId}`)
-        ) {
-          return false;
-        }
-        if (!response.ok()) {
-          return true;
-        }
-        const body = (await response.json()) as { name?: string };
-        return body.name === expectedName;
+      await expect(nameInput).toHaveValue(originalName);
+      const updatedName = `${originalName} Updated`;
+
+      const waitForName = async (expectedName: string) => {
+        await expect
+          .poll(
+            async () => {
+              const response = await authenticatedPage.request.get(
+                `/api/v1/characters/${characterId}`,
+                { headers },
+              );
+              if (!response.ok()) return null;
+              const body = (await response.json()) as { name: string };
+              return body.name;
+            },
+            { timeout: 10_000 },
+          )
+          .toBe(expectedName);
+      };
+
+      const waitForPatch = (expectedName: string) =>
+        authenticatedPage.waitForResponse(async (response) => {
+          if (
+            response.request().method() !== "PATCH" ||
+            !response.url().includes(`/api/v1/characters/${characterId}`)
+          ) {
+            return false;
+          }
+          if (!response.ok()) {
+            return true;
+          }
+          const body = (await response.json()) as { name?: string };
+          return body.name === expectedName;
+        });
+
+      const updatePatch = waitForPatch(updatedName);
+      await nameInput.clear();
+      await nameInput.fill(updatedName);
+      expect((await updatePatch).ok()).toBeTruthy();
+      await expect(nameInput).toHaveValue(updatedName);
+      await waitForName(updatedName);
+
+      const restorePatch = waitForPatch(originalName);
+      await nameInput.clear();
+      await nameInput.fill(originalName);
+      expect((await restorePatch).ok()).toBeTruthy();
+      await waitForName(originalName);
+    } finally {
+      await authenticatedPage.request.delete(`/api/v1/characters/${characterId}`, {
+        headers,
       });
-
-    const updatePatch = waitForPatch(updatedName);
-    await nameInput.clear();
-    await nameInput.fill(updatedName);
-    expect((await updatePatch).ok()).toBeTruthy();
-    await expect(nameInput).toHaveValue(updatedName);
-    await waitForName(updatedName);
-
-    const restorePatch = waitForPatch(originalName);
-    await nameInput.clear();
-    await nameInput.fill(originalName);
-    expect((await restorePatch).ok()).toBeTruthy();
-    await waitForName(originalName);
+    }
   });
 
   test("should display memory toggle switches in side panel", async ({ authenticatedPage }) => {

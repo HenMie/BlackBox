@@ -4520,6 +4520,65 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 71 - 审视
+
+Questions:
+
+1. Why did the character side-panel autosave test time out only in the broader
+   e2e run while focused reproduction passed?
+2. Does the failure point to product autosave behavior, or to shared e2e
+   fixture state?
+3. Can the test become deterministic without widening timeouts or adding
+   fallback behavior?
+
+Findings:
+
+- The autosave component still emits a debounced PATCH to the concrete
+  character route; focused autosave reproduction passed.
+- The failing broader run shared the bootstrap `E2E Real Character` with other
+  tests, and the helper selected the first matching sidebar row by text.
+- The contact list already exposes stable `character-row-{id}` test ids, so a
+  test-owned disposable character can be opened exactly.
+
+## Cycle 71 - 执行
+
+Changes:
+
+- Updated `openCharacterSettingsPanel(...)` to accept an optional character id
+  and use the exact `character-row-{id}` selector when provided.
+- Changed the autosave side-panel test to create a disposable character via API,
+  open that exact character, verify the original value, exercise the PATCH
+  autosave/restore path, and delete the disposable character in `finally`.
+- Kept the existing PATCH response and API polling assertions; no timeout
+  widening, mock path, or silent fallback was added.
+
+Verification:
+
+- `cd e2e && npx playwright test tests/characters.spec.ts --project=chromium --grep "should update character name"`
+  passed: 1 test.
+- `cd e2e && npx playwright test tests/characters.spec.ts --project=chromium`
+  passed: 10 tests.
+
+## Cycle 71 - 提升
+
+Direction:
+
+- E2E cases that mutate persisted state should own their target entities or
+  select by stable ids rather than shared display names.
+- Keep bootstrap fixtures for broad smoke coverage, but isolate write-heavy
+  tests that run under parallel workers.
+- Continue treating real LLM provider reachability failures separately from UI
+  fixture determinism; do not mock provider success to make chat tests green.
+
+Non-claims preserved:
+
+- This does not prove the full Playwright suite is green.
+- This does not prove current LLM provider/base-url reachability.
+- This does not prove chat SSE or long memory flow completion.
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 68 - 审视
 
 Questions:
