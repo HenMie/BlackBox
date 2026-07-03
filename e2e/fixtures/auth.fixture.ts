@@ -2,8 +2,8 @@ import { test as base, expect, type Page } from '@playwright/test';
 
 const LLM_BASE_URL = (process.env.E2E_LLM_BASE_URL || process.env.LLM_BASE_URL || '').trim();
 const LLM_API_KEY = (process.env.E2E_LLM_API_KEY || process.env.LLM_API_KEY || '').trim();
+export const CHAT_MODEL = (process.env.E2E_LLM_MODEL || process.env.LLM_MODEL || 'gpt-5').trim();
 const CHAT_PROVIDER = 'openai';
-const CHAT_MODEL = 'gpt-5.5';
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const MOMENT_REQUEST_TIMEOUT_MS = 20_000;
 
@@ -104,6 +104,9 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
 
     if (!LLM_API_KEY) {
       throw new Error('Missing E2E_LLM_API_KEY (or LLM_API_KEY)');
+    }
+    if (!CHAT_MODEL) {
+      throw new Error('Missing E2E_LLM_MODEL (or LLM_MODEL)');
     }
 
     const suffix = String(Date.now()) + '-' + String(Math.floor(Math.random() * 1_000_000));

@@ -8,6 +8,7 @@ import { SettingsPage } from "../pages/settings.page";
 // ── Constants ────────────────────────────────────────────────────────
 const LLM_BASE_URL = (process.env.E2E_LLM_BASE_URL || process.env.LLM_BASE_URL || "").trim();
 const LLM_API_KEY = (process.env.E2E_LLM_API_KEY || process.env.LLM_API_KEY || "").trim();
+const CHAT_MODEL = (process.env.E2E_LLM_MODEL || process.env.LLM_MODEL || "gpt-5").trim();
 const NOVELAI_API_KEY =
   (process.env.E2E_NOVELAI_API_KEY || process.env.NOVELAI_API_KEY || "").trim();
 const MISSING_LLM_KEY_REASON = "Missing E2E_LLM_API_KEY (or LLM_API_KEY)";
@@ -16,7 +17,6 @@ const MISSING_LLM_BASE_URL_REASON =
 const MISSING_NOVELAI_KEY_REASON =
   "Missing E2E_NOVELAI_API_KEY (or NOVELAI_API_KEY)";
 const CHAT_PROVIDER = "openai";
-const CHAT_MODEL = "gpt-5.5";
 const EMBEDDING_MODEL = (process.env.E2E_EMBEDDING_MODEL || "").trim();
 const MISSING_EMBEDDING_MODEL_REASON = "Missing E2E_EMBEDDING_MODEL";
 

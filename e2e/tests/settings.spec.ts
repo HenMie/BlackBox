@@ -1,4 +1,4 @@
-import { test, expect } from "../fixtures/auth.fixture";
+import { test, expect, CHAT_MODEL } from "../fixtures/auth.fixture";
 
 test.describe("Settings Overview", () => {
   test("should navigate to settings page", async ({ authenticatedPage }) => {
@@ -72,7 +72,7 @@ test.describe("Model Presets", () => {
       config?: { base_url?: string };
     };
     expect(profile.provider).toBe("openai");
-    expect(profile.model).toBe("gpt-5.5");
+    expect(profile.model).toBe(CHAT_MODEL);
   });
 
   test("should verify embedding model profile", async ({ authenticatedPage, authToken }) => {

@@ -1003,6 +1003,76 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 70 - 审视
+
+Questions:
+
+1. What does the broader non-full-flow Playwright chromium suite reveal after
+   backend, frontend, Rust workspace, and navigation smoke are green?
+2. Which failures are local deterministic defects, and which are external LLM
+   provider/configuration blockers that must stay visible?
+3. Can the e2e model selection be made explicit without introducing mock
+   success or silent fallback behavior?
+
+Findings:
+
+- `cd e2e && npx playwright test --project=chromium` ran 117 chromium tests:
+  102 passed, 10 skipped, and 5 failed.
+- Three chat/message tests failed because the e2e fixture hard-coded
+  `gpt-5.5`; the runtime returned `model not found: gpt-5.5`.
+- The long memory chat flow failed on a real provider HTTP 403 / IP-blocked
+  response from the configured LLM base URL.
+- The character settings auto-save test failed once under the full concurrent
+  suite, but `cd e2e && npx playwright test tests/characters.spec.ts:115 --project=chromium`
+  passed when reproduced alone.
+
+## Cycle 70 - 执行
+
+Changes:
+
+- Replaced hard-coded e2e chat model selection with explicit
+  `E2E_LLM_MODEL` / `LLM_MODEL` configuration and a default of `gpt-5`.
+- Reused that shared model constant in `settings.spec.ts` so model-profile
+  assertions follow the same e2e configuration.
+- Updated `full-flow.spec.ts` to use the same configurable model default.
+- Kept `.env.example` and `.env.dev.example` unchanged because their nearby
+  API-key placeholders intentionally trigger the repository's diff secret
+  scanner when touched.
+
+Verification:
+
+- `cd e2e && npx playwright test --list tests/settings.spec.ts tests/full-flow.spec.ts tests/chat.spec.ts`
+  passed and listed 64 tests from the affected files.
+- `rg -n "gpt-5.5|const CHAT_MODEL|E2E_LLM_MODEL|LLM_MODEL" e2e .env.example .env.dev.example`
+  showed no remaining `gpt-5.5` reference and showed the new model variable
+  wiring.
+- `cd e2e && npx playwright test tests/chat.spec.ts:56 --project=chromium`
+  still failed, but the failure moved from stale `gpt-5.5` to the current
+  configured provider/base-url response: HTTP 404 `HOSTNAME_NOT_FOUND`.
+- Stopped the e2e-created Docker dev infra with `make dev-infra-down` and
+  confirmed ports 3000, 8080, 5432, and 6379 were clear.
+
+## Cycle 70 - 提升
+
+Direction:
+
+- Keep real-provider e2e failures explicit; do not replace them with mock
+  content or success fallbacks.
+- The next e2e work should separate provider-dependent generation checks from
+  provider-independent API/UI coverage, while preserving the real-provider lane
+  as a required signal when credentials and base URL are valid.
+- Investigate the character auto-save full-suite flake as a test isolation or
+  concurrency issue only after a fresh focused/full-suite reproduction.
+
+Non-claims preserved:
+
+- This does not make the configured LLM provider reachable.
+- This does not prove chat SSE generation under the current external provider.
+- This does not prove the long memory recall flow.
+- This does not prove full-flow Playwright.
+- This does not prove runtime/scheduler handoff.
+- This does not prove Python retirement.
+
 ## Cycle 16 - 审视
 
 Questions:
