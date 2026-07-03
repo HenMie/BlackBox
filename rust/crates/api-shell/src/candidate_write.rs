@@ -8158,7 +8158,7 @@ where
                             )
                             .await?;
                         }
-                        return Err(err);
+                        return Ok(true);
                     }
                 }
             }
@@ -8227,6 +8227,23 @@ where
         }
 
         Ok(true)
+    }
+
+    async fn close_memory_writeback_error_progress(
+        &self,
+        command: &MemoryWritebackCommand,
+        err: &CandidateWriteError,
+    ) -> Result<bool, CandidateWriteError> {
+        let execute_result = CandidateMemoryWritebackExecuteResponse {
+            progress_message_id: command.message_ids.last().copied(),
+            user_profile_id: command.user_profile_id,
+            status: "error".to_string(),
+            chunks_stored: 0,
+            compression: None,
+            error: Some(err.to_string()),
+        };
+        self.close_memory_writeback_terminal_progress_if_possible(command, &execute_result)
+            .await
     }
 
     pub async fn create_message_start(
@@ -14127,7 +14144,7 @@ pub async fn run_memory_writeback_worker(
 
     loop {
         let command = queue.dequeue_memory_writeback().await?;
-        let execute_result = service
+        let execute_result = match service
             .execute_memory_writeback(&CandidateMemoryWritebackExecuteRequest {
                 user_id: command.user_id,
                 character_id: command.character_id,
@@ -14136,7 +14153,16 @@ pub async fn run_memory_writeback_worker(
                 user_profile_id: command.user_profile_id,
                 max_chunk_chars: 2000,
             })
-            .await?;
+            .await
+        {
+            Ok(execute_result) => execute_result,
+            Err(err) => {
+                service
+                    .close_memory_writeback_error_progress(&command, &err)
+                    .await?;
+                continue;
+            }
+        };
 
         service
             .close_memory_writeback_terminal_progress_if_possible(&command, &execute_result)
@@ -21426,6 +21452,32 @@ mod tests {
             )
             .await
             .expect("terminal error progress close should succeed");
+
+        assert!(closed);
+        let progress = queue.progress_entries.lock().unwrap().clone();
+        assert_eq!(progress, vec!["done:error".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn close_memory_writeback_error_progress_records_worker_execution_error() {
+        let repo = StubRepository::default();
+        let queue = StubQueue::default();
+        let service = CandidateWriteService::new(RuntimeMode::CandidateWrite, repo, queue.clone());
+        let command = MemoryWritebackCommand {
+            user_id: Uuid::new_v4(),
+            character_id: Uuid::new_v4(),
+            conversation_id: Uuid::new_v4(),
+            user_profile_id: None,
+            message_ids: vec![Uuid::new_v4()],
+        };
+
+        let closed = service
+            .close_memory_writeback_error_progress(
+                &command,
+                &CandidateWriteError::InvalidInput("provider rejected writeback".to_string()),
+            )
+            .await
+            .expect("worker execution error progress should close");
 
         assert!(closed);
         let progress = queue.progress_entries.lock().unwrap().clone();

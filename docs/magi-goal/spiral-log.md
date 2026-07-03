@@ -4772,6 +4772,79 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 77 - 审视
+
+Questions:
+
+1. With explicit text and embedding model configuration, does the memory
+   20-round flow still fail at provider/model setup or at writeback runtime?
+2. Why did the previous memory run stop at Round 2 with
+   `memory writeback worker should start` instead of keeping the worker alive?
+3. Can one memory writeback execution error be recorded as task progress without
+   hiding the provider failure or weakening Redis/dequeue failures?
+
+Findings:
+
+- `E2E_LLM_MODEL=gpt-5.5 E2E_EMBEDDING_MODEL=Qwen3-Embedding-8B npx playwright test tests/memory-chat-flow.spec.ts --project=chromium`
+  previously reached Round 1, emitted `memory_update`, then the Rust
+  memory-writeback worker panicked after a real provider HTTP 403
+  `当前 IP 已被封锁` during asynchronous writeback.
+- `run_memory_writeback_worker` used `?` on
+  `execute_memory_writeback(...)`, so an execution-level provider/runtime error
+  escaped the task boundary and reached `main.rs`'s
+  `expect("memory writeback worker should start")`.
+- Existing terminal progress handling already maps shaped
+  `status="error"` results to `done:error`, but it did not cover direct
+  `Err(...)` from the execute path.
+
+## Cycle 77 - 执行
+
+Changes:
+
+- Added `close_memory_writeback_error_progress(...)` to synthesize an
+  `error` execute result for command-level execution failures and close the
+  writeback progress as `done:error`.
+- Updated `run_memory_writeback_worker` so execution errors are written to
+  memory writeback progress and the worker continues to the next queue item.
+- Kept Redis dequeue/progress-write infrastructure errors exposed via `?`.
+- Changed the due auto-fill failure branch to return after writing
+  `auto_filling:error` and `done:error`, avoiding an already-closed task error
+  from escalating to process failure.
+- Added a focused unit test for command-level execution error progress closeout.
+
+Verification:
+
+- `cd rust && cargo fmt --all` passed.
+- `cargo test --manifest-path rust/crates/api-shell/Cargo.toml close_memory_writeback -- --nocapture`
+  passed: 5 matching lib tests plus filtered bin targets.
+- Re-running
+  `cd e2e && E2E_LLM_MODEL=gpt-5.5 E2E_EMBEDDING_MODEL=Qwen3-Embedding-8B npx playwright test tests/memory-chat-flow.spec.ts --project=chromium`
+  no longer produced the worker panic; the test completed all 20 rounds with
+  complete `message_start + content_chunk + done` SSE for every round.
+- The same memory E2E still failed its final vector-growth assertion:
+  `0 -> 0`, with `memory_update: 20/20`, `memory_recall_progress: 0/20`, and
+  `memory_trigger: 0/20`.
+
+## Cycle 77 - 提升
+
+Direction:
+
+- Keep worker process liveness separate from task success: external provider
+  failures must remain visible in progress/error state without killing the
+  long-running consumer.
+- The next cycle should inspect why queued writeback work emits
+  `memory_update` but produces no `chat_memory_vectors` rows under the
+  explicit model harness.
+
+Non-claims preserved:
+
+- This does not prove memory vector growth yet.
+- This does not prove memory recall/trigger events are firing.
+- This does not prove the full Playwright suite is green.
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 76 - 审视
 
 Questions:
