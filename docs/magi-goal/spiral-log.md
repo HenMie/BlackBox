@@ -4579,6 +4579,64 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 72 - 审视
+
+Questions:
+
+1. After the AI backend configuration changed, which chromium e2e failures are
+   still local test drift rather than provider reachability?
+2. Why does the settings model card test fail while the model profile API test
+   already expects `CHAT_MODEL`?
+3. Can the card assertion bind to the same fixture truth without accidentally
+   matching stale admin presets such as `gpt-5.4`?
+
+Findings:
+
+- Re-running `cd e2e && npx playwright test --project=chromium` after the
+  backend configuration change improved the suite to `103 passed, 10 skipped,
+  4 failed`.
+- The previous settings failure was local assertion drift: the test imported
+  `CHAT_MODEL` but still searched visible text for hard-coded `gpt-5.5`.
+- The settings page can contain older admin presets, so a broad `gpt-5` text
+  search would be ambiguous against entries like `gpt-5.4`.
+
+## Cycle 72 - 执行
+
+Changes:
+
+- Added a small regexp escape helper in `e2e/tests/settings.spec.ts`.
+- Changed the model preset card assertion to look for a visible `code` element
+  whose text exactly equals `CHAT_MODEL`.
+- Kept the existing model profile API assertion on the same `CHAT_MODEL`
+  fixture truth source.
+
+Verification:
+
+- `cd e2e && npx playwright test --project=chromium` ran with the patch.
+- The settings model preset card test passed inside the full chromium run.
+- Suite result: `103 passed, 10 skipped, 4 failed`.
+
+## Cycle 72 - 提升
+
+Direction:
+
+- E2E model assertions should use the shared fixture model truth rather than
+  hard-coded model names.
+- When UI pages include historical/admin data, prefer exact semantic fields
+  over broad visible-text matches.
+- Continue the next cycle on the remaining failures separately: chat still
+  reports `HOSTNAME_NOT_FOUND`, while the 20-round memory flow now generates
+  content but records zero vector growth.
+
+Non-claims preserved:
+
+- This does not prove the full Playwright suite is green.
+- This does not prove chat SSE completion for the current chat API tests.
+- This does not prove memory vector writeback or embedding configuration.
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 68 - 审视
 
 Questions:

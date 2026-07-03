@@ -1,5 +1,7 @@
 import { test, expect, CHAT_MODEL } from "../fixtures/auth.fixture";
 
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 test.describe("Settings Overview", () => {
   test("should navigate to settings page", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings");
@@ -49,8 +51,8 @@ test.describe("Model Presets", () => {
     await expect(
       authenticatedPage
         .locator("main")
-        .locator("span:visible, div:visible, code:visible")
-        .filter({ hasText: /gpt-5\.5/i })
+        .locator("code:visible")
+        .filter({ hasText: new RegExp(`^${escapeRegExp(CHAT_MODEL)}$`, "i") })
         .first(),
     ).toBeVisible();
   });
