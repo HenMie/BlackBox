@@ -461,6 +461,7 @@ mod tests {
     use blackbox_api_shell::RuntimeObservabilityDimensions;
     use blackbox_api_shell::config::{
         DEFAULT_CORS_ORIGINS, DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY, DEFAULT_STORAGE_PATH,
+        DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED,
     };
     use blackbox_api_shell::default_runtime_job_queue_metric_names;
     use blackbox_api_shell::observability::{
@@ -492,7 +493,10 @@ mod tests {
             "python_rollback_available"
         );
         assert_eq!(bundle.state.owner_modes.python_fallback_usage, "none");
-        assert!(!bundle.state.production_config.rust_restore_executor_enabled);
+        assert_eq!(
+            bundle.state.production_config.rust_restore_executor_enabled,
+            DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED
+        );
         assert_eq!(
             bundle.state.production_config.auth_config.jwt_algorithm,
             "HS256"

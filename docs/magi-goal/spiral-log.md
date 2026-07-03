@@ -4389,6 +4389,66 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 68 - 审视
+
+Questions:
+
+1. Does the full Rust workspace test suite pass after the focused API shell
+   baseline?
+2. If the workspace fails, is the failure a real default-behavior regression or
+   a stale observability probe assertion?
+3. Can the fix bind observability tests to the current config truth without
+   adding fallback behavior or weakening runtime nonclaims?
+
+Findings:
+
+- `cargo test --manifest-path rust/Cargo.toml --workspace` initially advanced
+  past the API shell library and multiple readiness probes, then failed in
+  `runtime_observability_probe`.
+- The failing assertion expected
+  `bundle.state.production_config.rust_restore_executor_enabled` to be false.
+- Current source truth already sets
+  `DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED=true`, and `config.rs` plus
+  `runtime_job_queue_contracts.rs` both describe the Rust restore executor as
+  the default path with Python restore as opt-in rollback compatibility.
+
+## Cycle 68 - 执行
+
+Changes:
+
+- Updated `runtime_observability_probe`'s default-state test to assert against
+  `DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED` instead of hard-coding the stale
+  false value.
+- Kept the explicit `--no-rust-restore-executor-enabled` CLI override path
+  intact; no production default, fallback behavior, or guardrail was changed.
+
+Verification:
+
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell --bin runtime_observability_probe`
+  passed: 5 tests.
+- `cargo test --manifest-path rust/Cargo.toml --workspace` passed across the
+  Rust workspace, including API shell, auth, chat shadow, memory RAG, provider
+  gateway, runtime kernel, binary probes, integration tests, and doc-tests.
+
+## Cycle 68 - 提升
+
+Direction:
+
+- Runtime observability tests should bind to shared config constants when they
+  are checking current defaults; this keeps future default flips visible in one
+  source of truth.
+- The Rust workspace is now a clean verification lane for the next iteration,
+  so the next useful probe can move back to unresolved backend-rust audit
+  clusters or runtime evidence gaps.
+
+Non-claims preserved:
+
+- This does not prove restore storage/artifact ownership transfer.
+- This does not prove runtime/scheduler handoff.
+- This does not prove approval/review closure.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 63 - 审视
 
 Questions:
