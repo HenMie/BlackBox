@@ -5115,6 +5115,99 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 81 - 审视
+
+Questions:
+
+1. Which part of Python structured memory recall can Rust public SSE migrate
+   next without implementing the whole Python RAG pipeline?
+2. Can the Rust path respect `memory_visibility_config` default-visible
+   semantics for `world_anchor` and `mental_state`?
+3. Can telemetry stop claiming structured recall is wholly unavailable while
+   still keeping characters/events/tasks vector structured search explicit as a
+   nonclaim?
+
+Findings:
+
+- Python `load_memory_context(...)` always loads `memory_world_anchor` and
+  `memory_mental_state` when visible, and treats missing visibility rows as
+  visible.
+- Python only needs embeddings and table hints for the multi-row structured
+  tables: `characters`, `events`, and `tasks`.
+- Rust public SSE already has the conversation IDs, user profile ID, character
+  ID, and database pool needed for the two single-row structured tables.
+- The current Rust path reported `structured_retrieval` as `skipped` for the
+  whole stage, so `memory_trigger.loaded_tables` and `done.total_tables` could
+  not reflect real structured context.
+
+## Cycle 81 - 执行
+
+Changes:
+
+- Added Rust public structured recall for `world_anchor` and `mental_state`.
+- Loaded `memory_visibility_config` for those two tables and preserved
+  Python's default-visible behavior when no row exists.
+- Loaded `memory_world_anchor.content`,
+  `memory_world_anchor.recent_life_track`, and `memory_mental_state.content`
+  with read-only scoped SQL.
+- Formatted structured recall prompt text with Python-compatible sections:
+  `[World Setting]`, `[Recent Life]`, and `[Mental State]`.
+- Combined structured recall context with chat-vector recall context before
+  prompt generation, so both sources reach the model under the existing
+  `[Related Memories]` prompt injection point.
+- Updated `memory_recall_progress` for `structured_retrieval`:
+  `completed` when either single-row table is loaded, `skipped` for empty or
+  hidden rows, and `error` for SQL failures.
+- Updated `memory_trigger.tables_loaded`, `memory_trigger.loaded_tables`, and
+  `done.total_tables` to report the real loaded structured tables.
+- Kept `characters`, `events`, and `tasks` structured vector search explicitly
+  unavailable in the Rust public SSE detail instead of claiming parity.
+- Added focused Rust tests for query shape, default visibility, prompt
+  formatting, context combination, candidate counts, and trigger table counts.
+
+Verification:
+
+- `rustfmt --edition 2024 rust/crates/api-shell/src/public_api/conversations.rs`
+  passed.
+- `cargo test --manifest-path rust/crates/api-shell/Cargo.toml --lib rust_public -- --nocapture`
+  passed: 8 tests.
+- `cargo test --manifest-path rust/crates/api-shell/Cargo.toml --lib memory_recall -- --nocapture`
+  passed: 12 tests.
+- Retried the real-provider E2E after the AI backend configuration fix:
+  `cd e2e && E2E_LLM_MODEL=gpt-5.5 E2E_EMBEDDING_MODEL=Qwen3-Embedding-8B npx playwright test tests/memory-chat-flow.spec.ts --project=chromium`
+  passed: 1 test in 4.3 minutes.
+- The E2E run reported `memory_recall_progress: 20/20`,
+  `memory_trigger: 20/20`, and `memory_update: 20/20`.
+- Vector storage grew from `1` to `20` (`+19`), with checkpoints
+  `1 -> 5 -> 10 -> 15 -> 19 -> 20`.
+- Recall validation passed all required rounds:
+  Round 5 `4/4`, Round 10 `5/5`, Round 15 `4/4`, Round 19 `5/5`, and
+  Round 20 `5/5`.
+
+## Cycle 81 - 提升
+
+Direction:
+
+- Rust public conversation SSE now has two real recall sources: single-row
+  structured memory and chat-vector memory.
+- The next memory cycle should target either query rewriting or the multi-row
+  structured vector tables, but only if it can preserve visibility, table
+  hints, distance thresholds, and telemetry without silent fallback.
+- The recent real-provider E2E confirms the earlier IP/backend configuration
+  blocker is cleared for this lane; keep using this test as the high-signal
+  memory regression gate.
+
+Non-claims preserved:
+
+- This is not full Python recall parity: LLM query rewriting, multi-row
+  structured vector search for `characters`/`events`/`tasks`, reranking,
+  chunk-context summaries, and recent-summary loading are still not implemented
+  in Rust public SSE.
+- This does not prove the full Playwright suite is green.
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 76 - 审视
 
 Questions:
