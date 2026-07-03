@@ -23,13 +23,10 @@
  *   cd e2e && npx playwright test tests/memory-chat-flow.spec.ts --headed
  */
 
-import { test, expect, type Page } from "@playwright/test";
-import { LoginPage } from "../pages/login.page";
+import { test, expect, type Page } from "../fixtures/auth.fixture";
 import { ChatPage } from "../pages/chat.page";
 
 // ── 配置 ─────────────────────────────────────────────────────────────
-const TEST_EMAIL = "test@test.com";
-const TEST_PASSWORD = "test1234";
 const BASE_API = "http://localhost:8080";
 const TOTAL_ROUNDS = 20;
 
@@ -56,55 +53,6 @@ interface RoundDef {
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────
-
-async function loginViaUI(page: Page) {
-  const loginPage = new LoginPage(page);
-  await loginPage.goto();
-
-  const [loginResp] = await Promise.all([
-    page.waitForResponse(
-      (resp) => resp.url().includes("/api/v1/auth/login") && resp.request().method() === "POST",
-      { timeout: 30_000 },
-    ),
-    loginPage.login(TEST_EMAIL, TEST_PASSWORD),
-  ]);
-
-  if (!loginResp.ok()) {
-    const body = await loginResp.text();
-    throw new Error(`Login API failed (${loginResp.status()}): ${body}`);
-  }
-
-  await page.waitForURL((url) => !url.pathname.startsWith("/auth/login"), {
-    timeout: 30_000,
-  });
-}
-
-async function getAuthToken(page: Page): Promise<string> {
-  return page.evaluate(() => localStorage.getItem("blackbox_access_token") || "");
-}
-
-async function findMemoryEnabledCharacter(
-  page: Page,
-  token: string,
-): Promise<{ id: string; name: string } | null> {
-  const resp = await page.request.get(`${BASE_API}/api/v1/characters`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!resp.ok()) return null;
-
-  const characters = (await resp.json()) as Array<{
-    id: string;
-    name: string;
-    memory_recall_enabled: boolean;
-    memory_write_enabled: boolean;
-  }>;
-
-  return (
-    characters.find((c) => c.memory_recall_enabled && c.memory_write_enabled) ??
-    characters[0] ??
-    null
-  );
-}
 
 /** 始终创建新对话，避免历史消息污染测试 */
 async function createFreshConversation(
@@ -350,7 +298,9 @@ test.describe("Memory Vectorization & Recall — 20-Round Chat", () => {
   test.describe.configure({ retries: 0 }); // 15分钟测试不应重试
 
   test("should login, chat 20 rounds, verify memory storage & recall progression", async ({
-    page,
+    authenticatedPage: page,
+    authToken: token,
+    testCharacterId,
   }) => {
     const results: RoundResult[] = [];
     const vectorSnapshots: Array<{ afterRound: number; count: number }> = [];
@@ -359,8 +309,6 @@ test.describe("Memory Vectorization & Recall — 20-Round Chat", () => {
     // STEP 1: 登录
     // ============================================================
     console.log("=== Step 1: 登录 ===");
-    await loginViaUI(page);
-    const token = await getAuthToken(page);
     expect(token).toBeTruthy();
     console.log("  登录成功");
 
@@ -368,15 +316,15 @@ test.describe("Memory Vectorization & Recall — 20-Round Chat", () => {
     // STEP 2: 找到启用记忆的角色和对话
     // ============================================================
     console.log("=== Step 2: 查找角色和对话 ===");
-    const character = await findMemoryEnabledCharacter(page, token);
-    expect(character).not.toBeNull();
-    console.log(`  角色: ${character!.name} (${character!.id})`);
+    const characterId = testCharacterId;
+    expect(characterId).toBeTruthy();
+    console.log(`  角色 ID: ${characterId}`);
 
-    const conversationId = await createFreshConversation(page, token, character!.id);
+    const conversationId = await createFreshConversation(page, token, characterId);
     expect(conversationId).toBeTruthy();
     console.log(`  对话 ID: ${conversationId}`);
 
-    const vectorsBefore = await waitForVectors(page, token, character!.id, 0, 3_000);
+    const vectorsBefore = await waitForVectors(page, token, characterId, 0, 3_000);
     const vectorCountBefore = vectorsBefore.length;
     console.log(`  初始向量数量: ${vectorCountBefore}`);
     vectorSnapshots.push({ afterRound: 0, count: vectorCountBefore });
@@ -479,7 +427,7 @@ test.describe("Memory Vectorization & Recall — 20-Round Chat", () => {
         const currentVectors = await waitForVectors(
           page,
           token,
-          character!.id,
+          characterId,
           Math.max(lastKnownCount, vectorCountBefore + 1),
           45_000,
         );
@@ -497,7 +445,7 @@ test.describe("Memory Vectorization & Recall — 20-Round Chat", () => {
     const finalVectors = await waitForVectors(
       page,
       token,
-      character!.id,
+      characterId,
       vectorCountBefore + 1,
       60_000,
     );

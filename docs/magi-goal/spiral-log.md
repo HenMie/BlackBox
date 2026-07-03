@@ -4845,6 +4845,91 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 78 - 审视
+
+Questions:
+
+1. After the user's AI backend configuration fix, does the memory 20-round flow
+   still fail because of provider/IP errors, or because the E2E user lacks an
+   embedding-capable model profile?
+2. Why can the flow emit `memory_update: 20/20` while
+   `chat_memory_vectors` remains at `0`?
+3. Can the E2E harness make embedding configuration explicit without adding a
+   production fallback or hiding writeback errors?
+
+Findings:
+
+- Re-running
+  `cd e2e && E2E_LLM_MODEL=gpt-5.5 E2E_EMBEDDING_MODEL=Qwen3-Embedding-8B npx playwright test tests/memory-chat-flow.spec.ts --project=chromium`
+  no longer reproduced the previous provider/IP 403 panic.
+- The fixed-account memory test still produced complete SSE and
+  `memory_update`, but the vector checkpoint stayed `0 -> 0`.
+- Docker Redis progress keys for user
+  `9a76c1f9-a85b-42b4-a191-88a02012b108` recorded the real terminal error:
+  `embedding runtime error: no embedding-capable model profile configured for user ...`.
+- Docker Postgres confirmed the fresh conversation had messages, while
+  `chat_memory_vectors` still had zero recent rows for the fixed test
+  character.
+- The shared `e2e/fixtures/auth.fixture.ts` already creates a fresh user,
+  text preset, embedding preset, and custom task assignments, but
+  `memory-chat-flow.spec.ts` bypassed that fixture by logging into the legacy
+  fixed `test@test.com` account.
+
+## Cycle 78 - 执行
+
+Changes:
+
+- Updated `e2e/tests/memory-chat-flow.spec.ts` to use the shared
+  `auth.fixture.ts` bootstrap.
+- Removed the fixed-account UI login helper, local-token extraction helper, and
+  character discovery helper from the memory E2E.
+- Bound the flow to fixture-provided `authenticatedPage`, `authToken`, and
+  `testCharacterId`, so the 20-round test uses the same explicit text and
+  embedding model configuration as the chat/settings E2E harness.
+- Did not change production memory writeback logic and did not add any default
+  embedding fallback.
+
+Verification:
+
+- `git diff --check -- e2e/tests/memory-chat-flow.spec.ts` passed.
+- Secret scan over the memory E2E diff returned no matches.
+- `rg -n "test@test.com|test1234|loginViaUI|getAuthToken|findMemoryEnabledCharacter|LoginPage|character!" e2e/tests/memory-chat-flow.spec.ts`
+  returned no matches.
+- `cd e2e && E2E_LLM_MODEL=gpt-5.5 E2E_EMBEDDING_MODEL=Qwen3-Embedding-8B npx playwright test tests/memory-chat-flow.spec.ts --project=chromium`
+  passed: 1 test in 2.8 minutes.
+- The passing run used a fresh fixture character
+  `484e8970-a6e5-42f8-8b90-3a651a7c8d8b`, completed all 20 rounds, and
+  reported vector growth from `1` to `10` (`+9`).
+- Memory check points grew as `1 -> 4 -> 5 -> 8 -> 9 -> 10`.
+- All recall verification rounds matched their expected keywords:
+  Round 5 `4/4`, Round 10 `5/5`, Round 15 `4/4`, Round 19 `5/5`, Round 20
+  `5/5`.
+
+## Cycle 78 - 提升
+
+Direction:
+
+- Keep real-provider E2E users self-contained: tests that require provider
+  task profiles should use the shared explicit bootstrap, not historical local
+  seed accounts.
+- Treat `memory_update` as enqueue/writeback-request evidence only; vector
+  growth must still be checked through the vector API or database-backed
+  observation.
+- Keep the Cycle 77 worker-liveness fix separate from this harness fix: task
+  errors should remain visible as `done:error`, while a correctly configured
+  test user should produce actual vectors.
+
+Non-claims preserved:
+
+- This proves the focused memory 20-round E2E passes with explicit text and
+  embedding model configuration; it does not prove the full Playwright suite is
+  green.
+- This does not prove memory recall/trigger SSE events are firing; the passing
+  run still reported `memory_recall_progress: 0/20` and `memory_trigger: 0/20`.
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 76 - 审视
 
 Questions:
