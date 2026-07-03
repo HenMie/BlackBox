@@ -279,13 +279,46 @@ struct MessageMediaRow {
 #[derive(Debug, Clone)]
 struct ChatVectorRecallHit {
     content: String,
+    source_message_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone)]
 struct ChatSummaryRecallHit {
+    conversation_id: Option<Uuid>,
     summary: String,
     turn_start: Option<i32>,
     turn_end: Option<i32>,
+}
+
+#[derive(Debug, Clone)]
+struct ChatSummaryRecallRow {
+    id: Uuid,
+    conversation_id: Option<Uuid>,
+    summary: String,
+    turn_start: Option<i32>,
+    turn_end: Option<i32>,
+}
+
+#[derive(Debug, Clone)]
+struct SourceMessageTurnRow {
+    conversation_id: Uuid,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ChunkContextSummaryHit {
+    conversation_id: Option<Uuid>,
+    summary: String,
+    position: ChunkContextSummaryPosition,
+    chunk_index: usize,
+    turn_start: Option<i32>,
+    turn_end: Option<i32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChunkContextSummaryPosition {
+    Before,
+    After,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -533,13 +566,13 @@ fn conversation_stream_context_query() -> &'static str {
 }
 
 fn chat_vector_recall_base_query() -> &'static str {
-    "SELECT content \
+    "SELECT content, source_message_ids \
      FROM chat_memory_vectors \
      WHERE user_id = "
 }
 
 fn recent_chat_summaries_recall_query() -> &'static str {
-    "SELECT summary, turn_start, turn_end \
+    "SELECT summary, conversation_id, turn_start, turn_end \
      FROM memory_chat_summaries \
      WHERE user_id = $1 \
        AND character_id = $2 \
@@ -549,6 +582,46 @@ fn recent_chat_summaries_recall_query() -> &'static str {
        AND turn_start >= $5 \
      ORDER BY turn_start DESC \
      LIMIT $6"
+}
+
+fn source_messages_for_chunk_context_query() -> &'static str {
+    "SELECT id, conversation_id, created_at \
+     FROM messages \
+     WHERE id::text = ANY($1::text[])"
+}
+
+fn message_turn_counts_for_chunk_query() -> &'static str {
+    "SELECT \
+       (SELECT COUNT(*)::BIGINT FROM messages \
+        WHERE conversation_id = $1 AND is_deleted = FALSE AND created_at < $2) AS before_count, \
+       (SELECT COUNT(*)::BIGINT FROM messages \
+        WHERE conversation_id = $1 AND is_deleted = FALSE AND created_at <= $3) AS through_count"
+}
+
+fn previous_chat_summary_for_chunk_query() -> &'static str {
+    "SELECT id, summary, conversation_id, turn_start, turn_end \
+     FROM memory_chat_summaries \
+     WHERE user_id = $1 \
+       AND character_id = $2 \
+       AND conversation_id = $3 \
+       AND turn_start IS NOT NULL \
+       AND turn_end IS NOT NULL \
+       AND turn_end < $4 \
+     ORDER BY turn_end DESC \
+     LIMIT 1"
+}
+
+fn next_chat_summary_for_chunk_query() -> &'static str {
+    "SELECT id, summary, conversation_id, turn_start, turn_end \
+     FROM memory_chat_summaries \
+     WHERE user_id = $1 \
+       AND character_id = $2 \
+       AND conversation_id = $3 \
+       AND turn_start IS NOT NULL \
+       AND turn_end IS NOT NULL \
+       AND turn_start > $4 \
+     ORDER BY turn_start \
+     LIMIT 1"
 }
 
 fn structured_recall_visibility_query() -> &'static str {
@@ -2395,6 +2468,7 @@ fn append_memory_trigger(
     loaded_tables: &[String],
     vector_hit_count: usize,
     chat_kept_count: usize,
+    chunk_context_count: usize,
     recent_summary_count: usize,
     vector_status: &str,
     visible: bool,
@@ -2412,7 +2486,7 @@ fn append_memory_trigger(
             "loaded_tables": loaded_tables,
             "vector_hit_count": vector_hit_count,
             "chat_kept_count": chat_kept_count,
-            "chunk_context_count": 0,
+            "chunk_context_count": chunk_context_count,
             "recent_summary_count": recent_summary_count,
             "vector_status": vector_status,
             "query_rewritten": false,
@@ -2693,6 +2767,54 @@ fn format_chat_vector_recall_context(hits: &[ChatVectorRecallHit]) -> Option<Str
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
+fn format_chat_vector_recall_context_with_summaries(
+    hits: &[ChatVectorRecallHit],
+    summaries: &[ChunkContextSummaryHit],
+) -> Option<String> {
+    if summaries.is_empty() {
+        return format_chat_vector_recall_context(hits);
+    }
+
+    let mut groups = Vec::new();
+    for (chunk_index, hit) in hits.iter().enumerate() {
+        let mut lines = Vec::new();
+        for summary in summaries.iter().filter(|summary| {
+            summary.chunk_index == chunk_index
+                && summary.position == ChunkContextSummaryPosition::Before
+        }) {
+            if let Some(summary_text) = summary_text_line(summary) {
+                lines.push(summary_text);
+            }
+        }
+        let content = hit.content.trim();
+        if !content.is_empty() {
+            lines.push(format!("[Matched Chat] {content}"));
+        }
+        for summary in summaries.iter().filter(|summary| {
+            summary.chunk_index == chunk_index
+                && summary.position == ChunkContextSummaryPosition::After
+        }) {
+            if let Some(summary_text) = summary_text_line(summary) {
+                lines.push(summary_text);
+            }
+        }
+        if !lines.is_empty() {
+            groups.push(lines.join("\n"));
+        }
+    }
+
+    if groups.is_empty() {
+        format_chat_vector_recall_context(hits)
+    } else {
+        Some(groups.join("\n\n"))
+    }
+}
+
+fn summary_text_line(summary: &ChunkContextSummaryHit) -> Option<String> {
+    let summary_text = summary.summary.trim();
+    (!summary_text.is_empty()).then(|| format!("[Context Summary] {summary_text}"))
+}
+
 fn format_chat_summary_recall_context(hits: &[ChatSummaryRecallHit]) -> Option<String> {
     let lines = hits
         .iter()
@@ -2707,11 +2829,41 @@ fn chat_summary_turn_ranges(hits: &[ChatSummaryRecallHit]) -> Vec<Value> {
     hits.iter()
         .map(|hit| {
             json!({
+                "conversation_id": hit.conversation_id.map(|id| id.to_string()),
                 "turn_start": hit.turn_start,
                 "turn_end": hit.turn_end,
             })
         })
         .collect()
+}
+
+fn chunk_context_turn_ranges(hits: &[ChunkContextSummaryHit]) -> Vec<Value> {
+    hits.iter()
+        .map(|hit| {
+            json!({
+                "chunk_index": hit.chunk_index,
+                "position": match hit.position {
+                    ChunkContextSummaryPosition::Before => "before",
+                    ChunkContextSummaryPosition::After => "after",
+                },
+                "turn_start": hit.turn_start,
+                "turn_end": hit.turn_end,
+            })
+        })
+        .collect()
+}
+
+fn parse_source_message_ids(raw_ids: Option<Value>) -> Vec<Uuid> {
+    match raw_ids {
+        Some(Value::Array(values)) => values
+            .into_iter()
+            .filter_map(|value| match value {
+                Value::String(raw_id) => Uuid::parse_str(&raw_id).ok(),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 fn recent_summary_window_bounds(recall_config: &CharacterMemoryRecallConfigPayload) -> (i32, i32) {
@@ -2927,6 +3079,7 @@ async fn retrieve_chat_vector_hits(
         .into_iter()
         .map(|row| ChatVectorRecallHit {
             content: row.get("content"),
+            source_message_ids: parse_source_message_ids(row.get("source_message_ids")),
         })
         .collect())
 }
@@ -2953,11 +3106,203 @@ async fn retrieve_recent_chat_summaries(
     Ok(rows
         .into_iter()
         .map(|row| ChatSummaryRecallHit {
+            conversation_id: row.get("conversation_id"),
             summary: row.get("summary"),
             turn_start: row.get("turn_start"),
             turn_end: row.get("turn_end"),
         })
         .collect())
+}
+
+fn chat_summary_row_from_pg(row: sqlx::postgres::PgRow) -> ChatSummaryRecallRow {
+    ChatSummaryRecallRow {
+        id: row.get("id"),
+        conversation_id: row.get("conversation_id"),
+        summary: row.get("summary"),
+        turn_start: row.get("turn_start"),
+        turn_end: row.get("turn_end"),
+    }
+}
+
+async fn load_chunk_context_summary(
+    pool: &PgPool,
+    query: &str,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+    conversation_id: Uuid,
+    boundary_turn: i32,
+) -> Result<Option<ChatSummaryRecallRow>, ApiError> {
+    let row = sqlx::query(query)
+        .bind(user_id)
+        .bind(context.character_id)
+        .bind(conversation_id)
+        .bind(boundary_turn)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to retrieve chunk context summary"))?;
+
+    Ok(row.map(chat_summary_row_from_pg))
+}
+
+fn chunk_turn_range_counts(before_count: i64, through_count: i64) -> (i32, i32) {
+    let turn_start = before_count.saturating_div(2).saturating_add(1);
+    let through_turn = through_count.saturating_add(1).saturating_div(2);
+    let turn_end = turn_start.max(through_turn);
+    (
+        turn_start.min(i64::from(i32::MAX)) as i32,
+        turn_end.min(i64::from(i32::MAX)) as i32,
+    )
+}
+
+async fn load_message_turn_range_for_chunk(
+    pool: &PgPool,
+    conversation_id: Uuid,
+    earliest: DateTime<Utc>,
+    latest: DateTime<Utc>,
+) -> Result<(i32, i32), ApiError> {
+    let row = sqlx::query(message_turn_counts_for_chunk_query())
+        .bind(conversation_id)
+        .bind(earliest)
+        .bind(latest)
+        .fetch_one(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to calculate chunk message turn range"))?;
+    Ok(chunk_turn_range_counts(
+        row.get("before_count"),
+        row.get("through_count"),
+    ))
+}
+
+async fn retrieve_chunk_context_summaries(
+    pool: &PgPool,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+    hits: &[ChatVectorRecallHit],
+    recall_config: &CharacterMemoryRecallConfigPayload,
+) -> Result<Vec<ChunkContextSummaryHit>, ApiError> {
+    if hits.is_empty()
+        || !recall_config.chunk_context_enabled
+        || recall_config.chunk_context_keep_k == 0
+    {
+        return Ok(Vec::new());
+    }
+
+    let mut source_message_ids = Vec::new();
+    let mut seen_message_ids = HashSet::new();
+    for hit in hits {
+        for message_id in &hit.source_message_ids {
+            if seen_message_ids.insert(*message_id) {
+                source_message_ids.push(message_id.to_string());
+            }
+        }
+    }
+    if source_message_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let message_rows = sqlx::query(source_messages_for_chunk_context_query())
+        .bind(&source_message_ids)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to retrieve chunk source messages"))?;
+    let source_messages = message_rows
+        .into_iter()
+        .map(|row| {
+            (
+                row.get::<Uuid, _>("id"),
+                SourceMessageTurnRow {
+                    conversation_id: row.get("conversation_id"),
+                    created_at: row.get("created_at"),
+                },
+            )
+        })
+        .collect::<HashMap<_, _>>();
+    if source_messages.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut summaries = Vec::new();
+    let mut seen_summary_ids = HashSet::new();
+    let keep_limit = recall_config.chunk_context_keep_k as usize;
+
+    for (chunk_index, hit) in hits.iter().enumerate() {
+        let rows = hit
+            .source_message_ids
+            .iter()
+            .filter_map(|message_id| source_messages.get(message_id))
+            .collect::<Vec<_>>();
+        let Some(first_row) = rows.first() else {
+            continue;
+        };
+        let conversation_id = first_row.conversation_id;
+        let timestamps = rows
+            .iter()
+            .filter(|row| row.conversation_id == conversation_id)
+            .map(|row| row.created_at)
+            .collect::<Vec<_>>();
+        if timestamps.is_empty() {
+            continue;
+        }
+        let earliest = timestamps
+            .iter()
+            .min()
+            .copied()
+            .expect("non-empty timestamp list");
+        let latest = timestamps
+            .iter()
+            .max()
+            .copied()
+            .expect("non-empty timestamp list");
+        let (turn_start, turn_end) =
+            load_message_turn_range_for_chunk(pool, conversation_id, earliest, latest).await?;
+
+        for (position, summary) in [
+            (
+                ChunkContextSummaryPosition::Before,
+                load_chunk_context_summary(
+                    pool,
+                    previous_chat_summary_for_chunk_query(),
+                    user_id,
+                    context,
+                    conversation_id,
+                    turn_start,
+                )
+                .await?,
+            ),
+            (
+                ChunkContextSummaryPosition::After,
+                load_chunk_context_summary(
+                    pool,
+                    next_chat_summary_for_chunk_query(),
+                    user_id,
+                    context,
+                    conversation_id,
+                    turn_end,
+                )
+                .await?,
+            ),
+        ] {
+            let Some(summary) = summary else {
+                continue;
+            };
+            if !seen_summary_ids.insert(summary.id) {
+                continue;
+            }
+            summaries.push(ChunkContextSummaryHit {
+                conversation_id: summary.conversation_id,
+                summary: summary.summary,
+                position,
+                chunk_index,
+                turn_start: summary.turn_start,
+                turn_end: summary.turn_end,
+            });
+            if summaries.len() >= keep_limit {
+                return Ok(summaries);
+            }
+        }
+    }
+
+    Ok(summaries)
 }
 
 async fn run_rust_public_chat_vector_recall(
@@ -3276,7 +3621,23 @@ async fn run_rust_public_chat_vector_recall(
             "reason": RUST_PUBLIC_RERANK_UNAVAILABLE_REASON,
         }),
     );
-    append_chunk_context_unavailable_progress(frames, seq, assistant_message_id, visible);
+    let kept_hits = retrieved_hits
+        .iter()
+        .take(chat_kept_count)
+        .cloned()
+        .collect::<Vec<_>>();
+    let (chunk_context_summaries, chunk_context_had_error) = append_chunk_context_progress_step(
+        frames,
+        seq,
+        pool,
+        user_id,
+        context,
+        assistant_message_id,
+        visible,
+        &kept_hits,
+        &recall_config,
+    )
+    .await;
     let (recent_summary_hits, recent_summary_had_error) = append_recent_summary_progress_step(
         frames,
         seq,
@@ -3299,6 +3660,7 @@ async fn run_rust_public_chat_vector_recall(
         &loaded_tables,
         vector_hit_count,
         chat_kept_count,
+        chunk_context_summaries.len(),
         recent_summary_hits.len(),
         &vector_status,
         visible,
@@ -3309,7 +3671,11 @@ async fn run_rust_public_chat_vector_recall(
         assistant_message_id,
         visible,
         "done",
-        if vector_had_error || structured_had_error || recent_summary_had_error {
+        if vector_had_error
+            || structured_had_error
+            || chunk_context_had_error
+            || recent_summary_had_error
+        {
             "error"
         } else {
             "completed"
@@ -3321,15 +3687,10 @@ async fn run_rust_public_chat_vector_recall(
         }),
     );
 
-    let kept_hits = retrieved_hits
-        .into_iter()
-        .take(chat_kept_count)
-        .collect::<Vec<_>>();
-
     RustPublicMemoryRecallOutcome {
         prompt_context: combine_memory_recall_context(
             format_structured_recall_context(&structured_context),
-            format_chat_vector_recall_context(&kept_hits),
+            format_chat_vector_recall_context_with_summaries(&kept_hits, &chunk_context_summaries),
             format_chat_summary_recall_context(&recent_summary_hits),
         ),
     }
@@ -3374,6 +3735,71 @@ fn append_chunk_context_unavailable_progress(
             "reason": RUST_PUBLIC_SUMMARY_UNAVAILABLE_REASON,
         }),
     );
+}
+
+async fn append_chunk_context_progress_step(
+    frames: &mut String,
+    seq: &mut u64,
+    pool: &PgPool,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+    message_id: Uuid,
+    visible: bool,
+    hits: &[ChatVectorRecallHit],
+    recall_config: &CharacterMemoryRecallConfigPayload,
+) -> (Vec<ChunkContextSummaryHit>, bool) {
+    if !recall_config.chunk_context_enabled {
+        append_visible_memory_recall_progress(
+            frames,
+            seq,
+            message_id,
+            visible,
+            "chunk_context",
+            "skipped",
+            json!({
+                "summary_count": 0,
+                "reason": "chunk_context_disabled",
+            }),
+        );
+        return (Vec::new(), false);
+    }
+
+    match retrieve_chunk_context_summaries(pool, user_id, context, hits, recall_config).await {
+        Ok(summaries) => {
+            append_visible_memory_recall_progress(
+                frames,
+                seq,
+                message_id,
+                visible,
+                "chunk_context",
+                if summaries.is_empty() {
+                    "skipped"
+                } else {
+                    "completed"
+                },
+                json!({
+                    "summary_count": summaries.len(),
+                    "turn_ranges": chunk_context_turn_ranges(&summaries),
+                }),
+            );
+            (summaries, false)
+        }
+        Err(_err) => {
+            append_visible_memory_recall_progress(
+                frames,
+                seq,
+                message_id,
+                visible,
+                "chunk_context",
+                "error",
+                json!({
+                    "summary_count": 0,
+                    "error": "chunk_context_summary_retrieval_failed",
+                }),
+            );
+            (Vec::new(), true)
+        }
+    }
 }
 
 async fn append_recent_summary_progress_step(
@@ -3531,6 +3957,7 @@ async fn append_recall_tail_after_structured(
         &loaded_tables,
         vector_hit_count,
         chat_kept_count,
+        0,
         recent_summary_hits.len(),
         vector_status,
         visible,
@@ -4180,7 +4607,8 @@ mod tests {
 
     use super::{
         BatchDeleteFromHereRequest, BranchSwitchRequest, BranchesQuery, ChatSummaryRecallHit,
-        ChatVectorRecallHit, ConversationCreateRequest, ConversationRow, ConversationStreamContext,
+        ChatVectorRecallHit, ChunkContextSummaryHit, ChunkContextSummaryPosition,
+        ConversationCreateRequest, ConversationRow, ConversationStreamContext,
         ConversationUpdateRequest, ConversationsQuery, ImportExistingMessage, ImportRegenSibling,
         ImportedChatMessage, MessageEditRequest, MessageMediaRow, MessageRow, MessagesQuery,
         NullablePatchField, RUST_PUBLIC_RECALL_UNAVAILABLE_REASON, RustPublicStructuredCharacter,
@@ -4189,30 +4617,32 @@ mod tests {
         batch_delete_inventory_query, batch_delete_update_query, bounded_message_limit,
         chat_import_existing_active_messages_query, chat_import_insert_message_query,
         chat_import_regen_siblings_query, chat_import_update_parent_query,
-        chat_vector_recall_base_query, combine_memory_recall_context, conversation_create_fields,
-        conversation_delete_inventory_query, conversation_detail_query,
+        chat_vector_recall_base_query, chunk_turn_range_counts, combine_memory_recall_context,
+        conversation_create_fields, conversation_delete_inventory_query, conversation_detail_query,
         conversation_stream_context_query, conversation_update_fields, create_conversation,
         create_conversation_query, delete_conversation, delete_conversation_query, delete_message,
         delete_messages_from, delete_vectors_by_message_ids_query, edit_message,
         expected_import_extension, format_chat_summary_recall_context,
-        format_chat_vector_recall_context, format_structured_recall_context, get_conversation,
-        list_branches, list_conversations, list_conversations_base_query, list_messages,
-        loaded_tables_with_recent_summaries, memory_characters_vector_recall_base_query,
-        memory_events_vector_recall_base_query, memory_health_stale_insert_query,
-        memory_mental_state_recall_query, memory_tasks_vector_recall_base_query,
-        memory_world_anchor_recall_query, message_branches_base_query, message_page_base_query,
-        normalized_import_format, nullable_string_value, nullable_uuid_value,
-        owned_message_base_query, parse_before_cursor, parse_import_datetime, parse_lobehub_import,
-        parse_sillytavern_import, plan_chat_import_merge, push_branch_parent_filter,
+        format_chat_vector_recall_context, format_chat_vector_recall_context_with_summaries,
+        format_structured_recall_context, get_conversation, list_branches, list_conversations,
+        list_conversations_base_query, list_messages, loaded_tables_with_recent_summaries,
+        memory_characters_vector_recall_base_query, memory_events_vector_recall_base_query,
+        memory_health_stale_insert_query, memory_mental_state_recall_query,
+        memory_tasks_vector_recall_base_query, memory_world_anchor_recall_query,
+        message_branches_base_query, message_page_base_query, message_turn_counts_for_chunk_query,
+        next_chat_summary_for_chunk_query, normalized_import_format, nullable_string_value,
+        nullable_uuid_value, owned_message_base_query, parse_before_cursor, parse_import_datetime,
+        parse_lobehub_import, parse_sillytavern_import, parse_source_message_ids,
+        plan_chat_import_merge, previous_chat_summary_for_chunk_query, push_branch_parent_filter,
         push_chat_vector_recall_query, push_sibling_parent_filter,
         push_structured_vector_recall_query, recent_chat_summaries_recall_query,
         response_from_conversation_row, response_from_media_row, response_from_message_row,
-        soft_delete_message_query, structured_recall_candidate_counts,
-        structured_recall_table_visible, structured_recall_visibility_query, switch_branch,
-        table_memory_cleanup_tables, table_memory_delete_all_source_ids_query,
-        table_memory_remove_deleted_source_ids_query, update_conversation,
-        update_conversation_returning_select_suffix, update_message_content_query,
-        validate_message_edit_content,
+        soft_delete_message_query, source_messages_for_chunk_context_query,
+        structured_recall_candidate_counts, structured_recall_table_visible,
+        structured_recall_visibility_query, switch_branch, table_memory_cleanup_tables,
+        table_memory_delete_all_source_ids_query, table_memory_remove_deleted_source_ids_query,
+        update_conversation, update_conversation_returning_select_suffix,
+        update_message_content_query, validate_message_edit_content,
     };
     use crate::{app::AppState, conversation_read_contracts, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -4379,17 +4809,79 @@ mod tests {
         let context = format_chat_vector_recall_context(&[
             ChatVectorRecallHit {
                 content: " first remembered fact ".to_string(),
+                source_message_ids: Vec::new(),
             },
             ChatVectorRecallHit {
                 content: "\n".to_string(),
+                source_message_ids: Vec::new(),
             },
             ChatVectorRecallHit {
                 content: "second remembered fact".to_string(),
+                source_message_ids: Vec::new(),
             },
         ])
         .expect("non-empty recall hits should format");
 
         assert_eq!(context, "- first remembered fact\n- second remembered fact");
+    }
+
+    #[test]
+    fn rust_public_chat_vector_recall_formats_chunk_context_summaries() {
+        let context = format_chat_vector_recall_context_with_summaries(
+            &[
+                ChatVectorRecallHit {
+                    content: "matched chunk".to_string(),
+                    source_message_ids: Vec::new(),
+                },
+                ChatVectorRecallHit {
+                    content: "second chunk".to_string(),
+                    source_message_ids: Vec::new(),
+                },
+            ],
+            &[
+                ChunkContextSummaryHit {
+                    conversation_id: Some(Uuid::nil()),
+                    summary: "before chunk".to_string(),
+                    position: ChunkContextSummaryPosition::Before,
+                    chunk_index: 0,
+                    turn_start: Some(1),
+                    turn_end: Some(2),
+                },
+                ChunkContextSummaryHit {
+                    conversation_id: Some(Uuid::nil()),
+                    summary: "after chunk".to_string(),
+                    position: ChunkContextSummaryPosition::After,
+                    chunk_index: 0,
+                    turn_start: Some(5),
+                    turn_end: Some(6),
+                },
+            ],
+        )
+        .expect("chunk context should format");
+
+        assert!(context.contains("[Context Summary] before chunk"));
+        assert!(context.contains("[Matched Chat] matched chunk"));
+        assert!(context.contains("[Context Summary] after chunk"));
+        assert!(context.contains("[Matched Chat] second chunk"));
+    }
+
+    #[test]
+    fn rust_public_chat_vector_recall_parses_source_message_ids_like_python() {
+        let first =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000101").expect("uuid should parse");
+
+        assert_eq!(
+            parse_source_message_ids(Some(json!([first.to_string(), "not-a-uuid", 3, null]))),
+            vec![first]
+        );
+        assert!(parse_source_message_ids(Some(json!({"id": first.to_string()}))).is_empty());
+    }
+
+    #[test]
+    fn rust_public_chunk_context_turn_range_matches_python_formula() {
+        assert_eq!(chunk_turn_range_counts(0, 2), (1, 1));
+        assert_eq!(chunk_turn_range_counts(4, 6), (3, 3));
+        assert_eq!(chunk_turn_range_counts(5, 8), (3, 4));
     }
 
     #[test]
@@ -4540,16 +5032,19 @@ mod tests {
     fn rust_public_recent_summary_formats_python_memory_section() {
         let context = format_chat_summary_recall_context(&[
             ChatSummaryRecallHit {
+                conversation_id: Some(Uuid::nil()),
                 summary: " older summary ".to_string(),
                 turn_start: Some(2),
                 turn_end: Some(4),
             },
             ChatSummaryRecallHit {
+                conversation_id: Some(Uuid::nil()),
                 summary: "\n".to_string(),
                 turn_start: Some(5),
                 turn_end: Some(7),
             },
             ChatSummaryRecallHit {
+                conversation_id: Some(Uuid::nil()),
                 summary: "newer summary".to_string(),
                 turn_start: Some(8),
                 turn_end: Some(10),
@@ -4594,6 +5089,29 @@ mod tests {
         assert!(query.contains("turn_start >= $5"));
         assert!(query.contains("ORDER BY turn_start DESC"));
         assert!(query.contains("LIMIT $6"));
+    }
+
+    #[test]
+    fn rust_public_chunk_context_queries_stay_source_message_and_turn_scoped() {
+        let joined = format!(
+            "{} {} {} {}",
+            source_messages_for_chunk_context_query(),
+            message_turn_counts_for_chunk_query(),
+            previous_chat_summary_for_chunk_query(),
+            next_chat_summary_for_chunk_query()
+        );
+
+        assert!(joined.contains("FROM messages"));
+        assert!(joined.contains("id::text = ANY($1::text[])"));
+        assert!(joined.contains("created_at < $2"));
+        assert!(joined.contains("created_at <= $3"));
+        assert!(joined.contains("FROM memory_chat_summaries"));
+        assert!(joined.contains("conversation_id = $3"));
+        assert!(joined.contains("turn_end < $4"));
+        assert!(joined.contains("turn_start > $4"));
+        assert!(joined.contains("ORDER BY turn_end DESC"));
+        assert!(joined.contains("ORDER BY turn_start"));
+        assert!(joined.contains("LIMIT 1"));
     }
 
     #[test]

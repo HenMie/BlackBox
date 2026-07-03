@@ -5397,6 +5397,101 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 84 - 审视
+
+Questions:
+
+1. After Cycle 83 added recent-summary loading, can Rust public SSE migrate
+   Python's chunk-context summary loading without introducing query rewrite or
+   reranking?
+2. Can Rust use existing `chat_memory_vectors.source_message_ids` to derive the
+   chunk turn range and fetch neighboring summaries in the same scoped way as
+   Python?
+3. Can failures stay visible in `memory_recall_progress` instead of silently
+   degrading to plain vector hits?
+
+Findings:
+
+- Python's chunk-context path runs after chat reranking and calls
+  `load_summaries_for_vector_hits` on the final retrieved chunks.
+- The helper loads each chunk's `source_message_ids`, resolves message
+  timestamps, computes `turn_start` / `turn_end` from message counts, then
+  fetches one previous and one next `memory_chat_summaries` row for that
+  conversation.
+- Rust does not yet perform chat reranking, so the closest narrow equivalent is
+  to run chunk-context loading on the distance-ordered hits after `chat_keep_k`
+  truncation.
+- Rust already stores source message ids in `chat_memory_vectors`, so this
+  migration can stay read-only and provider-free.
+
+## Cycle 84 - 执行
+
+Changes:
+
+- Extended Rust chat-vector hits to carry parsed `source_message_ids` from
+  `chat_memory_vectors`.
+- Added scoped chunk-context summary loading:
+  - batch-load source messages by id;
+  - compute chunk turn ranges with Python's message-count formula;
+  - load at most one previous and one next chat summary per kept vector hit;
+  - dedupe summary rows and cap by `chunk_context_keep_k`.
+- Added prompt formatting that wraps matched chunks with `[Context Summary]`
+  and `[Matched Chat]` when contextual summaries exist, while preserving the
+  old bullet format when they do not.
+- Updated `chunk_context` progress to report `completed`, `skipped`, or
+  `error` with real summary counts and turn ranges.
+- Updated `memory_trigger.chunk_context_count` to report real loaded context
+  summary counts.
+- Kept `chat_rerank` skipped and `query_rewritten: false`; this cycle only
+  migrates chunk-neighbor summaries.
+- Added focused Rust tests for source id parsing, chunk-context formatting,
+  turn-range formula, and SQL scope.
+
+Verification:
+
+- `rustfmt --edition 2024 rust/crates/api-shell/src/public_api/conversations.rs`
+  passed.
+- `cargo test --manifest-path rust/crates/api-shell/Cargo.toml --lib rust_public -- --nocapture`
+  passed: 15 tests.
+- `cargo test --manifest-path rust/crates/api-shell/Cargo.toml --lib memory_recall -- --nocapture`
+  passed: 12 tests.
+- Real-provider E2E:
+  `cd e2e && E2E_LLM_MODEL=gpt-5.5 E2E_EMBEDDING_MODEL=Qwen3-Embedding-8B npx playwright test tests/memory-chat-flow.spec.ts --project=chromium`
+  passed: 1 test in 4.7 minutes.
+- The E2E run reported `memory_recall_progress: 20/20`,
+  `memory_trigger: 20/20`, and `memory_update: 20/20`.
+- Vector storage grew from `1` to `14` (`+13`), with checkpoints
+  `1 -> 4 -> 10 -> 12 -> 14 -> 14`.
+- Recall validation passed all required rounds:
+  Round 5 `4/4`, Round 10 `5/5`, Round 15 `4/4`, Round 19 `5/5`, and
+  Round 20 `5/5`.
+
+## Cycle 84 - 提升
+
+Direction:
+
+- Rust public conversation SSE now has real chat-vector recall, structured
+  table recall, chunk-context summaries, and recent-summary loading.
+- The remaining recall gaps are query rewriting, table-hint selection,
+  structured reranking, and chat reranking. Those should be separate cycles
+  because they change provider/control-flow behavior.
+- Keep all telemetry explicit until those paths are implemented:
+  `query_rewritten: false`, skipped rerank steps, and visible chunk/recent
+  summary counts.
+
+Non-claims preserved:
+
+- This is not full Python recall parity: LLM query rewriting, structured
+  reranking, and chat reranking are still not implemented in Rust public SSE.
+- Chunk-context loading runs on Rust's distance-ordered kept hits, not
+  Python-reranked chat hits.
+- Recent-summary loading still does not prove exact Python chat-template
+  recent-window parity.
+- This does not prove the full Playwright suite is green.
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 76 - 审视
 
 Questions:
