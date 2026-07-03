@@ -281,6 +281,13 @@ struct ChatVectorRecallHit {
     content: String,
 }
 
+#[derive(Debug, Clone)]
+struct ChatSummaryRecallHit {
+    summary: String,
+    turn_start: Option<i32>,
+    turn_end: Option<i32>,
+}
+
 #[derive(Debug, Clone, Default)]
 struct RustPublicStructuredRecallContext {
     world_anchor: Option<Value>,
@@ -529,6 +536,19 @@ fn chat_vector_recall_base_query() -> &'static str {
     "SELECT content \
      FROM chat_memory_vectors \
      WHERE user_id = "
+}
+
+fn recent_chat_summaries_recall_query() -> &'static str {
+    "SELECT summary, turn_start, turn_end \
+     FROM memory_chat_summaries \
+     WHERE user_id = $1 \
+       AND character_id = $2 \
+       AND conversation_id = $3 \
+       AND turn_end IS NOT NULL \
+       AND turn_end <= $4 \
+       AND turn_start >= $5 \
+     ORDER BY turn_start DESC \
+     LIMIT $6"
 }
 
 fn structured_recall_visibility_query() -> &'static str {
@@ -2375,6 +2395,7 @@ fn append_memory_trigger(
     loaded_tables: &[String],
     vector_hit_count: usize,
     chat_kept_count: usize,
+    recent_summary_count: usize,
     vector_status: &str,
     visible: bool,
 ) {
@@ -2392,7 +2413,7 @@ fn append_memory_trigger(
             "vector_hit_count": vector_hit_count,
             "chat_kept_count": chat_kept_count,
             "chunk_context_count": 0,
-            "recent_summary_count": 0,
+            "recent_summary_count": recent_summary_count,
             "vector_status": vector_status,
             "query_rewritten": false,
         }),
@@ -2672,11 +2693,50 @@ fn format_chat_vector_recall_context(hits: &[ChatVectorRecallHit]) -> Option<Str
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
+fn format_chat_summary_recall_context(hits: &[ChatSummaryRecallHit]) -> Option<String> {
+    let lines = hits
+        .iter()
+        .map(|hit| hit.summary.trim())
+        .filter(|summary| !summary.is_empty())
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    (!lines.is_empty()).then(|| format!("[Chat History Summary]\n{}", lines.join("\n")))
+}
+
+fn chat_summary_turn_ranges(hits: &[ChatSummaryRecallHit]) -> Vec<Value> {
+    hits.iter()
+        .map(|hit| {
+            json!({
+                "turn_start": hit.turn_start,
+                "turn_end": hit.turn_end,
+            })
+        })
+        .collect()
+}
+
+fn recent_summary_window_bounds(recall_config: &CharacterMemoryRecallConfigPayload) -> (i32, i32) {
+    let skip_turns = recall_config.recent_summary_skip_turns.min(i32::MAX as u32) as i32;
+    let load_turns = recall_config.recent_summary_load_turns.min(i32::MAX as u32) as i32;
+    (skip_turns, skip_turns.saturating_sub(load_turns))
+}
+
+fn loaded_tables_with_recent_summaries(
+    loaded_tables: &[String],
+    recent_summary_count: usize,
+) -> Vec<String> {
+    let mut next = loaded_tables.to_vec();
+    if recent_summary_count > 0 && !next.iter().any(|table| table == "chat_summaries") {
+        next.push("chat_summaries".to_string());
+    }
+    next
+}
+
 fn combine_memory_recall_context(
     structured: Option<String>,
     chat: Option<String>,
+    summary: Option<String>,
 ) -> Option<String> {
-    let sections = [structured, chat]
+    let sections = [structured, chat, summary]
         .into_iter()
         .flatten()
         .map(|section| section.trim().to_string())
@@ -2871,6 +2931,35 @@ async fn retrieve_chat_vector_hits(
         .collect())
 }
 
+async fn retrieve_recent_chat_summaries(
+    pool: &PgPool,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+    recall_config: &CharacterMemoryRecallConfigPayload,
+) -> Result<Vec<ChatSummaryRecallHit>, ApiError> {
+    let (skip_turns, lower_bound) = recent_summary_window_bounds(recall_config);
+
+    let rows = sqlx::query(recent_chat_summaries_recall_query())
+        .bind(user_id)
+        .bind(context.character_id)
+        .bind(context.id)
+        .bind(skip_turns)
+        .bind(lower_bound)
+        .bind(i64::from(recall_config.recent_summary_keep_k))
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to retrieve recent chat summaries"))?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| ChatSummaryRecallHit {
+            summary: row.get("summary"),
+            turn_start: row.get("turn_start"),
+            turn_end: row.get("turn_end"),
+        })
+        .collect())
+}
+
 async fn run_rust_public_chat_vector_recall(
     frames: &mut String,
     seq: &mut u64,
@@ -2917,6 +3006,9 @@ async fn run_rust_public_chat_vector_recall(
             append_recall_tail_after_structured(
                 frames,
                 seq,
+                pool,
+                user_id,
+                context,
                 assistant_message_id,
                 visible,
                 &[],
@@ -2924,7 +3016,8 @@ async fn run_rust_public_chat_vector_recall(
                 0,
                 0,
                 true,
-            );
+            )
+            .await;
             return RustPublicMemoryRecallOutcome {
                 prompt_context: None,
             };
@@ -2956,9 +3049,12 @@ async fn run_rust_public_chat_vector_recall(
             &recall_config,
         )
         .await;
-        append_recall_tail_after_structured(
+        let summary_context = append_recall_tail_after_structured(
             frames,
             seq,
+            pool,
+            user_id,
+            context,
             assistant_message_id,
             visible,
             &structured_context.loaded_tables,
@@ -2966,9 +3062,14 @@ async fn run_rust_public_chat_vector_recall(
             0,
             0,
             structured_had_error,
-        );
+        )
+        .await;
         return RustPublicMemoryRecallOutcome {
-            prompt_context: format_structured_recall_context(&structured_context),
+            prompt_context: combine_memory_recall_context(
+                format_structured_recall_context(&structured_context),
+                None,
+                summary_context,
+            ),
         };
     }
 
@@ -3002,7 +3103,7 @@ async fn run_rust_public_chat_vector_recall(
                 }),
             );
             if vector.is_empty() {
-                let (structured_context, structured_had_error) =
+                let (structured_context, _structured_had_error) =
                     append_structured_recall_progress_step(
                         frames,
                         seq,
@@ -3015,19 +3116,27 @@ async fn run_rust_public_chat_vector_recall(
                         &recall_config,
                     )
                     .await;
-                append_recall_tail_after_structured(
+                let summary_context = append_recall_tail_after_structured(
                     frames,
                     seq,
+                    pool,
+                    user_id,
+                    context,
                     assistant_message_id,
                     visible,
                     &structured_context.loaded_tables,
                     "error",
                     0,
                     0,
-                    true || structured_had_error,
-                );
+                    true,
+                )
+                .await;
                 return RustPublicMemoryRecallOutcome {
-                    prompt_context: format_structured_recall_context(&structured_context),
+                    prompt_context: combine_memory_recall_context(
+                        format_structured_recall_context(&structured_context),
+                        None,
+                        summary_context,
+                    ),
                 };
             }
             vector
@@ -3046,7 +3155,7 @@ async fn run_rust_public_chat_vector_recall(
                     "error": err.to_string(),
                 }),
             );
-            let (structured_context, structured_had_error) =
+            let (structured_context, _structured_had_error) =
                 append_structured_recall_progress_step(
                     frames,
                     seq,
@@ -3059,19 +3168,27 @@ async fn run_rust_public_chat_vector_recall(
                     &recall_config,
                 )
                 .await;
-            append_recall_tail_after_structured(
+            let summary_context = append_recall_tail_after_structured(
                 frames,
                 seq,
+                pool,
+                user_id,
+                context,
                 assistant_message_id,
                 visible,
                 &structured_context.loaded_tables,
                 "error",
                 0,
                 0,
-                true || structured_had_error,
-            );
+                true,
+            )
+            .await;
             return RustPublicMemoryRecallOutcome {
-                prompt_context: format_structured_recall_context(&structured_context),
+                prompt_context: combine_memory_recall_context(
+                    format_structured_recall_context(&structured_context),
+                    None,
+                    summary_context,
+                ),
             };
         }
     };
@@ -3159,37 +3276,30 @@ async fn run_rust_public_chat_vector_recall(
             "reason": RUST_PUBLIC_RERANK_UNAVAILABLE_REASON,
         }),
     );
-    append_visible_memory_recall_progress(
+    append_chunk_context_unavailable_progress(frames, seq, assistant_message_id, visible);
+    let (recent_summary_hits, recent_summary_had_error) = append_recent_summary_progress_step(
         frames,
         seq,
+        pool,
+        user_id,
+        context,
         assistant_message_id,
         visible,
-        "chunk_context",
-        "skipped",
-        json!({
-            "summary_count": 0,
-            "reason": RUST_PUBLIC_SUMMARY_UNAVAILABLE_REASON,
-        }),
-    );
-    append_visible_memory_recall_progress(
-        frames,
-        seq,
-        assistant_message_id,
-        visible,
-        "recent_summary",
-        "skipped",
-        json!({
-            "summary_count": 0,
-            "reason": RUST_PUBLIC_SUMMARY_UNAVAILABLE_REASON,
-        }),
+        &recall_config,
+    )
+    .await;
+    let loaded_tables = loaded_tables_with_recent_summaries(
+        &structured_context.loaded_tables,
+        recent_summary_hits.len(),
     );
     append_memory_trigger(
         frames,
         seq,
         assistant_message_id,
-        &structured_context.loaded_tables,
+        &loaded_tables,
         vector_hit_count,
         chat_kept_count,
+        recent_summary_hits.len(),
         &vector_status,
         visible,
     );
@@ -3199,13 +3309,13 @@ async fn run_rust_public_chat_vector_recall(
         assistant_message_id,
         visible,
         "done",
-        if vector_had_error || structured_had_error {
+        if vector_had_error || structured_had_error || recent_summary_had_error {
             "error"
         } else {
             "completed"
         },
         json!({
-            "total_tables": structured_context.loaded_tables.len(),
+            "total_tables": loaded_tables.len(),
             "total_vectors": vector_hit_count,
             "chat_kept_count": chat_kept_count,
         }),
@@ -3220,6 +3330,7 @@ async fn run_rust_public_chat_vector_recall(
         prompt_context: combine_memory_recall_context(
             format_structured_recall_context(&structured_context),
             format_chat_vector_recall_context(&kept_hits),
+            format_chat_summary_recall_context(&recent_summary_hits),
         ),
     }
 }
@@ -3245,9 +3356,93 @@ fn append_structured_recall_unavailable_step(
     );
 }
 
-fn append_recall_tail_after_structured(
+fn append_chunk_context_unavailable_progress(
     frames: &mut String,
     seq: &mut u64,
+    message_id: Uuid,
+    visible: bool,
+) {
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        message_id,
+        visible,
+        "chunk_context",
+        "skipped",
+        json!({
+            "summary_count": 0,
+            "reason": RUST_PUBLIC_SUMMARY_UNAVAILABLE_REASON,
+        }),
+    );
+}
+
+async fn append_recent_summary_progress_step(
+    frames: &mut String,
+    seq: &mut u64,
+    pool: &PgPool,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+    message_id: Uuid,
+    visible: bool,
+    recall_config: &CharacterMemoryRecallConfigPayload,
+) -> (Vec<ChatSummaryRecallHit>, bool) {
+    let (skip_turns, lower_bound) = recent_summary_window_bounds(recall_config);
+    match retrieve_recent_chat_summaries(pool, user_id, context, recall_config).await {
+        Ok(hits) => {
+            append_visible_memory_recall_progress(
+                frames,
+                seq,
+                message_id,
+                visible,
+                "recent_summary",
+                if hits.is_empty() {
+                    "skipped"
+                } else {
+                    "completed"
+                },
+                json!({
+                    "summary_count": hits.len(),
+                    "turn_ranges": chat_summary_turn_ranges(&hits),
+                    "window": {
+                        "skip_turns": skip_turns,
+                        "lower_bound": lower_bound,
+                        "keep_k": recall_config.recent_summary_keep_k,
+                    },
+                    "window_mode": "rust_public_config_window",
+                }),
+            );
+            (hits, false)
+        }
+        Err(_err) => {
+            append_visible_memory_recall_progress(
+                frames,
+                seq,
+                message_id,
+                visible,
+                "recent_summary",
+                "error",
+                json!({
+                    "summary_count": 0,
+                    "error": "recent_summary_retrieval_failed",
+                    "window": {
+                        "skip_turns": skip_turns,
+                        "lower_bound": lower_bound,
+                        "keep_k": recall_config.recent_summary_keep_k,
+                    },
+                    "window_mode": "rust_public_config_window",
+                }),
+            );
+            (Vec::new(), true)
+        }
+    }
+}
+
+async fn append_recall_tail_after_structured(
+    frames: &mut String,
+    seq: &mut u64,
+    pool: &PgPool,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
     message_id: Uuid,
     visible: bool,
     loaded_tables: &[String],
@@ -3255,7 +3450,7 @@ fn append_recall_tail_after_structured(
     vector_hit_count: usize,
     chat_kept_count: usize,
     had_error: bool,
-) {
+) -> Option<String> {
     append_visible_memory_recall_progress(
         frames,
         seq,
@@ -3295,37 +3490,48 @@ fn append_recall_tail_after_structured(
             "reason": RUST_PUBLIC_RERANK_UNAVAILABLE_REASON,
         }),
     );
-    append_visible_memory_recall_progress(
-        frames,
-        seq,
-        message_id,
-        visible,
-        "chunk_context",
-        "skipped",
-        json!({
-            "summary_count": 0,
-            "reason": RUST_PUBLIC_SUMMARY_UNAVAILABLE_REASON,
-        }),
-    );
-    append_visible_memory_recall_progress(
-        frames,
-        seq,
-        message_id,
-        visible,
-        "recent_summary",
-        "skipped",
-        json!({
-            "summary_count": 0,
-            "reason": RUST_PUBLIC_SUMMARY_UNAVAILABLE_REASON,
-        }),
-    );
+    append_chunk_context_unavailable_progress(frames, seq, message_id, visible);
+    let (recent_summary_hits, recent_summary_had_error) =
+        match memory_recall_config_for_context(context) {
+            Ok(recall_config) => {
+                append_recent_summary_progress_step(
+                    frames,
+                    seq,
+                    pool,
+                    user_id,
+                    context,
+                    message_id,
+                    visible,
+                    &recall_config,
+                )
+                .await
+            }
+            Err(error) => {
+                append_visible_memory_recall_progress(
+                    frames,
+                    seq,
+                    message_id,
+                    visible,
+                    "recent_summary",
+                    "error",
+                    json!({
+                        "summary_count": 0,
+                        "error": error,
+                    }),
+                );
+                (Vec::new(), true)
+            }
+        };
+    let loaded_tables =
+        loaded_tables_with_recent_summaries(loaded_tables, recent_summary_hits.len());
     append_memory_trigger(
         frames,
         seq,
         message_id,
-        loaded_tables,
+        &loaded_tables,
         vector_hit_count,
         chat_kept_count,
+        recent_summary_hits.len(),
         vector_status,
         visible,
     );
@@ -3335,13 +3541,18 @@ fn append_recall_tail_after_structured(
         message_id,
         visible,
         "done",
-        if had_error { "error" } else { "completed" },
+        if had_error || recent_summary_had_error {
+            "error"
+        } else {
+            "completed"
+        },
         json!({
             "total_tables": loaded_tables.len(),
             "total_vectors": vector_hit_count,
             "chat_kept_count": chat_kept_count,
         }),
     );
+    format_chat_summary_recall_context(&recent_summary_hits)
 }
 
 async fn persist_assistant_content_direct(
@@ -3968,15 +4179,14 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        BatchDeleteFromHereRequest, BranchSwitchRequest, BranchesQuery, ChatVectorRecallHit,
-        ConversationCreateRequest, ConversationRow, ConversationStreamContext,
+        BatchDeleteFromHereRequest, BranchSwitchRequest, BranchesQuery, ChatSummaryRecallHit,
+        ChatVectorRecallHit, ConversationCreateRequest, ConversationRow, ConversationStreamContext,
         ConversationUpdateRequest, ConversationsQuery, ImportExistingMessage, ImportRegenSibling,
         ImportedChatMessage, MessageEditRequest, MessageMediaRow, MessageRow, MessagesQuery,
         NullablePatchField, RUST_PUBLIC_RECALL_UNAVAILABLE_REASON, RustPublicStructuredCharacter,
         RustPublicStructuredEvent, RustPublicStructuredRecallContext, RustPublicStructuredTask,
         activate_message_query, append_memory_recall_runtime_unavailable_progress,
-        append_recall_tail_after_structured, batch_delete_inventory_query,
-        batch_delete_update_query, bounded_message_limit,
+        batch_delete_inventory_query, batch_delete_update_query, bounded_message_limit,
         chat_import_existing_active_messages_query, chat_import_insert_message_query,
         chat_import_regen_siblings_query, chat_import_update_parent_query,
         chat_vector_recall_base_query, combine_memory_recall_context, conversation_create_fields,
@@ -3984,9 +4194,10 @@ mod tests {
         conversation_stream_context_query, conversation_update_fields, create_conversation,
         create_conversation_query, delete_conversation, delete_conversation_query, delete_message,
         delete_messages_from, delete_vectors_by_message_ids_query, edit_message,
-        expected_import_extension, format_chat_vector_recall_context,
-        format_structured_recall_context, get_conversation, list_branches, list_conversations,
-        list_conversations_base_query, list_messages, memory_characters_vector_recall_base_query,
+        expected_import_extension, format_chat_summary_recall_context,
+        format_chat_vector_recall_context, format_structured_recall_context, get_conversation,
+        list_branches, list_conversations, list_conversations_base_query, list_messages,
+        loaded_tables_with_recent_summaries, memory_characters_vector_recall_base_query,
         memory_events_vector_recall_base_query, memory_health_stale_insert_query,
         memory_mental_state_recall_query, memory_tasks_vector_recall_base_query,
         memory_world_anchor_recall_query, message_branches_base_query, message_page_base_query,
@@ -3994,13 +4205,14 @@ mod tests {
         owned_message_base_query, parse_before_cursor, parse_import_datetime, parse_lobehub_import,
         parse_sillytavern_import, plan_chat_import_merge, push_branch_parent_filter,
         push_chat_vector_recall_query, push_sibling_parent_filter,
-        push_structured_vector_recall_query, response_from_conversation_row,
-        response_from_media_row, response_from_message_row, soft_delete_message_query,
-        structured_recall_candidate_counts, structured_recall_table_visible,
-        structured_recall_visibility_query, switch_branch, table_memory_cleanup_tables,
-        table_memory_delete_all_source_ids_query, table_memory_remove_deleted_source_ids_query,
-        update_conversation, update_conversation_returning_select_suffix,
-        update_message_content_query, validate_message_edit_content,
+        push_structured_vector_recall_query, recent_chat_summaries_recall_query,
+        response_from_conversation_row, response_from_media_row, response_from_message_row,
+        soft_delete_message_query, structured_recall_candidate_counts,
+        structured_recall_table_visible, structured_recall_visibility_query, switch_branch,
+        table_memory_cleanup_tables, table_memory_delete_all_source_ids_query,
+        table_memory_remove_deleted_source_ids_query, update_conversation,
+        update_conversation_returning_select_suffix, update_message_content_query,
+        validate_message_edit_content,
     };
     use crate::{app::AppState, conversation_read_contracts, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -4314,39 +4526,74 @@ mod tests {
         let context = combine_memory_recall_context(
             Some("[World Setting]\n{\"place\":\"Shanghai\"}".to_string()),
             Some("- remembered chat fact".to_string()),
+            Some("[Chat History Summary]\nolder context".to_string()),
         )
         .expect("combined context should format");
 
         assert_eq!(
             context,
-            "[World Setting]\n{\"place\":\"Shanghai\"}\n\n- remembered chat fact"
+            "[World Setting]\n{\"place\":\"Shanghai\"}\n\n- remembered chat fact\n\n[Chat History Summary]\nolder context"
         );
     }
 
     #[test]
-    fn rust_public_memory_trigger_reports_loaded_structured_tables() {
-        let mut frames = String::new();
-        let mut seq = 0;
-        let message_id =
-            Uuid::parse_str("00000000-0000-0000-0000-000000000333").expect("uuid should parse");
+    fn rust_public_recent_summary_formats_python_memory_section() {
+        let context = format_chat_summary_recall_context(&[
+            ChatSummaryRecallHit {
+                summary: " older summary ".to_string(),
+                turn_start: Some(2),
+                turn_end: Some(4),
+            },
+            ChatSummaryRecallHit {
+                summary: "\n".to_string(),
+                turn_start: Some(5),
+                turn_end: Some(7),
+            },
+            ChatSummaryRecallHit {
+                summary: "newer summary".to_string(),
+                turn_start: Some(8),
+                turn_end: Some(10),
+            },
+        ])
+        .expect("summary context should format");
+
+        assert_eq!(
+            context,
+            "[Chat History Summary]\nolder summary\nnewer summary"
+        );
+    }
+
+    #[test]
+    fn rust_public_recent_summary_loaded_tables_match_python_trigger() {
         let loaded_tables = vec!["world_anchor".to_string(), "mental_state".to_string()];
 
-        append_recall_tail_after_structured(
-            &mut frames,
-            &mut seq,
-            message_id,
-            true,
-            &loaded_tables,
-            "empty_query",
-            0,
-            0,
-            false,
+        assert_eq!(
+            loaded_tables_with_recent_summaries(&loaded_tables, 2),
+            vec![
+                "world_anchor".to_string(),
+                "mental_state".to_string(),
+                "chat_summaries".to_string(),
+            ]
         );
+        assert_eq!(
+            loaded_tables_with_recent_summaries(&loaded_tables, 0),
+            loaded_tables
+        );
+    }
 
-        assert!(frames.contains("event: memory_trigger"));
-        assert!(frames.contains("\"tables_loaded\":true"));
-        assert!(frames.contains("\"loaded_tables\":[\"world_anchor\",\"mental_state\"]"));
-        assert!(frames.contains("\"total_tables\":2"));
+    #[test]
+    fn rust_public_recent_summary_query_stays_conversation_and_turn_scoped() {
+        let query = recent_chat_summaries_recall_query();
+
+        assert!(query.contains("FROM memory_chat_summaries"));
+        assert!(query.contains("user_id = $1"));
+        assert!(query.contains("character_id = $2"));
+        assert!(query.contains("conversation_id = $3"));
+        assert!(query.contains("turn_end IS NOT NULL"));
+        assert!(query.contains("turn_end <= $4"));
+        assert!(query.contains("turn_start >= $5"));
+        assert!(query.contains("ORDER BY turn_start DESC"));
+        assert!(query.contains("LIMIT $6"));
     }
 
     #[test]

@@ -5298,6 +5298,105 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 83 - 审视
+
+Questions:
+
+1. After Cycle 82 made structured vector recall real, can Rust public SSE load
+   recent chat summaries without adding a new provider call or silent fallback?
+2. Can Rust preserve Python's scoped `memory_chat_summaries` semantics enough
+   to improve prompt context while explicitly avoiding a full query-rewrite or
+   chunk-summary parity claim?
+3. Since the user fixed the provider/backend configuration that previously
+   looked like IP blocking, does the real-provider memory E2E now pass again?
+
+Findings:
+
+- Python loads `recent_summary` from `memory_chat_summaries` by user,
+  character, conversation, `turn_end <= skip_turns`, and
+  `turn_start >= skip_turns - load_turns`, then appends
+  `[Chat History Summary]` when non-empty.
+- Rust public SSE already has a validated memory recall config, so recent
+  summary retrieval can reuse `recent_summary_skip_turns`,
+  `recent_summary_load_turns`, and `recent_summary_keep_k` without touching
+  LLM/provider boundaries.
+- The safe first migration is only recent summaries. Chunk-context summaries
+  still require vector hit source-message metadata and neighboring turn-range
+  mapping, so they remain an explicit nonclaim.
+- Rust does not yet have Python's chat-template recent-message count, so the
+  new telemetry must label the window as `rust_public_config_window` instead
+  of implying exact prompt-template parity.
+
+## Cycle 83 - 执行
+
+Changes:
+
+- Added `ChatSummaryRecallHit` and scoped Rust SQL for
+  `memory_chat_summaries`.
+- Added recent-summary retrieval using the existing Rust memory recall config:
+  user, character, conversation, turn-window bounds, descending `turn_start`,
+  and `recent_summary_keep_k`.
+- Added `[Chat History Summary]` formatting and combined it with existing
+  structured and chat-vector context.
+- Updated `recent_summary` SSE progress:
+  - `completed` with `summary_count`, turn ranges, and explicit
+    `window_mode: rust_public_config_window` when summaries are loaded.
+  - `skipped` when no matching summaries exist.
+  - `error` when the query/config path fails, with final recall `done` also
+    marked `error`.
+- Updated `memory_trigger` to report real `recent_summary_count` and to include
+  `chat_summaries` in `loaded_tables` only when summaries are actually loaded.
+- Kept `chunk_context` as skipped with the existing unavailable reason.
+- Added focused Rust tests for summary SQL scope, prompt formatting,
+  `loaded_tables` behavior, and three-part memory-context combination.
+
+Verification:
+
+- `rustfmt --edition 2024 rust/crates/api-shell/src/public_api/conversations.rs`
+  passed.
+- `cargo test --manifest-path rust/crates/api-shell/Cargo.toml --lib rust_public -- --nocapture`
+  passed: 11 tests.
+- `cargo test --manifest-path rust/crates/api-shell/Cargo.toml --lib memory_recall -- --nocapture`
+  passed: 12 tests.
+- Real-provider E2E retry:
+  `cd e2e && E2E_LLM_MODEL=gpt-5.5 E2E_EMBEDDING_MODEL=Qwen3-Embedding-8B npx playwright test tests/memory-chat-flow.spec.ts --project=chromium`
+  passed: 1 test in 5.1 minutes.
+- The E2E run reported `memory_recall_progress: 20/20`,
+  `memory_trigger: 20/20`, and `memory_update: 20/20`.
+- Vector storage grew from `1` to `18` (`+17`), with checkpoints
+  `1 -> 4 -> 9 -> 14 -> 18 -> 18`.
+- Recall validation passed all required rounds:
+  Round 5 `4/4`, Round 10 `4/5`, Round 15 `4/4`, Round 19 `5/5`, and
+  Round 20 `5/5`.
+- No `HTTP 403`, IP-blocking page, or provider model-not-found blocker appeared
+  in this retry.
+
+## Cycle 83 - 提升
+
+Direction:
+
+- Rust public conversation SSE now has real chat-vector recall, structured
+  table recall, and recent-summary context loading.
+- The next memory cycle should target the remaining Python recall gaps in
+  dependency order: vector-hit source metadata first, then chunk-context
+  summary loading; query rewriting and reranking should remain later because
+  they introduce additional provider/control-flow complexity.
+- Keep telemetry explicit: `query_rewritten: false`,
+  `window_mode: rust_public_config_window`, and skipped `chunk_context` until
+  those paths are actually implemented.
+
+Non-claims preserved:
+
+- This is not full Python recall parity: LLM query rewriting, structured
+  reranking, chat reranking, and chunk-context summaries are still not
+  implemented in Rust public SSE.
+- Recent-summary loading does not prove exact Python chat-template recent-window
+  parity.
+- This does not prove the full Playwright suite is green.
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 76 - 审视
 
 Questions:
