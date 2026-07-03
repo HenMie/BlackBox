@@ -4707,6 +4707,71 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 74 - 审视
+
+Questions:
+
+1. After the worker-inclusive Playwright harness, what remaining memory-vector
+   prerequisite is still absent from ordinary chromium e2e bootstrap?
+2. Why does full-flow configure an embedding model while the shared authenticated
+   fixture only configures main chat?
+3. Can ordinary e2e tests configure embedding without touching secrets or
+   hiding provider errors?
+
+Findings:
+
+- Local `.env.dev` still points `E2E_LLM_BASE_URL` and `LLM_BASE_URL` at
+  `https://axonhub.nr0.top`, so chat fixture failures remain current provider
+  configuration failures.
+- The shared authenticated fixture configured provider credentials and
+  `main_chat`, but did not create or assign an `embedding` model profile.
+- `full-flow.spec.ts` already models the required shape: an OpenAI-compatible
+  model preset with `preset_type="embedding"` assigned to
+  `/api/v1/settings/models/embedding`.
+- Without an embedding profile, a running memory writeback worker still cannot
+  produce vector records.
+
+## Cycle 74 - 执行
+
+Changes:
+
+- Added `EMBEDDING_MODEL` to `e2e/fixtures/auth.fixture.ts`, reading
+  `E2E_EMBEDDING_MODEL`, then `EMBEDDING_MODEL`, then defaulting to
+  `text-embedding-3-small`.
+- The shared e2e bootstrap now creates a user-owned embedding preset and assigns
+  it to the user's embedding model profile.
+- When an admin token is available, bootstrap also creates a global embedding
+  preset and assigns the admin embedding task default.
+
+Verification:
+
+- `cd e2e && npx playwright test tests/settings.spec.ts --project=chromium --grep "Model Presets"`
+  passed: 4 tests.
+- The focused settings run started the Rust API plus memory writeback/rebuild
+  workers through the updated Playwright webServer command.
+- After the focused run, local API/frontend ports were clear; only Docker
+  Postgres/Redis remained listening.
+
+## Cycle 74 - 提升
+
+Direction:
+
+- Shared e2e bootstrap should configure every model task required by shared test
+  behavior, not only main chat.
+- Keep embedding model selection explicit through environment variables while
+  providing a conventional test default for ordinary chromium runs.
+- Continue the next cycle by validating memory vector growth under the worker
+  and embedding-capable harness once the real provider base URL is reachable.
+
+Non-claims preserved:
+
+- This does not prove the full Playwright suite is green.
+- This does not prove current `E2E_LLM_BASE_URL` reachability.
+- This does not prove memory vector growth yet.
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 68 - 审视
 
 Questions:

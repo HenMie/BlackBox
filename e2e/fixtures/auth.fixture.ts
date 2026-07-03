@@ -3,6 +3,11 @@ import { test as base, expect, type Page } from '@playwright/test';
 const LLM_BASE_URL = (process.env.E2E_LLM_BASE_URL || process.env.LLM_BASE_URL || '').trim();
 const LLM_API_KEY = (process.env.E2E_LLM_API_KEY || process.env.LLM_API_KEY || '').trim();
 export const CHAT_MODEL = (process.env.E2E_LLM_MODEL || process.env.LLM_MODEL || 'gpt-5').trim();
+export const EMBEDDING_MODEL = (
+  process.env.E2E_EMBEDDING_MODEL ||
+  process.env.EMBEDDING_MODEL ||
+  'text-embedding-3-small'
+).trim();
 const CHAT_PROVIDER = 'openai';
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const MOMENT_REQUEST_TIMEOUT_MS = 20_000;
@@ -108,6 +113,9 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
     if (!CHAT_MODEL) {
       throw new Error('Missing E2E_LLM_MODEL (or LLM_MODEL)');
     }
+    if (!EMBEDDING_MODEL) {
+      throw new Error('Missing E2E_EMBEDDING_MODEL (or EMBEDDING_MODEL)');
+    }
 
     const suffix = String(Date.now()) + '-' + String(Math.floor(Math.random() * 1_000_000));
     const email = 'e2e-real-' + suffix + '@test.com';
@@ -161,6 +169,28 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
       authHeaders,
     );
 
+    const userEmbeddingPreset = await postJSON<{ id: string }>(
+      baseURL + '/api/v1/model-presets',
+      {
+        name: 'E2E Embedding Preset ' + suffix,
+        provider: CHAT_PROVIDER,
+        api_key: LLM_API_KEY,
+        model_name: EMBEDDING_MODEL,
+        base_url: LLM_BASE_URL,
+        preset_type: 'embedding',
+      },
+      authHeaders,
+    );
+
+    await patchJSON(
+      baseURL + '/api/v1/settings/models/embedding',
+      {
+        assignment_mode: 'custom',
+        model_preset_id: userEmbeddingPreset.id,
+      },
+      authHeaders,
+    );
+
     if (explicitAdminToken) {
       try {
         const textPreset = await postJSON<{ id: string }>(
@@ -181,6 +211,27 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
           baseURL + '/api/v1/admin/model-task-defaults/main_chat',
           {
             model_preset_id: textPreset.id,
+          },
+          adminHeaders,
+        );
+
+        const embeddingPreset = await postJSON<{ id: string }>(
+          baseURL + '/api/v1/admin/model-presets',
+          {
+            name: 'E2E Embedding Preset ' + suffix,
+            provider: CHAT_PROVIDER,
+            api_key: LLM_API_KEY,
+            model_name: EMBEDDING_MODEL,
+            base_url: LLM_BASE_URL,
+            preset_type: 'embedding',
+          },
+          adminHeaders,
+        );
+
+        await patchJSON(
+          baseURL + '/api/v1/admin/model-task-defaults/embedding',
+          {
+            model_preset_id: embeddingPreset.id,
           },
           adminHeaders,
         );
