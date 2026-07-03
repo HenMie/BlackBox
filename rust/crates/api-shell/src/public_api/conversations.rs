@@ -286,7 +286,29 @@ struct RustPublicStructuredRecallContext {
     world_anchor: Option<Value>,
     world_anchor_life_track: Option<String>,
     mental_state: Option<Value>,
+    tasks: Vec<RustPublicStructuredTask>,
+    characters: Vec<RustPublicStructuredCharacter>,
+    events: Vec<RustPublicStructuredEvent>,
     loaded_tables: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+struct RustPublicStructuredTask {
+    title: String,
+    status: String,
+}
+
+#[derive(Debug, Clone)]
+struct RustPublicStructuredCharacter {
+    name: String,
+    relationship: Option<String>,
+    recent_dynamics: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct RustPublicStructuredEvent {
+    title: String,
+    event_date: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -514,7 +536,7 @@ fn structured_recall_visibility_query() -> &'static str {
      FROM memory_visibility_config \
      WHERE user_id = $1 \
        AND character_id = $2 \
-       AND table_name IN ('world_anchor', 'mental_state')"
+       AND table_name IN ('world_anchor', 'mental_state', 'characters', 'events', 'tasks')"
 }
 
 fn memory_world_anchor_recall_query() -> &'static str {
@@ -529,6 +551,24 @@ fn memory_mental_state_recall_query() -> &'static str {
      FROM memory_mental_state \
      WHERE user_id = $1 AND character_id = $2 \
      LIMIT 1"
+}
+
+fn memory_tasks_vector_recall_base_query() -> &'static str {
+    "SELECT title, status \
+     FROM memory_tasks \
+     WHERE user_id = "
+}
+
+fn memory_characters_vector_recall_base_query() -> &'static str {
+    "SELECT name, relationship, recent_dynamics \
+     FROM memory_characters \
+     WHERE user_id = "
+}
+
+fn memory_events_vector_recall_base_query() -> &'static str {
+    "SELECT title, event_date \
+     FROM memory_events \
+     WHERE user_id = "
 }
 
 fn message_send_insert_user_query() -> &'static str {
@@ -2403,6 +2443,8 @@ async fn load_rust_public_structured_recall(
     pool: &PgPool,
     user_id: Uuid,
     context: &ConversationStreamContext,
+    query_vector: Option<&[f32]>,
+    recall_config: &CharacterMemoryRecallConfigPayload,
 ) -> Result<RustPublicStructuredRecallContext, ApiError> {
     let visibility = load_structured_recall_visibility(pool, user_id, context.character_id).await?;
     let mut recall_context = RustPublicStructuredRecallContext::default();
@@ -2442,6 +2484,40 @@ async fn load_rust_public_structured_recall(
         }
     }
 
+    if let Some(query_vector) = query_vector {
+        if structured_recall_table_visible(&visibility, "tasks") {
+            recall_context.tasks =
+                retrieve_structured_task_hits(pool, user_id, context, query_vector, recall_config)
+                    .await?;
+            if !recall_context.tasks.is_empty() {
+                recall_context.loaded_tables.push("tasks".to_string());
+            }
+        }
+
+        if structured_recall_table_visible(&visibility, "characters") {
+            recall_context.characters = retrieve_structured_character_hits(
+                pool,
+                user_id,
+                context,
+                query_vector,
+                recall_config,
+            )
+            .await?;
+            if !recall_context.characters.is_empty() {
+                recall_context.loaded_tables.push("characters".to_string());
+            }
+        }
+
+        if structured_recall_table_visible(&visibility, "events") {
+            recall_context.events =
+                retrieve_structured_event_hits(pool, user_id, context, query_vector, recall_config)
+                    .await?;
+            if !recall_context.events.is_empty() {
+                recall_context.loaded_tables.push("events".to_string());
+            }
+        }
+    }
+
     Ok(recall_context)
 }
 
@@ -2449,9 +2525,9 @@ fn structured_recall_candidate_counts(context: &RustPublicStructuredRecallContex
     json!({
         "world_anchor": usize::from(context.world_anchor.is_some()),
         "mental_state": usize::from(context.mental_state.is_some()),
-        "characters": 0,
-        "events": 0,
-        "tasks": 0,
+        "characters": context.characters.len(),
+        "events": context.events.len(),
+        "tasks": context.tasks.len(),
     })
 }
 
@@ -2474,6 +2550,55 @@ fn format_structured_recall_context(context: &RustPublicStructuredRecallContext)
         let content = serde_json::to_string(mental_state).unwrap_or_else(|_| "{}".to_string());
         sections.push(format!("[Mental State]\n{content}"));
     }
+    if !context.tasks.is_empty() {
+        let lines = context
+            .tasks
+            .iter()
+            .map(|task| format!("{} [{}]", task.title, task.status))
+            .collect::<Vec<_>>();
+        sections.push(format!("[Tasks]\n{}", lines.join("\n")));
+    }
+    if !context.characters.is_empty() {
+        let lines = context
+            .characters
+            .iter()
+            .map(|character| {
+                let mut parts = vec![character.name.clone()];
+                if let Some(relationship) = character
+                    .relationship
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                {
+                    parts.push(format!("({relationship})"));
+                }
+                if let Some(recent_dynamics) = character
+                    .recent_dynamics
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                {
+                    parts.push(format!("- {recent_dynamics}"));
+                }
+                parts.join(" ")
+            })
+            .collect::<Vec<_>>();
+        sections.push(format!("[Known People]\n{}", lines.join("\n")));
+    }
+    if !context.events.is_empty() {
+        let lines = context
+            .events
+            .iter()
+            .map(|event| {
+                let mut parts = vec![event.title.clone()];
+                if let Some(event_date) = event.event_date {
+                    parts.push(format!("({})", event_date.to_rfc3339()));
+                }
+                parts.join(" ")
+            })
+            .collect::<Vec<_>>();
+        sections.push(format!("[Events]\n{}", lines.join("\n")));
+    }
 
     (!sections.is_empty()).then(|| sections.join("\n\n"))
 }
@@ -2486,8 +2611,12 @@ async fn append_structured_recall_progress_step(
     context: &ConversationStreamContext,
     message_id: Uuid,
     visible: bool,
+    query_vector: Option<&[f32]>,
+    recall_config: &CharacterMemoryRecallConfigPayload,
 ) -> (RustPublicStructuredRecallContext, bool) {
-    match load_rust_public_structured_recall(pool, user_id, context).await {
+    match load_rust_public_structured_recall(pool, user_id, context, query_vector, recall_config)
+        .await
+    {
         Ok(structured_context) => {
             let status = if format_structured_recall_context(&structured_context).is_some() {
                 "completed"
@@ -2504,8 +2633,12 @@ async fn append_structured_recall_progress_step(
                 json!({
                     "loaded_tables": &structured_context.loaded_tables,
                     "candidate_counts": structured_recall_candidate_counts(&structured_context),
-                    "unavailable_tables": ["characters", "events", "tasks"],
-                    "unavailable_reason": RUST_PUBLIC_STRUCTURED_RECALL_UNAVAILABLE_REASON,
+                    "retrieval_mode": if query_vector.is_some() {
+                        "rust_public_original_query_vector"
+                    } else {
+                        "single_row_only_no_query_vector"
+                    },
+                    "query_rewritten": false,
                 }),
             );
             (structured_context, false)
@@ -2588,6 +2721,129 @@ fn push_chat_vector_recall_query(
         .push_bind(Vector::from(query_vector.to_vec()))
         .push(" LIMIT ")
         .push_bind(i64::from(recall_config.chat_recall_k));
+}
+
+fn push_structured_vector_recall_query(
+    builder: &mut QueryBuilder<'_, Postgres>,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+    query_vector: &[f32],
+    max_distance: f64,
+    limit: u32,
+) {
+    builder
+        .push_bind(user_id)
+        .push(" AND character_id = ")
+        .push_bind(context.character_id)
+        .push(" AND embedding IS NOT NULL")
+        .push(" AND embedding <=> ")
+        .push_bind(Vector::from(query_vector.to_vec()))
+        .push(" <= ")
+        .push_bind(max_distance)
+        .push(" ORDER BY embedding <=> ")
+        .push_bind(Vector::from(query_vector.to_vec()))
+        .push(" LIMIT ")
+        .push_bind(i64::from(limit));
+}
+
+async fn retrieve_structured_task_hits(
+    pool: &PgPool,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+    query_vector: &[f32],
+    recall_config: &CharacterMemoryRecallConfigPayload,
+) -> Result<Vec<RustPublicStructuredTask>, ApiError> {
+    let mut builder: QueryBuilder<'_, Postgres> =
+        QueryBuilder::new(memory_tasks_vector_recall_base_query());
+    push_structured_vector_recall_query(
+        &mut builder,
+        user_id,
+        context,
+        query_vector,
+        recall_config.vector_max_distance,
+        recall_config.tasks_recall_k,
+    );
+
+    let rows = builder
+        .build()
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to retrieve task memory vectors"))?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| RustPublicStructuredTask {
+            title: row.get("title"),
+            status: row.get("status"),
+        })
+        .collect())
+}
+
+async fn retrieve_structured_character_hits(
+    pool: &PgPool,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+    query_vector: &[f32],
+    recall_config: &CharacterMemoryRecallConfigPayload,
+) -> Result<Vec<RustPublicStructuredCharacter>, ApiError> {
+    let mut builder: QueryBuilder<'_, Postgres> =
+        QueryBuilder::new(memory_characters_vector_recall_base_query());
+    push_structured_vector_recall_query(
+        &mut builder,
+        user_id,
+        context,
+        query_vector,
+        recall_config.vector_max_distance,
+        recall_config.characters_recall_k,
+    );
+
+    let rows = builder
+        .build()
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to retrieve character memory vectors"))?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| RustPublicStructuredCharacter {
+            name: row.get("name"),
+            relationship: row.get("relationship"),
+            recent_dynamics: row.get("recent_dynamics"),
+        })
+        .collect())
+}
+
+async fn retrieve_structured_event_hits(
+    pool: &PgPool,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+    query_vector: &[f32],
+    recall_config: &CharacterMemoryRecallConfigPayload,
+) -> Result<Vec<RustPublicStructuredEvent>, ApiError> {
+    let mut builder: QueryBuilder<'_, Postgres> =
+        QueryBuilder::new(memory_events_vector_recall_base_query());
+    push_structured_vector_recall_query(
+        &mut builder,
+        user_id,
+        context,
+        query_vector,
+        recall_config.vector_max_distance,
+        recall_config.events_recall_k,
+    );
+
+    let rows = builder
+        .build()
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to retrieve event memory vectors"))?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| RustPublicStructuredEvent {
+            title: row.get("title"),
+            event_date: row.get("event_date"),
+        })
+        .collect())
 }
 
 async fn retrieve_chat_vector_hits(
@@ -2696,6 +2952,8 @@ async fn run_rust_public_chat_vector_recall(
             context,
             assistant_message_id,
             visible,
+            None,
+            &recall_config,
         )
         .await;
         append_recall_tail_after_structured(
@@ -2753,6 +3011,8 @@ async fn run_rust_public_chat_vector_recall(
                         context,
                         assistant_message_id,
                         visible,
+                        None,
+                        &recall_config,
                     )
                     .await;
                 append_recall_tail_after_structured(
@@ -2795,6 +3055,8 @@ async fn run_rust_public_chat_vector_recall(
                     context,
                     assistant_message_id,
                     visible,
+                    None,
+                    &recall_config,
                 )
                 .await;
             append_recall_tail_after_structured(
@@ -2822,6 +3084,8 @@ async fn run_rust_public_chat_vector_recall(
         context,
         assistant_message_id,
         visible,
+        Some(&embedding),
+        &recall_config,
     )
     .await;
 
@@ -3708,10 +3972,11 @@ mod tests {
         ConversationCreateRequest, ConversationRow, ConversationStreamContext,
         ConversationUpdateRequest, ConversationsQuery, ImportExistingMessage, ImportRegenSibling,
         ImportedChatMessage, MessageEditRequest, MessageMediaRow, MessageRow, MessagesQuery,
-        NullablePatchField, RUST_PUBLIC_RECALL_UNAVAILABLE_REASON,
-        RustPublicStructuredRecallContext, activate_message_query,
-        append_memory_recall_runtime_unavailable_progress, append_recall_tail_after_structured,
-        batch_delete_inventory_query, batch_delete_update_query, bounded_message_limit,
+        NullablePatchField, RUST_PUBLIC_RECALL_UNAVAILABLE_REASON, RustPublicStructuredCharacter,
+        RustPublicStructuredEvent, RustPublicStructuredRecallContext, RustPublicStructuredTask,
+        activate_message_query, append_memory_recall_runtime_unavailable_progress,
+        append_recall_tail_after_structured, batch_delete_inventory_query,
+        batch_delete_update_query, bounded_message_limit,
         chat_import_existing_active_messages_query, chat_import_insert_message_query,
         chat_import_regen_siblings_query, chat_import_update_parent_query,
         chat_vector_recall_base_query, combine_memory_recall_context, conversation_create_fields,
@@ -3721,19 +3986,21 @@ mod tests {
         delete_messages_from, delete_vectors_by_message_ids_query, edit_message,
         expected_import_extension, format_chat_vector_recall_context,
         format_structured_recall_context, get_conversation, list_branches, list_conversations,
-        list_conversations_base_query, list_messages, memory_health_stale_insert_query,
-        memory_mental_state_recall_query, memory_world_anchor_recall_query,
-        message_branches_base_query, message_page_base_query, normalized_import_format,
-        nullable_string_value, nullable_uuid_value, owned_message_base_query, parse_before_cursor,
-        parse_import_datetime, parse_lobehub_import, parse_sillytavern_import,
-        plan_chat_import_merge, push_branch_parent_filter, push_chat_vector_recall_query,
-        push_sibling_parent_filter, response_from_conversation_row, response_from_media_row,
-        response_from_message_row, soft_delete_message_query, structured_recall_candidate_counts,
-        structured_recall_table_visible, structured_recall_visibility_query, switch_branch,
-        table_memory_cleanup_tables, table_memory_delete_all_source_ids_query,
-        table_memory_remove_deleted_source_ids_query, update_conversation,
-        update_conversation_returning_select_suffix, update_message_content_query,
-        validate_message_edit_content,
+        list_conversations_base_query, list_messages, memory_characters_vector_recall_base_query,
+        memory_events_vector_recall_base_query, memory_health_stale_insert_query,
+        memory_mental_state_recall_query, memory_tasks_vector_recall_base_query,
+        memory_world_anchor_recall_query, message_branches_base_query, message_page_base_query,
+        normalized_import_format, nullable_string_value, nullable_uuid_value,
+        owned_message_base_query, parse_before_cursor, parse_import_datetime, parse_lobehub_import,
+        parse_sillytavern_import, plan_chat_import_merge, push_branch_parent_filter,
+        push_chat_vector_recall_query, push_sibling_parent_filter,
+        push_structured_vector_recall_query, response_from_conversation_row,
+        response_from_media_row, response_from_message_row, soft_delete_message_query,
+        structured_recall_candidate_counts, structured_recall_table_visible,
+        structured_recall_visibility_query, switch_branch, table_memory_cleanup_tables,
+        table_memory_delete_all_source_ids_query, table_memory_remove_deleted_source_ids_query,
+        update_conversation, update_conversation_returning_select_suffix,
+        update_message_content_query, validate_message_edit_content,
     };
     use crate::{app::AppState, conversation_read_contracts, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -3914,7 +4181,7 @@ mod tests {
     }
 
     #[test]
-    fn rust_public_structured_recall_queries_cover_visibility_and_single_row_tables() {
+    fn rust_public_structured_recall_queries_cover_visibility_and_builtin_tables() {
         let joined = format!(
             "{} {} {}",
             structured_recall_visibility_query(),
@@ -3923,7 +4190,9 @@ mod tests {
         );
 
         assert!(joined.contains("FROM memory_visibility_config"));
-        assert!(joined.contains("table_name IN ('world_anchor', 'mental_state')"));
+        assert!(joined.contains(
+            "table_name IN ('world_anchor', 'mental_state', 'characters', 'events', 'tasks')"
+        ));
         assert!(joined.contains("FROM memory_world_anchor"));
         assert!(joined.contains("recent_life_track"));
         assert!(joined.contains("FROM memory_mental_state"));
@@ -3931,6 +4200,50 @@ mod tests {
         assert!(!joined.contains("INSERT"));
         assert!(!joined.contains("UPDATE"));
         assert!(!joined.contains("DELETE"));
+    }
+
+    #[test]
+    fn rust_public_structured_vector_recall_query_matches_python_distance_filtering() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000411").expect("uuid should parse");
+        let context = ConversationStreamContext {
+            id: Uuid::parse_str("00000000-0000-0000-0000-000000000412").expect("uuid should parse"),
+            character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000413")
+                .expect("uuid should parse"),
+            user_profile_id: Uuid::parse_str("00000000-0000-0000-0000-000000000414")
+                .expect("uuid should parse"),
+            memory_recall_enabled: true,
+            memory_recall_visible_in_chat: true,
+            memory_recall_config: None,
+            memory_write_enabled: true,
+            memory_write_visible_in_chat: true,
+        };
+
+        for base_query in [
+            memory_tasks_vector_recall_base_query(),
+            memory_characters_vector_recall_base_query(),
+            memory_events_vector_recall_base_query(),
+        ] {
+            let mut builder: QueryBuilder<'_, Postgres> = QueryBuilder::new(base_query);
+            push_structured_vector_recall_query(
+                &mut builder,
+                user_id,
+                &context,
+                &[0.1, 0.2, 0.3],
+                0.85,
+                7,
+            );
+            let sql = builder.sql();
+
+            assert!(sql.contains("WHERE user_id = "));
+            assert!(sql.contains("AND character_id = "));
+            assert!(sql.contains("AND embedding IS NOT NULL"));
+            assert!(sql.contains("AND embedding <=> "));
+            assert!(sql.contains(" <= "));
+            assert!(sql.contains("ORDER BY embedding <=> "));
+            assert!(sql.contains("LIMIT"));
+            assert!(!sql.contains("user_profile_id"));
+        }
     }
 
     #[test]
@@ -3951,7 +4264,26 @@ mod tests {
             world_anchor: Some(json!({"place": "Shanghai", "tone": "warm"})),
             world_anchor_life_track: Some("Walked near the river".to_string()),
             mental_state: Some(json!({"mood": "focused"})),
-            loaded_tables: vec!["world_anchor".to_string(), "mental_state".to_string()],
+            tasks: vec![RustPublicStructuredTask {
+                title: "Pay rent".to_string(),
+                status: "pending".to_string(),
+            }],
+            characters: vec![RustPublicStructuredCharacter {
+                name: "Alice".to_string(),
+                relationship: Some("friend".to_string()),
+                recent_dynamics: Some("planning dinner".to_string()),
+            }],
+            events: vec![RustPublicStructuredEvent {
+                title: "Kyoto trip".to_string(),
+                event_date: Some(ts("2026-01-02T00:00:00Z")),
+            }],
+            loaded_tables: vec![
+                "world_anchor".to_string(),
+                "mental_state".to_string(),
+                "tasks".to_string(),
+                "characters".to_string(),
+                "events".to_string(),
+            ],
         };
 
         let prompt_context =
@@ -3962,14 +4294,17 @@ mod tests {
         assert!(prompt_context.contains("[Recent Life]\nWalked near the river"));
         assert!(prompt_context.contains("[Mental State]"));
         assert!(prompt_context.contains("\"mood\":\"focused\""));
+        assert!(prompt_context.contains("[Tasks]\nPay rent [pending]"));
+        assert!(prompt_context.contains("[Known People]\nAlice (friend) - planning dinner"));
+        assert!(prompt_context.contains("[Events]\nKyoto trip (2026-01-02T00:00:00+00:00)"));
         assert_eq!(
             structured_recall_candidate_counts(&context),
             json!({
                 "world_anchor": 1,
                 "mental_state": 1,
-                "characters": 0,
-                "events": 0,
-                "tasks": 0,
+                "characters": 1,
+                "events": 1,
+                "tasks": 1,
             })
         );
     }

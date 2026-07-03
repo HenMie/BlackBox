@@ -5208,6 +5208,96 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 82 - 审视
+
+Questions:
+
+1. After Cycle 81 made single-row structured recall real, can Rust public SSE
+   migrate multi-row structured table vector retrieval without adding a new
+   provider path?
+2. Can the Rust path reuse the existing query embedding and Python-compatible
+   distance/limit semantics for `characters`, `events`, and `tasks`?
+3. Can telemetry clearly state this is original-query-vector retrieval, not
+   Python's LLM table-hint query rewrite or reranking?
+
+Findings:
+
+- Python multi-row structured recall filters each table by user, character,
+  non-null embedding, pgvector distance threshold, distance ordering, and
+  per-table limit.
+- Rust public SSE already has a ready query embedding after Cycle 80, so
+  structured pgvector retrieval can reuse it without another LLM/provider call.
+- The correct narrow implementation should not add `user_profile_id` filtering
+  to structured tables because Python structured table search does not use it.
+- Query rewrite, table hints, structured reranking, chat reranking, chunk
+  summaries, and recent summaries remain separate stages and should stay
+  explicit nonclaims.
+
+## Cycle 82 - 执行
+
+Changes:
+
+- Added Rust public pgvector retrieval for `memory_tasks`,
+  `memory_characters`, and `memory_events`.
+- Reused the existing embedded user message vector for structured table search
+  when available; embedding failures still load only single-row structured
+  memory and report the failure.
+- Preserved visibility checks for all five structured tables:
+  `world_anchor`, `mental_state`, `tasks`, `characters`, and `events`, with
+  missing visibility rows defaulting to visible.
+- Matched Python's structured table SQL shape: user/character scoped,
+  `embedding IS NOT NULL`, pgvector `<=>` max-distance filter, distance
+  ordering, and per-table recall limits.
+- Added `[Tasks]`, `[Known People]`, and `[Events]` prompt sections alongside
+  `[World Setting]`, `[Recent Life]`, and `[Mental State]`.
+- Updated `structured_retrieval` detail to report real candidate counts and
+  `retrieval_mode: rust_public_original_query_vector`, while keeping
+  `query_rewritten: false`.
+- Added focused Rust tests for multi-row structured SQL shape and prompt
+  formatting.
+
+Verification:
+
+- `rustfmt --edition 2024 rust/crates/api-shell/src/public_api/conversations.rs`
+  passed.
+- `cargo test --manifest-path rust/crates/api-shell/Cargo.toml --lib rust_public -- --nocapture`
+  passed: 9 tests.
+- `cargo test --manifest-path rust/crates/api-shell/Cargo.toml --lib memory_recall -- --nocapture`
+  passed: 12 tests.
+- Real-provider E2E:
+  `cd e2e && E2E_LLM_MODEL=gpt-5.5 E2E_EMBEDDING_MODEL=Qwen3-Embedding-8B npx playwright test tests/memory-chat-flow.spec.ts --project=chromium`
+  passed: 1 test in 5.9 minutes.
+- The E2E run reported `memory_recall_progress: 20/20`,
+  `memory_trigger: 20/20`, and `memory_update: 20/20`.
+- Vector storage grew from `1` to `16` (`+15`), with checkpoints
+  `1 -> 4 -> 9 -> 14 -> 16 -> 16`.
+- Recall validation passed all required rounds:
+  Round 5 `4/4`, Round 10 `4/5`, Round 15 `4/4`, Round 19 `5/5`, and
+  Round 20 `5/5`.
+
+## Cycle 82 - 提升
+
+Direction:
+
+- Rust public conversation SSE now has real structured recall for both
+  single-row and multi-row built-in memory tables, plus chat-vector recall.
+- The next memory cycle should target query rewriting or summary context only
+  if it can use the existing provider boundaries and expose failures; otherwise
+  the next safer target is telemetry/contract hardening around the now-real
+  structured retrieval details.
+- Keep `query_rewritten: false` visible until Rust actually performs LLM query
+  rewrite and table-hint selection.
+
+Non-claims preserved:
+
+- This is not full Python recall parity: LLM query rewriting, structured
+  reranking, chat reranking, chunk-context summaries, and recent-summary loading
+  are still not implemented in Rust public SSE.
+- This does not prove the full Playwright suite is green.
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 76 - 审视
 
 Questions:
