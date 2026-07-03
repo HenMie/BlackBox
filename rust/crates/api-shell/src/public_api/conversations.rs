@@ -242,6 +242,8 @@ struct ConversationStreamContext {
     id: Uuid,
     character_id: Uuid,
     user_profile_id: Uuid,
+    memory_recall_enabled: bool,
+    memory_recall_visible_in_chat: bool,
     memory_write_enabled: bool,
     memory_write_visible_in_chat: bool,
 }
@@ -467,6 +469,8 @@ fn owned_message_base_query() -> &'static str {
 
 fn conversation_stream_context_query() -> &'static str {
     "SELECT c.id, c.character_id, c.user_profile_id, \
+       COALESCE(ch.memory_recall_enabled, FALSE) AS memory_recall_enabled, \
+       COALESCE(ch.memory_recall_visible_in_chat, FALSE) AS memory_recall_visible_in_chat, \
        COALESCE(ch.memory_write_enabled, FALSE) AS memory_write_enabled, \
        COALESCE(ch.memory_write_visible_in_chat, FALSE) AS memory_write_visible_in_chat \
      FROM conversations c \
@@ -1960,6 +1964,8 @@ fn stream_context_from_pg(row: sqlx::postgres::PgRow) -> ConversationStreamConte
         id: row.get("id"),
         character_id: row.get("character_id"),
         user_profile_id: row.get("user_profile_id"),
+        memory_recall_enabled: row.get("memory_recall_enabled"),
+        memory_recall_visible_in_chat: row.get("memory_recall_visible_in_chat"),
         memory_write_enabled: row.get("memory_write_enabled"),
         memory_write_visible_in_chat: row.get("memory_write_visible_in_chat"),
     }
@@ -2204,6 +2210,44 @@ fn prompt_inspect_event(
     })
 }
 
+const RUST_PUBLIC_RECALL_UNAVAILABLE_REASON: &str =
+    "rust_public_conversation_sse_recall_runtime_unavailable";
+
+fn append_memory_recall_runtime_unavailable_progress(
+    frames: &mut String,
+    seq: &mut u64,
+    message_id: Uuid,
+) {
+    let detail = json!({
+        "reason": RUST_PUBLIC_RECALL_UNAVAILABLE_REASON,
+        "owner": "rust_public_conversation_sse",
+    });
+    let steps = [
+        ("query_rewrite", "error"),
+        ("embedding", "skipped"),
+        ("structured_retrieval", "skipped"),
+        ("vector_retrieval", "skipped"),
+        ("structured_rerank", "skipped"),
+        ("chat_rerank", "skipped"),
+        ("chunk_context", "skipped"),
+        ("recent_summary", "skipped"),
+        ("done", "error"),
+    ];
+
+    for (step, status) in steps {
+        frames.push_str(&sse_frame(
+            seq,
+            "memory_recall_progress",
+            json!({
+                "message_id": message_id.to_string(),
+                "step": step,
+                "status": status,
+                "detail": detail,
+            }),
+        ));
+    }
+}
+
 async fn persist_assistant_content_direct(
     pool: &PgPool,
     assistant_message_id: Uuid,
@@ -2270,6 +2314,10 @@ async fn materialize_chat_sse_response(
         start_data["regen_group_id"] = json!(regen_group_id.to_string());
     }
     frames.push_str(&sse_frame(&mut seq, "message_start", start_data));
+
+    if context.memory_recall_enabled && context.memory_recall_visible_in_chat {
+        append_memory_recall_runtime_unavailable_progress(&mut frames, &mut seq, assistant.id);
+    }
 
     let Some(service) = candidate_write.as_ref() else {
         frames.push_str(&sse_frame(
@@ -2801,25 +2849,26 @@ mod tests {
         BatchDeleteFromHereRequest, BranchSwitchRequest, BranchesQuery, ConversationCreateRequest,
         ConversationRow, ConversationUpdateRequest, ConversationsQuery, ImportExistingMessage,
         ImportRegenSibling, ImportedChatMessage, MessageEditRequest, MessageMediaRow, MessageRow,
-        MessagesQuery, NullablePatchField, activate_message_query, batch_delete_inventory_query,
-        batch_delete_update_query, bounded_message_limit,
+        MessagesQuery, NullablePatchField, RUST_PUBLIC_RECALL_UNAVAILABLE_REASON,
+        activate_message_query, append_memory_recall_runtime_unavailable_progress,
+        batch_delete_inventory_query, batch_delete_update_query, bounded_message_limit,
         chat_import_existing_active_messages_query, chat_import_insert_message_query,
         chat_import_regen_siblings_query, chat_import_update_parent_query,
         conversation_create_fields, conversation_delete_inventory_query, conversation_detail_query,
-        conversation_update_fields, create_conversation, create_conversation_query,
-        delete_conversation, delete_conversation_query, delete_message, delete_messages_from,
-        delete_vectors_by_message_ids_query, edit_message, expected_import_extension,
-        get_conversation, list_branches, list_conversations, list_conversations_base_query,
-        list_messages, memory_health_stale_insert_query, message_branches_base_query,
-        message_page_base_query, normalized_import_format, nullable_string_value,
-        nullable_uuid_value, owned_message_base_query, parse_before_cursor, parse_import_datetime,
-        parse_lobehub_import, parse_sillytavern_import, plan_chat_import_merge,
-        push_branch_parent_filter, push_sibling_parent_filter, response_from_conversation_row,
-        response_from_media_row, response_from_message_row, soft_delete_message_query,
-        switch_branch, table_memory_cleanup_tables, table_memory_delete_all_source_ids_query,
-        table_memory_remove_deleted_source_ids_query, update_conversation,
-        update_conversation_returning_select_suffix, update_message_content_query,
-        validate_message_edit_content,
+        conversation_stream_context_query, conversation_update_fields, create_conversation,
+        create_conversation_query, delete_conversation, delete_conversation_query, delete_message,
+        delete_messages_from, delete_vectors_by_message_ids_query, edit_message,
+        expected_import_extension, get_conversation, list_branches, list_conversations,
+        list_conversations_base_query, list_messages, memory_health_stale_insert_query,
+        message_branches_base_query, message_page_base_query, normalized_import_format,
+        nullable_string_value, nullable_uuid_value, owned_message_base_query, parse_before_cursor,
+        parse_import_datetime, parse_lobehub_import, parse_sillytavern_import,
+        plan_chat_import_merge, push_branch_parent_filter, push_sibling_parent_filter,
+        response_from_conversation_row, response_from_media_row, response_from_message_row,
+        soft_delete_message_query, switch_branch, table_memory_cleanup_tables,
+        table_memory_delete_all_source_ids_query, table_memory_remove_deleted_source_ids_query,
+        update_conversation, update_conversation_returning_select_suffix,
+        update_message_content_query, validate_message_edit_content,
     };
     use crate::{app::AppState, conversation_read_contracts, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -2910,6 +2959,34 @@ mod tests {
         assert_eq!(response.thinking.as_deref(), Some("internal chain"));
         assert_eq!(response.metadata, Some(json!({"source": "history"})));
         assert_eq!(response.media[0].filename, "image.png");
+    }
+
+    #[test]
+    fn stream_context_loads_visible_memory_recall_flags() {
+        let query = conversation_stream_context_query();
+
+        assert!(query.contains("memory_recall_enabled"));
+        assert!(query.contains("memory_recall_visible_in_chat"));
+        assert!(query.contains("memory_write_enabled"));
+        assert!(query.contains("memory_write_visible_in_chat"));
+    }
+
+    #[test]
+    fn rust_public_sse_exposes_unavailable_memory_recall_runtime() {
+        let mut frames = String::new();
+        let mut seq = 0;
+        let message_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000222").expect("uuid should parse");
+
+        append_memory_recall_runtime_unavailable_progress(&mut frames, &mut seq, message_id);
+
+        assert_eq!(seq, 9);
+        assert_eq!(frames.matches("event: memory_recall_progress").count(), 9);
+        assert!(frames.contains("\"step\":\"query_rewrite\""));
+        assert!(frames.contains("\"step\":\"done\""));
+        assert!(frames.contains("\"status\":\"error\""));
+        assert!(frames.contains("\"status\":\"skipped\""));
+        assert!(frames.contains(RUST_PUBLIC_RECALL_UNAVAILABLE_REASON));
     }
 
     #[test]

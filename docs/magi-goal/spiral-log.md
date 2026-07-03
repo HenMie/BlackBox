@@ -4930,6 +4930,99 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 79 - 审视
+
+Questions:
+
+1. Why does the focused memory 20-round E2E still report
+   `memory_recall_progress: 0/20` when the Python chat service has recall
+   progress instrumentation?
+2. Is the public chat SSE endpoint currently served by Python memory recall
+   logic or by the Rust public conversation handler?
+3. Can the endpoint expose the current Rust recall-runtime gap explicitly
+   without pretending vector recall succeeded?
+
+Findings:
+
+- The public `/api/v1/conversations/{conversation_id}/messages` SSE path is
+  owned by `rust/crates/api-shell/src/public_api/conversations.rs` in the
+  current dev stack, not by `backend/app/services/chat.py`.
+- The Python service has detailed recall progress and trigger handling, but
+  the Rust public SSE materializer only emitted `message_start`,
+  `prompt_inspect`, `content_chunk`, `memory_update`, `token_usage`, and
+  `done`.
+- Character stream context loading already read memory write flags but did not
+  load recall visibility flags, so Rust could not even decide whether a visible
+  recall status should be surfaced.
+- The correct narrow fix for this cycle is to expose an explicit unavailable
+  recall-runtime progress sequence, not to fake successful retrieval or trigger
+  events.
+
+## Cycle 79 - 执行
+
+Changes:
+
+- Extended Rust conversation stream context with
+  `memory_recall_enabled` and `memory_recall_visible_in_chat`.
+- Added `RUST_PUBLIC_RECALL_UNAVAILABLE_REASON` with the explicit reason
+  `rust_public_conversation_sse_recall_runtime_unavailable`.
+- Added `append_memory_recall_runtime_unavailable_progress(...)` to emit
+  visible `memory_recall_progress` frames for:
+  `query_rewrite`, `embedding`, `structured_retrieval`, `vector_retrieval`,
+  `structured_rerank`, `chat_rerank`, `chunk_context`, `recent_summary`, and
+  `done`.
+- Marked `query_rewrite` and `done` as `error`, intermediate recall steps as
+  `skipped`, and included detail owner
+  `rust_public_conversation_sse`.
+- Emitted this progress sequence after `message_start` only when character
+  recall is both enabled and visible in chat.
+- Added focused Rust unit coverage for loading recall flags and materializing
+  the unavailable-runtime progress frames.
+
+Verification:
+
+- `rustfmt --edition 2024 rust/crates/api-shell/src/public_api/conversations.rs`
+  passed. Bare `rustfmt` was not sufficient because it defaults to an older
+  edition and this file uses Rust 2024 let-chains.
+- `cargo test --manifest-path rust/crates/api-shell/Cargo.toml --lib memory_recall -- --nocapture`
+  passed: 12 tests.
+- `cd e2e && E2E_LLM_MODEL=gpt-5.5 E2E_EMBEDDING_MODEL=Qwen3-Embedding-8B npx playwright test tests/memory-chat-flow.spec.ts --project=chromium`
+  passed: 1 test in 5.6 minutes.
+- The E2E run completed all 20 rounds with complete SSE and reported
+  `memory_recall_progress: 20/20`, `memory_trigger: 0/20`, and
+  `memory_update: 20/20`.
+- The same run reported vector growth from `1` to `11` (`+10`) with checkpoint
+  growth `1 -> 1 -> 2 -> 6 -> 10 -> 11`.
+- Recall keyword checks passed in all validation rounds:
+  Round 5 `4/4`, Round 10 `5/5`, Round 15 `4/4`, Round 19 `5/5`, and
+  Round 20 `5/5`.
+
+## Cycle 79 - 提升
+
+Direction:
+
+- Keep Rust public SSE observability honest: a visible recall feature should
+  emit visible state, but unavailable runtime work must be marked as
+  unavailable/error/skipped instead of reported as success.
+- The next memory cycle should implement or route the actual Rust recall
+  runtime stages behind this now-visible contract, starting with query
+  rewrite/embedding/vector retrieval rather than the UI event shell.
+- Keep `memory_trigger` as a separate proof target; content keyword matches and
+  vector writeback growth do not prove trigger firing.
+
+Non-claims preserved:
+
+- This does not implement actual Rust memory recall, vector retrieval,
+  reranking, chunk context injection, or trigger firing.
+- This does not prove `memory_trigger` is firing; the passing run still
+  reported `memory_trigger: 0/20`.
+- This proves only the focused memory 20-round E2E with explicit text and
+  embedding model configuration; it does not prove the full Playwright suite is
+  green.
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 76 - 审视
 
 Questions:
