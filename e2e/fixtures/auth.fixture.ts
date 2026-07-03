@@ -6,7 +6,7 @@ export const CHAT_MODEL = (process.env.E2E_LLM_MODEL || process.env.LLM_MODEL ||
 export const EMBEDDING_MODEL = (
   process.env.E2E_EMBEDDING_MODEL ||
   process.env.EMBEDDING_MODEL ||
-  'text-embedding-3-small'
+  ''
 ).trim();
 const CHAT_PROVIDER = 'openai';
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;

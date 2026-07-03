@@ -4772,6 +4772,62 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 76 - 审视
+
+Questions:
+
+1. Does the explicit-model fix cover embeddings, or only chat text generation?
+2. Is the shared fixture's `text-embedding-3-small` default valid for the
+   currently configured OpenAI-compatible backend?
+3. Can embedding configuration fail explicitly before the memory writeback flow
+   spends minutes on a provider-side model error?
+
+Findings:
+
+- A direct embeddings smoke against the configured `.env.dev` provider showed
+  `text-embedding-3-small` returns HTTP 422 `model not found`.
+- The same provider accepted `Qwen3-Embedding-8B` and returned a 4096-dimension
+  embedding; it also accepted `bge-m3` with 1024 dimensions.
+- The shared authenticated fixture already had an explicit
+  `Missing E2E_EMBEDDING_MODEL (or EMBEDDING_MODEL)` bootstrap error, but the
+  default `text-embedding-3-small` prevented that error from surfacing.
+
+## Cycle 76 - 执行
+
+Changes:
+
+- Removed the silent `text-embedding-3-small` fallback from
+  `e2e/fixtures/auth.fixture.ts`.
+- The fixture now requires `E2E_EMBEDDING_MODEL` or `EMBEDDING_MODEL` for tests
+  that use shared authenticated bootstrap and embedding profile setup.
+
+Verification:
+
+- Embedding provider smoke, without printing secrets:
+  `text-embedding-3-small` failed with HTTP 422; `Qwen3-Embedding-8B` returned
+  dimensions 4096; `bge-m3` returned dimensions 1024.
+- `cd e2e && E2E_LLM_MODEL=gpt-5.5 E2E_EMBEDDING_MODEL=Qwen3-Embedding-8B npx playwright test tests/settings.spec.ts tests/chat.spec.ts --project=chromium --grep "Model Presets|Message Send/Receive"`
+  passed: 7 tests.
+
+## Cycle 76 - 提升
+
+Direction:
+
+- Treat text and embedding model ids as provider-local contract values, not
+  universal defaults.
+- Memory-vector verification should run with both model variables explicit so
+  any remaining failure belongs to writeback/worker/vector behavior rather than
+  provider model discovery.
+
+Non-claims preserved:
+
+- This does not prove memory vector growth yet.
+- This does not prove every advertised embedding model is usable for writeback.
+- This does not prove the full Playwright suite is green.
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 75 - 审视
 
 Questions:
