@@ -7,6 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use pgvector::Vector;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, QueryBuilder, Row};
@@ -14,22 +15,26 @@ use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AuthUser};
 use crate::{
-    CandidateMessageContentRequest, CandidateTextGenerateRequest,
-    ConversationBranchSwitchPreflightError, ConversationBranchSwitchPreflightRequest,
-    ConversationChatImportPreflightError, ConversationChatImportPreflightRequest,
-    ConversationCreatePreflightRequest, ConversationDeletePreflightError,
-    ConversationDeletePreflightRequest, ConversationMessageBatchDeletePreflightError,
-    ConversationMessageBatchDeletePreflightRequest, ConversationMessageDeletePreflightError,
-    ConversationMessageDeletePreflightRequest, ConversationMessageEditPreflightError,
-    ConversationMessageEditPreflightRequest, ConversationMessageRegeneratePreflightError,
-    ConversationMessageRegeneratePreflightRequest, ConversationMessageSendPreflightError,
-    ConversationMessageSendPreflightRequest, ConversationUpdatePreflightError,
-    ConversationUpdatePreflightRequest, app::AppState, preflight_conversation_branch_switch,
-    preflight_conversation_chat_import, preflight_conversation_create,
-    preflight_conversation_delete, preflight_conversation_message_batch_delete,
-    preflight_conversation_message_delete, preflight_conversation_message_edit,
-    preflight_conversation_message_regenerate, preflight_conversation_message_send,
-    preflight_conversation_update,
+    CandidateMemoryWritebackEmbedRequest, CandidateMessageContentRequest,
+    CandidateTextGenerateRequest, CandidateWritePort, ConversationBranchSwitchPreflightError,
+    ConversationBranchSwitchPreflightRequest, ConversationChatImportPreflightError,
+    ConversationChatImportPreflightRequest, ConversationCreatePreflightRequest,
+    ConversationDeletePreflightError, ConversationDeletePreflightRequest,
+    ConversationMessageBatchDeletePreflightError, ConversationMessageBatchDeletePreflightRequest,
+    ConversationMessageDeletePreflightError, ConversationMessageDeletePreflightRequest,
+    ConversationMessageEditPreflightError, ConversationMessageEditPreflightRequest,
+    ConversationMessageRegeneratePreflightError, ConversationMessageRegeneratePreflightRequest,
+    ConversationMessageSendPreflightError, ConversationMessageSendPreflightRequest,
+    ConversationUpdatePreflightError, ConversationUpdatePreflightRequest,
+    app::AppState,
+    character_memory_recall::{
+        CharacterMemoryRecallConfigPayload, build_character_response_memory_recall_payload,
+    },
+    preflight_conversation_branch_switch, preflight_conversation_chat_import,
+    preflight_conversation_create, preflight_conversation_delete,
+    preflight_conversation_message_batch_delete, preflight_conversation_message_delete,
+    preflight_conversation_message_edit, preflight_conversation_message_regenerate,
+    preflight_conversation_message_send, preflight_conversation_update,
 };
 use blackbox_runtime_kernel::MemoryWritebackCommand;
 
@@ -244,6 +249,7 @@ struct ConversationStreamContext {
     user_profile_id: Uuid,
     memory_recall_enabled: bool,
     memory_recall_visible_in_chat: bool,
+    memory_recall_config: Option<Value>,
     memory_write_enabled: bool,
     memory_write_visible_in_chat: bool,
 }
@@ -268,6 +274,16 @@ struct MessageMediaRow {
     mime_type: String,
     filename: String,
     display_order: i32,
+}
+
+#[derive(Debug, Clone)]
+struct ChatVectorRecallHit {
+    content: String,
+}
+
+#[derive(Debug, Clone)]
+struct RustPublicMemoryRecallOutcome {
+    prompt_context: Option<String>,
 }
 
 #[derive(Debug, serde::Serialize, PartialEq, Eq)]
@@ -471,11 +487,18 @@ fn conversation_stream_context_query() -> &'static str {
     "SELECT c.id, c.character_id, c.user_profile_id, \
        COALESCE(ch.memory_recall_enabled, FALSE) AS memory_recall_enabled, \
        COALESCE(ch.memory_recall_visible_in_chat, FALSE) AS memory_recall_visible_in_chat, \
+       ch.memory_recall_config AS memory_recall_config, \
        COALESCE(ch.memory_write_enabled, FALSE) AS memory_write_enabled, \
        COALESCE(ch.memory_write_visible_in_chat, FALSE) AS memory_write_visible_in_chat \
      FROM conversations c \
      LEFT JOIN ai_characters ch ON ch.id = c.character_id \
      WHERE c.id = $1 AND c.user_id = $2 LIMIT 1"
+}
+
+fn chat_vector_recall_base_query() -> &'static str {
+    "SELECT content \
+     FROM chat_memory_vectors \
+     WHERE user_id = "
 }
 
 fn message_send_insert_user_query() -> &'static str {
@@ -1966,6 +1989,7 @@ fn stream_context_from_pg(row: sqlx::postgres::PgRow) -> ConversationStreamConte
         user_profile_id: row.get("user_profile_id"),
         memory_recall_enabled: row.get("memory_recall_enabled"),
         memory_recall_visible_in_chat: row.get("memory_recall_visible_in_chat"),
+        memory_recall_config: row.get("memory_recall_config"),
         memory_write_enabled: row.get("memory_write_enabled"),
         memory_write_visible_in_chat: row.get("memory_write_visible_in_chat"),
     }
@@ -2118,14 +2142,23 @@ async fn build_chat_generation_prompt(
     pool: &PgPool,
     context: &ConversationStreamContext,
     parent_message: &MessageRow,
+    recall_context: Option<&str>,
 ) -> Result<String, ApiError> {
     let history = load_prompt_history(pool, context.id).await?;
     let mut lines = vec![
         "Continue the conversation as the assistant.".to_string(),
         "Preserve the established tone and respond to the latest user turn.".to_string(),
         String::new(),
-        "[Conversation]".to_string(),
     ];
+    if let Some(recall_context) = recall_context
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        lines.push("[Related Memories]".to_string());
+        lines.push(recall_context.to_string());
+        lines.push(String::new());
+    }
+    lines.push("[Conversation]".to_string());
     for message in history {
         let content = message.content.trim();
         if content.is_empty() {
@@ -2212,6 +2245,32 @@ fn prompt_inspect_event(
 
 const RUST_PUBLIC_RECALL_UNAVAILABLE_REASON: &str =
     "rust_public_conversation_sse_recall_runtime_unavailable";
+const RUST_PUBLIC_STRUCTURED_RECALL_UNAVAILABLE_REASON: &str =
+    "rust_public_conversation_sse_structured_recall_runtime_unavailable";
+const RUST_PUBLIC_RERANK_UNAVAILABLE_REASON: &str =
+    "rust_public_conversation_sse_rerank_runtime_unavailable";
+const RUST_PUBLIC_SUMMARY_UNAVAILABLE_REASON: &str =
+    "rust_public_conversation_sse_summary_runtime_unavailable";
+
+fn append_memory_recall_progress(
+    frames: &mut String,
+    seq: &mut u64,
+    message_id: Uuid,
+    step: &str,
+    status: &str,
+    detail: Value,
+) {
+    frames.push_str(&sse_frame(
+        seq,
+        "memory_recall_progress",
+        json!({
+            "message_id": message_id.to_string(),
+            "step": step,
+            "status": status,
+            "detail": detail,
+        }),
+    ));
+}
 
 fn append_memory_recall_runtime_unavailable_progress(
     frames: &mut String,
@@ -2235,17 +2294,538 @@ fn append_memory_recall_runtime_unavailable_progress(
     ];
 
     for (step, status) in steps {
-        frames.push_str(&sse_frame(
-            seq,
-            "memory_recall_progress",
-            json!({
-                "message_id": message_id.to_string(),
-                "step": step,
-                "status": status,
-                "detail": detail,
-            }),
-        ));
+        append_memory_recall_progress(frames, seq, message_id, step, status, detail.clone());
     }
+}
+
+fn append_memory_trigger(
+    frames: &mut String,
+    seq: &mut u64,
+    message_id: Uuid,
+    vector_hit_count: usize,
+    chat_kept_count: usize,
+    vector_status: &str,
+    visible: bool,
+) {
+    if !visible {
+        return;
+    }
+
+    frames.push_str(&sse_frame(
+        seq,
+        "memory_trigger",
+        json!({
+            "message_id": message_id.to_string(),
+            "tables_loaded": false,
+            "loaded_tables": [],
+            "vector_hit_count": vector_hit_count,
+            "chat_kept_count": chat_kept_count,
+            "chunk_context_count": 0,
+            "recent_summary_count": 0,
+            "vector_status": vector_status,
+            "query_rewritten": false,
+        }),
+    ));
+}
+
+fn append_visible_memory_recall_progress(
+    frames: &mut String,
+    seq: &mut u64,
+    message_id: Uuid,
+    visible: bool,
+    step: &str,
+    status: &str,
+    detail: Value,
+) {
+    if visible {
+        append_memory_recall_progress(frames, seq, message_id, step, status, detail);
+    }
+}
+
+fn format_chat_vector_recall_context(hits: &[ChatVectorRecallHit]) -> Option<String> {
+    let lines = hits
+        .iter()
+        .map(|hit| hit.content.trim())
+        .filter(|content| !content.is_empty())
+        .map(|content| format!("- {content}"))
+        .collect::<Vec<_>>();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+fn memory_recall_config_for_context(
+    context: &ConversationStreamContext,
+) -> Result<CharacterMemoryRecallConfigPayload, String> {
+    build_character_response_memory_recall_payload(context.memory_recall_config.as_ref())
+        .map_err(|err| err.to_string())
+}
+
+fn push_chat_vector_recall_query(
+    builder: &mut QueryBuilder<'_, Postgres>,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+    query_vector: &[f32],
+    recall_config: &CharacterMemoryRecallConfigPayload,
+) {
+    builder
+        .push_bind(user_id)
+        .push(" AND character_id = ")
+        .push_bind(context.character_id)
+        .push(" AND source_type = ")
+        .push_bind("chat".to_string())
+        .push(" AND user_profile_id = ")
+        .push_bind(context.user_profile_id);
+
+    if recall_config.vector_max_distance < 1.0 {
+        builder
+            .push(" AND embedding <=> ")
+            .push_bind(Vector::from(query_vector.to_vec()))
+            .push(" <= ")
+            .push_bind(recall_config.vector_max_distance);
+    }
+
+    builder
+        .push(" ORDER BY embedding <=> ")
+        .push_bind(Vector::from(query_vector.to_vec()))
+        .push(" LIMIT ")
+        .push_bind(i64::from(recall_config.chat_recall_k));
+}
+
+async fn retrieve_chat_vector_hits(
+    pool: &PgPool,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+    query_vector: &[f32],
+    recall_config: &CharacterMemoryRecallConfigPayload,
+) -> Result<Vec<ChatVectorRecallHit>, ApiError> {
+    let mut builder: QueryBuilder<'_, Postgres> =
+        QueryBuilder::new(chat_vector_recall_base_query());
+    push_chat_vector_recall_query(&mut builder, user_id, context, query_vector, recall_config);
+
+    let rows = builder
+        .build()
+        .fetch_all(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to retrieve chat memory vectors"))?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| ChatVectorRecallHit {
+            content: row.get("content"),
+        })
+        .collect())
+}
+
+async fn run_rust_public_chat_vector_recall(
+    frames: &mut String,
+    seq: &mut u64,
+    pool: &PgPool,
+    service: &dyn CandidateWritePort,
+    user_id: Uuid,
+    context: &ConversationStreamContext,
+    parent_message: &MessageRow,
+    assistant_message_id: Uuid,
+    visible: bool,
+) -> RustPublicMemoryRecallOutcome {
+    let user_text = parent_message.content.as_deref().unwrap_or("").trim();
+
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        assistant_message_id,
+        visible,
+        "query_rewrite",
+        "completed",
+        json!({
+            "queries_count": usize::from(!user_text.is_empty()),
+            "mode": "rust_public_original_query",
+        }),
+    );
+
+    let recall_config = match memory_recall_config_for_context(context) {
+        Ok(config) => config,
+        Err(error) => {
+            append_visible_memory_recall_progress(
+                frames,
+                seq,
+                assistant_message_id,
+                visible,
+                "embedding",
+                "skipped",
+                json!({
+                    "vector_status": "error",
+                    "vector_dim": 0,
+                    "error": error,
+                }),
+            );
+            append_skipped_recall_tail(
+                frames,
+                seq,
+                assistant_message_id,
+                visible,
+                "error",
+                0,
+                0,
+                true,
+            );
+            return RustPublicMemoryRecallOutcome {
+                prompt_context: None,
+            };
+        }
+    };
+
+    if user_text.is_empty() {
+        append_visible_memory_recall_progress(
+            frames,
+            seq,
+            assistant_message_id,
+            visible,
+            "embedding",
+            "skipped",
+            json!({
+                "vector_status": "empty_query",
+                "vector_dim": 0,
+            }),
+        );
+        append_skipped_recall_tail(
+            frames,
+            seq,
+            assistant_message_id,
+            visible,
+            "empty_query",
+            0,
+            0,
+            false,
+        );
+        return RustPublicMemoryRecallOutcome {
+            prompt_context: None,
+        };
+    }
+
+    let embedding = match service
+        .embed_memory_writeback_texts(&CandidateMemoryWritebackEmbedRequest {
+            user_id,
+            character_id: context.character_id,
+            conversation_id: context.id,
+            texts: vec![user_text.to_string()],
+        })
+        .await
+    {
+        Ok(response) => {
+            let vector = response.vectors.first().cloned().unwrap_or_default();
+            append_visible_memory_recall_progress(
+                frames,
+                seq,
+                assistant_message_id,
+                visible,
+                "embedding",
+                if vector.is_empty() {
+                    "error"
+                } else {
+                    "completed"
+                },
+                json!({
+                    "vector_status": if vector.is_empty() { "error" } else { "ready" },
+                    "vector_dim": vector.len(),
+                    "provider": response.provider,
+                    "model": response.model,
+                }),
+            );
+            if vector.is_empty() {
+                append_skipped_recall_tail(
+                    frames,
+                    seq,
+                    assistant_message_id,
+                    visible,
+                    "error",
+                    0,
+                    0,
+                    true,
+                );
+                return RustPublicMemoryRecallOutcome {
+                    prompt_context: None,
+                };
+            }
+            vector
+        }
+        Err(err) => {
+            append_visible_memory_recall_progress(
+                frames,
+                seq,
+                assistant_message_id,
+                visible,
+                "embedding",
+                "error",
+                json!({
+                    "vector_status": "error",
+                    "vector_dim": 0,
+                    "error": err.to_string(),
+                }),
+            );
+            append_skipped_recall_tail(
+                frames,
+                seq,
+                assistant_message_id,
+                visible,
+                "error",
+                0,
+                0,
+                true,
+            );
+            return RustPublicMemoryRecallOutcome {
+                prompt_context: None,
+            };
+        }
+    };
+
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        assistant_message_id,
+        visible,
+        "structured_retrieval",
+        "skipped",
+        json!({
+            "loaded_tables": [],
+            "candidate_counts": {},
+            "reason": RUST_PUBLIC_STRUCTURED_RECALL_UNAVAILABLE_REASON,
+        }),
+    );
+
+    let (retrieved_hits, vector_status, had_error) =
+        match retrieve_chat_vector_hits(pool, user_id, context, &embedding, &recall_config).await {
+            Ok(hits) => {
+                let status = if hits.is_empty() {
+                    "skipped"
+                } else {
+                    "completed"
+                };
+                append_visible_memory_recall_progress(
+                    frames,
+                    seq,
+                    assistant_message_id,
+                    visible,
+                    "vector_retrieval",
+                    status,
+                    json!({
+                        "retrieved_count": hits.len(),
+                        "vector_status": "ready",
+                    }),
+                );
+                (hits, "ready".to_string(), false)
+            }
+            Err(_err) => {
+                append_visible_memory_recall_progress(
+                    frames,
+                    seq,
+                    assistant_message_id,
+                    visible,
+                    "vector_retrieval",
+                    "error",
+                    json!({
+                        "retrieved_count": 0,
+                        "vector_status": "error",
+                        "error": "chat_vector_retrieval_failed",
+                    }),
+                );
+                (Vec::new(), "error".to_string(), true)
+            }
+        };
+
+    let vector_hit_count = retrieved_hits.len();
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        assistant_message_id,
+        visible,
+        "structured_rerank",
+        "skipped",
+        json!({
+            "candidate_counts": {},
+            "kept_counts": {},
+            "total_kept": 0,
+            "reason": RUST_PUBLIC_RERANK_UNAVAILABLE_REASON,
+        }),
+    );
+
+    let chat_kept_count = retrieved_hits.len().min(recall_config.chat_keep_k as usize);
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        assistant_message_id,
+        visible,
+        "chat_rerank",
+        "skipped",
+        json!({
+            "candidate_count": retrieved_hits.len(),
+            "kept_count": chat_kept_count,
+            "reason": RUST_PUBLIC_RERANK_UNAVAILABLE_REASON,
+        }),
+    );
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        assistant_message_id,
+        visible,
+        "chunk_context",
+        "skipped",
+        json!({
+            "summary_count": 0,
+            "reason": RUST_PUBLIC_SUMMARY_UNAVAILABLE_REASON,
+        }),
+    );
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        assistant_message_id,
+        visible,
+        "recent_summary",
+        "skipped",
+        json!({
+            "summary_count": 0,
+            "reason": RUST_PUBLIC_SUMMARY_UNAVAILABLE_REASON,
+        }),
+    );
+    append_memory_trigger(
+        frames,
+        seq,
+        assistant_message_id,
+        vector_hit_count,
+        chat_kept_count,
+        &vector_status,
+        visible,
+    );
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        assistant_message_id,
+        visible,
+        "done",
+        if had_error { "error" } else { "completed" },
+        json!({
+            "total_tables": 0,
+            "total_vectors": vector_hit_count,
+            "chat_kept_count": chat_kept_count,
+        }),
+    );
+
+    let kept_hits = retrieved_hits
+        .into_iter()
+        .take(chat_kept_count)
+        .collect::<Vec<_>>();
+
+    RustPublicMemoryRecallOutcome {
+        prompt_context: format_chat_vector_recall_context(&kept_hits),
+    }
+}
+
+fn append_skipped_recall_tail(
+    frames: &mut String,
+    seq: &mut u64,
+    message_id: Uuid,
+    visible: bool,
+    vector_status: &str,
+    vector_hit_count: usize,
+    chat_kept_count: usize,
+    had_error: bool,
+) {
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        message_id,
+        visible,
+        "structured_retrieval",
+        "skipped",
+        json!({
+            "loaded_tables": [],
+            "candidate_counts": {},
+            "reason": RUST_PUBLIC_STRUCTURED_RECALL_UNAVAILABLE_REASON,
+        }),
+    );
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        message_id,
+        visible,
+        "vector_retrieval",
+        "skipped",
+        json!({
+            "retrieved_count": vector_hit_count,
+            "vector_status": vector_status,
+        }),
+    );
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        message_id,
+        visible,
+        "structured_rerank",
+        "skipped",
+        json!({
+            "candidate_counts": {},
+            "kept_counts": {},
+            "total_kept": 0,
+            "reason": RUST_PUBLIC_RERANK_UNAVAILABLE_REASON,
+        }),
+    );
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        message_id,
+        visible,
+        "chat_rerank",
+        "skipped",
+        json!({
+            "candidate_count": vector_hit_count,
+            "kept_count": chat_kept_count,
+            "reason": RUST_PUBLIC_RERANK_UNAVAILABLE_REASON,
+        }),
+    );
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        message_id,
+        visible,
+        "chunk_context",
+        "skipped",
+        json!({
+            "summary_count": 0,
+            "reason": RUST_PUBLIC_SUMMARY_UNAVAILABLE_REASON,
+        }),
+    );
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        message_id,
+        visible,
+        "recent_summary",
+        "skipped",
+        json!({
+            "summary_count": 0,
+            "reason": RUST_PUBLIC_SUMMARY_UNAVAILABLE_REASON,
+        }),
+    );
+    append_memory_trigger(
+        frames,
+        seq,
+        message_id,
+        vector_hit_count,
+        chat_kept_count,
+        vector_status,
+        visible,
+    );
+    append_visible_memory_recall_progress(
+        frames,
+        seq,
+        message_id,
+        visible,
+        "done",
+        if had_error { "error" } else { "completed" },
+        json!({
+            "total_tables": 0,
+            "total_vectors": vector_hit_count,
+            "chat_kept_count": chat_kept_count,
+        }),
+    );
 }
 
 async fn persist_assistant_content_direct(
@@ -2315,11 +2895,10 @@ async fn materialize_chat_sse_response(
     }
     frames.push_str(&sse_frame(&mut seq, "message_start", start_data));
 
-    if context.memory_recall_enabled && context.memory_recall_visible_in_chat {
-        append_memory_recall_runtime_unavailable_progress(&mut frames, &mut seq, assistant.id);
-    }
-
     let Some(service) = candidate_write.as_ref() else {
+        if context.memory_recall_enabled && context.memory_recall_visible_in_chat {
+            append_memory_recall_runtime_unavailable_progress(&mut frames, &mut seq, assistant.id);
+        }
         frames.push_str(&sse_frame(
             &mut seq,
             "error",
@@ -2336,7 +2915,34 @@ async fn materialize_chat_sse_response(
         return Ok(sse_response(frames));
     };
 
-    let prompt = build_chat_generation_prompt(pool, &context, &parent_message).await?;
+    let recall_outcome = if context.memory_recall_enabled {
+        Some(
+            run_rust_public_chat_vector_recall(
+                &mut frames,
+                &mut seq,
+                pool,
+                service.as_ref(),
+                user_id,
+                &context,
+                &parent_message,
+                assistant.id,
+                context.memory_recall_visible_in_chat,
+            )
+            .await,
+        )
+    } else {
+        None
+    };
+
+    let prompt = build_chat_generation_prompt(
+        pool,
+        &context,
+        &parent_message,
+        recall_outcome
+            .as_ref()
+            .and_then(|outcome| outcome.prompt_context.as_deref()),
+    )
+    .await?;
     let prompt = if prompt.trim().is_empty() {
         "Continue the conversation as the assistant.".to_string()
     } else {
@@ -2846,29 +3452,32 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        BatchDeleteFromHereRequest, BranchSwitchRequest, BranchesQuery, ConversationCreateRequest,
-        ConversationRow, ConversationUpdateRequest, ConversationsQuery, ImportExistingMessage,
-        ImportRegenSibling, ImportedChatMessage, MessageEditRequest, MessageMediaRow, MessageRow,
-        MessagesQuery, NullablePatchField, RUST_PUBLIC_RECALL_UNAVAILABLE_REASON,
-        activate_message_query, append_memory_recall_runtime_unavailable_progress,
-        batch_delete_inventory_query, batch_delete_update_query, bounded_message_limit,
+        BatchDeleteFromHereRequest, BranchSwitchRequest, BranchesQuery, ChatVectorRecallHit,
+        ConversationCreateRequest, ConversationRow, ConversationStreamContext,
+        ConversationUpdateRequest, ConversationsQuery, ImportExistingMessage, ImportRegenSibling,
+        ImportedChatMessage, MessageEditRequest, MessageMediaRow, MessageRow, MessagesQuery,
+        NullablePatchField, RUST_PUBLIC_RECALL_UNAVAILABLE_REASON, activate_message_query,
+        append_memory_recall_runtime_unavailable_progress, batch_delete_inventory_query,
+        batch_delete_update_query, bounded_message_limit,
         chat_import_existing_active_messages_query, chat_import_insert_message_query,
         chat_import_regen_siblings_query, chat_import_update_parent_query,
-        conversation_create_fields, conversation_delete_inventory_query, conversation_detail_query,
+        chat_vector_recall_base_query, conversation_create_fields,
+        conversation_delete_inventory_query, conversation_detail_query,
         conversation_stream_context_query, conversation_update_fields, create_conversation,
         create_conversation_query, delete_conversation, delete_conversation_query, delete_message,
         delete_messages_from, delete_vectors_by_message_ids_query, edit_message,
-        expected_import_extension, get_conversation, list_branches, list_conversations,
-        list_conversations_base_query, list_messages, memory_health_stale_insert_query,
-        message_branches_base_query, message_page_base_query, normalized_import_format,
-        nullable_string_value, nullable_uuid_value, owned_message_base_query, parse_before_cursor,
-        parse_import_datetime, parse_lobehub_import, parse_sillytavern_import,
-        plan_chat_import_merge, push_branch_parent_filter, push_sibling_parent_filter,
-        response_from_conversation_row, response_from_media_row, response_from_message_row,
-        soft_delete_message_query, switch_branch, table_memory_cleanup_tables,
-        table_memory_delete_all_source_ids_query, table_memory_remove_deleted_source_ids_query,
-        update_conversation, update_conversation_returning_select_suffix,
-        update_message_content_query, validate_message_edit_content,
+        expected_import_extension, format_chat_vector_recall_context, get_conversation,
+        list_branches, list_conversations, list_conversations_base_query, list_messages,
+        memory_health_stale_insert_query, message_branches_base_query, message_page_base_query,
+        normalized_import_format, nullable_string_value, nullable_uuid_value,
+        owned_message_base_query, parse_before_cursor, parse_import_datetime, parse_lobehub_import,
+        parse_sillytavern_import, plan_chat_import_merge, push_branch_parent_filter,
+        push_chat_vector_recall_query, push_sibling_parent_filter, response_from_conversation_row,
+        response_from_media_row, response_from_message_row, soft_delete_message_query,
+        switch_branch, table_memory_cleanup_tables, table_memory_delete_all_source_ids_query,
+        table_memory_remove_deleted_source_ids_query, update_conversation,
+        update_conversation_returning_select_suffix, update_message_content_query,
+        validate_message_edit_content,
     };
     use crate::{app::AppState, conversation_read_contracts, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -2987,6 +3596,65 @@ mod tests {
         assert!(frames.contains("\"status\":\"error\""));
         assert!(frames.contains("\"status\":\"skipped\""));
         assert!(frames.contains(RUST_PUBLIC_RECALL_UNAVAILABLE_REASON));
+    }
+
+    #[test]
+    fn rust_public_chat_vector_recall_query_uses_pgvector_distance_ordering() {
+        let user_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000311").expect("uuid should parse");
+        let context = ConversationStreamContext {
+            id: Uuid::parse_str("00000000-0000-0000-0000-000000000312").expect("uuid should parse"),
+            character_id: Uuid::parse_str("00000000-0000-0000-0000-000000000313")
+                .expect("uuid should parse"),
+            user_profile_id: Uuid::parse_str("00000000-0000-0000-0000-000000000314")
+                .expect("uuid should parse"),
+            memory_recall_enabled: true,
+            memory_recall_visible_in_chat: true,
+            memory_recall_config: None,
+            memory_write_enabled: true,
+            memory_write_visible_in_chat: true,
+        };
+        let recall_config =
+            crate::character_memory_recall::default_character_memory_recall_config_payload();
+        let mut builder: QueryBuilder<'_, Postgres> =
+            QueryBuilder::new(chat_vector_recall_base_query());
+
+        push_chat_vector_recall_query(
+            &mut builder,
+            user_id,
+            &context,
+            &[0.1, 0.2, 0.3],
+            &recall_config,
+        );
+
+        let sql = builder.sql();
+        assert!(sql.contains("FROM chat_memory_vectors"));
+        assert!(sql.contains("WHERE user_id = "));
+        assert!(sql.contains("AND character_id = "));
+        assert!(sql.contains("AND source_type = "));
+        assert!(sql.contains("AND user_profile_id = "));
+        assert!(sql.contains("AND embedding <=> "));
+        assert!(sql.contains(" <= "));
+        assert!(sql.contains("ORDER BY embedding <=> "));
+        assert!(sql.contains("LIMIT"));
+    }
+
+    #[test]
+    fn rust_public_chat_vector_recall_formats_prompt_context() {
+        let context = format_chat_vector_recall_context(&[
+            ChatVectorRecallHit {
+                content: " first remembered fact ".to_string(),
+            },
+            ChatVectorRecallHit {
+                content: "\n".to_string(),
+            },
+            ChatVectorRecallHit {
+                content: "second remembered fact".to_string(),
+            },
+        ])
+        .expect("non-empty recall hits should format");
+
+        assert_eq!(context, "- first remembered fact\n- second remembered fact");
     }
 
     #[test]

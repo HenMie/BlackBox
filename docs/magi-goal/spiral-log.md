@@ -5023,6 +5023,98 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 80 - 审视
+
+Questions:
+
+1. After Cycle 79 made recall progress visible, which smallest Rust runtime
+   stage can become real without claiming Python recall parity?
+2. Can Rust public SSE reuse the existing candidate embedding gateway and
+   `chat_memory_vectors` table instead of adding a parallel provider path?
+3. Can a positive `memory_trigger` carry true vector-hit counts while
+   structured memory, reranking, chunk context, and recent summaries remain
+   explicit nonclaims?
+
+Findings:
+
+- Rust already has a candidate embedding gateway through
+  `CandidateWritePort::embed_memory_writeback_texts(...)`, including provider
+  resolution, token usage recording, and embedding dimension lock validation.
+- The existing Python chat path embeds rewritten queries and queries
+  `chat_memory_vectors` with pgvector cosine distance; the narrow Rust
+  equivalent can start with the original user message as the query.
+- `memory-rag` and character memory-recall config already provide
+  `chat_recall_k`, `chat_keep_k`, and `vector_max_distance`, so Rust does not
+  need hard-coded retrieval limits.
+- The current Rust public conversation prompt builder did not accept retrieved
+  memory context, so a real vector hit would not affect the model unless prompt
+  assembly was also extended.
+
+## Cycle 80 - 执行
+
+Changes:
+
+- Loaded `memory_recall_config` in `ConversationStreamContext` and normalized
+  it with the existing character memory recall contract.
+- Added a Rust public chat-vector recall path that:
+  uses the latest user message as the query, calls the existing embedding
+  gateway, queries `chat_memory_vectors` with pgvector `<=>` distance,
+  filters by user, character, source type `chat`, and user profile, then keeps
+  up to `chat_keep_k` results for prompt context.
+- Injected retrieved chat vector hits into the generated prompt under
+  `[Related Memories]`.
+- Emitted real `memory_trigger` payloads with `vector_hit_count`,
+  `chat_kept_count`, and `vector_status`.
+- Kept not-yet-migrated stages explicit:
+  structured retrieval, structured rerank, chat rerank, chunk context, and
+  recent summary emit `skipped` with Rust-public unavailable reasons.
+- Preserved the unavailable-runtime sequence only for the no-candidate-service
+  path.
+- Added focused tests for pgvector SQL shape and prompt recall-context
+  formatting.
+
+Verification:
+
+- `rustfmt --edition 2024 rust/crates/api-shell/src/public_api/conversations.rs`
+  passed.
+- `cargo test --manifest-path rust/crates/api-shell/Cargo.toml --lib rust_public -- --nocapture`
+  passed: 3 tests.
+- `cargo test --manifest-path rust/crates/api-shell/Cargo.toml --lib memory_recall -- --nocapture`
+  passed: 12 tests.
+- `cd e2e && E2E_LLM_MODEL=gpt-5.5 E2E_EMBEDDING_MODEL=Qwen3-Embedding-8B npx playwright test tests/memory-chat-flow.spec.ts --project=chromium`
+  passed: 1 test in 5.5 minutes.
+- The E2E run reported `memory_recall_progress: 20/20`,
+  `memory_trigger: 20/20`, and `memory_update: 20/20`.
+- Vector storage grew from `0` to `18` (`+18`), with checkpoints
+  `0 -> 1 -> 5 -> 13 -> 18 -> 18`.
+- Vector hits became positive after writeback: Round 6/7 `vecHits=1`, Round 8
+  `vecHits=3`, Round 10 `vecHits=5`, and Round 15/19/20 `vecHits=10`.
+- Recall validation still passed all required rounds:
+  Round 5 `4/4`, Round 10 `4/5`, Round 15 `4/4`, Round 19 `5/5`, and
+  Round 20 `5/5`.
+
+## Cycle 80 - 提升
+
+Direction:
+
+- Rust public conversation SSE now has a real chat-vector recall spine:
+  query embedding, vector retrieval, trigger telemetry, and prompt injection.
+- The next memory cycle should replace one explicit `skipped` stage at a time,
+  starting with actual query rewriting or structured table retrieval, rather
+  than weakening the current skipped details.
+- Keep retrieval quality measurable by tracking `vecHits`, keyword recall, and
+  prompt injection together; a trigger event alone is not enough.
+
+Non-claims preserved:
+
+- This is not full Python recall parity: query rewriting, structured memory
+  retrieval, reranking, chunk-context summaries, and recent-summary loading are
+  still not implemented in Rust public SSE.
+- This does not prove the full Playwright suite is green.
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 76 - 审视
 
 Questions:
