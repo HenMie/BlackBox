@@ -2,7 +2,7 @@ import { test as base, expect, type Page } from '@playwright/test';
 
 const LLM_BASE_URL = (process.env.E2E_LLM_BASE_URL || process.env.LLM_BASE_URL || '').trim();
 const LLM_API_KEY = (process.env.E2E_LLM_API_KEY || process.env.LLM_API_KEY || '').trim();
-export const CHAT_MODEL = (process.env.E2E_LLM_MODEL || process.env.LLM_MODEL || 'gpt-5').trim();
+export const CHAT_MODEL = (process.env.E2E_LLM_MODEL || process.env.LLM_MODEL || '').trim();
 export const EMBEDDING_MODEL = (
   process.env.E2E_EMBEDDING_MODEL ||
   process.env.EMBEDDING_MODEL ||

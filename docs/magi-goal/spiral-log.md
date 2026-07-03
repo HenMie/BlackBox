@@ -4772,6 +4772,75 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 75 - 审视
+
+Questions:
+
+1. After the user corrected the AI backend configuration, is the E2E provider
+   still blocked at network/IP level?
+2. If the provider is reachable, why do chat tests still fail with
+   `HOSTNAME_NOT_FOUND` under the default harness?
+3. Can the E2E harness expose missing model configuration instead of silently
+   defaulting to a model that the configured backend does not advertise?
+
+Findings:
+
+- `GET /v1/models` against the configured `.env.dev` base URL returned HTTP
+  200 and advertised provider models including `gpt-5.5`, `gpt-5.4`,
+  `gpt-4o-mini`, and embedding-capable models. This shows the prior IP-block
+  layer is no longer the current failure.
+- The shared authenticated fixture and full-flow test still silently defaulted
+  the chat model to `gpt-5` when neither `E2E_LLM_MODEL` nor `LLM_MODEL` was
+  set.
+- The configured backend did not advertise bare `gpt-5`, so chat SSE returned
+  `message_start,error,done` with HTTP 404 `HOSTNAME_NOT_FOUND`.
+- Running the same chat tests with explicit `E2E_LLM_MODEL=gpt-5.5` produced
+  content, persisted assistant messages, and token usage.
+
+## Cycle 75 - 执行
+
+Changes:
+
+- Removed the silent `gpt-5` fallback from `e2e/fixtures/auth.fixture.ts` and
+  `e2e/tests/full-flow.spec.ts`.
+- The shared fixture already raises `Missing E2E_LLM_MODEL (or LLM_MODEL)` when
+  no model is configured, so missing model configuration now fails at bootstrap
+  instead of being misreported as a provider hostname/model-routing error.
+- Added `E2E_LLM_MODEL`, `E2E_EMBEDDING_MODEL`, `LLM_MODEL`, and
+  `EMBEDDING_MODEL` to `.env.example` and `.env.dev.example`.
+- Updated both READMEs so local E2E provider setup documents the explicit model
+  variables alongside base URL and API key.
+
+Verification:
+
+- `GET /v1/models` with the configured `.env.dev` provider returned HTTP 200
+  without printing secrets.
+- `cd e2e && E2E_LLM_MODEL=gpt-5.5 npx playwright test tests/chat.spec.ts --project=chromium --grep "Message Send/Receive"`
+  passed: 3 tests.
+- `cd e2e && E2E_LLM_MODEL=gpt-5.5 npx playwright test tests/settings.spec.ts tests/chat.spec.ts --project=chromium --grep "Model Presets|Message Send/Receive"`
+  passed: 7 tests.
+
+## Cycle 75 - 提升
+
+Direction:
+
+- Real-provider E2E tests should require the exact model identity used by the
+  configured backend; defaults that are not guaranteed by the backend turn
+  configuration drift into misleading product failures.
+- Provider reachability and model availability are separate checks: `/v1/models`
+  can be reachable while a default chat model is still invalid.
+- Continue the next cycle by rechecking memory vector growth under explicit
+  chat and embedding model configuration.
+
+Non-claims preserved:
+
+- This does not prove the full Playwright suite is green.
+- This does not prove memory vector growth yet.
+- This does not prove every advertised provider model works for chat.
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 68 - 审视
 
 Questions:

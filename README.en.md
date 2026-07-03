@@ -149,6 +149,8 @@ Common E2E image-flow variables in `.env.dev`:
 
 - `E2E_LLM_BASE_URL`
 - `E2E_LLM_API_KEY`
+- `E2E_LLM_MODEL`
+- `E2E_EMBEDDING_MODEL`
 - `E2E_NOVELAI_API_KEY`
 
 ### Windows Dev Orchestrator
