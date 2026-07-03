@@ -844,7 +844,9 @@ pub async fn update_character(
         }
     }
     if let Some(value) = body.diary_enabled {
-        separated.push("diary_enabled = ").push_bind_unseparated(value);
+        separated
+            .push("diary_enabled = ")
+            .push_bind_unseparated(value);
     }
     if let Some(value) = diary_auto_rule.as_ref() {
         separated
@@ -852,7 +854,9 @@ pub async fn update_character(
             .push_bind_unseparated(value);
     }
     if let Some(value) = body.moment_enabled {
-        separated.push("moment_enabled = ").push_bind_unseparated(value);
+        separated
+            .push("moment_enabled = ")
+            .push_bind_unseparated(value);
     }
     if let Some(value) = moment_auto_rule.as_ref() {
         separated

@@ -16002,7 +16002,9 @@ mod tests {
             due_auto_fill_json["stop_line"]
                 .as_str()
                 .expect("stop line")
-                .contains("Python memory_writeback_finalize_task is opt-in rollback compatibility only")
+                .contains(
+                    "Python memory_writeback_finalize_task is opt-in rollback compatibility only"
+                )
         );
 
         let mut table_index_map = std::collections::BTreeMap::new();

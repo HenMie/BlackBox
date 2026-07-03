@@ -3595,22 +3595,22 @@ async fn insert_memory_record(
                 FieldPatch::Absent => None,
             };
             sqlx::query(memory_record_insert_sql(table))
-            .bind(record_id)
-            .bind(user_id)
-            .bind(character_id)
-            .bind(content)
-            .bind(recent_life_track)
-            .execute(executor)
-            .await
+                .bind(record_id)
+                .bind(user_id)
+                .bind(character_id)
+                .bind(content)
+                .bind(recent_life_track)
+                .execute(executor)
+                .await
         }
         MemoryRecordTableKind::MentalState => {
             sqlx::query(memory_record_insert_sql(table))
-            .bind(record_id)
-            .bind(user_id)
-            .bind(character_id)
-            .bind(content)
-            .execute(executor)
-            .await
+                .bind(record_id)
+                .bind(user_id)
+                .bind(character_id)
+                .bind(content)
+                .execute(executor)
+                .await
         }
         MemoryRecordTableKind::Characters => {
             let name = match &patch.name {
@@ -3630,16 +3630,16 @@ async fn insert_memory_record(
                 FieldPatch::Absent => None,
             };
             sqlx::query(memory_record_insert_sql(table))
-            .bind(record_id)
-            .bind(user_id)
-            .bind(character_id)
-            .bind(content)
-            .bind(name)
-            .bind(relationship)
-            .bind(description)
-            .bind(recent_dynamics)
-            .execute(executor)
-            .await
+                .bind(record_id)
+                .bind(user_id)
+                .bind(character_id)
+                .bind(content)
+                .bind(name)
+                .bind(relationship)
+                .bind(description)
+                .bind(recent_dynamics)
+                .execute(executor)
+                .await
         }
         MemoryRecordTableKind::Tasks => {
             let title = match &patch.title {
@@ -3647,18 +3647,20 @@ async fn insert_memory_record(
                 FieldPatch::Absent => None,
             };
             let status = match &patch.status {
-                FieldPatch::Present(value) => value.clone().unwrap_or_else(|| "pending".to_string()),
+                FieldPatch::Present(value) => {
+                    value.clone().unwrap_or_else(|| "pending".to_string())
+                }
                 FieldPatch::Absent => "pending".to_string(),
             };
             sqlx::query(memory_record_insert_sql(table))
-            .bind(record_id)
-            .bind(user_id)
-            .bind(character_id)
-            .bind(content)
-            .bind(title)
-            .bind(status)
-            .execute(executor)
-            .await
+                .bind(record_id)
+                .bind(user_id)
+                .bind(character_id)
+                .bind(content)
+                .bind(title)
+                .bind(status)
+                .execute(executor)
+                .await
         }
         MemoryRecordTableKind::ChatSummaries => {
             let summary = match &patch.summary {
@@ -3682,17 +3684,17 @@ async fn insert_memory_record(
                 FieldPatch::Absent => None,
             };
             sqlx::query(memory_record_insert_sql(table))
-            .bind(record_id)
-            .bind(user_id)
-            .bind(character_id)
-            .bind(content)
-            .bind(summary)
-            .bind(source_date)
-            .bind(conversation_id)
-            .bind(turn_start)
-            .bind(turn_end)
-            .execute(executor)
-            .await
+                .bind(record_id)
+                .bind(user_id)
+                .bind(character_id)
+                .bind(content)
+                .bind(summary)
+                .bind(source_date)
+                .bind(conversation_id)
+                .bind(turn_start)
+                .bind(turn_end)
+                .execute(executor)
+                .await
         }
         MemoryRecordTableKind::Events => {
             let title = match &patch.title {
@@ -3708,25 +3710,25 @@ async fn insert_memory_record(
                 FieldPatch::Absent => None,
             };
             sqlx::query(memory_record_insert_sql(table))
-            .bind(record_id)
-            .bind(user_id)
-            .bind(character_id)
-            .bind(content)
-            .bind(title)
-            .bind(event_date)
-            .bind(description)
-            .execute(executor)
-            .await
+                .bind(record_id)
+                .bind(user_id)
+                .bind(character_id)
+                .bind(content)
+                .bind(title)
+                .bind(event_date)
+                .bind(description)
+                .execute(executor)
+                .await
         }
         MemoryRecordTableKind::Generic => {
             sqlx::query(memory_record_insert_sql(table))
-            .bind(record_id)
-            .bind(user_id)
-            .bind(character_id)
-            .bind(table_name)
-            .bind(content)
-            .execute(executor)
-            .await
+                .bind(record_id)
+                .bind(user_id)
+                .bind(character_id)
+                .bind(table_name)
+                .bind(content)
+                .execute(executor)
+                .await
         }
     }
     .map_err(|_| ApiError::internal("Failed to create memory record"))?;
@@ -5490,26 +5492,25 @@ mod tests {
         memory_visibility_config_list_query, memory_visibility_config_update_query,
         normalize_auto_fill_table_configs, normalize_source_message_ids, normalized_source_filter,
         parse_content, parse_expected_version, parse_memory_record_typed_patch,
-        parse_writeback_status_payload, push_memory_record_scope,
-        reorder_table_fill_scheme_blocks, request_object, response_from_auto_fill_config_row,
-        response_from_memory_audit_log_row, response_from_memory_health_events,
-        response_from_memory_record_row, response_from_memory_visibility_config_row,
-        response_from_table_fill_scheme_row, response_from_table_scheme_row,
-        response_from_vector_row, search_memory_records, system_table_schemes_query,
-        table_configs_from_json, table_configs_to_json, table_fill_scheme_block_by_id_query,
-        table_fill_scheme_block_delete_query, table_fill_scheme_block_ownership_query,
-        table_fill_scheme_by_id_query, table_fill_scheme_delete_query,
-        table_fill_scheme_ownership_query, table_fill_schemes_query, table_scheme_by_id_query,
-        table_schemes_query, update_memory_record, update_table_fill_scheme,
-        update_table_fill_scheme_block, update_visibility_config, upsert_auto_fill_config,
-        validate_auto_fill_config_upsert, validate_memory_record_table_name,
-        validate_table_scheme_name, validate_table_scheme_tables, validated_limit,
-        validated_offset, validated_order, validated_record_limit, validated_record_offset,
-        vector_clear_audit_insert_query, vector_clear_delete_query,
-        vector_clear_embedding_lock_reset_query, vector_clear_structured_embedding_queries,
-        vector_detail_base_query, vector_page_base_query, vector_page_count_base_query,
-        writeback_progress_channel, writeback_progress_event_data,
-        writeback_progress_should_finish, writeback_status_key,
+        parse_writeback_status_payload, push_memory_record_scope, reorder_table_fill_scheme_blocks,
+        request_object, response_from_auto_fill_config_row, response_from_memory_audit_log_row,
+        response_from_memory_health_events, response_from_memory_record_row,
+        response_from_memory_visibility_config_row, response_from_table_fill_scheme_row,
+        response_from_table_scheme_row, response_from_vector_row, search_memory_records,
+        system_table_schemes_query, table_configs_from_json, table_configs_to_json,
+        table_fill_scheme_block_by_id_query, table_fill_scheme_block_delete_query,
+        table_fill_scheme_block_ownership_query, table_fill_scheme_by_id_query,
+        table_fill_scheme_delete_query, table_fill_scheme_ownership_query,
+        table_fill_schemes_query, table_scheme_by_id_query, table_schemes_query,
+        update_memory_record, update_table_fill_scheme, update_table_fill_scheme_block,
+        update_visibility_config, upsert_auto_fill_config, validate_auto_fill_config_upsert,
+        validate_memory_record_table_name, validate_table_scheme_name,
+        validate_table_scheme_tables, validated_limit, validated_offset, validated_order,
+        validated_record_limit, validated_record_offset, vector_clear_audit_insert_query,
+        vector_clear_delete_query, vector_clear_embedding_lock_reset_query,
+        vector_clear_structured_embedding_queries, vector_detail_base_query,
+        vector_page_base_query, vector_page_count_base_query, writeback_progress_channel,
+        writeback_progress_event_data, writeback_progress_should_finish, writeback_status_key,
     };
     use crate::{app::AppState, public_api::middleware::AuthUser};
     use blackbox_runtime_kernel::RuntimeMode;
@@ -5966,8 +5967,7 @@ mod tests {
             &mut builder,
             table,
             sample_user().id,
-            Uuid::parse_str("00000000-0000-0000-0000-000000000462")
-                .expect("uuid should parse"),
+            Uuid::parse_str("00000000-0000-0000-0000-000000000462").expect("uuid should parse"),
             "events",
         );
         builder.push(" AND (");
