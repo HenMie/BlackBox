@@ -1616,6 +1616,67 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 69 - 审视
+
+Questions:
+
+1. Does a focused Playwright navigation smoke pass still start the current
+   Rust API plus frontend stack cleanly?
+2. Are any server-side browser logs exposing defects that unit tests masked?
+3. Can the fix be made at the locale truth source rather than weakening
+   translation lookups or adding fallback copy?
+
+Findings:
+
+- `cd e2e && npx playwright test tests/navigation.spec.ts --project=chromium`
+  passed 4 navigation tests, but the web server log reported missing
+  `settings.*` messages for both overview group descriptions and featured
+  labels.
+- The missing keys were used by `settings-workspace.tsx`; existing component
+  tests mocked translations as `namespace.key`, so they did not catch missing
+  entries in `en.json` or `zh-CN.json`.
+- The issue was locale data drift, not a rendering fallback problem.
+
+## Cycle 69 - 执行
+
+Changes:
+
+- Added the missing settings overview navigation copy to
+  `frontend/messages/en.json` and `frontend/messages/zh-CN.json`.
+- Added a `settings-workspace` component test that checks required overview
+  navigation translation keys exist and are non-empty in both supported
+  locales.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings-workspace.test.tsx`
+  passed: 8 tests.
+- `cd frontend && npm run lint -- src/components/settings/settings-workspace.tsx tests/components/settings-workspace.test.tsx`
+  passed.
+- `cd e2e && npx playwright test tests/navigation.spec.ts --project=chromium`
+  passed: 4 tests, with no repeated `MISSING_MESSAGE` log for the repaired
+  settings keys.
+- Stopped the e2e-created Docker dev infra with `make dev-infra-down`.
+
+## Cycle 69 - 提升
+
+Direction:
+
+- Keep locale completeness close to the component that consumes the keys when
+  the component test uses a translation mock.
+- Treat passing e2e tests plus clean server logs as a stronger smoke signal than
+  test pass/fail alone.
+
+Non-claims preserved:
+
+- This does not prove the full Playwright suite.
+- This does not prove full settings localization coverage outside the repaired
+  overview navigation keys.
+- This does not prove runtime/scheduler handoff.
+- This does not prove storage/artifact ownership handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 27 - 审视
 
 Questions:

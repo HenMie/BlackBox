@@ -2,6 +2,8 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import enMessages from "../../messages/en.json";
+import zhMessages from "../../messages/zh-CN.json";
 
 const mocks = vi.hoisted(() => ({
   clearTokens: vi.fn(),
@@ -161,5 +163,26 @@ describe("SettingsWorkspace", () => {
 
     expect(screen.queryByText("settings.promptTemplates")).not.toBeInTheDocument();
     expect(screen.queryByText("settings.managementTitle")).not.toBeInTheDocument();
+  });
+
+  it("keeps overview navigation translation keys available in supported locales", () => {
+    const requiredKeys = [
+      "groupIdentity",
+      "groupIdentityDesc",
+      "overviewFeaturedIdentity",
+      "overviewFeaturedAppearance",
+      "groupAIWork",
+      "groupAIWorkDesc",
+      "overviewFeaturedAI",
+      "groupTrust",
+      "groupTrustDesc",
+    ] as const;
+
+    for (const messages of [enMessages, zhMessages]) {
+      for (const key of requiredKeys) {
+        expect(messages.settings[key], key).toEqual(expect.any(String));
+        expect(messages.settings[key].trim().length, key).toBeGreaterThan(0);
+      }
+    }
   });
 });
