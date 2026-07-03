@@ -4637,6 +4637,76 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## Cycle 73 - 审视
+
+Questions:
+
+1. Why can the 20-round memory flow now generate text but still end with zero
+   chat memory vectors?
+2. Are the chat API failures still caused by test ordering, or by the current
+   E2E provider configuration?
+3. Can the e2e harness better represent the Rust default runtime without
+   hiding real provider failures?
+
+Findings:
+
+- Playwright's Rust webServer command started only `make dev-rust-api`; it did
+  not start `dev-rust-memory-writeback-worker` or
+  `dev-rust-memory-rebuild-worker`.
+- The 20-round memory flow emitted `memory_update` in every round, but no worker
+  was present to consume and materialize writeback into vectors.
+- The chat token-usage test depended on prior tests having already produced a
+  token ledger row, which is brittle under `fullyParallel`.
+- Focused chat API verification still fails with explicit provider
+  `HOSTNAME_NOT_FOUND` from the configured E2E base URL; this remains a real
+  environment/provider failure, not something to mock or swallow.
+
+## Cycle 73 - 执行
+
+Changes:
+
+- Updated `e2e/playwright.config.ts` so the Rust webServer starts the API,
+  memory writeback worker, and memory rebuild worker together after infra and
+  migrations.
+- Added scoped process cleanup for those background jobs when Playwright stops
+  the webServer.
+- Extracted a shared `sendMessageViaSSE(...)` helper in `chat.spec.ts`.
+- Changed the token-usage chat test to send its own SSE message and poll for
+  its own `main_chat` ledger row instead of relying on execution order.
+
+Verification:
+
+- `cd e2e && npx playwright test --list tests/chat.spec.ts tests/memory-chat-flow.spec.ts`
+  passed and listed 14 tests.
+- `cd e2e && npx playwright test tests/chat.spec.ts --project=chromium --grep "Message Send/Receive"`
+  still failed three chat API tests with explicit `HOSTNAME_NOT_FOUND` provider
+  errors from the configured E2E base URL.
+- The focused chat run showed the updated webServer starts three Rust binaries
+  before test execution.
+- After the focused run, local API/frontend ports were clear; only Docker
+  Postgres/Redis remained listening.
+
+## Cycle 73 - 提升
+
+Direction:
+
+- E2E runtime setup should include the workers required by the behavior under
+  test; otherwise async memory assertions measure harness shape rather than
+  product behavior.
+- Keep real provider/base-url errors visible in SSE assertions.
+- Continue the next cycle by either updating the real E2E provider configuration
+  or validating the memory writeback path with the new worker-inclusive harness.
+
+Non-claims preserved:
+
+- This does not prove the full Playwright suite is green.
+- This does not prove current `E2E_LLM_BASE_URL` reachability.
+- This does not prove memory vector growth yet; it only fixes the missing worker
+  harness condition.
+- This does not prove Phase E storage/artifact handoff.
+- This does not prove Phase 5 decommission.
+- This does not prove Python retirement.
+
 ## Cycle 68 - 审视
 
 Questions:

@@ -1,5 +1,44 @@
 import { test, expect } from "../fixtures/auth.fixture";
 import { ChatPage } from "../pages/chat.page";
+import type { Page } from "@playwright/test";
+
+async function sendMessageViaSSE(
+  authenticatedPage: Page,
+  authToken: string,
+  conversationId: string,
+  content: string,
+) {
+  return authenticatedPage.evaluate(
+    async ({ url, token, content }) => {
+      const resp = await fetch(url, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "text/event-stream",
+        },
+        body: JSON.stringify({ content }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      if (!resp.body) throw new Error("SSE response has no body");
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let result = "";
+      const deadline = Date.now() + 60_000;
+      while (Date.now() < deadline) {
+        const { done, value } = await reader.read();
+        result += decoder.decode(value, { stream: true });
+        if (done || result.includes("event: done")) break;
+      }
+      return result;
+    },
+    {
+      url: `/api/v1/conversations/${conversationId}/messages`,
+      token: authToken,
+      content,
+    },
+  );
+}
 
 // ── 2.1 Chat Layout ──────────────────────────────────────────────────
 
@@ -60,37 +99,11 @@ test.describe("Message Send/Receive (API)", () => {
   }) => {
     const userText = `E2E SSE event test ${Date.now()}`;
 
-    // Use page.evaluate with native fetch to consume the SSE stream.
-    // Playwright's request.post() waits for the full response which causes
-    // timeouts on SSE streams that stay open.
-    const raw = await authenticatedPage.evaluate(
-      async ({ url, token, content }) => {
-        const resp = await fetch(url, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-            Accept: "text/event-stream",
-          },
-          body: JSON.stringify({ content }),
-        });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const reader = resp.body!.getReader();
-        const decoder = new TextDecoder();
-        let result = "";
-        const deadline = Date.now() + 60_000;
-        while (Date.now() < deadline) {
-          const { done, value } = await reader.read();
-          result += decoder.decode(value, { stream: true });
-          if (done || result.includes("event: done")) break;
-        }
-        return result;
-      },
-      {
-        url: `/api/v1/conversations/${testConversationId}/messages`,
-        token: authToken,
-        content: userText,
-      },
+    const raw = await sendMessageViaSSE(
+      authenticatedPage,
+      authToken,
+      testConversationId,
+      userText,
     );
 
     // Verify all 4 SSE event types are present
@@ -107,34 +120,11 @@ test.describe("Message Send/Receive (API)", () => {
   }) => {
     const userText = `E2E persist test ${Date.now()}`;
 
-    // Send a message via native fetch (SSE stream)
-    await authenticatedPage.evaluate(
-      async ({ url, token, content }) => {
-        const resp = await fetch(url, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-            Accept: "text/event-stream",
-          },
-          body: JSON.stringify({ content }),
-        });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const reader = resp.body!.getReader();
-        const decoder = new TextDecoder();
-        let raw = "";
-        const deadline = Date.now() + 60_000;
-        while (Date.now() < deadline) {
-          const { done, value } = await reader.read();
-          raw += decoder.decode(value, { stream: true });
-          if (done || raw.includes("event: done")) break;
-        }
-      },
-      {
-        url: `/api/v1/conversations/${testConversationId}/messages`,
-        token: authToken,
-        content: userText,
-      },
+    await sendMessageViaSSE(
+      authenticatedPage,
+      authToken,
+      testConversationId,
+      userText,
     );
 
     // Fetch messages and verify both user message and assistant reply exist
@@ -177,32 +167,44 @@ test.describe("Message Send/Receive (API)", () => {
     authToken,
     testConversationId,
   }) => {
-    // Token usage should have been recorded from messages sent in prior tests.
-    // No need to send another message here (which would require SSE consumption).
+    const userText = `E2E token usage test ${Date.now()}`;
 
-    // Fetch token usage history
-    const tokenResp = await authenticatedPage.request.get(
-      `/api/v1/usage/tokens/history?limit=10&task_type=main_chat`,
-      {
-        headers: { Authorization: `Bearer ${authToken}` },
-      },
+    const raw = await sendMessageViaSSE(
+      authenticatedPage,
+      authToken,
+      testConversationId,
+      userText,
     );
-    expect(tokenResp.ok()).toBeTruthy();
+    expect(raw).toContain("event: token_usage");
 
-    const history = (await tokenResp.json()) as Array<{
-      task_type: string;
-      conversation_id: string;
-      total_tokens?: number;
-    }>;
-    expect(history.length).toBeGreaterThanOrEqual(1);
+    await expect
+      .poll(
+        async () => {
+          const tokenResp = await authenticatedPage.request.get(
+            `/api/v1/usage/tokens/history?limit=10&task_type=main_chat`,
+            {
+              headers: { Authorization: `Bearer ${authToken}` },
+            },
+          );
+          if (!tokenResp.ok()) return null;
 
-    // Verify there is an entry for main_chat tied to our test conversation
-    const matchingEntry = history.find(
-      (item) =>
-        item.task_type === "main_chat" &&
-        item.conversation_id === testConversationId,
-    );
-    expect(matchingEntry).toBeDefined();
+          const history = (await tokenResp.json()) as Array<{
+            task_type: string;
+            conversation_id: string;
+            total_tokens?: number;
+          }>;
+
+          return (
+            history.find(
+              (item) =>
+                item.task_type === "main_chat" &&
+                item.conversation_id === testConversationId,
+            ) ?? null
+          );
+        },
+        { timeout: 10_000 },
+      )
+      .toBeTruthy();
   });
 });
 
