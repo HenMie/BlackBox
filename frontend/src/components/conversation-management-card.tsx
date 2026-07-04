@@ -473,6 +473,7 @@ function ConversationItem({
     ? t("unarchiveConversation", { title: conversationTitle })
     : t("archiveConversation", { title: conversationTitle });
   const deleteLabel = t("deleteConversation", { title: conversationTitle });
+  const navigateLabel = `${t("switchTitle")}: ${conversationTitle}`;
 
   const handleNavigate = () => {
     if (!isRenaming && !actionsDisabled) {
@@ -482,8 +483,7 @@ function ConversationItem({
 
   return (
     <div
-      className={`rounded-md border px-3 py-2.5 overflow-hidden transition-colors duration-200 hover:bg-accent/50 ${isRenaming || actionsDisabled ? "cursor-default" : "cursor-pointer"} ${isArchived ? "opacity-60" : ""}`}
-      onClick={handleNavigate}
+      className={`rounded-md border px-3 py-2.5 overflow-hidden transition-colors duration-200 hover:bg-accent/50 ${isArchived ? "opacity-60" : ""}`}
     >
       {/* Row 1: Title + meta */}
       <div className="flex items-center gap-2 min-w-0">
@@ -504,9 +504,16 @@ function ConversationItem({
             autoFocus
           />
         ) : (
-          <span className="truncate text-sm font-medium flex-1 min-w-0">
+          <button
+            type="button"
+            title={navigateLabel}
+            aria-label={navigateLabel}
+            disabled={actionsDisabled}
+            onClick={handleNavigate}
+            className="min-w-0 flex-1 cursor-pointer truncate rounded-sm text-left text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-default"
+          >
             {conversationTitle}
-          </span>
+          </button>
         )}
         <div className="flex items-center gap-1.5 shrink-0">
           <Badge

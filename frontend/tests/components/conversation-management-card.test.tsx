@@ -274,7 +274,9 @@ describe("ConversationManagementCard", () => {
     selectConversationMock.mockRejectedValueOnce(new Error("messages missing"));
 
     renderCard();
-    await user.click(await screen.findByText("Thread One"));
+    const navigateButton = await screen.findByRole("button", { name: "switchTitle: Thread One" });
+    expect(navigateButton).toHaveAttribute("title", "switchTitle: Thread One");
+    await user.click(navigateButton);
 
     const dialog = await screen.findByRole("alertdialog");
     await user.click(

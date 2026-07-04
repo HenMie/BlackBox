@@ -10557,6 +10557,58 @@ Next questions:
 2. Are any avatar fallbacks still leaking into accessible names for compact controls?
 3. Can the next block preserve this pattern of exposing one concrete issue, fixing it, and committing immediately?
 
+## 2026-07-04 UI Cycle FH - 审视
+
+Questions:
+
+1. Does the conversation management list use a real control for switching conversations?
+2. Can the switch target be named by action plus conversation title without introducing a new translation key?
+3. Can this be improved without changing rename, archive, delete, confirmation, or API behavior?
+
+Findings:
+
+- Each conversation card used an outer clickable `div` for navigation while also containing rename/archive/delete buttons.
+- The row title was visible text but not a distinct navigation control.
+- Existing `switchTitle` copy could be combined with the resolved conversation title to produce a stable action label.
+
+## 2026-07-04 UI Cycle FH - 执行
+
+Change:
+
+- Removed navigation click handling from the outer conversation card layout container.
+- Converted the conversation title area into a real navigation `button`.
+- Added `aria-label` and `title` in the form `switchTitle: {conversationTitle}`.
+- Updated the switch-failure test to click the named navigation button and assert its title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx` passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx frontend/tests/components/conversation-management-card.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 626 tests.
+
+## 2026-07-04 UI Cycle FH - 提升
+
+Direction:
+
+- For repeated management cards with secondary actions, assign the primary navigation action to one named control instead of the whole card container.
+- When a translation already names the action, combine it with the current object title rather than adding broad new copy surface.
+
+Non-claims preserved:
+
+- This does not change conversation loading, creation, rename, archive, delete, switch confirmation, persistence, backend APIs, or routing after confirmed switch.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which remaining table/list rows still use whole-row click targets around nested controls?
+2. Are admin tables using row click patterns that should instead expose explicit detail buttons?
+3. Can the next block stay focused enough to keep the full verification cadence and commit immediately?
+
 ## Cycle 67 - 审视
 
 Questions:
