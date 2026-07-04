@@ -174,4 +174,51 @@ describe("prompt editor controls", () => {
       "blockActions",
     );
   });
+
+  it("names inline block save status indicators", () => {
+    const { rerender } = render(
+      <InlineBlockCard
+        block={block}
+        expanded={false}
+        onToggleExpand={vi.fn()}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        saveStatus="saving"
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("saving");
+
+    rerender(
+      <InlineBlockCard
+        block={block}
+        expanded={false}
+        onToggleExpand={vi.fn()}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        saveStatus="saved"
+      />,
+    );
+
+    expect(screen.getByRole("status", { name: "saved" })).toHaveAttribute(
+      "title",
+      "saved",
+    );
+
+    rerender(
+      <InlineBlockCard
+        block={block}
+        expanded={false}
+        onToggleExpand={vi.fn()}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        saveStatus="error"
+      />,
+    );
+
+    expect(screen.getByRole("alert", { name: "saveFailed" })).toHaveAttribute(
+      "title",
+      "saveFailed",
+    );
+  });
 });

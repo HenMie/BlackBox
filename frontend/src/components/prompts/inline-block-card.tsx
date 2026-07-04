@@ -84,6 +84,8 @@ function InlineBlockCard({
   const dragBlockLabel = t("dragBlock");
   const blockEnabledLabel = t("blockEnabled", { title: block.title });
   const blockActionsLabel = t("blockActions");
+  const savedLabel = t("saved");
+  const saveFailedLabel = t("saveFailed");
 
   return (
     <Card ref={setNodeRef} style={style} className="mb-2 group">
@@ -125,15 +127,31 @@ function InlineBlockCard({
 
           {/* Save status indicator */}
           {saveStatus === "saving" && (
-            <span className="text-xs text-muted-foreground animate-pulse shrink-0">
+            <span role="status" className="text-xs text-muted-foreground animate-pulse shrink-0">
               {t("saving")}
             </span>
           )}
           {saveStatus === "saved" && (
-            <Check className="size-3.5 text-green-500 shrink-0" />
+            <span
+              role="status"
+              aria-label={savedLabel}
+              title={savedLabel}
+              className="inline-flex shrink-0 text-green-500"
+            >
+              <Check aria-hidden="true" className="size-3.5" />
+              <span className="sr-only">{savedLabel}</span>
+            </span>
           )}
           {saveStatus === "error" && (
-            <AlertCircle className="size-3.5 text-destructive shrink-0" />
+            <span
+              role="alert"
+              aria-label={saveFailedLabel}
+              title={saveFailedLabel}
+              className="inline-flex shrink-0 text-destructive"
+            >
+              <AlertCircle aria-hidden="true" className="size-3.5" />
+              <span className="sr-only">{saveFailedLabel}</span>
+            </span>
           )}
 
           {/* Enabled switch */}

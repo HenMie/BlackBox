@@ -21511,3 +21511,60 @@ Non-claims:
 - This does not change template update API permissions.
 - This does not remove the ability to duplicate default templates.
 - This does not alter prompt block editing behavior.
+
+## 2026-07-04 UI Cycle ID - 审视
+
+Questions:
+
+1. Are inline prompt block save states communicated through text/structure, or
+   only through icon color?
+2. Can assistive technology distinguish saved from save-failed states?
+3. Does the existing visual status remain compact while gaining semantic
+   status?
+
+Findings:
+
+- Saving already used visible text.
+- Saved and failed states were icon-only and depended on green/destructive color
+  to communicate critical state.
+- Existing localized `saved` and `saveFailed` messages could be reused without
+  new copy.
+
+## 2026-07-04 UI Cycle ID - 执行
+
+Changes:
+
+- Wrapped saving state in `role="status"`.
+- Wrapped saved state in a named `role="status"` with screen-reader text and a
+  title.
+- Wrapped failed state in a named `role="alert"` with screen-reader text and a
+  title.
+- Added regression coverage for saving, saved, and failed inline block statuses.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/prompts/inline-block-card.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/inline-block-card.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 710 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle ID - 提升
+
+Direction:
+
+- Critical save state should never rely on color alone; compact icon states need
+  programmatic labels and status roles.
+- Error state should use alert semantics when it represents an immediate failed
+  save for the current row.
+
+Non-claims:
+
+- This does not change prompt block save timing or retry behavior.
+- This does not add a persistent error panel for per-block save failures.
+- This does not alter prompt canvas batching logic.
