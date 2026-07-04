@@ -6934,6 +6934,63 @@ Non-claims preserved:
   layout dimensions.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CY - 审视
+
+Questions:
+
+1. Can character settings switches be operated by their setting names instead
+   of panel order?
+2. Does the shared `SettingSwitch` row carry its visible label into the actual
+   switch control?
+3. Can the autosave tests prove they toggle memory recall specifically?
+
+Findings:
+
+- Character settings tests still clicked `getAllByRole("switch")[0]`, which
+  made the autosave path depend on visual/order position.
+- `SettingSwitch` rendered a visible label and optional description, but the
+  switch itself had no direct accessible name.
+- The issue affected memory recall/write, chat visibility, diary, and moment
+  feature toggles because they share the same row component.
+
+## 2026-07-04 UI Cycle CY - 执行
+
+Changes:
+
+- Added `aria-label={label}` to the shared character settings switch control.
+- Updated autosave tests to click the `character.memoryRecall` switch by name.
+- Added assertions that all six visible settings switches are reachable by
+  role and name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/character-settings-panel.tsx tests/components/character-settings-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-settings-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm test -- --run` passed: 116 files, 609 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+
+## 2026-07-04 UI Cycle CY - 提升
+
+Direction:
+
+- Shared setting rows should make the actual control inherit the visible label,
+  so every consuming toggle gets the same accessibility contract.
+- Autosave tests should target the setting being changed, not the first control
+  that happens to render.
+
+Non-claims preserved:
+
+- This does not change character fetch/save semantics, autosave debounce,
+  memory-toggle endpoint routing, diary/moment feature behavior, prompt scheme
+  behavior, API payload shapes, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

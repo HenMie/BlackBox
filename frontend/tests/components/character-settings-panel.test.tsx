@@ -232,12 +232,7 @@ describe("CharacterSettingsPanel", () => {
       (call) => typeof call[1] === "object" && call[1]?.method === "PATCH"
     ).length;
 
-    // Find memory recall switch (first switch in the panel)
-    const switches = screen.getAllByRole("switch");
-    expect(switches.length).toBeGreaterThanOrEqual(4);
-
-    // Toggle the first switch (memory recall)
-    await user.click(switches[0]);
+    await user.click(screen.getByRole("switch", { name: "character.memoryRecall" }));
 
     // Advance timer past debounce
     act(() => {
@@ -273,7 +268,7 @@ describe("CharacterSettingsPanel", () => {
       expect(screen.getByDisplayValue("Test Character")).toBeInTheDocument();
     });
 
-    await user.click(screen.getAllByRole("switch")[0]);
+    await user.click(screen.getByRole("switch", { name: "character.memoryRecall" }));
     act(() => {
       vi.advanceTimersByTime(700);
     });
@@ -300,5 +295,15 @@ describe("CharacterSettingsPanel", () => {
     expect(screen.getByText("character.memorySettings")).toBeInTheDocument();
     expect(screen.getByText("character.featureSettings")).toBeInTheDocument();
     expect(screen.getByText("character.promptScheme")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "character.memoryRecall" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "character.memoryWrite" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("switch", { name: "character.memoryRecallVisibleInChat" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("switch", { name: "character.memoryWriteVisibleInChat" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "character.diaryEnabled" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "character.momentEnabled" })).toBeInTheDocument();
   });
 });

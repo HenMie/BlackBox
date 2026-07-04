@@ -785,6 +785,7 @@ function SettingSwitch({
         )}
       </div>
       <Switch
+        aria-label={label}
         size="sm"
         className="shrink-0 data-[state=checked]:bg-primary/78 data-[state=unchecked]:bg-paper-muted border-paper-border/18 shadow-none"
         checked={checked}
