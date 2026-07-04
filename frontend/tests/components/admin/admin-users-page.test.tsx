@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdminUsersPage from "@/app/admin/users/page";
+import type { AdminUser } from "@/hooks/use-admin";
 
 const mocks = vi.hoisted(() => ({
   createUser: vi.fn(),
@@ -15,6 +16,16 @@ const mocks = vi.hoisted(() => ({
   updateUser: vi.fn(),
 }));
 
+const adminUsersState = vi.hoisted(() => ({
+  data: {
+    items: [] as AdminUser[],
+    total: 0,
+    page: 1,
+    per_page: 20,
+  },
+  loading: false,
+}));
+
 vi.mock("sonner", () => ({
   toast: {
     error: (...args: unknown[]) => mocks.toastError(...args),
@@ -24,13 +35,8 @@ vi.mock("sonner", () => ({
 
 vi.mock("@/hooks/use-admin", () => ({
   useAdminUsers: () => ({
-    data: {
-      items: [],
-      total: 0,
-      page: 1,
-      per_page: 20,
-    },
-    loading: false,
+    data: adminUsersState.data,
+    loading: adminUsersState.loading,
     refetch: mocks.refetchUsers,
   }),
   adminCreateUser: (...args: unknown[]) => mocks.createUser(...args),
@@ -51,6 +57,13 @@ vi.mock("@/hooks/use-admin", () => ({
 
 describe("AdminUsersPage", () => {
   beforeEach(() => {
+    adminUsersState.data = {
+      items: [],
+      total: 0,
+      page: 1,
+      per_page: 20,
+    };
+    adminUsersState.loading = false;
     mocks.createUser.mockReset();
     mocks.deleteUser.mockReset();
     mocks.refetchSettings.mockReset().mockResolvedValue(undefined);
@@ -75,5 +88,62 @@ describe("AdminUsersPage", () => {
     });
     expect(mocks.refetchSettings).toHaveBeenCalledTimes(1);
     expect(mocks.toastSuccess).toHaveBeenCalledWith("save");
+  });
+
+  it("keeps the create dialog open and shows the concrete create failure", async () => {
+    const user = userEvent.setup();
+    mocks.createUser.mockRejectedValueOnce(new Error("email already exists"));
+
+    render(<AdminUsersPage />);
+
+    await user.click(screen.getByRole("button", { name: "createUser" }));
+    const dialog = await screen.findByRole("dialog");
+
+    await user.type(within(dialog).getByLabelText("email"), "exists@example.test");
+    await user.type(within(dialog).getByLabelText("username"), "existing");
+    await user.type(within(dialog).getByLabelText("password"), "secret123");
+    await user.click(within(dialog).getByRole("button", { name: "create" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("email already exists");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(mocks.toastError).toHaveBeenCalledWith("email already exists");
+    expect(mocks.refetchUsers).not.toHaveBeenCalled();
+  });
+
+  it("keeps the delete confirmation open and shows the concrete delete failure", async () => {
+    const user = userEvent.setup();
+    const adminUser: AdminUser = {
+      id: "user-1",
+      email: "person@example.test",
+      username: "person",
+      role: "user",
+      status: "active",
+      timezone: "Asia/Shanghai",
+      last_online_at: null,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    adminUsersState.data = {
+      items: [adminUser],
+      total: 1,
+      page: 1,
+      per_page: 20,
+    };
+    mocks.deleteUser.mockRejectedValueOnce(new Error("cannot delete active owner"));
+
+    render(<AdminUsersPage />);
+
+    await user.click(screen.getAllByRole("button", { name: "actions" })[0]);
+    await user.click(await screen.findByRole("menuitem", { name: "delete" }));
+    const dialog = await screen.findByRole("alertdialog");
+
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "cannot delete active owner"
+    );
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(mocks.deleteUser).toHaveBeenCalledWith("user-1");
+    expect(mocks.refetchUsers).not.toHaveBeenCalled();
   });
 });

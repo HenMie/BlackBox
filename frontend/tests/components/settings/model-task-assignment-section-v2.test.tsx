@@ -1,9 +1,12 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   profiles: [] as Array<Record<string, unknown>>,
+  profilesError: "",
   presets: [] as Array<Record<string, unknown>>,
+  presetsError: "",
   refreshProfiles: vi.fn(),
   refreshPresets: vi.fn(),
 }));
@@ -16,6 +19,7 @@ vi.mock("@/hooks/use-providers", () => ({
   useModelProfiles: () => ({
     profiles: mocks.profiles,
     loading: false,
+    error: mocks.profilesError,
     refresh: mocks.refreshProfiles,
   }),
 }));
@@ -26,7 +30,7 @@ vi.mock("@/hooks/use-model-presets", () => ({
   useModelPresets: () => ({
     presets: mocks.presets,
     loading: false,
-    error: "",
+    error: mocks.presetsError,
     refresh: mocks.refreshPresets,
   }),
 }));
@@ -65,6 +69,8 @@ describe("ModelTaskAssignmentSectionV2", () => {
         preset_type: "embedding",
       },
     ];
+    mocks.profilesError = "";
+    mocks.presetsError = "";
     mocks.refreshProfiles.mockReset();
     mocks.refreshPresets.mockReset();
   });
@@ -86,5 +92,33 @@ describe("ModelTaskAssignmentSectionV2", () => {
     expect(container.querySelector('[aria-label="modelAssignmentGroupsLabel"]')).not.toBeNull();
     expect(screen.getByText("groupDescriptions.coreChat")).toBeInTheDocument();
     expect(screen.getByText("groupDescriptions.memorySystem")).toBeInTheDocument();
+  });
+
+  it("blocks the assignment table when model profile loading fails with no cached profiles", async () => {
+    const user = userEvent.setup();
+    mocks.profiles = [];
+    mocks.profilesError = "model routes unavailable";
+
+    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("model routes unavailable");
+    expect(screen.queryByText("bulkReviewTitle")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+    expect(mocks.refreshProfiles).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks the assignment table when preset loading fails with no cached presets", async () => {
+    const user = userEvent.setup();
+    mocks.presets = [];
+    mocks.presetsError = "preset registry unavailable";
+
+    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("preset registry unavailable");
+    expect(screen.queryByText("addPresetFirst")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+    expect(mocks.refreshPresets).toHaveBeenCalledTimes(1);
   });
 });

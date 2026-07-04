@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UserProfilesPanel } from "@/components/settings/user-profiles-panel";
@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   setDefault: vi.fn(),
+  refresh: vi.fn(),
   loadConversations: vi.fn().mockResolvedValue(undefined),
   conversations: [] as Array<Record<string, unknown>>,
 }));
@@ -36,6 +37,7 @@ vi.mock("@/hooks/use-user-profiles", () => ({
     update: mocks.update,
     remove: mocks.remove,
     setDefault: mocks.setDefault,
+    refresh: mocks.refresh,
   }),
 }));
 
@@ -55,7 +57,25 @@ vi.mock("@/components/settings/user-profile-editor-dialog", () => ({
     signature: "",
     birthday: "",
   },
-  UserProfileEditorDialog: () => null,
+  UserProfileEditorDialog: ({
+    open,
+    onSave,
+    statusMessage,
+  }: {
+    open: boolean;
+    onSave: () => void;
+    statusMessage?: { type: "success" | "error"; text: string } | null;
+  }) =>
+    open ? (
+      <div role="dialog">
+        <button type="button" onClick={onSave}>
+          dialog-save
+        </button>
+        {statusMessage ? (
+          <p role="alert">{statusMessage.text}</p>
+        ) : null}
+      </div>
+    ) : null,
 }));
 
 describe("UserProfilesPanel", () => {
@@ -68,6 +88,7 @@ describe("UserProfilesPanel", () => {
     mocks.update.mockReset();
     mocks.remove.mockReset();
     mocks.setDefault.mockReset();
+    mocks.refresh.mockReset();
     mocks.loadConversations.mockClear();
   });
 
@@ -82,6 +103,73 @@ describe("UserProfilesPanel", () => {
 
     await user.click(addButtons[1]);
     expect(mocks.loadConversations).toHaveBeenCalledWith("all");
+  });
+
+  it("shows a retryable load failure instead of the empty profile state", async () => {
+    const user = userEvent.setup();
+    mocks.error = "profile store offline";
+
+    render(<UserProfilesPanel />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("profile store offline");
+    expect(screen.queryByText("userProfile.noProfiles")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "userProfile.retryLoad" }));
+
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the editor open and shows the concrete save failure", async () => {
+    const user = userEvent.setup();
+    mocks.create.mockRejectedValueOnce(new Error("username is reserved"));
+
+    render(<UserProfilesPanel />);
+
+    await user.click(screen.getAllByRole("button", { name: "userProfile.addProfile" })[0]);
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "dialog-save" }));
+
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "username is reserved",
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("keeps the delete confirmation open and shows the concrete delete failure", async () => {
+    const user = userEvent.setup();
+    mocks.profiles = [
+      {
+        id: "profile-1",
+        username: "Avery",
+        avatar_url: null,
+        persona: null,
+        signature: null,
+        birthday: null,
+        is_default: false,
+      },
+      {
+        id: "profile-2",
+        username: "Morgan",
+        avatar_url: null,
+        persona: null,
+        signature: null,
+        birthday: null,
+        is_default: true,
+      },
+    ];
+    mocks.remove.mockRejectedValueOnce(new Error("profile is linked to active chats"));
+
+    render(<UserProfilesPanel />);
+
+    await user.click(screen.getAllByRole("button", { name: "userProfile.deleteProfile" })[0]);
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "common.confirm" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "profile is linked to active chats",
+    );
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(mocks.remove).toHaveBeenCalledWith("profile-1");
   });
 
   it("keeps birthday in the detail section and disables delete for bound profiles", () => {

@@ -81,4 +81,49 @@ describe("ModelPresetDialog", () => {
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  it("shows the concrete update failure without closing the dialog", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onSaved = vi.fn();
+    mocks.update.mockRejectedValue(new Error("duplicate preset name"));
+
+    render(
+      <ModelPresetDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        preset={preset}
+        onSaved={onSaved}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("duplicate preset name");
+    });
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
+  it("shows the concrete decrypt failure", async () => {
+    const user = userEvent.setup();
+    mocks.decrypt.mockRejectedValue(new Error("key vault unavailable"));
+
+    render(
+      <ModelPresetDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        preset={preset}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTitle("showKey"));
+
+    await waitFor(() => {
+      expect(mocks.decrypt).toHaveBeenCalledWith("preset-1");
+      expect(screen.getByRole("alert")).toHaveTextContent("key vault unavailable");
+    });
+  });
 });

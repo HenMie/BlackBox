@@ -343,9 +343,12 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                           {activeNavItem.description}
                         </p>
                       </div>
-                      <ScrollArea className="mt-4 w-full whitespace-nowrap">
+                      <ScrollArea
+                        aria-label={t("panelSwitcher")}
+                        className="mt-4 w-full whitespace-nowrap"
+                      >
                         <div className="flex gap-2 pb-1">
-                          {featuredItems.map((item) => (
+                          {navItems.map((item) => (
                             <SettingsPanelChip
                               key={item.panel}
                               active={item.panel === activePanel}
@@ -354,12 +357,6 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                               onClick={() => handleSelectPanel(item.panel)}
                             />
                           ))}
-                          <SettingsPanelChip
-                            active={activePanel === "backup"}
-                            icon={DatabaseBackup}
-                            label={t("dataBackups")}
-                            onClick={() => handleSelectPanel("backup")}
-                          />
                         </div>
                       </ScrollArea>
                     </>

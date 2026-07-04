@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useAdminUsers, adminCreateUser, adminUpdateUser, adminDeleteUser, useAdminSystemSettings, updateAdminSystemSettings, type AdminUser } from "@/hooks/use-admin";
@@ -20,6 +20,16 @@ import { useAdminUsers, adminCreateUser, adminUpdateUser, adminDeleteUser, useAd
 function formatTimestamp(value: string | null): string {
   if (!value) return "-";
   return new Date(value).toLocaleString();
+}
+
+function resolveAdminUserActionError(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }
 
 export default function AdminUsersPage() {
@@ -44,22 +54,27 @@ export default function AdminUsersPage() {
 
   const [showCreate, setShowCreate] = useState(false);
   const [createForm, setCreateForm] = useState({ email: "", password: "", username: "", role: "user" });
+  const [createError, setCreateError] = useState("");
   const [creating, setCreating] = useState(false);
   const [savingRegistration, setSavingRegistration] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
+  const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 0;
 
   async function handleCreate() {
     setCreating(true);
+    setCreateError("");
     try {
       await adminCreateUser(createForm);
       setShowCreate(false);
       setCreateForm({ email: "", password: "", username: "", role: "user" });
       refetch();
       toast.success(tCommon("save"));
-    } catch {
-      toast.error(tCommon("createFailed"));
+    } catch (error) {
+      const message = resolveAdminUserActionError(error, tCommon("createFailed"));
+      setCreateError(message);
+      toast.error(message);
     } finally {
       setCreating(false);
     }
@@ -70,8 +85,8 @@ export default function AdminUsersPage() {
       const newRole = user.role === "admin" ? "user" : "admin";
       await adminUpdateUser(user.id, { role: newRole });
       refetch();
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : tCommon("saveFailed"));
+    } catch (error: unknown) {
+      toast.error(resolveAdminUserActionError(error, tCommon("saveFailed")));
     }
   }
 
@@ -80,20 +95,21 @@ export default function AdminUsersPage() {
       const newStatus = user.status === "active" ? "disabled" : "active";
       await adminUpdateUser(user.id, { status: newStatus });
       refetch();
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : tCommon("saveFailed"));
+    } catch (error: unknown) {
+      toast.error(resolveAdminUserActionError(error, tCommon("saveFailed")));
     }
   }
 
   async function handleDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
+    setDeleteError("");
     try {
       await adminDeleteUser(deleteTarget.id);
       setDeleteTarget(null);
       refetch();
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : tCommon("saveFailed"));
+    } catch (error: unknown) {
+      setDeleteError(resolveAdminUserActionError(error, tCommon("saveFailed")));
     } finally {
       setDeleting(false);
     }
@@ -105,11 +121,16 @@ export default function AdminUsersPage() {
       await updateAdminSystemSettings({ allow_public_registration: checked });
       await refetchSystemSettings();
       toast.success(tCommon("save"));
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : tCommon("saveFailed"));
+    } catch (error: unknown) {
+      toast.error(resolveAdminUserActionError(error, tCommon("saveFailed")));
     } finally {
       setSavingRegistration(false);
     }
+  }
+
+  function openDeleteDialog(user: AdminUser) {
+    setDeleteError("");
+    setDeleteTarget(user);
   }
 
   return (
@@ -125,7 +146,14 @@ export default function AdminUsersPage() {
               这里把注册开关、检索、角色和状态整理在同一页里，便于顺着用户生命周期一路看下去。
             </p>
           </div>
-          <Button size="sm" onClick={() => setShowCreate(true)} className="gap-1.5 self-start lg:self-auto">
+          <Button
+            size="sm"
+            onClick={() => {
+              setCreateError("");
+              setShowCreate(true);
+            }}
+            className="gap-1.5 self-start lg:self-auto"
+          >
             <Plus className="size-4" />
             {tUser("createUser")}
           </Button>
@@ -208,7 +236,7 @@ export default function AdminUsersPage() {
                         <td className="px-4 py-4"><Badge variant="outline" className={user.status === "active" ? "border-primary/20 bg-gold-soft/45 text-foreground" : "border-red-500/25 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"}>{user.status === "active" ? tUser("statusActive") : tUser("statusDisabled")}</Badge></td>
                         <td className="px-4 py-4 text-xs text-muted-foreground">{new Date(user.created_at).toLocaleDateString()}</td>
                         <td className="px-4 py-4 text-xs text-muted-foreground">{formatTimestamp(user.last_online_at)}</td>
-                        <td className="px-4 py-4 text-right"><UserActions user={user} onToggleRole={handleToggleRole} onToggleStatus={handleToggleStatus} onDelete={setDeleteTarget} /></td>
+                        <td className="px-4 py-4 text-right"><UserActions user={user} onToggleRole={handleToggleRole} onToggleStatus={handleToggleStatus} onDelete={openDeleteDialog} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -223,7 +251,7 @@ export default function AdminUsersPage() {
                         <p className="text-sm font-medium">{user.email}</p>
                         <p className="text-xs text-muted-foreground">{user.username}</p>
                       </div>
-                      <UserActions user={user} onToggleRole={handleToggleRole} onToggleStatus={handleToggleStatus} onDelete={setDeleteTarget} />
+                      <UserActions user={user} onToggleRole={handleToggleRole} onToggleStatus={handleToggleStatus} onDelete={openDeleteDialog} />
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <Badge variant={user.role === "admin" ? "default" : "secondary"} className="text-xs">{user.role === "admin" ? tUser("roleAdmin") : tUser("roleUser")}</Badge>
@@ -251,31 +279,69 @@ export default function AdminUsersPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={showCreate} onOpenChange={setShowCreate}>
+      <Dialog
+        open={showCreate}
+        onOpenChange={(open) => {
+          if (creating) return;
+          setShowCreate(open);
+          if (!open) setCreateError("");
+        }}
+      >
         <DialogContent>
-          <DialogHeader><DialogTitle>{tUser("createUser")}</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>{tUser("createUser")}</DialogTitle>
+            <DialogDescription className="sr-only">{tUser("createUserDesc")}</DialogDescription>
+          </DialogHeader>
+          {createError ? (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {createError}
+            </p>
+          ) : null}
           <div className="space-y-4 py-2">
-            <div className="space-y-2"><Label>{tUser("email")}</Label><Input type="email" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} /></div>
-            <div className="space-y-2"><Label>{tUser("username")}</Label><Input value={createForm.username} onChange={(e) => setCreateForm({ ...createForm, username: e.target.value })} /></div>
-            <div className="space-y-2"><Label>{tUser("password")}</Label><Input type="password" value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} placeholder={tUser("passwordHint")} /></div>
+            <div className="space-y-2"><Label htmlFor="admin-create-email">{tUser("email")}</Label><Input id="admin-create-email" type="email" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} /></div>
+            <div className="space-y-2"><Label htmlFor="admin-create-username">{tUser("username")}</Label><Input id="admin-create-username" value={createForm.username} onChange={(e) => setCreateForm({ ...createForm, username: e.target.value })} /></div>
+            <div className="space-y-2"><Label htmlFor="admin-create-password">{tUser("password")}</Label><Input id="admin-create-password" type="password" value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} placeholder={tUser("passwordHint")} /></div>
             <div className="space-y-2"><Label>{tUser("role")}</Label><Select value={createForm.role} onValueChange={(v) => setCreateForm({ ...createForm, role: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="user">{tUser("roleUser")}</SelectItem><SelectItem value="admin">{tUser("roleAdmin")}</SelectItem></SelectContent></Select></div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowCreate(false)}>{tCommon("cancel")}</Button>
-            <Button onClick={handleCreate} disabled={creating || !createForm.email || !createForm.password || !createForm.username}>{creating ? tCommon("creating") : tCommon("create")}</Button>
+            <Button variant="outline" onClick={() => setShowCreate(false)} disabled={creating}>{tCommon("cancel")}</Button>
+            <Button onClick={handleCreate} disabled={creating || !createForm.email || !createForm.password || !createForm.username} aria-busy={creating}>{creating ? tCommon("creating") : tCommon("create")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+      <AlertDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open && !deleting) {
+            setDeleteError("");
+            setDeleteTarget(null);
+          }
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{tCommon("confirm")}</AlertDialogTitle>
             <AlertDialogDescription>{deleteTarget && tUser("confirmDelete", { email: deleteTarget.email })}</AlertDialogDescription>
           </AlertDialogHeader>
+          {deleteError ? (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {deleteError}
+            </p>
+          ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel>{tCommon("cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} disabled={deleting} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">{tCommon("delete")}</AlertDialogAction>
+            <AlertDialogCancel disabled={deleting}>{tCommon("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void handleDelete();
+              }}
+              disabled={deleting}
+              aria-busy={deleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {tCommon("delete")}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -289,7 +355,7 @@ function UserActions({ user, onToggleRole, onToggleStatus, onDelete }: { user: A
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full"><MoreHorizontal className="size-4" /></Button>
+        <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full" aria-label={tUser("actions")}><MoreHorizontal className="size-4" /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={() => onToggleRole(user)}>{user.role === "admin" ? tUser("demoteUser") : tUser("promoteAdmin")}</DropdownMenuItem>

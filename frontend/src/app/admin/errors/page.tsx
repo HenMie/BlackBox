@@ -64,8 +64,8 @@ export default function AdminErrorLogsPage() {
       toast.success(`${res.deleted} deleted`);
       setSelectedIds(new Set());
       refetch();
-    } catch {
-      toast.error("Delete failed");
+    } catch (error) {
+      toast.error(resolveAdminErrorActionError(error, "Delete failed"));
     }
   };
 
@@ -73,8 +73,8 @@ export default function AdminErrorLogsPage() {
     try {
       await adminCleanupErrorLogs(cleanupDays);
       toast.success(tErr("cleanupSuccess"));
-    } catch {
-      toast.error("Cleanup failed");
+    } catch (error) {
+      toast.error(resolveAdminErrorActionError(error, "Cleanup failed"));
     }
   };
 
@@ -247,4 +247,14 @@ export default function AdminErrorLogsPage() {
       </Dialog>
     </div>
   );
+}
+
+function resolveAdminErrorActionError(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }

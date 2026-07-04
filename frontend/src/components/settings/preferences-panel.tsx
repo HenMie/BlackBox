@@ -30,6 +30,19 @@ function getTimezoneOptions() {
   return [...FALLBACK_TIMEZONES];
 }
 
+function resolvePreferencesErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function PreferencesPanel() {
   const t = useTranslations("settings");
   const tc = useTranslations("common");
@@ -40,7 +53,10 @@ export function PreferencesPanel() {
   const [draftTimezone, setDraftTimezone] = useState(defaultTimezone);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -51,9 +67,12 @@ export function PreferencesPanel() {
         const currentTimezone = me.timezone || defaultTimezone;
         setTimezone(currentTimezone);
         setDraftTimezone(currentTimezone);
-      } catch {
+      } catch (error) {
         if (!cancelled) {
-          setMessage(t("timezoneLoadFailed"));
+          setMessage({
+            type: "error",
+            text: resolvePreferencesErrorMessage(error, t("timezoneLoadFailed")),
+          });
         }
       } finally {
         if (!cancelled) {
@@ -69,20 +88,24 @@ export function PreferencesPanel() {
   async function handleSaveTimezone() {
     if (!draftTimezone || draftTimezone === timezone) return;
     setSaving(true);
-    setMessage("");
+    setMessage(null);
     try {
       await api("/v1/auth/me", {
         method: "PATCH",
         body: JSON.stringify({ timezone: draftTimezone }),
       });
       setTimezone(draftTimezone);
-      setMessage(t("timezoneSaved"));
+      setMessage({ type: "success", text: t("timezoneSaved") });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 422) {
-        setMessage(t("timezoneInvalid"));
-      } else {
-        setMessage(t("timezoneSaveFailed"));
-      }
+      setMessage({
+        type: "error",
+        text: resolvePreferencesErrorMessage(
+          error,
+          error instanceof ApiError && error.status === 422
+            ? t("timezoneInvalid")
+            : t("timezoneSaveFailed"),
+        ),
+      });
     } finally {
       setSaving(false);
     }
@@ -153,7 +176,16 @@ export function PreferencesPanel() {
                 {saving ? "..." : tc("save")}
               </Button>
               {message ? (
-                <p className="text-xs text-muted-foreground">{message}</p>
+                <p
+                  role={message.type === "error" ? "alert" : "status"}
+                  className={
+                    message.type === "error"
+                      ? "text-xs text-destructive"
+                      : "text-xs text-muted-foreground"
+                  }
+                >
+                  {message.text}
+                </p>
               ) : null}
             </div>
           </div>

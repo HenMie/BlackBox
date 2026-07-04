@@ -168,4 +168,24 @@ describe("Admin observability pages", () => {
     expect(await screen.findByText("admin.errorTable.detail")).toBeInTheDocument();
     expect(screen.getByText("Traceback")).toBeInTheDocument();
   });
+
+  it("shows concrete error maintenance action failures", async () => {
+    const user = userEvent.setup();
+    deleteErrorLogsMock.mockRejectedValueOnce(new Error("delete permission denied"));
+    cleanupErrorLogsMock.mockRejectedValueOnce(new Error("cleanup retention locked"));
+
+    render(<AdminErrorLogsPage />);
+
+    await user.click(screen.getAllByRole("checkbox")[1]);
+    await user.click(screen.getByRole("button", { name: /admin.errorTable.deleteSelected/i }));
+
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith("delete permission denied");
+    });
+
+    await user.click(screen.getByRole("button", { name: /admin.errorTable.cleanup/i }));
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith("cleanup retention locked");
+    });
+  });
 });

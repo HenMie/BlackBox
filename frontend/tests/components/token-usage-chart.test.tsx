@@ -1,5 +1,6 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { TokenUsageChart } from "@/components/token-usage-chart";
 import type { TokenUsageSummary } from "@/hooks/use-token-usage";
 
@@ -18,30 +19,27 @@ vi.mock("@/hooks/use-token-usage", () => ({
 }));
 
 describe("TokenUsageChart", () => {
-  it("renders chart container", () => {
+  beforeEach(() => {
     mockSummary = [];
     mockLoading = false;
     mockError = null;
+    mockFetch.mockReset();
+  });
 
+  it("renders chart container", () => {
     render(<TokenUsageChart />);
 
     expect(screen.getByText("title")).toBeInTheDocument();
   });
 
   it("shows no data state when empty and not loading", () => {
-    mockSummary = [];
-    mockLoading = false;
-    mockError = null;
-
     render(<TokenUsageChart />);
 
     expect(screen.getByText("noData")).toBeInTheDocument();
   });
 
   it("shows loading state", () => {
-    mockSummary = [];
     mockLoading = true;
-    mockError = null;
 
     render(<TokenUsageChart />);
 
@@ -71,8 +69,6 @@ describe("TokenUsageChart", () => {
         estimated_cost: 0.004,
       },
     ];
-    mockLoading = false;
-    mockError = null;
 
     render(<TokenUsageChart />);
 
@@ -82,12 +78,22 @@ describe("TokenUsageChart", () => {
   });
 
   it("calls fetch on mount", () => {
-    mockSummary = [];
-    mockLoading = false;
-    mockError = null;
-
     render(<TokenUsageChart />);
 
     expect(mockFetch).toHaveBeenCalled();
+  });
+
+  it("shows concrete load errors with retry instead of the empty state", async () => {
+    const user = userEvent.setup();
+    mockError = "summary store offline";
+
+    render(<TokenUsageChart />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("summary store offline");
+    expect(screen.queryByText("noData")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 });

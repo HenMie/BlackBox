@@ -410,7 +410,7 @@ function ExportRow({
             </span>
             <span>{item.size_bytes ? `${item.size_bytes} B` : t("exportSizePending")}</span>
           </div>
-          {item.error_message ? <p className="text-xs text-destructive">{t("exportFailed")}</p> : null}
+          {item.error_message ? <p className="text-xs text-destructive">{item.error_message}</p> : null}
         </div>
         <Button
           variant="outline"

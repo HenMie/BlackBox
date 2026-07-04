@@ -122,11 +122,22 @@ describe("BackupManagementPanel", () => {
     render(<BackupManagementPanel />);
 
     expect(screen.getByRole("button", { name: "settings.downloadExport" })).toBeDisabled();
-    expect(screen.getByText("settings.exportFailed")).toBeInTheDocument();
-    expect(screen.queryByText("boom")).not.toBeInTheDocument();
+    expect(screen.getByText("boom")).toBeInTheDocument();
+    expect(screen.queryByText("settings.exportFailed")).not.toBeInTheDocument();
   });
 
+  it("shows the concrete export start failure", async () => {
+    vi.useRealTimers();
+    startExport.mockRejectedValue(new Error("export queue offline"));
 
+    const user = userEvent.setup();
+    render(<BackupManagementPanel />);
+
+    await user.click(screen.getByRole("button", { name: "settings.exportData" }));
+
+    expect(await screen.findByText("export queue offline")).toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+  });
 
   it("confirms restore actions before calling restore", async () => {
     vi.useRealTimers();
@@ -147,6 +158,23 @@ describe("BackupManagementPanel", () => {
       expect(refresh).toHaveBeenCalled();
     });
     expect(screen.getByText("restored ok")).toBeInTheDocument();
+  });
+
+  it("shows the concrete restore failure after confirmation", async () => {
+    vi.useRealTimers();
+    restore.mockRejectedValue(new Error("restore staging failed"));
+
+    const user = userEvent.setup();
+    render(<BackupManagementPanel />);
+
+    await user.click(screen.getByRole("button", { name: "settings.restore" }));
+    await user.click(screen.getByRole("button", { name: "common.confirm" }));
+
+    await waitFor(() => {
+      expect(restore).toHaveBeenCalledWith("2026-03-11.tar.gz");
+    });
+    expect(await screen.findByText("restore staging failed")).toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("confirms imports before calling importData and shows warning text", async () => {
@@ -174,6 +202,26 @@ describe("BackupManagementPanel", () => {
       expect(refresh).toHaveBeenCalled();
     });
     expect(screen.getByText("imported ok warn one warn two")).toBeInTheDocument();
+  });
+
+  it("shows the concrete import failure after confirmation", async () => {
+    vi.useRealTimers();
+    importData.mockRejectedValue(new Error("import archive rejected"));
+
+    const user = userEvent.setup();
+    const { container } = render(<BackupManagementPanel />);
+    const input = container.querySelector('input[type="file"]');
+    expect(input).not.toBeNull();
+
+    const file = new File(["backup"], "archive.tgz", { type: "application/gzip" });
+    fireEvent.change(input!, { target: { files: [file] } });
+    await user.click(screen.getByRole("button", { name: "common.confirm" }));
+
+    await waitFor(() => {
+      expect(importData).toHaveBeenCalledWith(expect.objectContaining({ name: "archive.tgz" }));
+    });
+    expect(await screen.findByText("import archive rejected")).toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("calls downloadExport when clicking download", async () => {

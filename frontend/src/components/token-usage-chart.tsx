@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { useTokenSummary } from "@/hooks/use-token-usage";
 import { sumTokenUsageBreakdowns } from "@/lib/token-usage-breakdown";
 
@@ -34,15 +35,19 @@ export function TokenUsageChart() {
     }
   };
 
-  useEffect(() => {
+  const fetchLast30Days = useCallback(() => {
     const to = new Date();
     const from = new Date();
     from.setDate(from.getDate() - 30);
-    fetch({
+    void fetch({
       from_date: from.toISOString().slice(0, 10),
       to_date: to.toISOString().slice(0, 10),
     });
   }, [fetch]);
+
+  useEffect(() => {
+    fetchLast30Days();
+  }, [fetchLast30Days]);
 
   const dailyData = useMemo(() => {
     const map = new Map<
@@ -98,8 +103,15 @@ export function TokenUsageChart() {
       </CardHeader>
       <CardContent>
         {loading && <p className="text-sm text-muted-foreground">{tc("loading")}</p>}
-        {error && <p className="text-sm text-destructive">{t("loadFailed")}</p>}
-        {!loading && dailyData.length === 0 && (
+        {error ? (
+          <div role="alert" className="mb-3 space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm">
+            <p className="text-destructive">{error}</p>
+            <Button variant="outline" size="sm" onClick={fetchLast30Days}>
+              {t("retryLoad")}
+            </Button>
+          </div>
+        ) : null}
+        {!loading && !error && dailyData.length === 0 && (
           <p className="text-sm text-muted-foreground">{t("noData")}</p>
         )}
         {dailyData.length > 0 && (

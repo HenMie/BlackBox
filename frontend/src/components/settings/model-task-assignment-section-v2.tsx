@@ -75,7 +75,12 @@ interface ModelTaskAssignmentSectionProps {
 }
 
 export function ModelTaskAssignmentSectionV2({ presetsVersion }: ModelTaskAssignmentSectionProps) {
-  const { profiles, loading: profilesLoading, refresh } = useModelProfiles();
+  const {
+    profiles,
+    loading: profilesLoading,
+    error: profilesError,
+    refresh,
+  } = useModelProfiles();
   const {
     presets,
     loading: presetsLoading,
@@ -99,12 +104,29 @@ export function ModelTaskAssignmentSectionV2({ presetsVersion }: ModelTaskAssign
     return <ModelTaskAssignmentSkeleton />;
   }
 
+  const emptyLoadError = profilesError && profiles.length === 0
+    ? { message: profilesError, onRetry: refresh }
+    : presetsError && presets.length === 0
+      ? { message: presetsError, onRetry: refreshPresets }
+      : null;
+
   return (
     <SettingsPanelCard
       title={t("modelAssignment")}
       description={t("modelAssignmentWorkspaceDesc")}
       contentClassName="space-y-4"
     >
+      {emptyLoadError ? (
+        <div role="alert" className="space-y-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3">
+          <p className="text-sm text-destructive">{emptyLoadError.message}</p>
+          <Button variant="outline" size="sm" onClick={emptyLoadError.onRetry}>
+            {t("retryLoad")}
+          </Button>
+        </div>
+      ) : null}
+
+      {!emptyLoadError ? (
+        <>
       <div className="rounded-2xl border border-border/60 bg-muted/20 px-4 py-3">
         <p className="text-sm font-medium text-foreground">{t("modelAssignmentWorkspaceTitle")}</p>
         <p className="mt-1 text-sm text-muted-foreground">{t("modelAssignmentWorkspaceHint")}</p>
@@ -117,7 +139,8 @@ export function ModelTaskAssignmentSectionV2({ presetsVersion }: ModelTaskAssign
         </div>
       ) : null}
 
-      {presetsError ? <p className="text-xs text-destructive">{presetsError}</p> : null}
+      {profilesError ? <p role="alert" className="text-xs text-destructive">{profilesError}</p> : null}
+      {presetsError ? <p role="alert" className="text-xs text-destructive">{presetsError}</p> : null}
 
       <div className="hidden md:block">
         <DesktopTableView
@@ -136,6 +159,8 @@ export function ModelTaskAssignmentSectionV2({ presetsVersion }: ModelTaskAssign
           onSaved={refresh}
         />
       </div>
+        </>
+      ) : null}
     </SettingsPanelCard>
   );
 }

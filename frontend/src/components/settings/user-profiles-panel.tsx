@@ -12,13 +12,27 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useUserProfiles, type UserProfile } from "@/hooks/use-user-profiles";
+import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
+
+function resolveUserProfilesPanelErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
 
 export function UserProfilesPanel() {
   const t = useTranslations("userProfile");
   const tc = useTranslations("common");
   const ts = useTranslations("settings");
-  const { profiles, loading, error, create, update, remove, setDefault } = useUserProfiles();
+  const { profiles, loading, error, refresh, create, update, remove, setDefault } = useUserProfiles();
   const conversations = useChatStore((state) => state.conversations);
   const loadConversations = useChatStore((state) => state.loadConversations);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -27,6 +41,7 @@ export function UserProfilesPanel() {
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<UserProfile | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
 
@@ -100,8 +115,11 @@ export function UserProfilesPanel() {
         setMessage({ type: "success", text: t("createSuccess") });
       }
       setDialogOpen(false);
-    } catch {
-      setMessage({ type: "error", text: t("saveFailed") });
+    } catch (error) {
+      setMessage({
+        type: "error",
+        text: resolveUserProfilesPanelErrorMessage(error, t("saveFailed")),
+      });
     } finally {
       setSaving(false);
     }
@@ -110,26 +128,37 @@ export function UserProfilesPanel() {
   async function handleDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
+    setDeleteError("");
     try {
       await remove(deleteTarget.id);
       setMessage({ type: "success", text: t("deleteSuccess") });
-    } catch {
-      setMessage({ type: "error", text: t("deleteFailed") });
+      setDeleteTarget(null);
+    } catch (error) {
+      setDeleteError(
+        resolveUserProfilesPanelErrorMessage(error, t("deleteFailed")),
+      );
     } finally {
       setDeleting(false);
-      setDeleteTarget(null);
     }
   }
 
   async function handleSetDefault(profileId: string) {
     try {
       await setDefault(profileId);
-    } catch {
-      setMessage({ type: "error", text: t("saveFailed") });
+    } catch (error) {
+      setMessage({
+        type: "error",
+        text: resolveUserProfilesPanelErrorMessage(error, t("saveFailed")),
+      });
     }
   }
 
-  const statusMessage = message ?? (error ? { type: "error" as const, text: error } : null);
+  function openDelete(profile: UserProfile) {
+    setDeleteError("");
+    setDeleteTarget(profile);
+  }
+
+  const statusMessage = message ?? (error && profiles.length > 0 ? { type: "error" as const, text: error } : null);
   const selectedProfile =
     profiles.find((profile) => profile.id === selectedProfileId) ?? profiles[0] ?? null;
 
@@ -147,13 +176,31 @@ export function UserProfilesPanel() {
       />
 
       {statusMessage ? (
-        <p className={statusMessage.type === "success" ? "text-sm text-green-600" : "text-sm text-destructive"}>
+        <p
+          role={statusMessage.type === "error" ? "alert" : "status"}
+          className={statusMessage.type === "success" ? "text-sm text-green-600" : "text-sm text-destructive"}
+        >
           {statusMessage.text}
         </p>
       ) : null}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">{tc("loading")}</p>
+        <p role="status" aria-busy="true" className="text-sm text-muted-foreground">{tc("loading")}</p>
+      ) : error && profiles.length === 0 ? (
+        <Card className="overflow-hidden rounded-xl border border-destructive/30 bg-destructive/10 shadow-none">
+          <CardContent className="flex flex-col items-center gap-4 px-6 py-10 text-center">
+            <div className="flex size-14 items-center justify-center rounded-xl border border-destructive/30 bg-background/80 text-destructive">
+              <UserRound className="size-6" />
+            </div>
+            <div className="space-y-1">
+              <p role="alert" className="text-base font-medium text-destructive">{error}</p>
+              <p className="text-sm text-muted-foreground">{t("loadFailed")}</p>
+            </div>
+            <Button onClick={() => void refresh()} variant="outline" className="rounded-lg">
+              {t("retryLoad")}
+            </Button>
+          </CardContent>
+        </Card>
       ) : profiles.length === 0 ? (
         <Card className="overflow-hidden rounded-xl border border-dashed border-border/70 bg-background/96 shadow-none">
           <CardContent className="flex flex-col items-center gap-4 px-6 py-10 text-center">
@@ -180,7 +227,7 @@ export function UserProfilesPanel() {
                 isSelected={profile.id === selectedProfile?.id}
                 profile={profile}
                 profilesCount={profiles.length}
-                onDelete={() => setDeleteTarget(profile)}
+                onDelete={() => openDelete(profile)}
                 onEdit={() => openEdit(profile)}
                 onSelect={() => setSelectedProfileId(profile.id)}
                 onSetDefault={() => handleSetDefault(profile.id)}
@@ -193,7 +240,7 @@ export function UserProfilesPanel() {
               bindCount={getBindCount(selectedProfile.id)}
               profile={selectedProfile}
               profilesCount={profiles.length}
-              onDelete={() => setDeleteTarget(selectedProfile)}
+              onDelete={() => openDelete(selectedProfile)}
               onEdit={() => openEdit(selectedProfile)}
               onSetDefault={() => handleSetDefault(selectedProfile.id)}
             />
@@ -206,12 +253,21 @@ export function UserProfilesPanel() {
         editing={!!editingId}
         form={form}
         saving={saving}
+        statusMessage={dialogOpen ? message : null}
         onOpenChange={setDialogOpen}
         onSave={handleSave}
         setForm={setForm}
       />
 
-      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+      <AlertDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open && !deleting) {
+            setDeleteTarget(null);
+            setDeleteError("");
+          }
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("deleteProfile")}</AlertDialogTitle>
@@ -219,11 +275,20 @@ export function UserProfilesPanel() {
               {t("deleteConfirm", { name: deleteTarget?.username ?? "" })}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {deleteError ? (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {deleteError}
+            </p>
+          ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleting}>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleDelete}
+              onClick={(event) => {
+                event.preventDefault();
+                void handleDelete();
+              }}
               disabled={deleting}
+              aria-busy={deleting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {deleting ? "..." : tc("confirm")}

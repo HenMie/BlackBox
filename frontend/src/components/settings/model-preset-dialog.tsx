@@ -211,13 +211,14 @@ export function ModelPresetDialog({
       return;
     }
 
+    setError("");
     try {
       const result = await decryptAdminPresetKey(preset.id);
       setApiKey(result.api_key);
       setShowKey(true);
       setDecrypted(true);
-    } catch {
-      setError(t("decryptFailed"));
+    } catch (error) {
+      setError(resolveModelPresetDialogError(error, t("decryptFailed")));
     }
   }
 
@@ -294,8 +295,8 @@ export function ModelPresetDialog({
 
       onSaved();
       onOpenChange(false);
-    } catch {
-      setError(preset ? t("updateFailed") : t("createFailed"));
+    } catch (error) {
+      setError(resolveModelPresetDialogError(error, preset ? t("updateFailed") : t("createFailed")));
     } finally {
       setSaving(false);
     }
@@ -436,7 +437,7 @@ export function ModelPresetDialog({
             previewPreset={pricingPreviewPreset}
           />
 
-          {error && <p className="text-xs text-destructive">{error}</p>}
+          {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
         </div>
 
         <DialogFooter>
@@ -450,4 +451,14 @@ export function ModelPresetDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+function resolveModelPresetDialogError(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }

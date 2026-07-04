@@ -458,7 +458,7 @@ function MobileBottomNav({
 
   return (
     <nav
-      aria-label="Main navigation"
+      aria-label={t("mainNavigation")}
       className="theme-app-shell-mobile-header-surface fixed bottom-0 left-0 right-0 z-50 flex items-center justify-around shadow-[0_-10px_24px_oklch(0.27_0.01_240/0.08)] backdrop-blur-xl md:hidden safe-area-pb"
     >
       {TAB_ITEMS.map((item) => {

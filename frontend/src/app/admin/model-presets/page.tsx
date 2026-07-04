@@ -8,6 +8,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { ModelTaskDefaultsSection } from "@/components/admin/model-task-defaults-section";
 import { ModelPresetDialog } from "@/components/settings/model-preset-dialog";
 import { deleteAdminModelPreset, useAdminModelPresets, validateAdminPreset } from "@/hooks/use-admin-model-presets";
@@ -24,12 +34,15 @@ const PRESET_TYPE_LABEL_KEYS: Record<string, string> = {
 
 export default function AdminModelPresetsPage() {
   const t = useTranslations("admin.modelPresets");
+  const tc = useTranslations("common");
   const { presets, loading, error, refresh } = useAdminModelPresets();
   const [presetsVersion, setPresetsVersion] = useState(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingPreset, setEditingPreset] = useState<ModelPreset | null>(null);
   const [validatingId, setValidatingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ModelPreset | null>(null);
+  const [deleteError, setDeleteError] = useState("");
 
   async function refreshPresets() {
     await refresh();
@@ -56,30 +69,38 @@ export default function AdminModelPresetsPage() {
       } else {
         toast.error(result.message || t("invalid"));
       }
-    } catch {
-      toast.error(t("validateFailed"));
+    } catch (error) {
+      toast.error(resolveModelPresetActionError(error, t("validateFailed")));
     } finally {
       setValidatingId(null);
     }
   }
 
-  async function handleDelete(preset: ModelPreset) {
-    if (!confirm(t("deleteConfirm", { name: preset.name }))) return;
-    setDeletingId(preset.id);
+  async function handleDelete() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeletingId(target.id);
+    setDeleteError("");
     try {
-      await deleteAdminModelPreset(preset.id);
+      await deleteAdminModelPreset(target.id);
       await refreshPresets();
+      setDeleteTarget(null);
       toast.success(t("deleteSuccess"));
-    } catch (err) {
-      if (err instanceof ApiError && err.message.trim()) {
-        toast.error(err.message);
-      } else {
-        toast.error(t("deleteFailed"));
-      }
+    } catch (error) {
+      const message = resolveModelPresetActionError(error, t("deleteFailed"));
+      setDeleteError(message);
+      toast.error(message);
     } finally {
       setDeletingId(null);
     }
   }
+
+  function openDeleteDialog(preset: ModelPreset) {
+    setDeleteError("");
+    setDeleteTarget(preset);
+  }
+
+  const emptyLoadError = error && presets.length === 0;
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 md:px-6 md:py-6">
@@ -110,8 +131,17 @@ export default function AdminModelPresetsPage() {
         </div>
       </section>
 
-      {loading ? (
+      {loading && presets.length === 0 ? (
         <div className="space-y-3">{Array.from({ length: 3 }).map((_, index) => <Card key={index} className="rounded-[1.75rem] border-paper-border/25 bg-paper/80 shadow-none"><CardContent className="px-4 py-4"><Skeleton className="mb-2 h-5 w-56" /><Skeleton className="mb-3 h-4 w-72" /><Skeleton className="h-20 w-full" /></CardContent></Card>)}</div>
+      ) : emptyLoadError ? (
+        <Card role="alert" className="rounded-[1.75rem] border-destructive/30 bg-destructive/5 shadow-none">
+          <CardContent className="space-y-3 py-6">
+            <p className="text-sm text-destructive">{error}</p>
+            <Button variant="outline" size="sm" onClick={refresh}>
+              {t("retryLoad")}
+            </Button>
+          </CardContent>
+        </Card>
       ) : presets.length === 0 ? (
         <Card className="rounded-[1.75rem] border-dashed border-paper-border/30 bg-paper/74 shadow-none">
           <CardContent className="py-10 text-center">
@@ -123,6 +153,17 @@ export default function AdminModelPresetsPage() {
         </Card>
       ) : (
         <div className="space-y-3">
+          {error ? (
+            <div role="alert" className="flex flex-col gap-2 rounded-[1.25rem] border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-destructive">{error}</p>
+              <Button variant="outline" size="sm" onClick={refresh}>
+                {t("retryLoad")}
+              </Button>
+            </div>
+          ) : null}
+          {loading ? (
+            <p role="status" className="text-xs text-muted-foreground">{t("loading")}</p>
+          ) : null}
           {presets.map((preset) => (
             <Card key={preset.id} className="rounded-[1.75rem] border-paper-border/25 bg-paper/80 shadow-none shadow-[0_20px_50px_oklch(0.31_0.03_55/0.06)]">
               <CardContent className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -140,9 +181,9 @@ export default function AdminModelPresetsPage() {
                   <ModelPresetPricingSummary preset={preset} />
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-1">
-                  <Button variant="outline" size="sm" onClick={() => handleValidate(preset)} disabled={validatingId === preset.id}>{validatingId === preset.id ? t("validating") : t("validate")}</Button>
-                  <Button variant="ghost" size="icon" onClick={() => handleEdit(preset)} title={t("edit")}><Pencil className="size-4" /></Button>
-                  <Button variant="ghost" size="icon" className="text-destructive" onClick={() => handleDelete(preset)} disabled={deletingId === preset.id} title={t("delete")}><Trash2 className="size-4" /></Button>
+                  <Button variant="outline" size="sm" onClick={() => handleValidate(preset)} disabled={validatingId === preset.id} aria-busy={validatingId === preset.id}>{validatingId === preset.id ? t("validating") : t("validate")}</Button>
+                  <Button variant="ghost" size="icon" onClick={() => handleEdit(preset)} title={t("edit")} aria-label={t("edit")}><Pencil className="size-4" /></Button>
+                  <Button variant="ghost" size="icon" className="text-destructive" onClick={() => openDeleteDialog(preset)} disabled={deletingId === preset.id} title={t("delete")} aria-label={t("delete")}><Trash2 className="size-4" /></Button>
                 </div>
               </CardContent>
             </Card>
@@ -150,9 +191,61 @@ export default function AdminModelPresetsPage() {
         </div>
       )}
 
-      {error ? <p className="text-xs text-destructive">{error}</p> : null}
-      <ModelTaskDefaultsSection presets={presets} presetsVersion={presetsVersion} />
+      {!emptyLoadError ? (
+        <ModelTaskDefaultsSection presets={presets} presetsVersion={presetsVersion} />
+      ) : null}
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (deletingId) return;
+          if (!open) {
+            setDeleteTarget(null);
+            setDeleteError("");
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("delete")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget ? t("deleteConfirm", { name: deleteTarget.name }) : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {deleteError ? (
+            <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              {deleteError}
+            </p>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingId !== null}>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deletingId !== null}
+              aria-busy={deletingId !== null}
+              onClick={(event) => {
+                event.preventDefault();
+                void handleDelete();
+              }}
+            >
+              {t("delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <ModelPresetDialog open={dialogOpen} onOpenChange={setDialogOpen} preset={editingPreset} onSaved={refreshPresets} />
     </div>
   );
+}
+
+function resolveModelPresetActionError(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }

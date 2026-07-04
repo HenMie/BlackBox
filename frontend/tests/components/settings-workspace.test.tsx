@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import enMessages from "../../messages/en.json";
@@ -143,6 +143,25 @@ describe("SettingsWorkspace", () => {
     expect(mocks.replace).toHaveBeenCalledWith("/settings?panel=models", { scroll: false });
   });
 
+  it("keeps every settings panel available in the mobile panel switcher", async () => {
+    mocks.searchParams = new URLSearchParams("panel=models");
+
+    render(<SettingsWorkspace appVersion="1.0.0" />);
+
+    const switcher = screen.getByLabelText("settings.panelSwitcher");
+
+    for (const label of [
+      "settings.userProfiles",
+      "settings.preferencesPanel",
+      "settings.appearancePanel",
+      "settings.modelAssignment",
+      "settings.tokenUsage",
+      "settings.dataBackups",
+    ]) {
+      expect(within(switcher).getByRole("button", { name: label })).toBeInTheDocument();
+    }
+  });
+
   it("keeps logout actions in the overview controls", async () => {
     const user = userEvent.setup();
 
@@ -176,6 +195,7 @@ describe("SettingsWorkspace", () => {
       "overviewFeaturedAI",
       "groupTrust",
       "groupTrustDesc",
+      "panelSwitcher",
     ] as const;
 
     for (const messages of [enMessages, zhMessages]) {

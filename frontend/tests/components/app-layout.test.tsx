@@ -101,6 +101,17 @@ describe("AppLayout mobile header", () => {
     expect(screen.queryByLabelText("backToList")).not.toBeInTheDocument();
   });
 
+  it("labels the mobile bottom navigation through translations", () => {
+    mocks.pathname = "/";
+    render(
+      <AppLayout>
+        <div>content</div>
+      </AppLayout>,
+    );
+
+    expect(screen.getByRole("navigation", { name: "mainNavigation" })).toBeInTheDocument();
+  });
+
   it("uses a white chat shell on the messages route", () => {
     mocks.pathname = "/";
     const { container } = render(

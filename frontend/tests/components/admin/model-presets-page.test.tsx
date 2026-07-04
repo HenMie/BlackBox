@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +7,9 @@ import AdminModelPresetsPage from "@/app/admin/model-presets/page";
 
 const mocks = vi.hoisted(() => ({
   deletePreset: vi.fn(),
+  error: "",
+  loading: false,
+  presets: [] as Array<Record<string, unknown>>,
   refresh: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
@@ -22,26 +25,9 @@ vi.mock("sonner", () => ({
 
 vi.mock("@/hooks/use-admin-model-presets", () => ({
   useAdminModelPresets: () => ({
-    presets: [
-      {
-        id: "preset-1",
-        name: "Primary",
-        provider: "openai",
-        base_url: "https://api.openai.com/v1",
-        key_hint: "sk-...1234",
-        model_name: "gpt-4o-mini",
-        preset_type: "text",
-        input_price_per_million: 1.25,
-        cache_write_input_price_per_million: 0.15,
-        cache_read_input_price_per_million: 0.05,
-        output_price_per_million: 4.5,
-        is_valid: true,
-        created_at: "2026-02-01T00:00:00Z",
-        updated_at: "2026-02-01T00:00:00Z",
-      },
-    ],
-    loading: false,
-    error: "",
+    presets: mocks.presets,
+    loading: mocks.loading,
+    error: mocks.error,
     refresh: mocks.refresh,
   }),
   deleteAdminModelPreset: (...args: unknown[]) => mocks.deletePreset(...args),
@@ -62,15 +48,34 @@ vi.mock("@/components/model-preset-pricing-summary", () => ({
 
 describe("AdminModelPresetsPage", () => {
   beforeEach(() => {
+    mocks.error = "";
+    mocks.loading = false;
+    mocks.presets = [
+      {
+        id: "preset-1",
+        name: "Primary",
+        provider: "openai",
+        base_url: "https://api.openai.com/v1",
+        key_hint: "sk-...1234",
+        model_name: "gpt-4o-mini",
+        preset_type: "text",
+        input_price_per_million: 1.25,
+        cache_write_input_price_per_million: 0.15,
+        cache_read_input_price_per_million: 0.05,
+        output_price_per_million: 4.5,
+        is_valid: true,
+        created_at: "2026-02-01T00:00:00Z",
+        updated_at: "2026-02-01T00:00:00Z",
+      },
+    ];
     mocks.deletePreset.mockReset();
     mocks.refresh.mockReset().mockResolvedValue(undefined);
     mocks.toastError.mockReset();
     mocks.toastSuccess.mockReset();
     mocks.validatePreset.mockReset();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
   });
 
-  it("shows API conflict details when preset deletion is rejected", async () => {
+  it("keeps the delete confirmation open with API details when preset deletion is rejected", async () => {
     const user = userEvent.setup();
 
     mocks.deletePreset.mockRejectedValue(
@@ -79,14 +84,66 @@ describe("AdminModelPresetsPage", () => {
 
     render(<AdminModelPresetsPage />);
 
-    await user.click(screen.getByTitle("delete"));
+    await user.click(screen.getByRole("button", { name: "delete" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("deleteConfirm");
+
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
 
     await waitFor(() => {
       expect(mocks.toastError).toHaveBeenCalledWith(
         "Preset is referenced by one or more admin task defaults",
       );
     });
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "Preset is referenced by one or more admin task defaults",
+    );
     expect(mocks.refresh).not.toHaveBeenCalled();
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it("shows API details when preset validation is rejected", async () => {
+    const user = userEvent.setup();
+
+    mocks.validatePreset.mockRejectedValue(
+      new ApiError(503, "Provider validation endpoint timed out"),
+    );
+
+    render(<AdminModelPresetsPage />);
+
+    await user.click(screen.getByRole("button", { name: "validate" }));
+
+    await waitFor(() => {
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Provider validation endpoint timed out",
+      );
+    });
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it("shows a retryable load error instead of an empty preset state", async () => {
+    const user = userEvent.setup();
+    mocks.presets = [];
+    mocks.error = "admin preset registry unavailable";
+
+    render(<AdminModelPresetsPage />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("admin preset registry unavailable");
+    expect(screen.queryByText("noPresets")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("task-defaults")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps existing admin presets visible when refresh fails", () => {
+    mocks.error = "admin preset refresh failed";
+
+    render(<AdminModelPresetsPage />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("admin preset refresh failed");
+    expect(screen.getByText("Primary")).toBeInTheDocument();
+    expect(screen.getByTestId("task-defaults")).toBeInTheDocument();
   });
 });

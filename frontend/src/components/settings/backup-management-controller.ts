@@ -159,8 +159,8 @@ function createExportActions({
         setActionMsg(t("exportStarted", { jobId: result.job_id }));
         setActiveExportJobId(result.job_id);
         await refresh();
-      } catch {
-        setActionMsg(t("exportFailed"));
+      } catch (error) {
+        setActionMsg(resolveBackupActionError(error, t("exportFailed")));
       } finally {
         setBusy(false);
       }
@@ -172,7 +172,7 @@ function createExportActions({
         await downloadExport(item.job_id, item.filename);
         setActionMsg(t("downloadStarted"));
       } catch (error) {
-        setActionMsg(error instanceof Error ? error.message : t("downloadFailed"));
+        setActionMsg(resolveBackupActionError(error, t("downloadFailed")));
       } finally {
         setDownloadBusyId(null);
       }
@@ -239,8 +239,9 @@ function createImportRestoreActions({
           setPendingImport(null);
           await refresh();
         }
-      } catch {
-        setActionMsg(confirmAction.type === "restore" ? t("restoreFailed") : t("importFailed"));
+      } catch (error) {
+        const fallback = confirmAction.type === "restore" ? t("restoreFailed") : t("importFailed");
+        setActionMsg(resolveBackupActionError(error, fallback));
       } finally {
         setBusy(false);
       }
@@ -282,9 +283,9 @@ function useExportPolling({
         } else if (job.status === "failed") {
           await onFailed(job.error_message);
         }
-      } catch {
+      } catch (error) {
         if (!cancelled) {
-          await onFailed(null);
+          await onFailed(resolveUnknownErrorMessage(error));
         }
       }
     }, EXPORT_POLL_INTERVAL_MS);
@@ -294,6 +295,20 @@ function useExportPolling({
       window.clearInterval(timer);
     };
   }, [activeExportJobId, getJobStatus, onCompleted, onFailed]);
+}
+
+function resolveBackupActionError(error: unknown, fallback: string) {
+  return resolveUnknownErrorMessage(error) ?? fallback;
+}
+
+function resolveUnknownErrorMessage(error: unknown) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return null;
 }
 
 export interface AutomaticBackupProps {
@@ -309,4 +324,3 @@ export interface AutomaticBackupProps {
   onImport: (event: ChangeEvent<HTMLInputElement>) => void;
   onRestore: (filename: string) => void;
 }
-

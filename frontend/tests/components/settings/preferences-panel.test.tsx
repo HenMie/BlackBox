@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -6,9 +7,10 @@ const mocks = vi.hoisted(() => ({
   setTheme: vi.fn(),
   api: vi.fn(),
 }));
+const translate = vi.hoisted(() => (key: string) => key);
 
 vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => translate,
   useLocale: () => "en",
 }));
 
@@ -47,5 +49,35 @@ describe("PreferencesPanel", () => {
     expect(screen.getByRole("button", { name: "themeSystem" })).toBeInTheDocument();
     expect(screen.queryByText("themePresetTitle")).not.toBeInTheDocument();
     expect(screen.queryByText("themePreset_warm_gold")).not.toBeInTheDocument();
+  });
+
+  it("shows the concrete timezone load failure", async () => {
+    mocks.api.mockRejectedValueOnce(new Error("timezone profile offline"));
+
+    render(<PreferencesPanel />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "timezone profile offline",
+    );
+    expect(screen.getByLabelText("timezone")).toHaveValue("Asia/Shanghai");
+  });
+
+  it("shows the concrete timezone save failure", async () => {
+    const user = userEvent.setup();
+    mocks.api
+      .mockResolvedValueOnce({ timezone: "UTC" })
+      .mockRejectedValueOnce(new Error("timezone write denied"));
+
+    render(<PreferencesPanel />);
+
+    const input = await screen.findByDisplayValue("UTC");
+    await user.clear(input);
+    await user.type(input, "Europe/London");
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "timezone write denied",
+    );
+    expect(input).toHaveValue("Europe/London");
   });
 });

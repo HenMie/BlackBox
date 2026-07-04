@@ -24,24 +24,38 @@ export function ModelPresetSection({ onPresetsChanged }: ModelPresetSectionProps
   const t = useTranslations("modelPresets");
   const { presets, loading, error, refresh } = useModelPresets();
   const [validatingId, setValidatingId] = useState<string | null>(null);
+  const [validationError, setValidationError] = useState<{ id: string; message: string } | null>(null);
 
   async function handleValidate(id: string) {
     setValidatingId(id);
+    setValidationError(null);
     try {
       await validatePreset(id);
       await refresh();
       onPresetsChanged?.();
+    } catch (error) {
+      setValidationError({
+        id,
+        message: resolvePresetActionError(error, t("validateFailed")),
+      });
     } finally {
       setValidatingId(null);
     }
   }
 
-  if (loading) {
+  if (loading && presets.length === 0) {
     return <p className="text-sm text-muted-foreground">{t("loading")}</p>;
   }
 
-  if (error) {
-    return <p className="text-sm text-destructive">{error}</p>;
+  if (error && presets.length === 0) {
+    return (
+      <div role="alert" className="space-y-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3">
+        <p className="text-sm text-destructive">{error}</p>
+        <Button variant="outline" size="sm" onClick={refresh}>
+          {t("retryLoad")}
+        </Button>
+      </div>
+    );
   }
 
   if (presets.length === 0) {
@@ -50,6 +64,17 @@ export function ModelPresetSection({ onPresetsChanged }: ModelPresetSectionProps
 
   return (
     <div className="space-y-3">
+      {error ? (
+        <div role="alert" className="flex flex-col gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-destructive">{error}</p>
+          <Button variant="outline" size="sm" onClick={refresh}>
+            {t("retryLoad")}
+          </Button>
+        </div>
+      ) : null}
+      {loading ? (
+        <p role="status" className="text-xs text-muted-foreground">{t("loading")}</p>
+      ) : null}
       <p className="text-xs text-muted-foreground">{t("readOnlyHint")}</p>
       {presets.map((preset) => (
         <Card key={preset.id}>
@@ -82,6 +107,11 @@ export function ModelPresetSection({ onPresetsChanged }: ModelPresetSectionProps
                 {t("modelName")}: <code>{preset.model_name}</code>
               </p>
               <ModelPresetPricingSummary preset={preset} />
+              {validationError?.id === preset.id ? (
+                <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs leading-5 text-destructive">
+                  {validationError.message}
+                </div>
+              ) : null}
             </div>
 
             <Button variant="outline" size="sm" onClick={() => handleValidate(preset.id)} disabled={validatingId === preset.id}>
@@ -92,4 +122,14 @@ export function ModelPresetSection({ onPresetsChanged }: ModelPresetSectionProps
       ))}
     </div>
   );
+}
+
+function resolvePresetActionError(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }
