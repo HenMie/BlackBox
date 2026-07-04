@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -13,9 +14,18 @@ interface JsonFieldEditorProps {
 
 export function JsonFieldEditor({ value, onChange, disabled }: JsonFieldEditorProps) {
   const t = useTranslations("memory");
+  const [keyError, setKeyError] = useState<string | null>(null);
   const entries = Object.entries(value);
 
   function handleKeyChange(oldKey: string, newKey: string) {
+    if (
+      newKey !== oldKey &&
+      Object.prototype.hasOwnProperty.call(value, newKey)
+    ) {
+      setKeyError(t("duplicatePropertyKey"));
+      return;
+    }
+
     const result: Record<string, string> = {};
     for (const [k, v] of Object.entries(value)) {
       if (k === oldKey) {
@@ -24,16 +34,19 @@ export function JsonFieldEditor({ value, onChange, disabled }: JsonFieldEditorPr
         result[k] = v;
       }
     }
+    setKeyError(null);
     onChange(result);
   }
 
   function handleValueChange(key: string, newValue: string) {
+    setKeyError(null);
     onChange({ ...value, [key]: newValue });
   }
 
   function handleRemove(key: string) {
     const rest = { ...value };
     delete rest[key];
+    setKeyError(null);
     onChange(rest);
   }
 
@@ -45,6 +58,7 @@ export function JsonFieldEditor({ value, onChange, disabled }: JsonFieldEditorPr
       newKey = idx === 0 ? "" : `key_${idx}`;
       idx++;
     } while (newKey in value);
+    setKeyError(null);
     onChange({ ...value, [newKey]: "" });
   }
 
@@ -78,6 +92,11 @@ export function JsonFieldEditor({ value, onChange, disabled }: JsonFieldEditorPr
           </Button>
         </div>
       ))}
+      {keyError ? (
+        <p role="alert" className="text-xs text-destructive">
+          {keyError}
+        </p>
+      ) : null}
       <Button
         type="button"
         variant="outline"

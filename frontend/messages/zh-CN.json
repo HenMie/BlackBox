@@ -542,6 +542,7 @@
     "sourceAiDiscarded": "AI 丢弃",
     "addProperty": "添加属性",
     "removeProperty": "移除",
+    "duplicatePropertyKey": "此属性键已存在。",
     "openInSettings": "在设置中管理",
     "selectCharacter": "选择角色",
     "noCharacterSelected": "请先选择一个角色",

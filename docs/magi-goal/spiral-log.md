@@ -5332,6 +5332,64 @@ Non-claims preserved:
 - This does not change message rendering, editing, deletion, or regeneration.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BW - 审视
+
+Questions:
+
+1. Can memory JSON-field editing silently overwrite an existing property?
+2. Does the editor expose duplicate-key mistakes before data leaves the form?
+3. Can the flexible string-or-JSON value model stay intact?
+
+Findings:
+
+- `JsonFieldEditor` rebuilt the property map on key rename; renaming one key to
+  another existing key could overwrite or drop a value with no warning.
+- The form-level `JSON.parse` catch is part of the intended string-or-JSON
+  value model, so the safer improvement is key collision prevention inside the
+  editor.
+- There was no focused test for property key rename behavior.
+
+## 2026-07-04 UI Cycle BW - 执行
+
+Changes:
+
+- Added duplicate-key detection to `JsonFieldEditor`.
+- Blocked duplicate renames before calling `onChange`, preserving the current
+  field map instead of overwriting values.
+- Added a visible `role="alert"` error message for duplicate property keys.
+- Added focused tests for unique rename and duplicate-key blocking.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/json-field-editor.test.tsx`
+  passed: 1 file, 2 tests.
+- `cd frontend && npm run lint -- src/components/memory/json-field-editor.tsx tests/components/memory/json-field-editor.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  printed `messages json ok`.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/json-field-editor.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 109 files, 580 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BW - 提升
+
+Direction:
+
+- Memory editing should protect user-entered structured details from silent
+  collisions; validation belongs at the smallest editor surface that can see
+  the conflict.
+- Keep flexible value parsing, but make destructive key-level mistakes explicit
+  and test-covered.
+
+Non-claims preserved:
+
+- This does not change string-or-JSON value parsing in memory forms.
+- This does not alter memory save APIs or table schemas.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
