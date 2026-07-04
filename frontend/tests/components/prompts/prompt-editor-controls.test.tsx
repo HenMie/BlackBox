@@ -94,6 +94,9 @@ describe("prompt editor controls", () => {
     expect(screen.getByRole("combobox", { name: "scope" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "editor.modelPreset" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "editor.reasoningEffort" })).toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "editor.temperature" })).toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "editor.topP" })).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "editor.maxTokens" })).toBeInTheDocument();
   });
 
   it("names inline block role selector", () => {

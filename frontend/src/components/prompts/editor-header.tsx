@@ -230,6 +230,7 @@ export function EditorHeader({
           </Label>
           <input
             type="range"
+            aria-label={t("editor.temperature")}
             min={0}
             max={2}
             step={0.1}
@@ -251,6 +252,7 @@ export function EditorHeader({
           </Label>
           <input
             type="range"
+            aria-label={t("editor.topP")}
             min={0}
             max={1}
             step={0.05}
@@ -272,6 +274,7 @@ export function EditorHeader({
           </Label>
           <Input
             type="number"
+            aria-label={t("editor.maxTokens")}
             min={1}
             className="h-7 w-24 text-xs"
             value={template.max_tokens}

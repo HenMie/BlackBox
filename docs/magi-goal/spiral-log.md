@@ -8072,6 +8072,65 @@ Non-claims preserved:
   drop behavior, block updates, preview behavior, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DR - 审视
+
+Questions:
+
+1. After the prompt-editor Select triggers were named, are there remaining
+   numeric tuning controls that still rely on nearby visual text?
+2. Can sliders and spinbuttons expose stable names without changing editor
+   tuning behavior?
+3. Can the existing focused prompt editor controls test cover the added
+   accessible-name contract?
+
+Findings:
+
+- Temperature and top-p sliders displayed clear visual labels, but the range
+  inputs themselves did not expose those labels as accessible names.
+- The max tokens number input had the same issue: the visible label was nearby,
+  but the spinbutton role needed its own programmatic name.
+- The focused prompt editor controls test from Cycle DQ already rendered
+  `EditorHeader`, so it was the narrowest place to assert slider and spinbutton
+  names.
+
+## 2026-07-04 UI Cycle DR - 执行
+
+Changes:
+
+- Added explicit `aria-label` values for temperature, top-p, and max token
+  controls in `EditorHeader`.
+- Extended `prompt-editor-controls.test.tsx` to verify both sliders and the
+  max-token spinbutton by role and accessible name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 2 files, 6 tests.
+- `cd frontend && npm run lint -- src/components/prompts/editor-header.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/editor-header.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 614 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DR - 提升
+
+Direction:
+
+- Dense editor numeric controls should own their accessible names; surrounding
+  visual labels are not enough when the control is navigated by role.
+- Keep a11y fixes at the control-contract level first, then widen only if a
+  user flow or data path actually changes.
+
+Non-claims preserved:
+
+- This does not change prompt save debounce behavior, model filtering, prompt
+  preview behavior, editor persistence, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
