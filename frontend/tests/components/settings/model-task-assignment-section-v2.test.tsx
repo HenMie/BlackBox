@@ -205,6 +205,83 @@ describe("ModelTaskAssignmentSectionV2", () => {
     });
   });
 
+  it("preserves a mobile row edit made while an earlier save refreshes", async () => {
+    const user = userEvent.setup();
+    const saveRequest = createDeferred<unknown>();
+    mocks.api.mockReturnValueOnce(saveRequest.promise);
+    mocks.presets = [
+      ...mocks.presets,
+      {
+        id: "preset-text-alt",
+        name: "Narration Backup",
+        provider: "gemini",
+        model_name: "gemini-3-flash-preview",
+        preset_type: "text",
+      },
+    ];
+
+    const { rerender } = render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+
+    const mobileRegion = screen.getByRole("region", { name: "modelAssignmentGroupsLabel" });
+    await user.click(
+      within(mobileRegion).getByRole("combobox", {
+        name: "taskTypes.main_chat - selectPreset",
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: "Chat Default" }));
+    const saveButton = within(mobileRegion)
+      .getAllByRole("button", { name: "save" })
+      .find((button) => !button.hasAttribute("disabled"));
+    expect(saveButton).toBeDefined();
+    await user.click(saveButton!);
+
+    expect(await within(mobileRegion).findByRole("button", { name: "saving" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+
+    await user.click(
+      within(mobileRegion).getByRole("combobox", {
+        name: "taskTypes.main_chat - selectPreset",
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: "Narration Backup" }));
+
+    await act(async () => {
+      saveRequest.resolve(undefined);
+      await saveRequest.promise;
+      await Promise.resolve();
+    });
+
+    mocks.profiles = mocks.profiles.map((profile) =>
+      profile.task_type === "main_chat"
+        ? {
+          ...profile,
+          assignment_mode: "custom",
+          provider: "openai",
+          model: "gpt-4o-mini",
+          effective_preset_id: "preset-text",
+        }
+        : profile,
+    );
+
+    rerender(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+
+    const refreshedMobileRegion = screen.getByRole("region", {
+      name: "modelAssignmentGroupsLabel",
+    });
+    expect(
+      within(refreshedMobileRegion).getByRole("combobox", {
+        name: "taskTypes.main_chat - selectPreset",
+      }),
+    ).toHaveTextContent("Narration Backup");
+    expect(
+      within(refreshedMobileRegion)
+        .getAllByRole("button", { name: "save" })
+        .some((button) => !button.hasAttribute("disabled")),
+    ).toBe(true);
+  });
+
   it("blocks the assignment table when model profile loading fails with no cached profiles", async () => {
     const user = userEvent.setup();
     mocks.profiles = [];

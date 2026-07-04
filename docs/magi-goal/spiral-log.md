@@ -14230,6 +14230,82 @@ Next questions:
 3. Should desktop assignment selects show an inline pending marker per submitted
    row if bulk saves become slower?
 
+## 2026-07-04 UI Cycle HJ - 审视
+
+Questions:
+
+1. Can the mobile per-task assignment row lose a new selection when an older
+   save refreshes the current server value?
+2. Should server-current synchronization overwrite local mobile edits
+   unconditionally?
+3. Can mobile rows preserve user intent without changing per-task save API
+   semantics?
+
+Findings:
+
+- `MobileTaskRow` synchronized `selectedValue` to `currentValue` on every
+  `currentValue` change.
+- If a user saved Chat Default, then changed the same mobile row to another
+  preset while the save was still in flight, the subsequent profile refresh to
+  Chat Default could overwrite the newer local selection.
+- The row already computes dirtiness from `selectedValue !== currentValue`; the
+  missing piece was distinguishing server sync from a local dirty edit.
+
+## 2026-07-04 UI Cycle HJ - 执行
+
+Change:
+
+- Added a `currentValueRef` to `MobileTaskRow` to remember the previous server
+  selection.
+- Changed server synchronization so it updates `selectedValue` only when the
+  user has not diverged from the previous server value.
+- Preserved local mobile selections made while an earlier save is in flight,
+  letting the row remain dirty after the old save refreshes.
+- Added a regression test that saves Chat Default, changes the mobile row to
+  Narration Backup before the save resolves, simulates a server refresh to Chat
+  Default, and verifies Narration Backup remains selected and saveable.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed: 1 file, 8 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-task-assignment-section-v2.tsx tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-task-assignment-section-v2.tsx frontend/tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 688 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle HJ - 提升
+
+Direction:
+
+- Server refresh should update passive rows, but it should not erase a user's
+  newer explicit local edit.
+- Per-row mobile saves need the same mental model as desktop bulk save: a
+  completed older request must not collapse later user intent.
+- The previous-current ref pattern is appropriate when a controlled field needs
+  to distinguish external state changes from unsaved local changes.
+
+Non-claims preserved:
+
+- This does not change model-profile API semantics, desktop bulk-save behavior,
+  admin defaults, provider routing, or mobile grouping layout.
+- This does not add request cancellation; stale row saves may still finish, but
+  their refresh cannot overwrite a newer mobile row selection.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do admin model task defaults clear or overwrite newer edits after in-flight
+   saves?
+2. Are settings forms using unconditional prop-to-state sync where server
+   refresh can wipe local edits?
+3. Should dirty mobile rows show a stronger unsaved marker after a background
+   refresh preserves local intent?
+
 ## Cycle 67 - 审视
 
 Questions:

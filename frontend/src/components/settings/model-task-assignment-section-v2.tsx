@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   AnimatePresence,
@@ -407,9 +407,17 @@ function MobileTaskRow({
   const [selectedValue, setSelectedValue] = useState(currentValue);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const currentValueRef = useRef(currentValue);
 
   useEffect(() => {
-    setSelectedValue(currentValue);
+    setSelectedValue((previousSelectedValue) => {
+      const previousCurrentValue = currentValueRef.current;
+      currentValueRef.current = currentValue;
+      if (previousSelectedValue !== previousCurrentValue) {
+        return previousSelectedValue;
+      }
+      return currentValue;
+    });
   }, [currentValue]);
 
   const isDirty = selectedValue !== currentValue;
