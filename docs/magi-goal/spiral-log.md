@@ -13315,6 +13315,84 @@ Next questions:
 3. Are there remaining local queues keyed only by component lifetime rather
    than visible conversation, character, or profile context?
 
+## 2026-07-04 UI Cycle GX - 审视
+
+Questions:
+
+1. Can memory table, search, audit log, visibility, or vector responses for an
+   old character overwrite the currently visible character state?
+2. Can an old vector `clearAll()` completion clear the new character's vector
+   list or leave the clear action busy?
+3. Can new owner transitions clear old-owner data while preserving same-owner
+   refresh failures for recovery?
+
+Findings:
+
+- `useMemoryHealth` already had request-id protection, and diary/moment
+  surfaces had request-version guards from earlier cycles.
+- `useMemoryTable`, `useMemorySearch`, `useMemoryAuditLog`, and
+  `useMemoryVisibility` wrote async completions directly after `await` without
+  checking whether the visible owner context still matched.
+- `useMemoryVectors` had a request sequence for fetches, but old callbacks could
+  still become the latest sequence after a character switch; `clearAll()` also
+  cleared vector state after its delete request completed without owner checks.
+
+## 2026-07-04 UI Cycle GX - 执行
+
+Change:
+
+- Added memory context keys and request freshness checks for table, search,
+  audit log, visibility, and vector hooks.
+- Cleared old-owner visible data when a new memory context starts loading,
+  while preserving loaded data for same-context refresh failures.
+- Guarded vector pagination and `clearAll()` completion against stale
+  character contexts, including resetting `clearing` when the new vector
+  context begins loading.
+- Added delayed-response tests for table/search/audit/visibility/vector page
+  loads, plus a delayed vector-clear test proving old clear completion does not
+  erase the current character's vectors.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-memory.test.ts`
+  passed: 15 tests.
+- `cd frontend && npm run lint -- src/hooks/use-memory.ts tests/unit/hooks/use-memory.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-memory.ts frontend/tests/unit/hooks/use-memory.test.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `git diff --check` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 663 tests.
+
+## 2026-07-04 UI Cycle GX - 提升
+
+Direction:
+
+- Memory data hooks should treat `characterId` plus query parameters as the
+  owner boundary for both reads and write-triggered refreshes.
+- Same-owner failures should remain visible and preserve recoverable data; old
+  owner completions should not affect records, errors, totals, loading, or
+  clearing state.
+
+Non-claims preserved:
+
+- This does not change memory backend APIs, vector delete semantics, table-fill
+  generation, or storage/index behavior.
+- This does not add cancellation; old HTTP requests may still finish, but their
+  completions cannot mutate the active hook state.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Are remaining local queues keyed only by component lifetime rather than
+   visible conversation, character, or profile context?
+2. Do admin/settings hooks need the same context-key guard for fast tab or
+   record switches?
+3. Should draft text ever be persisted per conversation instead of discarded on
+   composer remount?
+
 ## Cycle 67 - 审视
 
 Questions:

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, type RefObject } from "react";
 import { api } from "@/lib/api";
 
 // When no pagination is requested, fetch all records in one shot.
@@ -24,6 +24,19 @@ function resolveMemoryErrorMessage(error: unknown, fallback: string): string {
     return error.trim();
   }
   return fallback;
+}
+
+function buildMemoryContextKey(parts: Array<number | string | null | undefined>): string {
+  return parts.map((part) => (part === null || part === undefined ? "" : String(part))).join("\u001f");
+}
+
+function isCurrentMemoryRequest(
+  requestSeqRef: RefObject<number>,
+  latestContextKeyRef: RefObject<string>,
+  requestSeq: number,
+  contextKey: string,
+): boolean {
+  return requestSeqRef.current === requestSeq && latestContextKeyRef.current === contextKey;
 }
 
 export interface MemoryRecord {
@@ -82,9 +95,43 @@ export function useMemoryTable(
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lastRefreshKey = useRef<number | undefined>(undefined);
+  const requestSeqRef = useRef(0);
+  const contextKey = buildMemoryContextKey([
+    tableName,
+    characterId,
+    pagination?.limit,
+    pagination?.offset,
+  ]);
+  const latestContextKeyRef = useRef(contextKey);
+  const loadedContextKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    latestContextKeyRef.current = contextKey;
+    requestSeqRef.current += 1;
+  }, [contextKey]);
 
   const refresh = useCallback(async () => {
-    if (!characterId) return;
+    const requestContextKey = contextKey;
+    if (latestContextKeyRef.current !== requestContextKey) return;
+
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+
+    if (!characterId) {
+      setRecords([]);
+      setTotal(0);
+      setError(null);
+      setLoading(false);
+      loadedContextKeyRef.current = requestContextKey;
+      return;
+    }
+
+    if (loadedContextKeyRef.current !== requestContextKey) {
+      setRecords([]);
+      setTotal(0);
+      setError(null);
+    }
+
     setLoading(true);
     try {
       if (pagination) {
@@ -94,6 +141,7 @@ export function useMemoryTable(
             `/v1/memory/${tableName}/${characterId}?limit=${pagination.limit}&offset=${pagination.offset}`
           )
         );
+        if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
         setRecords(data.items);
         setTotal(data.total);
       } else {
@@ -103,16 +151,20 @@ export function useMemoryTable(
             `/v1/memory/${tableName}/${characterId}?limit=${UNPAGINATED_LIMIT}&offset=0`
           )
         );
+        if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
         setRecords(data.items);
         setTotal(data.total);
       }
+      loadedContextKeyRef.current = requestContextKey;
       setError(null);
     } catch (error) {
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setError(resolveMemoryErrorMessage(error, "Failed to load memory records"));
     } finally {
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setLoading(false);
     }
-  }, [tableName, characterId, pagination]);
+  }, [tableName, characterId, pagination, contextKey]);
 
   useEffect(() => {
     // Only re-fetch when refreshKey actually changes (skip duplicate triggers)
@@ -149,29 +201,57 @@ export function useMemoryTable(
 }
 
 export function useMemorySearch(tableName: string, characterId: string | null, keyword: string) {
+  const trimmedKeyword = keyword.trim();
   const [results, setResults] = useState<MemoryRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
+  const contextKey = buildMemoryContextKey([tableName, characterId, trimmedKeyword]);
+  const latestContextKeyRef = useRef(contextKey);
+  const loadedContextKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    latestContextKeyRef.current = contextKey;
+    requestSeqRef.current += 1;
+  }, [contextKey]);
 
   const search = useCallback(async () => {
-    if (!characterId || !keyword.trim()) {
+    const requestContextKey = contextKey;
+    if (latestContextKeyRef.current !== requestContextKey) return;
+
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+
+    if (!characterId || !trimmedKeyword) {
       setResults([]);
       setError(null);
+      setLoading(false);
+      loadedContextKeyRef.current = requestContextKey;
       return;
     }
+
+    if (loadedContextKeyRef.current !== requestContextKey) {
+      setResults([]);
+      setError(null);
+    }
+
     setLoading(true);
     try {
       const data = await api<MemoryRecord[]>(
-        `/v1/memory/${tableName}/${characterId}/search?q=${encodeURIComponent(keyword.trim())}`
+        `/v1/memory/${tableName}/${characterId}/search?q=${encodeURIComponent(trimmedKeyword)}`
       );
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setResults(data);
+      loadedContextKeyRef.current = requestContextKey;
       setError(null);
     } catch (error) {
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setError(resolveMemoryErrorMessage(error, "Failed to search memory records"));
     } finally {
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setLoading(false);
     }
-  }, [tableName, characterId, keyword]);
+  }, [tableName, characterId, trimmedKeyword, contextKey]);
 
   useEffect(() => {
     search();
@@ -184,22 +264,53 @@ export function useMemoryAuditLog(characterId: string | null, tableName?: string
   const [logs, setLogs] = useState<AuditLogRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
+  const contextKey = buildMemoryContextKey([characterId, tableName]);
+  const latestContextKeyRef = useRef(contextKey);
+  const loadedContextKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    latestContextKeyRef.current = contextKey;
+    requestSeqRef.current += 1;
+  }, [contextKey]);
 
   const refresh = useCallback(async () => {
-    if (!characterId) return;
+    const requestContextKey = contextKey;
+    if (latestContextKeyRef.current !== requestContextKey) return;
+
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+
+    if (!characterId) {
+      setLogs([]);
+      setError(null);
+      setLoading(false);
+      loadedContextKeyRef.current = requestContextKey;
+      return;
+    }
+
+    if (loadedContextKeyRef.current !== requestContextKey) {
+      setLogs([]);
+      setError(null);
+    }
+
     setLoading(true);
     try {
       let url = `/v1/memory/audit-log/${characterId}`;
       if (tableName) url += `?table_name=${tableName}`;
       const data = await api<AuditLogRecord[]>(url);
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setLogs(data);
+      loadedContextKeyRef.current = requestContextKey;
       setError(null);
     } catch (error) {
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setError(resolveMemoryErrorMessage(error, "Failed to load memory audit log"));
     } finally {
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setLoading(false);
     }
-  }, [characterId, tableName]);
+  }, [characterId, tableName, contextKey]);
 
   useEffect(() => {
     refresh();
@@ -267,11 +378,30 @@ export function useMemoryVectors(
   const [clearing, setClearing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
+  const contextKey = buildMemoryContextKey([characterId, sourceType, keyword, order, pageSize]);
+  const latestContextKeyRef = useRef(contextKey);
+  const loadedContextKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    latestContextKeyRef.current = contextKey;
+    requestSeqRef.current += 1;
+  }, [contextKey]);
 
   const fetchPage = useCallback(async (offset: number, append: boolean) => {
     if (!characterId) return;
+    const requestContextKey = contextKey;
+    if (latestContextKeyRef.current !== requestContextKey) return;
+
     const requestSeq = requestSeqRef.current + 1;
     requestSeqRef.current = requestSeq;
+
+    if (!append && loadedContextKeyRef.current !== requestContextKey) {
+      setVectors([]);
+      setTotal(0);
+      setError(null);
+      setClearing(false);
+    }
+
     if (append) {
       setLoadingMore(true);
     } else {
@@ -285,19 +415,20 @@ export function useMemoryVectors(
         offset,
       );
       const data = await api<VectorPaginatedResponse>(url);
-      if (requestSeqRef.current !== requestSeq) return;
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setVectors((prev) => (append ? [...prev, ...data.items] : data.items));
       setTotal(data.total);
+      loadedContextKeyRef.current = requestContextKey;
       setError(null);
     } catch (error) {
-      if (requestSeqRef.current !== requestSeq) return;
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setError(resolveMemoryErrorMessage(error, "Failed to load memory vectors"));
     } finally {
-      if (requestSeqRef.current !== requestSeq) return;
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       if (append) setLoadingMore(false);
       else setLoading(false);
     }
-  }, [characterId, sourceType, keyword, order, pageSize]);
+  }, [characterId, sourceType, keyword, order, pageSize, contextKey]);
 
   const refresh = useCallback(async () => {
     if (!characterId) return;
@@ -306,13 +437,18 @@ export function useMemoryVectors(
 
   useEffect(() => {
     if (!characterId) {
+      requestSeqRef.current += 1;
       setVectors([]);
       setTotal(0);
       setError(null);
+      setLoading(false);
+      setLoadingMore(false);
+      setClearing(false);
+      loadedContextKeyRef.current = contextKey;
       return;
     }
     void refresh();
-  }, [characterId, refresh]);
+  }, [characterId, contextKey, refresh]);
 
   const hasMore = vectors.length < total;
 
@@ -323,16 +459,25 @@ export function useMemoryVectors(
 
   const clearAll = useCallback(async () => {
     if (!characterId) return;
+    const requestContextKey = contextKey;
+    if (latestContextKeyRef.current !== requestContextKey) return;
+
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+
     setClearing(true);
     try {
       await api(`/v1/memory/vectors/${characterId}`, { method: "DELETE" });
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setVectors([]);
       setTotal(0);
+      loadedContextKeyRef.current = requestContextKey;
       setError(null);
     } finally {
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setClearing(false);
     }
-  }, [characterId]);
+  }, [characterId, contextKey]);
 
   return {
     vectors,
@@ -352,20 +497,51 @@ export function useMemoryVisibility(characterId: string | null) {
   const [configs, setConfigs] = useState<VisibilityConfig[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
+  const contextKey = buildMemoryContextKey([characterId]);
+  const latestContextKeyRef = useRef(contextKey);
+  const loadedContextKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    latestContextKeyRef.current = contextKey;
+    requestSeqRef.current += 1;
+  }, [contextKey]);
 
   const refresh = useCallback(async () => {
-    if (!characterId) return;
+    const requestContextKey = contextKey;
+    if (latestContextKeyRef.current !== requestContextKey) return;
+
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+
+    if (!characterId) {
+      setConfigs([]);
+      setError(null);
+      setLoading(false);
+      loadedContextKeyRef.current = requestContextKey;
+      return;
+    }
+
+    if (loadedContextKeyRef.current !== requestContextKey) {
+      setConfigs([]);
+      setError(null);
+    }
+
     setLoading(true);
     try {
       const data = await api<VisibilityConfig[]>(`/v1/memory/visibility/${characterId}`);
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setConfigs(data);
+      loadedContextKeyRef.current = requestContextKey;
       setError(null);
     } catch (error) {
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setError(resolveMemoryErrorMessage(error, "Failed to load memory visibility config"));
     } finally {
+      if (!isCurrentMemoryRequest(requestSeqRef, latestContextKeyRef, requestSeq, requestContextKey)) return;
       setLoading(false);
     }
-  }, [characterId]);
+  }, [characterId, contextKey]);
 
   useEffect(() => {
     refresh();
