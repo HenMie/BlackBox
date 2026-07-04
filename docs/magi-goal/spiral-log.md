@@ -5558,6 +5558,63 @@ Non-claims preserved:
 - This does not clear invalid tokens automatically.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CA - 审视
+
+Questions:
+
+1. Does API error parsing preserve non-JSON response bodies?
+2. Can the client still prefer structured `detail` errors without consuming
+   the body before text fallback?
+3. Can this improve user-facing error details without changing request
+   semantics?
+
+Findings:
+
+- `getErrorMessage()` tried `res.json()` first, then fell back to `res.text()`
+  after JSON parsing failed.
+- With real `Response` objects, a failed JSON parse can consume the body,
+  causing the text fallback to lose the original upstream error.
+- API unit tests did not cover plain text error responses.
+
+## 2026-07-04 UI Cycle CA - 执行
+
+Changes:
+
+- Switched structured error parsing to read JSON from a response clone when
+  available.
+- Preserved the original response body for text fallback.
+- Added a unit test proving plain text error bodies become the `ApiError`
+  message.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/lib/api.test.ts` passed: 1
+  file, 10 tests.
+- `cd frontend && npm run lint -- src/lib/api.ts tests/unit/lib/api.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/lib/api.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 110 files, 584 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CA - 提升
+
+Direction:
+
+- API error plumbing should preserve the most specific server-provided failure
+  text, even when it is not JSON.
+- Keep structured `detail` as the preferred path, but do not let a failed parse
+  erase the fallback body.
+
+Non-claims preserved:
+
+- This does not change request headers, refresh behavior, auth retry behavior,
+  or error-report submission.
+- This does not broaden success semantics.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

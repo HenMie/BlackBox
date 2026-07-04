@@ -179,6 +179,17 @@ describe("api", () => {
     }
   });
 
+  it("preserves plain text error bodies when JSON parsing fails", async () => {
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      new Response("upstream unavailable", { status: 502 }),
+    );
+
+    await expect(api("/v1/plain-error")).rejects.toMatchObject({
+      status: 502,
+      message: "upstream unavailable",
+    });
+  });
+
   it("returns undefined on 204 response", async () => {
     // Need a 204 that is ok. But wait: 204 is ok status (2xx), so res.ok = true
     // and the function checks res.status === 204 AFTER the ok check.

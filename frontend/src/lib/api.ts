@@ -131,7 +131,8 @@ async function executeRequest(
 async function getErrorMessage(res: Response) {
   let message = "Request failed";
   try {
-    const data = await res.json();
+    const jsonSource = typeof res.clone === "function" ? res.clone() : res;
+    const data = await jsonSource.json();
     if (data && typeof data === "object" && "detail" in data) {
       const detail = (data as { detail?: unknown }).detail;
       if (typeof detail === "string" && detail.trim()) {
