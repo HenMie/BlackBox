@@ -13,10 +13,15 @@ describe("JsonFieldEditor", () => {
       />,
     );
 
-    expect(screen.getAllByRole("textbox", { name: "key" })).toHaveLength(2);
-    expect(screen.getAllByRole("textbox", { name: "value" })).toHaveLength(2);
+    expect(screen.getByRole("textbox", { name: "key - first" })).toHaveValue("first");
+    expect(screen.getByRole("textbox", { name: "value - first" })).toHaveValue("1");
+    expect(screen.getByRole("textbox", { name: "key - second" })).toHaveValue("second");
+    expect(screen.getByRole("textbox", { name: "value - second" })).toHaveValue("2");
+    expect(
+      screen.getByRole("button", { name: "removeProperty - first" }),
+    ).toBeInTheDocument();
 
-    fireEvent.change(screen.getAllByRole("textbox", { name: "key" })[0], {
+    fireEvent.change(screen.getByRole("textbox", { name: "key - first" }), {
       target: { value: "renamed" },
     });
 
@@ -34,7 +39,7 @@ describe("JsonFieldEditor", () => {
       />,
     );
 
-    fireEvent.change(screen.getAllByRole("textbox", { name: "key" })[0], {
+    fireEvent.change(screen.getByRole("textbox", { name: "key - first" }), {
       target: { value: "second" },
     });
 

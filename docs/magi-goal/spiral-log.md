@@ -6473,6 +6473,62 @@ Non-claims preserved:
   layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CQ - 审视
+
+Questions:
+
+1. Are dynamic JSON property rows distinguishable by accessible name?
+2. Can key, value, and remove controls include property context without changing
+   duplicate-key protection?
+3. Do tests currently depend on generic duplicated names?
+
+Findings:
+
+- `JsonFieldEditor` already exposed basic `key`, `value`, and `removeProperty`
+  names.
+- Repeated rows still produced multiple identical controls, which is hard to
+  scan when editing several properties.
+- Existing tests used `getAllByRole` against generic names, so they could be
+  tightened to assert contextual names.
+
+## 2026-07-04 UI Cycle CQ - 执行
+
+Changes:
+
+- Changed key inputs to use contextual names such as `key - first`.
+- Changed value inputs to use contextual names such as `value - first`.
+- Changed remove buttons to use contextual names such as `removeProperty -
+  first`.
+- Updated JSON editor tests to query specific property-row controls by name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/json-field-editor.test.tsx`
+  passed: 1 file, 2 tests.
+- `cd frontend && npm run lint -- src/components/memory/json-field-editor.tsx tests/components/memory/json-field-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/json-field-editor.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 115 files, 605 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CQ - 提升
+
+Direction:
+
+- Dynamic repeated editors should name controls with row context, not only field
+  type, so users can distinguish the specific property being edited.
+- Tests should prefer exact contextual queries over `getAllByRole` when the UI
+  has meaningful row identity.
+
+Non-claims preserved:
+
+- This does not change JSON value shape, duplicate-key handling, add/remove
+  behavior, disabled behavior, placeholders, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
