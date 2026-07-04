@@ -220,12 +220,14 @@ export function AppLayout({
             <Download className="size-4 shrink-0 text-primary" />
             <span className="flex-1 truncate text-sm text-foreground">{t("installApp")}</span>
             <button
+              type="button"
               onClick={promptInstall}
               className="ui-paper-button rounded-md px-3 py-1 text-xs font-medium text-primary-foreground"
             >
               {t("install")}
             </button>
             <button
+              type="button"
               onClick={dismiss}
               className={cn(
                 "rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground",
@@ -327,6 +329,7 @@ function DesktopLeftPanelWithContent({
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
+                  type="button"
                   onClick={() => router.push("/admin")}
                   className={cn(
                     "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent text-muted-foreground transition-colors cursor-pointer hover:text-sidebar-foreground",
@@ -430,6 +433,7 @@ function DesktopTabSidebar({
           <Tooltip>
             <TooltipTrigger asChild>
               <button
+                type="button"
                 onClick={() => router.push("/admin")}
                 className={cn(
                   "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent text-muted-foreground transition-colors cursor-pointer hover:text-sidebar-foreground",

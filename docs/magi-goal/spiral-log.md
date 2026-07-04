@@ -4365,6 +4365,73 @@ Non-claims preserved:
 - This does not add retry loops, fallback success, or mock success behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BH - 审视
+
+Questions:
+
+1. Do raw `<button>` elements default to submit behavior inside reusable chat,
+   prompt, shell, diary, and error surfaces?
+2. Can the audit cover all frontend source buttons instead of only the touched
+   files?
+3. Can the fix stay semantic-only without changing visual layout or action
+   behavior?
+
+Findings:
+
+- A frontend-wide script found raw `<button>` elements without explicit `type`
+  in app shell controls, character advanced settings, diary day cells, prompt
+  block controls, variable picker controls, older-message pagination, and the
+  error boundary retry action.
+- These buttons are action/toggle/navigation controls, not form submitters.
+- The bug is latent but broad: reusable prompt and chat controls can be placed
+  inside form contexts later and accidentally submit without visible code at
+  the call site.
+
+## 2026-07-04 UI Cycle BH - 执行
+
+Changes:
+
+- Added `type="button"` to non-submit raw buttons across app shell, character
+  settings, diary, prompt block cards, variable picker groups, older-message
+  pagination, and error boundary retry.
+- Kept the change to button semantics only; no event handlers, layout classes,
+  routing, or API behavior were changed.
+
+Verification:
+
+- Frontend-wide raw-button scan returned `no raw buttons without type found`.
+- `cd frontend && npm run lint -- src/components/app-layout.tsx src/components/character-settings-panel.tsx src/components/diary.tsx src/components/prompts/inline-block-card.tsx src/components/prompts/variable-picker.tsx src/components/chat/message-list.tsx src/components/error-boundary.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/app-layout.tsx frontend/src/components/character-settings-panel.tsx frontend/src/components/diary.tsx frontend/src/components/prompts/inline-block-card.tsx frontend/src/components/prompts/variable-picker.tsx frontend/src/components/chat/message-list.tsx frontend/src/components/error-boundary.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/components/app-layout.tsx frontend/src/components/character-settings-panel.tsx frontend/src/components/diary.tsx frontend/src/components/prompts/inline-block-card.tsx frontend/src/components/prompts/variable-picker.tsx frontend/src/components/chat/message-list.tsx frontend/src/components/error-boundary.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 106 files, 562 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BH - 提升
+
+Direction:
+
+- Treat raw button `type` as a baseline interaction invariant for all reusable
+  product UI controls, especially prompt/editor and chat surfaces that may be
+  embedded in form contexts.
+- Keep semantic hardening separate from visual changes so each block remains
+  auditable and low-risk.
+
+Non-claims preserved:
+
+- This does not change form submit handlers.
+- This does not change prompt, chat, diary, character, or shell action logic.
+- This does not add retries, fallback success, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

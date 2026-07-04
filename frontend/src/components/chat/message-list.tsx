@@ -425,6 +425,7 @@ export function MessageList({
         {hasOlderMessages && !loadingOlder && !olderMessagesError && (
           <div className="flex items-center justify-center py-2">
             <button
+              type="button"
               onClick={loadOlderMessages}
               className="rounded-full bg-background/52 px-3 py-1 text-xs text-[color:var(--theme-shell-accent)] transition-colors hover:bg-background/70 hover:text-[color:var(--theme-shell-accent)]"
             >

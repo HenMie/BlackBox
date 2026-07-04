@@ -752,6 +752,7 @@ function AdvancedSettingRow({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       className="flex w-full items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-sm transition-colors hover:bg-paper-muted/18"
     >

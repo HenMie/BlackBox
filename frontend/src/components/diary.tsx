@@ -201,6 +201,7 @@ export function DiaryCalendar({
 
           return (
             <button
+              type="button"
               key={dateStr}
               data-day={dateStr}
               tabIndex={day === focusedDay ? 0 : -1}

@@ -90,6 +90,7 @@ function InlineBlockCard({
           {/* Drag handle */}
           {!readOnly && (
             <button
+              type="button"
               className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
               aria-label={t("dragBlock")}
               {...attributes}
@@ -106,7 +107,7 @@ function InlineBlockCard({
 
           {/* Title + content preview (clickable to toggle) */}
           <CollapsibleTrigger asChild>
-            <button className="flex items-center gap-2 flex-1 min-w-0 text-left">
+            <button type="button" className="flex items-center gap-2 flex-1 min-w-0 text-left">
               <span className="text-sm font-medium truncate">
                 {block.title}
               </span>

@@ -223,7 +223,7 @@ function ParamConfigPanel({
     >
       {/* Header */}
       <div className="flex items-center gap-2">
-        <button onClick={onBack} className="text-muted-foreground hover:text-foreground">
+        <button type="button" onClick={onBack} className="text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-3.5" />
         </button>
         <code className="text-[11px] font-mono text-primary bg-primary/10 px-1.5 py-0.5 rounded">
@@ -306,6 +306,7 @@ function NamespaceGroup({
   return (
     <div className="mb-0.5">
       <button
+        type="button"
         onClick={onToggle}
         className="flex items-center gap-1.5 w-full px-2 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50 rounded-sm transition-colors"
       >
@@ -322,6 +323,7 @@ function NamespaceGroup({
         <div className="ml-3 border-l pl-1">
           {ns.variables.map((v) => (
             <button
+              type="button"
               key={v.full_key}
               onClick={() => onInsert(v)}
               className="flex items-start gap-2 w-full px-2 py-1.5 text-left hover:bg-accent/50 rounded-sm transition-colors group min-w-0 overflow-hidden"
