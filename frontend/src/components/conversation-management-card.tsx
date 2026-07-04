@@ -90,6 +90,7 @@ export function ConversationManagementCard({
   const createRequestSeqRef = useRef(0);
   const archiveRequestSeqRef = useRef(0);
   const renameRequestSeqRef = useRef(0);
+  const deleteRequestSeqRef = useRef(0);
   const loadFailedText = t("loadFailed");
   const pendingDeleteConversation = conversations.find((conv) => conv.id === deleteId);
   const pendingDeleteTitle = getConversationDisplayTitle(pendingDeleteConversation, t);
@@ -136,11 +137,15 @@ export function ConversationManagementCard({
     createRequestSeqRef.current += 1;
     archiveRequestSeqRef.current += 1;
     renameRequestSeqRef.current += 1;
+    deleteRequestSeqRef.current += 1;
     setCreatingConversation(false);
     setArchivingId(null);
     setRenamingId(null);
     setRenameValue("");
     setSavingRenameId(null);
+    setDeleteId(null);
+    setDeletingConversation(false);
+    setDeleteError(null);
   }, [characterId]);
 
   const handleCreate = async () => {
@@ -284,18 +289,32 @@ export function ConversationManagementCard({
   const handleDelete = async () => {
     if (!deleteId || deletingConversation) return;
 
+    const requestCharacterId = characterId;
+    const requestDeleteId = deleteId;
+    const requestSeq = deleteRequestSeqRef.current + 1;
+    const isCurrentDeleteRequest = () => (
+      characterIdRef.current === requestCharacterId
+      && deleteRequestSeqRef.current === requestSeq
+    );
+    deleteRequestSeqRef.current = requestSeq;
     setDeleteError(null);
     setDeletingConversation(true);
     try {
-      await api(`/v1/conversations/${deleteId}`, { method: "DELETE" });
-      setConversations((prev) => prev.filter((c) => c.id !== deleteId));
+      await api(`/v1/conversations/${requestDeleteId}`, { method: "DELETE" });
+      if (!isCurrentDeleteRequest()) return;
+
+      setConversations((prev) => prev.filter((c) => c.id !== requestDeleteId));
       toast.success(t("deleteSuccess"));
       setDeleteId(null);
     } catch (error) {
+      if (!isCurrentDeleteRequest()) return;
+
       setDeleteError(
         resolveConversationManagementErrorMessage(error, t("deleteFailed")),
       );
     } finally {
+      if (!isCurrentDeleteRequest()) return;
+
       setDeletingConversation(false);
     }
   };

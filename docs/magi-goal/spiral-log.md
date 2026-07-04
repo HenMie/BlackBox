@@ -14898,6 +14898,79 @@ Next questions:
    new character view?
 3. Does the switch confirmation preserve an old target across scope changes?
 
+## 2026-07-04 UI Cycle HS - 审视
+
+Questions:
+
+1. Can the delete confirmation remain open for an old conversation after the
+   management card switches character?
+2. Can delayed delete success/failure show a stale toast or stale alert in the
+   new character view?
+3. Can delete completion be scoped without hiding concrete delete failures for
+   the current dialog?
+
+Findings:
+
+- The delete dialog used `deleteId` from component state and stayed open until
+  dismissed or the delete request completed.
+- Character scope changes did not clear `deleteId`, `deleteError`, or
+  `deletingConversation`.
+- A delayed old delete success could still show `deleteSuccess` after the card
+  had switched to another character.
+
+## 2026-07-04 UI Cycle HS - 执行
+
+Change:
+
+- Added a delete request sequence to `ConversationManagementCard`.
+- Bound delete success, delete failure, success toast, and final busy-state
+  writes to the initiating character and request sequence.
+- Cleared stale delete dialogs, delete errors, and delete busy state when the
+  card's character scope changes.
+- Added a regression test proving an Alice delete confirmation closes when
+  switching to Bob, and the delayed Alice delete success does not show a toast
+  in Bob's view.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  passed: 1 file, 10 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx frontend/tests/components/conversation-management-card.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 696 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle HS - 提升
+
+Direction:
+
+- Modal confirmations must reset at scope boundaries; otherwise the visible
+  target can drift from the actual command target.
+- Toast-producing delete completions need the same stale-completion guard as
+  archive completions.
+- The remaining card modal path is conversation switch confirmation.
+
+Non-claims preserved:
+
+- This does not change delete API semantics, delete confirmation copy, row
+  rendering, create/load/archive/rename/switch behavior, or router navigation.
+- This does not add request cancellation; it ignores stale delete completions
+  by character and request sequence.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Can the switch confirmation remain open for an old conversation after the
+   card switches character?
+2. Can delayed switch failure show a stale alert in the new character view?
+3. Should switch pending state reset on character scope changes like delete
+   pending state?
+
 ## Cycle 67 - 审视
 
 Questions:

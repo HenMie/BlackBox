@@ -530,6 +530,64 @@ describe("ConversationManagementCard", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
+  it("closes stale delete confirmations and ignores delayed deletes after character changes", async () => {
+    const user = userEvent.setup();
+    const deleteRequest = createDeferred<void>();
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path === "/v1/conversations?character_id=char-1&status_filter=all") {
+        return Promise.resolve([cloneConversation()]);
+      }
+      if (path === "/v1/conversations?character_id=char-2&status_filter=all") {
+        return Promise.resolve([
+          cloneConversation({
+            id: "conv-2",
+            character_id: "char-2",
+            title: "Bob thread",
+          }),
+        ]);
+      }
+      if (path === "/v1/conversations/conv-1" && options?.method === "DELETE") {
+        return deleteRequest.promise;
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    const { rerender } = renderCard();
+    await screen.findByText("Thread One");
+
+    await user.click(
+      screen.getByRole("button", { name: "deleteConversation:Thread One" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    await waitFor(() => {
+      expect(
+        within(dialog).getByRole("button", { name: "deletingConversation" }),
+      ).toBeDisabled();
+    });
+
+    rerender(
+      <ConversationManagementCard
+        characterId="char-2"
+        characterName="Bob"
+      />,
+    );
+
+    expect(await screen.findByText("Bob thread")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+
+    deleteRequest.resolve(undefined);
+
+    await waitFor(() => {
+      expect(screen.getByText("Bob thread")).toBeInTheDocument();
+    });
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(screen.queryByText("Thread One")).not.toBeInTheDocument();
+  });
+
   it("keeps the switch confirmation open when selecting a conversation fails", async () => {
     const user = userEvent.setup();
     selectConversationMock.mockRejectedValueOnce(new Error("messages missing"));
