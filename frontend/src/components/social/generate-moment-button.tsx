@@ -9,7 +9,7 @@ import { api, ApiError } from "@/lib/api";
 
 interface GenerateMomentButtonProps {
   characterId: string | null;
-  onGenerated: () => void;
+  onGenerated: (characterId: string) => void;
 }
 
 function resolveGenerationErrorMessage(error: unknown, fallback: string): string {
@@ -30,14 +30,15 @@ export function GenerateMomentButton({ characterId, onGenerated }: GenerateMomen
 
   const handleGenerate = useCallback(async () => {
     if (!characterId || generating) return;
+    const generationCharacterId = characterId;
     setGenerating(true);
     try {
       await api("/v1/moments/generate", {
         method: "POST",
-        body: JSON.stringify({ character_id: characterId }),
+        body: JSON.stringify({ character_id: generationCharacterId }),
       });
       toast.success(t("generateSuccess"));
-      onGenerated();
+      onGenerated(generationCharacterId);
     } catch (error) {
       toast.error(resolveGenerationErrorMessage(error, t("generateFailed")));
     } finally {

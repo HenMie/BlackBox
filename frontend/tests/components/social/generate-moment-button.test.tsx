@@ -96,7 +96,7 @@ describe("GenerateMomentButton", () => {
       });
     });
     expect(toastSuccessMock).toHaveBeenCalledWith("generateSuccess");
-    expect(onGenerated).toHaveBeenCalledTimes(1);
+    expect(onGenerated).toHaveBeenCalledWith("character-1");
   });
 
   it("blocks duplicate generation while the request is running", async () => {

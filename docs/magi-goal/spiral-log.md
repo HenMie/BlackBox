@@ -12885,6 +12885,76 @@ Next questions:
 3. Are any remaining social surfaces still showing stale selected-character
    data between context transitions?
 
+## 2026-07-04 UI Cycle GR - 审视
+
+Questions:
+
+1. If a user starts moment generation for one character and switches to another
+   before completion, should the completion refresh the new character's feed?
+2. Can the generated character identity be carried through without hiding
+   genuine generation success or failure feedback?
+3. What page-level test can prove the current feed is not remounted by a stale
+   generation completion?
+
+Findings:
+
+- `GenerateMomentButton` previously called a parameterless `onGenerated`
+  callback after success.
+- `SocialPage` treated every generation success as a current-feed refresh,
+  even when the selected character had changed while the request was pending.
+- The real generation request, success toast, and error toast should remain
+  exposed; only the feed refresh needs same-character gating.
+
+## 2026-07-04 UI Cycle GR - 执行
+
+Change:
+
+- Updated `GenerateMomentButton` so `onGenerated` receives the character id
+  captured when the generation request started.
+- Added a latest-selected-character ref in `SocialPage`.
+- Changed the feed refresh callback to increment `feedKey` only when the
+  generated character still matches the current selection.
+- Added tests covering the generated-character callback argument and the
+  page-level stale completion case where Alice generation finishes after
+  switching to Bob.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/social/generate-moment-button.test.tsx tests/app/social-page.test.tsx`
+  passed: 2 files, 7 tests.
+- `cd frontend && npm run lint -- src/app/social/page.tsx src/components/social/generate-moment-button.tsx tests/components/social/generate-moment-button.test.tsx tests/app/social-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/social/page.tsx frontend/src/components/social/generate-moment-button.tsx frontend/tests/components/social/generate-moment-button.test.tsx frontend/tests/app/social-page.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 648 tests.
+
+## 2026-07-04 UI Cycle GR - 提升
+
+Direction:
+
+- Moment generation now keeps mutation feedback visible while preventing stale
+  async completions from refreshing the wrong selected-character context.
+- Continue using explicit request-context checks where user-visible state can
+  drift across character transitions.
+
+Non-claims preserved:
+
+- This does not change the `/v1/moments/generate` API, duplicate-generation
+  blocking behavior, toast copy, feed pagination, or moment creation semantics.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do chat conversation/profile switches have stale async write risks?
+2. Are remaining social surface state transitions visually obvious enough on
+   mobile?
+3. Are there settings/profile save paths where a stale completion updates the
+   wrong visible context?
+
 ## Cycle 67 - 审视
 
 Questions:

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { BookOpen, Calendar, Sparkles } from "lucide-react";
@@ -26,6 +26,7 @@ export default function SocialPage() {
 
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
   const [feedKey, setFeedKey] = useState(0);
+  const selectedCharacterIdRef = useRef<string | null>(null);
 
   const characterMap = useMemo(() => {
     const map = new Map<string, { name: string; avatar_url: string | null }>();
@@ -37,6 +38,10 @@ export default function SocialPage() {
 
   const selectedCharacter = selectedCharacterId ? characterMap.get(selectedCharacterId) : null;
 
+  useEffect(() => {
+    selectedCharacterIdRef.current = selectedCharacterId;
+  }, [selectedCharacterId]);
+
   const handleCharacterSelect = useCallback(
     (id: string | null) => {
       setSelectedCharacterId(id);
@@ -44,7 +49,8 @@ export default function SocialPage() {
     [],
   );
 
-  const handleGenerated = useCallback(() => {
+  const handleGenerated = useCallback((generatedCharacterId: string) => {
+    if (selectedCharacterIdRef.current !== generatedCharacterId) return;
     setFeedKey((k) => k + 1);
   }, []);
 
