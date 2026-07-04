@@ -9114,6 +9114,67 @@ Non-claims preserved:
   dialog copy, binding rules, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EI - 审视
+
+Questions:
+
+1. Do admin model preset icon-button titles match their target-aware accessible
+   names?
+2. Can mouse hover feedback and screen-reader names use the same target string
+   without changing preset edit/delete behavior?
+3. Does the test expose name interpolation so generic `editFor/deleteFor`
+   labels cannot pass unnoticed?
+
+Findings:
+
+- Admin model preset edit/delete buttons already had target-aware
+  `aria-label`s, but their `title` attributes still used generic edit/delete
+  text.
+- The validation button already used a target-aware accessible name and did not
+  need a title change because it is a text button.
+- The page test used the global translation mock, so it asserted raw keys rather
+  than the interpolated preset name.
+
+## 2026-07-04 UI Cycle EI - 执行
+
+Changes:
+
+- Changed admin preset edit and delete icon-button titles to reuse the same
+  target-aware strings as their accessible names.
+- Added a local next-intl test mock that exposes `{name}` interpolation.
+- Updated the admin preset page test to assert `Primary`-targeted edit/delete
+  controls and preserve the validation failure flow with a targeted button
+  name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-presets-page.test.tsx`
+  passed: 1 file, 4 tests.
+- `cd frontend && npm run lint -- src/app/admin/model-presets/page.tsx tests/components/admin/model-presets-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/model-presets/page.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 617 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EI - 提升
+
+Direction:
+
+- Icon-only controls should keep hover titles and accessible names in sync; a
+  target-aware label should not be limited to one modality.
+- Tests that cover interpolated labels should make interpolation visible instead
+  of accepting raw translation keys.
+
+Non-claims preserved:
+
+- This does not change admin preset edit, delete, validation execution,
+  confirmation copy, provider probing, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

@@ -23,6 +23,15 @@ vi.mock("sonner", () => ({
   },
 }));
 
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string, values?: Record<string, unknown>) => {
+    if (values && "name" in values) {
+      return `${key}.${String(values.name)}`;
+    }
+    return key;
+  },
+}));
+
 vi.mock("@/hooks/use-admin-model-presets", () => ({
   useAdminModelPresets: () => ({
     presets: mocks.presets,
@@ -85,7 +94,14 @@ describe("AdminModelPresetsPage", () => {
     render(<AdminModelPresetsPage />);
 
     expect(within(screen.getByRole("list", { name: "presetList" })).getByRole("listitem")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "deleteFor" }));
+    expect(screen.getByRole("button", { name: "editFor.Primary" })).toHaveAttribute(
+      "title",
+      "editFor.Primary",
+    );
+    const deleteButton = screen.getByRole("button", { name: "deleteFor.Primary" });
+    expect(deleteButton).toHaveAttribute("title", "deleteFor.Primary");
+
+    await user.click(deleteButton);
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("deleteConfirm");
 
@@ -112,7 +128,7 @@ describe("AdminModelPresetsPage", () => {
 
     render(<AdminModelPresetsPage />);
 
-    await user.click(screen.getByRole("button", { name: "validateFor" }));
+    await user.click(screen.getByRole("button", { name: "validateFor.Primary" }));
 
     await waitFor(() => {
       expect(mocks.toastError).toHaveBeenCalledWith(

@@ -191,8 +191,8 @@ export default function AdminModelPresetsPage() {
                   >
                     {validatingId === preset.id ? t("validating") : t("validate")}
                   </Button>
-                  <Button variant="ghost" size="icon" onClick={() => handleEdit(preset)} title={t("edit")} aria-label={t("editFor", { name: preset.name })}><Pencil className="size-4" /></Button>
-                  <Button variant="ghost" size="icon" className="text-destructive" onClick={() => openDeleteDialog(preset)} disabled={deletingId === preset.id} title={t("delete")} aria-label={t("deleteFor", { name: preset.name })}><Trash2 className="size-4" /></Button>
+                  <Button variant="ghost" size="icon" onClick={() => handleEdit(preset)} title={t("editFor", { name: preset.name })} aria-label={t("editFor", { name: preset.name })}><Pencil className="size-4" /></Button>
+                  <Button variant="ghost" size="icon" className="text-destructive" onClick={() => openDeleteDialog(preset)} disabled={deletingId === preset.id} title={t("deleteFor", { name: preset.name })} aria-label={t("deleteFor", { name: preset.name })}><Trash2 className="size-4" /></Button>
                 </div>
               </CardContent>
             </Card>
