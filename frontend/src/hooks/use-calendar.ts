@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 
 export interface CalendarItem {
@@ -50,8 +50,10 @@ export function useCalendar(characterId: string | null) {
   const [items, setItems] = useState<CalendarItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestVersionRef = useRef(0);
 
   useEffect(() => {
+    requestVersionRef.current += 1;
     setItems([]);
     setError(null);
     setLoading(false);
@@ -74,6 +76,8 @@ export function useCalendar(characterId: string | null) {
         return;
       }
 
+      const requestVersion = requestVersionRef.current + 1;
+      requestVersionRef.current = requestVersion;
       try {
         setLoading(true);
         setError(null);
@@ -84,11 +88,15 @@ export function useCalendar(characterId: string | null) {
         const data = await api<CalendarMonthResponse>(
           `/v1/calendar/${characterId}?${query.toString()}`,
         );
+        if (requestVersion !== requestVersionRef.current) return;
         setItems(data.items);
       } catch (error) {
+        if (requestVersion !== requestVersionRef.current) return;
         setError(resolveCalendarErrorMessage(error, "Failed to load calendar"));
       } finally {
-        setLoading(false);
+        if (requestVersion === requestVersionRef.current) {
+          setLoading(false);
+        }
       }
     },
     [characterId],

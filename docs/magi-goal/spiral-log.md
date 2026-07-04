@@ -12749,6 +12749,72 @@ Next questions:
 2. Do social feed generation requests have a similar selected-character race?
 3. Are chat conversation/profile hooks protected from stale async writes?
 
+## 2026-07-04 UI Cycle GP - 审视
+
+Questions:
+
+1. Can a previous calendar owner request return after `characterId` changes and
+   repopulate the new context with stale items?
+2. Can the guard stay scoped to `refreshMonth` state writes?
+3. What derived values should remain empty after a stale late response?
+
+Findings:
+
+- `useCalendar` now resets on owner changes, but an already-started
+  `refreshMonth` could still return afterward and write stale items/errors.
+- Calendar mutations do not write hook-local state directly, so the race scope
+  is the month refresh path.
+- A controlled async test can assert items, anniversaries, festivals, error,
+  and loading remain clean after a previous owner's late response.
+
+## 2026-07-04 UI Cycle GP - 执行
+
+Change:
+
+- Added a request-version ref to `useCalendar`.
+- Incremented the version on owner changes and each `refreshMonth` call.
+- Guarded month refresh success, failure, and loading-finalization writes.
+- Added a controlled async test proving a late previous-character month response
+  is ignored after rerendering to a new character.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-calendar.test.ts`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/hooks/use-calendar.ts tests/unit/hooks/use-calendar.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-calendar.ts frontend/tests/unit/hooks/use-calendar.test.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 645 tests.
+
+## 2026-07-04 UI Cycle GP - 提升
+
+Direction:
+
+- Calendar and diary hooks now share a consistent owner-context rule: reset on
+  owner change and ignore stale async writes from old owners.
+- Keep request identity guards narrowly attached to stateful reads; do not add
+  broad fallback behavior to mutations that already surface errors.
+
+Non-claims preserved:
+
+- This does not change calendar API endpoints, mutation behavior,
+  current-context error reporting, same-character refresh failure preservation,
+  or festival filtering.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Does social feed moment generation need selected-character request identity
+   protection?
+2. Do chat conversation/profile switches have stale async write risks?
+3. Are hook-local request guards now duplicated enough to justify a shared
+   helper, or is explicit local logic clearer?
+
 ## Cycle 67 - 审视
 
 Questions:

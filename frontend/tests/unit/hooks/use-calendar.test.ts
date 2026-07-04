@@ -172,6 +172,62 @@ describe("useCalendar", () => {
     expect(result.current.loading).toBe(false);
   });
 
+  it("忽略上一个角色的延迟月视图响应", async () => {
+    let releaseResponse!: () => void;
+    let markRequestStarted!: () => void;
+    const requestStarted = new Promise<void>((resolve) => {
+      markRequestStarted = resolve;
+    });
+
+    server.use(
+      http.get("/api/v1/calendar/:characterId", async () => {
+        markRequestStarted();
+        await new Promise<void>((resolve) => {
+          releaseResponse = resolve;
+        });
+        return HttpResponse.json({
+          year: 2026,
+          month: 1,
+          items: [
+            {
+              type: "anniversary",
+              code: "anniversary:late",
+              title: "延迟纪念日",
+              date: "2026-01-09",
+              note: null,
+            },
+          ],
+        });
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ characterId }: { characterId: string | null }) => useCalendar(characterId),
+      { initialProps: { characterId: CHARACTER_ID } },
+    );
+
+    let refreshPromise!: Promise<void>;
+    await act(async () => {
+      refreshPromise = result.current.refreshMonth(2026, 1);
+      await requestStarted;
+    });
+
+    act(() => {
+      rerender({ characterId: "00000000-0000-0000-0000-000000000003" });
+    });
+
+    await act(async () => {
+      releaseResponse();
+      await refreshPromise;
+    });
+
+    expect(result.current.items).toEqual([]);
+    expect(result.current.anniversaries).toEqual([]);
+    expect(result.current.festivals).toEqual([]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
   it("characterId 为空时的行为符合预期", async () => {
     const { result } = renderHook(() => useCalendar(null));
 
