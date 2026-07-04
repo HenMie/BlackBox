@@ -11783,6 +11783,73 @@ Next questions:
    implementation containment?
 3. Which next user-facing failure path has concrete tests but weak labels?
 
+## 2026-07-04 UI Cycle GA - 审视
+
+Questions:
+
+1. Are variable-picker controls named strongly enough for keyboard and
+   assistive-tech users?
+2. Is the remaining `onWheel(...stopPropagation())` a real action conflict or
+   popover scroll containment?
+3. Can tests lock the trigger, search input, retry action, namespace expansion,
+   parameter input, and insert action names/titles?
+
+Findings:
+
+- The remaining variable-picker propagation stops are scroll containment inside
+  the popover and parameter panel, not nested parent-action choreography.
+- The trigger, search input, retry actions, parameter fields, namespace rows,
+  and variable rows had visible text, but several lacked explicit titles, aria
+  labels, or associated labels.
+- Existing tests covered load retry and parameter-panel back naming, but not
+  the rest of the variable-picker interaction contract.
+
+## 2026-07-04 UI Cycle GA - 执行
+
+Change:
+
+- Added title/aria names to the variable picker trigger, search input, retry
+  buttons, namespace toggles, variable rows, and parameter insert action.
+- Associated parameter labels with inputs via `useId()`.
+- Strengthened tests to assert search naming, retry titles, namespace
+  `aria-expanded`, variable titles, parameter input labels, and insert action
+  title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx` passed: 2 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 634 tests.
+
+## 2026-07-04 UI Cycle GA - 提升
+
+Direction:
+
+- Popover scroll containment can remain when it prevents scroll leakage rather
+  than hiding action conflicts.
+- Variable insertion should be testable as a named sequence: open,
+  search/retry, expand, choose, configure, insert.
+
+Non-claims preserved:
+
+- This does not change variable fetching, filtering, insertion formatting,
+  parameter defaults, popover open state, or scroll containment behavior.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which remaining prompt editor fields or popover controls still have weak
+   programmatic labels?
+2. Are chat/social recovery actions consistently named and titled after these
+   passes?
+3. Should the remaining propagation stops be documented as accepted modal/scroll
+   containment in a small audit note?
+
 ## Cycle 67 - 审视
 
 Questions:

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useId, useState, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import {
   Popover,
@@ -95,7 +95,13 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
   return (
     <Popover open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setConfiguring(null); setParamValues({}); setSearch(""); } }}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className="h-6 gap-1 text-xs px-2">
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-6 gap-1 text-xs px-2"
+          aria-label={t("variables.insert")}
+          title={t("variables.insert")}
+        >
           <Code className="size-3" />
           {t("variables.insert")}
         </Button>
@@ -124,6 +130,7 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
               <div className="relative">
                 <Search className="absolute left-2 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
                 <Input
+                  aria-label={t("variables.search")}
                   placeholder={t("variables.search")}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -145,7 +152,14 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
               ) : error && namespaces.length === 0 ? (
                 <div role="alert" className="space-y-2 p-4 text-xs">
                   <p className="text-destructive">{error}</p>
-                  <Button variant="outline" size="sm" onClick={refresh} className="h-7 text-xs">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={refresh}
+                    aria-label={t("variables.retryLoad")}
+                    title={t("variables.retryLoad")}
+                    className="h-7 text-xs"
+                  >
                     {t("variables.retryLoad")}
                   </Button>
                 </div>
@@ -158,7 +172,14 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
                   {error ? (
                     <div role="alert" className="mb-1 flex flex-col gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2 py-2 text-xs">
                       <p className="text-destructive">{error}</p>
-                      <Button variant="outline" size="sm" onClick={refresh} className="h-7 w-fit text-xs">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={refresh}
+                        aria-label={t("variables.retryLoad")}
+                        title={t("variables.retryLoad")}
+                        className="h-7 w-fit text-xs"
+                      >
                         {t("variables.retryLoad")}
                       </Button>
                     </div>
@@ -258,7 +279,13 @@ function ParamConfigPanel({
         <code className="block text-[10px] font-mono text-muted-foreground break-all">
           {preview}
         </code>
-        <Button size="sm" className="w-full h-7 text-xs" onClick={onInsert}>
+        <Button
+          size="sm"
+          className="w-full h-7 text-xs"
+          onClick={onInsert}
+          aria-label={t("variables.insert")}
+          title={t("variables.insert")}
+        >
           <Check className="size-3 mr-1" />
           {t("variables.insert")}
         </Button>
@@ -278,12 +305,15 @@ function ParamField({
   onChange: (val: string) => void;
   t: ReturnType<typeof useTranslations>;
 }) {
+  const inputId = useId();
+
   return (
     <div className="space-y-1">
-      <Label className="text-[11px] text-muted-foreground">
+      <Label htmlFor={inputId} className="text-[11px] text-muted-foreground">
         {t(param.description_key)}
       </Label>
       <Input
+        id={inputId}
         className="h-7 text-xs"
         type={param.type === "int" ? "number" : "text"}
         min={param.min_value ?? undefined}
@@ -314,6 +344,8 @@ function NamespaceGroup({
       <button
         type="button"
         onClick={onToggle}
+        aria-expanded={expanded}
+        title={t(ns.description_key)}
         className="flex items-center gap-1.5 w-full px-2 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50 rounded-sm transition-colors"
       >
         <ChevronRight
@@ -332,6 +364,7 @@ function NamespaceGroup({
               type="button"
               key={v.full_key}
               onClick={() => onInsert(v)}
+              title={`{{${v.full_key}}}`}
               className="flex items-start gap-2 w-full px-2 py-1.5 text-left hover:bg-accent/50 rounded-sm transition-colors group min-w-0 overflow-hidden"
             >
               <code className="text-[11px] font-mono text-primary bg-primary/10 px-1 py-0.5 rounded shrink-0 max-w-[60%] truncate">

@@ -44,7 +44,11 @@ describe("VariablePicker", () => {
 
     render(<VariablePicker scope="chat" onInsert={vi.fn()} />);
 
-    await user.click(screen.getByRole("button", { name: "variables.insert" }));
+    const trigger = screen.getByRole("button", { name: "variables.insert" });
+    expect(trigger).toHaveAttribute("title", "variables.insert");
+    await user.click(trigger);
+
+    expect(screen.getByRole("textbox", { name: "variables.search" })).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent("variable catalog unavailable");
@@ -52,7 +56,9 @@ describe("VariablePicker", () => {
     expect(screen.queryByText("variables.noResults")).not.toBeInTheDocument();
 
     failLoad = false;
-    await user.click(screen.getByRole("button", { name: "variables.retryLoad" }));
+    const retryButton = screen.getByRole("button", { name: "variables.retryLoad" });
+    expect(retryButton).toHaveAttribute("title", "variables.retryLoad");
+    await user.click(retryButton);
 
     expect(await screen.findByText("variables.ns.system")).toBeInTheDocument();
   });
@@ -93,11 +99,24 @@ describe("VariablePicker", () => {
     render(<VariablePicker scope="chat" onInsert={vi.fn()} />);
 
     await user.click(screen.getByRole("button", { name: "variables.insert" }));
-    await user.click(await screen.findByRole("button", { name: /variables.ns.chat/ }));
-    await user.click(screen.getByRole("button", { name: /chat.recent/ }));
+    const namespaceButton = await screen.findByRole("button", { name: /variables.ns.chat/ });
+    expect(namespaceButton).toHaveAttribute("aria-expanded", "false");
+    expect(namespaceButton).toHaveAttribute("title", "variables.ns.chat");
+    await user.click(namespaceButton);
+    expect(namespaceButton).toHaveAttribute("aria-expanded", "true");
+
+    const variableButton = screen.getByRole("button", { name: /chat.recent/ });
+    expect(variableButton).toHaveAttribute("title", "{{chat.recent}}");
+    await user.click(variableButton);
 
     expect(
       screen.getByRole("button", { name: "variables.backToVariables" }),
     ).toHaveAttribute("title", "variables.backToVariables");
+    expect(
+      screen.getByRole("spinbutton", { name: "variables.chat.recent.turns" }),
+    ).toHaveValue(3);
+    expect(
+      screen.getAllByRole("button", { name: "variables.insert" }).at(-1),
+    ).toHaveAttribute("title", "variables.insert");
   });
 });
