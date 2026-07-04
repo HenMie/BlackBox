@@ -70,6 +70,7 @@ describe("ChatImportSection", () => {
 
     renderSection();
 
+    expect(screen.getByRole("combobox", { name: "importFormat" })).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "conversation index offline",
     );
@@ -80,6 +81,7 @@ describe("ChatImportSection", () => {
       expect(apiMock).toHaveBeenCalledTimes(2);
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "importTarget" })).toBeInTheDocument();
   });
 
   it("blocks new-conversation import when no user profile is available", async () => {

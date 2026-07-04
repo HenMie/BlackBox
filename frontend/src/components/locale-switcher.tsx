@@ -1,7 +1,7 @@
 "use client";
 
 import { useTransition } from "react";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Select,
   SelectContent,
@@ -17,6 +17,7 @@ const LOCALE_OPTIONS = [
 
 export function LocaleSwitcher() {
   const locale = useLocale();
+  const t = useTranslations("settings");
   const [isPending, startTransition] = useTransition();
 
   function handleChange(newLocale: string) {
@@ -28,7 +29,7 @@ export function LocaleSwitcher() {
 
   return (
     <Select value={locale} onValueChange={handleChange} disabled={isPending}>
-      <SelectTrigger className="w-[160px]">
+      <SelectTrigger className="w-[160px]" aria-label={t("language")}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

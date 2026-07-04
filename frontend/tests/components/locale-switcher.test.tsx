@@ -7,7 +7,7 @@ describe("LocaleSwitcher", () => {
     render(<LocaleSwitcher />);
 
     // The SelectTrigger renders a button-like element with role combobox
-    const trigger = screen.getByRole("combobox");
+    const trigger = screen.getByRole("combobox", { name: "language" });
     expect(trigger).toBeInTheDocument();
   });
 
@@ -20,7 +20,7 @@ describe("LocaleSwitcher", () => {
     // currently selected option's text.
     // Since the options are rendered inside SelectContent (which may not be
     // open), the trigger should at minimum contain the value.
-    const trigger = screen.getByRole("combobox");
+    const trigger = screen.getByRole("combobox", { name: "language" });
     expect(trigger).toBeInTheDocument();
   });
 });

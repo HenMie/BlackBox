@@ -144,7 +144,7 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
         <div className="space-y-1">
           <Label>{t("importFormat")}</Label>
           <Select value={format} onValueChange={(v) => setFormat(v as "sillytavern" | "lobehub")}>
-            <SelectTrigger>
+            <SelectTrigger aria-label={t("importFormat")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -180,7 +180,7 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
             <p className="text-xs text-muted-foreground">{t("importNoConversations")}</p>
           ) : (
             <Select value={targetId} onValueChange={setTargetId}>
-              <SelectTrigger>
+              <SelectTrigger aria-label={t("importTarget")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

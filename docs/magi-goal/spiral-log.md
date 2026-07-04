@@ -7830,6 +7830,66 @@ Non-claims preserved:
   table rendering, admin permissions, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DN - 审视
+
+Questions:
+
+1. Which remaining Select controls are tool-like enough that nearby text does
+   not reliably name the trigger?
+2. Can global language switching and chat-import selection expose stable names
+   without changing persistence, reload, or import behavior?
+3. Do existing tests cover these controls by their accessible roles?
+
+Findings:
+
+- `LocaleSwitcher` rendered a global combobox with only the selected locale as
+  visible value and no explicit control name.
+- `ChatImportSection` displayed labels for import format and target
+  conversation, but the Radix Select triggers were not programmatically named.
+- The initial test expectations assumed namespaced translation mock output; the
+  focused test failure showed these components render bare keys such as
+  `language`, `importFormat`, and `importTarget` in this test environment.
+
+## 2026-07-04 UI Cycle DN - 执行
+
+Changes:
+
+- Added `aria-label={t("language")}` to the locale switcher trigger.
+- Added `aria-label` values to the chat import format and target conversation
+  triggers.
+- Updated locale-switcher and chat-import tests to assert those comboboxes by
+  role and actual accessible name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/locale-switcher.test.tsx tests/components/chat-import-section.test.tsx`
+  first failed on namespaced expectations and then passed: 2 files, 6 tests.
+- `cd frontend && npm run lint -- src/components/locale-switcher.tsx src/components/chat-import-section.tsx tests/components/locale-switcher.test.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/locale-switcher.tsx frontend/src/components/chat-import-section.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 117 files, 612 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DN - 提升
+
+Direction:
+
+- Select triggers need explicit names when the visible value is not enough to
+  describe the control's purpose.
+- Test expected names should match the actual translation mock behavior rather
+  than assuming namespace prefixes.
+
+Non-claims preserved:
+
+- This does not change locale cookie persistence, page reload behavior, chat
+  import file handling, conversation creation, import API paths, or backend
+  APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
