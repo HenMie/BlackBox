@@ -57,6 +57,21 @@ vi.mock("@/hooks/use-media", () => ({
   getMediaUrl: (id: string) => `/media/${id}`,
 }));
 
+vi.mock("next-intl", () => ({
+  useTranslations: () => {
+    const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.name === "string") {
+        return `${key}:${values.name}`;
+      }
+      return key;
+    };
+    t.rich = (key: string) => key;
+    t.raw = (key: string) => key;
+    return t;
+  },
+  useLocale: () => "zh-CN",
+}));
+
 vi.mock("@/components/file-uploader", () => ({
   FileUploader: ({ onUploaded }: { onUploaded: (asset: MediaAsset) => void }) => (
     <button type="button" onClick={() => onUploaded(uploadedAsset)}>
@@ -153,11 +168,11 @@ describe("StickerGrid", () => {
     const user = userEvent.setup();
     render(<StickerGrid />);
 
-    await user.click(screen.getByRole("button", { name: /旅行贴纸/i }));
+    await user.click(screen.getByRole("button", { name: "旅行贴纸" }));
     expect(screen.getByRole("heading", { name: "旅行贴纸" })).toBeInTheDocument();
 
-    const row = screen.getByRole("button", { name: /旅行贴纸/i });
-    const deleteTrigger = within(row).getByRole("button", { name: "deletePack" });
+    const row = screen.getByRole("button", { name: "旅行贴纸" });
+    const deleteTrigger = within(row).getByRole("button", { name: "deletePackFor:旅行贴纸" });
 
     await user.click(deleteTrigger);
     const dialog = await screen.findByRole("alertdialog");
@@ -175,9 +190,9 @@ describe("StickerGrid", () => {
 
     render(<StickerGrid />);
 
-    await user.click(screen.getByRole("button", { name: /旅行贴纸/i }));
-    const row = screen.getByRole("button", { name: /旅行贴纸/i });
-    await user.click(within(row).getByRole("button", { name: "deletePack" }));
+    await user.click(screen.getByRole("button", { name: "旅行贴纸" }));
+    const row = screen.getByRole("button", { name: "旅行贴纸" });
+    await user.click(within(row).getByRole("button", { name: "deletePackFor:旅行贴纸" }));
 
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
@@ -191,6 +206,18 @@ describe("StickerGrid", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "cancel" }));
     expect(screen.getByRole("heading", { name: "旅行贴纸" })).toBeInTheDocument();
+  });
+
+  it("names sticker delete controls by tag", async () => {
+    const user = userEvent.setup();
+    render(<StickerGrid />);
+
+    await user.click(screen.getByRole("button", { name: "旅行贴纸" }));
+    await user.click(screen.getByRole("button", { name: "deleteStickerFor:wave" }));
+
+    await waitFor(() => {
+      expect(deleteStickerMock).toHaveBeenCalledWith("sticker-1");
+    });
   });
 
   it("marks pack creation busy, blocks duplicates, and shows the concrete failure", async () => {
@@ -239,7 +266,7 @@ describe("StickerGrid", () => {
 
     render(<StickerGrid />);
 
-    await user.click(screen.getByRole("button", { name: /旅行贴纸/i }));
+    await user.click(screen.getByRole("button", { name: "旅行贴纸" }));
 
     expect(screen.getByRole("heading", { name: "旅行贴纸" })).toBeInTheDocument();
     expect(screen.getByAltText("wave, hello")).toBeInTheDocument();

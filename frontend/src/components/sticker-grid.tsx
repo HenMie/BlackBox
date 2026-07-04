@@ -48,6 +48,10 @@ function resolveStickerGridErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+function getStickerLabel(tags: string, t: ReturnType<typeof useTranslations>) {
+  return tags.split(",")[0]?.trim() || tags.trim() || t("unnamedSticker");
+}
+
 export function StickerGrid() {
   const t = useTranslations("stickers");
   const tc = useTranslations("common");
@@ -221,43 +225,50 @@ export function StickerGrid() {
               <p className="rounded-lg bg-paper/45 px-3 py-2 text-sm text-muted-foreground">
                 {t("noPacks")}
               </p>
-            ) : packs.map((pack) => (
-              <div
-                key={pack.id}
-                role="button"
-                tabIndex={0}
-                aria-pressed={selectedPackId === pack.id}
-                onClick={() => setSelectedPackId(pack.id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setSelectedPackId(pack.id);
-                  }
-                }}
-                className={`group flex items-center gap-2 rounded-[1.15rem] border px-3 py-2 text-left text-sm transition-colors ${
-                  selectedPackId === pack.id
-                    ? "border-paper-border/70 bg-[linear-gradient(135deg,oklch(1_0_0/0.42),transparent_26%),var(--paper-strong)] text-foreground shadow-[0_14px_28px_oklch(0.27_0.018_50/0.08)]"
-                    : "border-transparent bg-paper/38 text-muted-foreground hover:bg-paper-muted/60 hover:text-foreground"
-                }`}
-              >
-                <Package className="size-4 shrink-0" />
-                <span className="flex-1 truncate">{pack.name}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setDeletePackError("");
-                    setPendingDeletePack({ id: pack.id, name: pack.name });
+            ) : packs.map((pack) => {
+              const packName = pack.name.trim() || t("unnamedPack");
+              const deletePackLabel = t("deletePackFor", { name: packName });
+
+              return (
+                <div
+                  key={pack.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={packName}
+                  aria-pressed={selectedPackId === pack.id}
+                  onClick={() => setSelectedPackId(pack.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedPackId(pack.id);
+                    }
                   }}
-                  aria-label={t("deletePack")}
-                  className="md:opacity-0 md:group-hover:opacity-100"
+                  className={`group flex items-center gap-2 rounded-[1.15rem] border px-3 py-2 text-left text-sm transition-colors ${
+                    selectedPackId === pack.id
+                      ? "border-paper-border/70 bg-[linear-gradient(135deg,oklch(1_0_0/0.42),transparent_26%),var(--paper-strong)] text-foreground shadow-[0_14px_28px_oklch(0.27_0.018_50/0.08)]"
+                      : "border-transparent bg-paper/38 text-muted-foreground hover:bg-paper-muted/60 hover:text-foreground"
+                  }`}
                 >
-                  <Trash2 className="size-3" />
-                </Button>
-              </div>
-            ))}
+                  <Package className="size-4 shrink-0" />
+                  <span className="flex-1 truncate">{packName}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDeletePackError("");
+                      setPendingDeletePack({ id: pack.id, name: packName });
+                    }}
+                    aria-label={deletePackLabel}
+                    title={deletePackLabel}
+                    className="md:opacity-0 md:group-hover:opacity-100"
+                  >
+                    <Trash2 className="size-3" />
+                  </Button>
+                </div>
+              );
+            })}
           </div>
         </ScrollArea>
       </div>
@@ -324,34 +335,40 @@ export function StickerGrid() {
               </div>
             ) : (
               <div className="grid grid-cols-4 gap-3 sm:grid-cols-6 md:grid-cols-8">
-                {currentActivePack.stickers.map((sticker) => (
-                  <Card
-                    key={sticker.id}
-                    className="group relative gap-2 overflow-hidden rounded-[1.35rem] border-paper-border/55 bg-[linear-gradient(180deg,oklch(1_0_0/0.46),transparent_22%),var(--paper)] p-2 shadow-none"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={getMediaUrl(sticker.media_asset_id)}
-                      alt={sticker.tags}
-                      className="aspect-square w-full rounded-[1rem] bg-paper-muted/45 object-contain"
-                      loading="lazy"
-                    />
-                    <p className="truncate px-1 text-center text-xs text-muted-foreground">
-                      {sticker.tags.split(",")[0]?.trim() || sticker.tags}
-                    </p>
-                    <Button
-                      variant="destructive"
-                      size="icon-xs"
-                      className="absolute top-2 right-2 md:opacity-0 md:group-hover:opacity-100"
-                      onClick={() => void handleDeleteSticker(sticker.id)}
-                      disabled={deletingStickerId === sticker.id}
-                      aria-busy={deletingStickerId === sticker.id}
-                      aria-label={t("deleteSticker")}
+                {currentActivePack.stickers.map((sticker) => {
+                  const stickerLabel = getStickerLabel(sticker.tags, t);
+                  const deleteStickerLabel = t("deleteStickerFor", { name: stickerLabel });
+
+                  return (
+                    <Card
+                      key={sticker.id}
+                      className="group relative gap-2 overflow-hidden rounded-[1.35rem] border-paper-border/55 bg-[linear-gradient(180deg,oklch(1_0_0/0.46),transparent_22%),var(--paper)] p-2 shadow-none"
                     >
-                      <Trash2 className="size-3" />
-                    </Button>
-                  </Card>
-                ))}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={getMediaUrl(sticker.media_asset_id)}
+                        alt={sticker.tags || stickerLabel}
+                        className="aspect-square w-full rounded-[1rem] bg-paper-muted/45 object-contain"
+                        loading="lazy"
+                      />
+                      <p className="truncate px-1 text-center text-xs text-muted-foreground">
+                        {stickerLabel}
+                      </p>
+                      <Button
+                        variant="destructive"
+                        size="icon-xs"
+                        className="absolute top-2 right-2 md:opacity-0 md:group-hover:opacity-100"
+                        onClick={() => void handleDeleteSticker(sticker.id)}
+                        disabled={deletingStickerId === sticker.id}
+                        aria-busy={deletingStickerId === sticker.id}
+                        aria-label={deleteStickerLabel}
+                        title={deleteStickerLabel}
+                      >
+                        <Trash2 className="size-3" />
+                      </Button>
+                    </Card>
+                  );
+                })}
               </div>
             )}
 

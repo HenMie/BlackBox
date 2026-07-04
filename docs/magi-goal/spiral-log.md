@@ -8681,6 +8681,67 @@ Non-claims preserved:
   table-scheme behavior, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EB - 审视
+
+Questions:
+
+1. Do sticker pack and sticker delete controls name the pack or sticker they
+   affect?
+2. Can pack selection remain distinct from pack deletion after both controls
+   include the pack name?
+3. Can sticker deletion be tested without adding confirmation or changing the
+   hook behavior?
+
+Findings:
+
+- Sticker pack rows visually showed the pack name, but the nested delete button
+  used the generic `deletePack` accessible name.
+- Sticker cards displayed the first tag, but their destructive icon used the
+  generic `deleteSticker` label.
+- Once delete labels include pack names, the parent pack row also needs its own
+  explicit `aria-label` so row selection and row deletion stay separate.
+
+## 2026-07-04 UI Cycle EB - 执行
+
+Changes:
+
+- Added sticker and pack fallback names for unnamed items.
+- Added target-aware pack delete labels and explicit pack row labels.
+- Added target-aware sticker delete labels using the first tag as the visible
+  target.
+- Updated sticker grid tests to use exact pack-row names, assert target-aware
+  delete buttons, and cover sticker deletion by tag.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/sticker-grid.tsx tests/components/sticker-grid.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 616 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EB - 提升
+
+Direction:
+
+- Nested controls inside selectable rows need explicit row labels once child
+  controls include the same visible name.
+- Immediate destructive icon actions, such as sticker deletion, should carry a
+  clear target because there is no later confirmation step to disambiguate.
+
+Non-claims preserved:
+
+- This does not change sticker pack creation, selection, rename, delete
+  behavior, sticker upload, auto-tagging, sticker delete behavior, or backend
+  APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
