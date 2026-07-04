@@ -142,7 +142,7 @@ export function ModelTaskAssignmentSectionV2({ presetsVersion }: ModelTaskAssign
       {profilesError ? <p role="alert" className="text-xs text-destructive">{profilesError}</p> : null}
       {presetsError ? <p role="alert" className="text-xs text-destructive">{presetsError}</p> : null}
 
-      <div className="hidden md:block">
+      <div className="hidden md:block" role="region" aria-label={t("bulkReviewTitle")}>
         <DesktopTableView
           taskTypes={TASK_TYPES}
           profileMap={profileMap}
@@ -316,7 +316,7 @@ function MobileGroupedView({
   };
 
   return (
-    <div className="space-y-3" aria-label={t("modelAssignmentGroupsLabel")}>
+      <div className="space-y-3" role="region" aria-label={t("modelAssignmentGroupsLabel")}>
       {groupedTasks.map((group) => {
         const isExpanded = expandedGroups.has(group.key);
         return (

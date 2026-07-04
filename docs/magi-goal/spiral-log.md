@@ -7344,6 +7344,65 @@ Non-claims preserved:
   API payloads, localization, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DF - 审视
+
+Questions:
+
+1. Can the model task assignment selectors be tested within the correct
+   responsive surface instead of through duplicate global combobox matches?
+2. Do desktop bulk review and mobile grouped assignment surfaces expose named
+   region boundaries?
+3. Can the selector naming test avoid `getAllByRole` while preserving the
+   duplicate desktop/mobile DOM reality?
+
+Findings:
+
+- Desktop and mobile assignment views are both present in the test DOM because
+  CSS classes hide them responsively.
+- The main chat selector therefore had duplicate accessible names, and the test
+  used `getAllByRole(...).length > 0`.
+- The mobile grouped surface already had an `aria-label`, but without a region
+  role; the desktop bulk surface had no named region boundary.
+
+## 2026-07-04 UI Cycle DF - 执行
+
+Changes:
+
+- Added a named `region` for the desktop bulk review assignment surface.
+- Added a named `region` for the mobile grouped assignment surface.
+- Scoped the selector naming test to the desktop bulk review region and removed
+  the global `getAllByRole("combobox")` dependency.
+- Updated the mobile summary test to query the grouped surface by role and
+  accessible name instead of a raw attribute selector.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed: 1 file, 5 tests.
+- `cd frontend && npm run lint -- tests/components/settings/model-task-assignment-section-v2.test.tsx src/components/settings/model-task-assignment-section-v2.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-task-assignment-section-v2.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 116 files, 610 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle DF - 提升
+
+Direction:
+
+- When responsive views coexist in the DOM, tests should scope queries through
+  named landmarks/regions instead of accepting duplicate global matches.
+- Model-routing settings benefit from explicit surface boundaries because users
+  need to distinguish bulk desktop review from grouped mobile review.
+
+Non-claims preserved:
+
+- This does not change model assignment save behavior, preset filtering,
+  assignment payloads, responsive visibility classes, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

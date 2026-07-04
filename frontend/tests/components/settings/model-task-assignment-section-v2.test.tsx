@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -87,9 +87,9 @@ describe("ModelTaskAssignmentSectionV2", () => {
   });
 
   it("renders grouped mobile summaries with task counts", () => {
-    const { container } = render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
 
-    expect(container.querySelector('[aria-label="modelAssignmentGroupsLabel"]')).not.toBeNull();
+    expect(screen.getByRole("region", { name: "modelAssignmentGroupsLabel" })).toBeInTheDocument();
     expect(screen.getByText("groupDescriptions.coreChat")).toBeInTheDocument();
     expect(screen.getByText("groupDescriptions.memorySystem")).toBeInTheDocument();
   });
@@ -97,13 +97,14 @@ describe("ModelTaskAssignmentSectionV2", () => {
   it("names task preset selectors with task context", () => {
     render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
 
+    const desktopRegion = screen.getByRole("region", { name: "bulkReviewTitle" });
     expect(
-      screen.getAllByRole("combobox", {
+      within(desktopRegion).getByRole("combobox", {
         name: "taskTypes.main_chat - selectPreset",
-      }).length,
-    ).toBeGreaterThan(0);
+      }),
+    ).toBeInTheDocument();
     expect(
-      screen.getByRole("combobox", {
+      within(desktopRegion).getByRole("combobox", {
         name: "taskTypes.embedding - selectPreset",
       }),
     ).toBeInTheDocument();
