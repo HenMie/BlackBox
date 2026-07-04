@@ -221,6 +221,9 @@ describe("memory management surfaces", () => {
     render(<MemoryTableView tableName="tasks" characterId="char-1" />);
 
     expect(
+      screen.getByRole("textbox", { name: "searchPlaceholder" }),
+    ).toHaveAttribute("title", "searchPlaceholder");
+    expect(
       screen.getByRole("button", { name: "editMemoryRecordFor:Existing Task" }),
     ).toHaveAttribute("title", "editMemoryRecordFor:Existing Task");
     expect(

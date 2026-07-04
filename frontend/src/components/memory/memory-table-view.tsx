@@ -243,6 +243,8 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
           <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             className="pl-8 h-8 text-sm"
+            aria-label={t("searchPlaceholder")}
+            title={t("searchPlaceholder")}
             placeholder={t("searchPlaceholder")}
             value={searchKeyword}
             onChange={(e) => setSearchKeyword(e.target.value)}

@@ -11984,6 +11984,68 @@ Next questions:
 3. Should the test setup eventually interpolate translation values for stronger
    context assertions?
 
+## 2026-07-04 UI Cycle GD - 审视
+
+Questions:
+
+1. Do memory table row actions still lack record context, or has the remaining
+   weakness moved to surrounding controls?
+2. Can the record search field be found by a stable accessible name rather than
+   only a placeholder?
+3. Can the fix avoid changing filtering behavior or record row actions?
+
+Findings:
+
+- `MemoryTableView` row edit, status, and delete actions already expose
+  row-specific aria labels and titles.
+- The memory table search input only had a placeholder, so tests and assistive
+  tech could not rely on a durable textbox name.
+- Existing memory surface tests covered row actions and drawer pagination, but
+  not the table search control.
+
+## 2026-07-04 UI Cycle GD - 执行
+
+Change:
+
+- Added `aria-label` and `title` to the `MemoryTableView` search input using the
+  existing `memory.searchPlaceholder` copy.
+- Extended the memory-management surface test to assert the search textbox name
+  and title alongside row edit/status/delete controls.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx` passed: 11 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-table-view.tsx tests/components/memory/memory-management-surfaces.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-table-view.tsx frontend/tests/components/memory/memory-management-surfaces.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 638 tests.
+
+## 2026-07-04 UI Cycle GD - 提升
+
+Direction:
+
+- Search inputs should expose stable names even when placeholder text remains as
+  the visual hint.
+- Row-action audits should include surrounding controls, because the weakest
+  path may be the filter that finds the row rather than the row action itself.
+
+Non-claims preserved:
+
+- This does not change record filtering logic, search state, row action
+  handlers, deletion confirmation, drawer behavior, or memory schemas.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which remaining search inputs rely on placeholder-only naming?
+2. Are profile, sticker, and template search fields all covered by accessible
+   name tests?
+3. Should placeholder-only inputs be caught by a small targeted regression
+   checklist?
+
 ## Cycle 67 - 审视
 
 Questions:
