@@ -9991,6 +9991,67 @@ Non-claims preserved:
   requirements, registration availability, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EX - 审视
+
+Questions:
+
+1. Do social moment action buttons expose hover titles matching their current
+   visible state?
+2. Does the like button report the same like count to assistive technology as
+   it shows visually?
+3. Can the interaction labels be centralized without changing like/comment
+   execution or async failure handling?
+
+Findings:
+
+- The moment card like and comment toggle buttons had accessible names but no
+  hover titles.
+- The like button showed the real `like_count` visually, but its unliked
+  `aria-label` was derived from `0`, so the semantic label could drift from
+  the visible count.
+- Existing moment card tests already covered like clicks, pending duplicate
+  protection, comment expansion, image preview naming, and comment failures.
+
+## 2026-07-04 UI Cycle EX - 执行
+
+Changes:
+
+- Added a shared `likeLabel` derived from the current `like_count` and reused it
+  for the like button's visible text, `aria-label`, and `title`.
+- Added a shared `commentToggleLabel` and reused it for the comment toggle
+  `aria-label` and `title`.
+- Updated focused moment card tests to assert the like and comment button
+  titles while preserving existing click/expand behavior.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/moment-card.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/moment-card.tsx tests/components/moment-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/moment-card.tsx frontend/tests/components/moment-card.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 623 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EX - 提升
+
+Direction:
+
+- Social action buttons should treat the visible counter label as the semantic
+  source of truth unless a separate action verb is intentionally introduced.
+- Compact social controls should include hover titles because they sit in a
+  repeated, scan-heavy feed surface.
+
+Non-claims preserved:
+
+- This does not change like persistence, optimistic state behavior, comment
+  submission, interaction refresh, image preview behavior, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

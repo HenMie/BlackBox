@@ -45,6 +45,8 @@ export function MomentCard({
   const liked = moment.user_liked;
   const likeCount = moment.like_count;
   const comments = moment.interactions.filter((i) => i.interaction_type === "comment");
+  const likeLabel = t("likes", { count: likeCount });
+  const commentToggleLabel = t("viewAllComments", { count: comments.length });
   const commentSummary = comments.length > 0
     ? t("commentsSummary", { count: comments.length })
     : t("addComment");
@@ -217,7 +219,8 @@ export function MomentCard({
               onClick={handleLike}
               disabled={liking}
               aria-busy={liking}
-              aria-label={liked ? t("likes", { count: likeCount }) : t("likes", { count: 0 })}
+              aria-label={likeLabel}
+              title={likeLabel}
               aria-pressed={liked}
               className={cn(
                 "inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13px] transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60",
@@ -234,12 +237,13 @@ export function MomentCard({
                   )}
                 />
               </LikeBounce>
-              <span className="font-medium">{t("likes", { count: likeCount })}</span>
+              <span className="font-medium">{likeLabel}</span>
             </button>
             <button
               type="button"
               onClick={() => setShowComments(!showComments)}
-              aria-label={t("viewAllComments", { count: comments.length })}
+              aria-label={commentToggleLabel}
+              title={commentToggleLabel}
               aria-expanded={showComments}
               className="inline-flex h-9 items-center gap-2 rounded-full border border-border/55 bg-background/84 px-3.5 text-[13px] text-muted-foreground transition-colors cursor-pointer hover:bg-muted/55 hover:text-foreground"
             >

@@ -70,7 +70,10 @@ describe("MomentCard", () => {
 
     render(<MomentCard moment={makeMoment()} onLike={onLike} onComment={defaultProps.onComment} />);
 
-    await user.click(screen.getByRole("button", { name: "likes" }));
+    const likeButton = screen.getByRole("button", { name: "likes" });
+    expect(likeButton).toHaveAttribute("title", "likes");
+
+    await user.click(likeButton);
 
     expect(onLike).toHaveBeenCalledWith("moment-1");
   });
@@ -122,6 +125,7 @@ describe("MomentCard", () => {
     render(<MomentCard moment={moment} {...defaultProps} />);
 
     const toggleButton = screen.getByRole("button", { name: "viewAllComments" });
+    expect(toggleButton).toHaveAttribute("title", "viewAllComments");
     await user.click(toggleButton);
 
     // After expanding, the comment input should be visible
