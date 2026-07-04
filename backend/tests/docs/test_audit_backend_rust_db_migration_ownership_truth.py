@@ -271,3 +271,23 @@ def test_verification_missing_nonclaim_fails_audit():
 
     assert summary["stop_line"]["repo_truth_index_ready"] is False
     assert summary["stop_line"]["db_migration_ownership_truth_ready"] is False
+
+
+def test_phase5_missing_python_retirement_active_ownership_blocker_fails_audit():
+    module = _load_module()
+    phase5 = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=phase5.replace(
+            "Python retirement is still blocked by active Python ownership in "
+            "storage/artifact surfaces plus production-path grep, rollback, "
+            "migration-history, and Rust-only production verification gates.",
+            "Python retirement can proceed from DB migration truth alone.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["repo_truth_index_ready"] is False
+    assert summary["stop_line"]["db_migration_ownership_truth_ready"] is False

@@ -287,6 +287,25 @@ def test_phase5_missing_storage_blocker_decomposition_fails_audit():
     assert summary["stop_line"]["dry_run_readiness_truth_ready"] is False
 
 
+def test_phase5_missing_dry_run_nonapproval_boundary_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "still not route-owner approval, storage/artifact handoff, or "
+            "Python shutdown proof",
+            "now proves route-owner approval and Python shutdown proof",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["dry_run_readiness_truth_ready"] is False
+
+
 def test_readme_missing_storage_blocker_decomposition_binding_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()

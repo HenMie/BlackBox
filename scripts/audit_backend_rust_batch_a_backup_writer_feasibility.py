@@ -289,11 +289,11 @@ def audit_repo_local_backup_archive_parity(
             '"storage_mixed_artifact_probe"',
             '"write-compatible-artifacts"',
             'str(storage_root)',
-            '"rust-mixed-2026-03-31.tar.gz"',
+            '"2026-03-31.tar.gz"',
             "created = json.loads(completed.stdout)",
             "backup_list = list_backups(USER_ID)",
             'tarfile.open(created["backup_path"], "r:gz")',
-            "assert any(item[\"filename\"] == \"rust-mixed-2026-03-31.tar.gz\" for item in backup_list)",
+            "assert any(item[\"filename\"] == \"2026-03-31.tar.gz\" for item in backup_list)",
         ),
     }
 
@@ -406,10 +406,16 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     return {
         "manifest_keeps_backup_producer_below_storage_handoff": _has_all(
             normalized,
-            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust public "
-            "trigger handler; Python router still mounted for rollback) | Rust | "
-            "Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | Rust-owned route-family "
+            "(exact backup trigger exception -> Rust; no mounted Python backup public "
+            "ingress rollback target) | production | Rust AsyncJob/backup closeout "
+            "for the narrow runtime lane; Python route is compatibility/reference "
+            "only and not mounted | Rust for manual and cron backup producer "
+            "entrypoints when enabled | Python scheduler remains authoritative; "
+            "Rust has no full scheduler handoff | Python | No mounted Python POST "
+            "/api/v1/data/backup rollback target; restore reviewed Python route "
+            "mount or approved backup ingress service before rollback; "
+            "backup_user_task and backup_cron_task remain residual runtime services |",
             "backup artifact internal runtime primitive",
             "gateway exact-match `POST /api/v1/data/backup` can now land on Rust",
             "cron now delegates to Rust backup start in `candidate_write`",

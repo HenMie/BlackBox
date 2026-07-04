@@ -460,8 +460,8 @@ mod tests {
     use super::{OutputMode, materialize_bundle, materialize_output, parse_args};
     use blackbox_api_shell::RuntimeObservabilityDimensions;
     use blackbox_api_shell::config::{
-        DEFAULT_CORS_ORIGINS, DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY, DEFAULT_STORAGE_PATH,
-        DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED,
+        DEFAULT_CORS_ORIGINS, DEFAULT_PROVIDER_VALIDATION_PUBLIC_HTTPS_ONLY,
+        DEFAULT_RUST_RESTORE_EXECUTOR_ENABLED, DEFAULT_STORAGE_PATH,
     };
     use blackbox_api_shell::default_runtime_job_queue_metric_names;
     use blackbox_api_shell::observability::{

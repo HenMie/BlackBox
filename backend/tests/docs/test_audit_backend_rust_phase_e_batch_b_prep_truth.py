@@ -356,12 +356,8 @@ def test_route_owner_manifest_restore_import_flip_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | Python | production | Python | Python | "
-            "Python | Python | Python |",
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | hybrid (gateway exact-match → Rust) | "
-            "production | Rust | Rust | Rust | Rust | Python |",
+            "Status: Rust-owned exact restore trigger ingress; restore executor and import closeout remain Python-owned below ingress.",
+            "Status: Rust-owned exact restore trigger ingress; restore executor and import closeout are Rust-owned below ingress.",
             1,
         ),
     )
@@ -381,9 +377,8 @@ def test_route_owner_manifest_media_storage_flip_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match GET/OPTIONS → Rust) | production metadata-list exception with candidate_write internal helpers | hybrid (Rust metadata-list read plus direct upload/delete sidecars and candidate_write MediaAsset upload/delete helpers and list/lookup truth; Python production public writes/file-serving/generated-image runtime) | Python | n/a | Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; no storage handoff) | Python |",
-            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match → Rust) | "
-            "production | Rust | Rust | n/a | Rust | Python |",
+            "generated-image runtime, media auto-tag/Vision side effects, broad storage/artifact handoff, schedulers/workers, broad `/api`, and Python retirement remain pending.",
+            "generated-image runtime, media auto-tag/Vision side effects, broad storage/artifact handoff, schedulers/workers, broad `/api`, and Python retirement are complete.",
             1,
         ),
     )
@@ -760,9 +755,9 @@ def test_rust_restore_upload_stage_between_inspection_and_guard_mutation_fails_a
     summary = _summary(
         module,
         rust_restore_archive=rust_restore_archive.replace(
-            "let inspection = inspect_restore_archive(archive_path)?;\n\n"
+            "reject_restore_stage_path_symlink(backup_dir, stage_guard_root.as_deref())?;\n\n"
             "    if inspection.upload_file_entries.is_empty() {",
-            "let inspection = inspect_restore_archive(archive_path)?;\n\n"
+            "reject_restore_stage_path_symlink(backup_dir, stage_guard_root.as_deref())?;\n\n"
             "    let _ = fs::hard_link(uploads_dir.join(\"x\"), stage_dir.join(\"x\"));\n"
             "    if inspection.upload_file_entries.is_empty() {",
             1,

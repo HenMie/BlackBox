@@ -30,7 +30,7 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 REQUIRED_NON_CLAIMS = [
     "It does not prove broad public /api cutover.",
     "It does not prove backup/export/restore write ownership handoff.",
-    "It does not prove download/file-serving handoff.",
+    "It does not prove restore/import runtime closeout.",
     "It does not prove storage/artifact ownership handoff.",
     "It does not prove Phase 5 decommission.",
     "It does not prove Python retirement.",
@@ -108,7 +108,7 @@ def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
     verification_ready = stop_line.get("verification_evidence_ready") is True
 
     gateway_boundary_ready = gateway_ready and entrypoint_ready and manifest_ready
-    rollback_target_ready = rollback_ready and manifest_ready
+    no_mounted_public_ingress_rollback_ready = rollback_ready and manifest_ready
     opt_in_smoke_ready = smoke_ready and verification_doc_ready
     broad_api_default_unchanged = gateway_ready and entrypoint_ready and manifest_ready
     write_download_storage_boundaries_preserved = (
@@ -122,7 +122,7 @@ def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
     nonclaims_ready = truth_ready
     current_ready = (
         gateway_boundary_ready
-        and rollback_target_ready
+        and no_mounted_public_ingress_rollback_ready
         and opt_in_smoke_ready
         and dependency_ready
         and nonclaims_ready
@@ -155,7 +155,9 @@ def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
             "readme_ready": readme_ready,
             "verification_evidence_ready": verification_ready,
             "gateway_boundary_current_ready": gateway_boundary_ready,
-            "rollback_target_current_ready": rollback_target_ready,
+            "no_mounted_public_ingress_rollback_current_ready": (
+                no_mounted_public_ingress_rollback_ready
+            ),
             "opt_in_smoke_current_ready": opt_in_smoke_ready,
             "broad_api_default_unchanged": broad_api_default_unchanged,
             "write_download_storage_boundaries_preserved": (
@@ -172,12 +174,13 @@ def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
                 "broader /api remains DEFAULT_API_UPSTREAM."
             ),
         ),
-        "python_rollback_target": _ready_ref(
-            rollback_target_ready,
+        "no_mounted_public_ingress_rollback": _ready_ref(
+            no_mounted_public_ingress_rollback_ready,
             _display(ROLLBACK_RUNBOOK),
             (
-                "Rollback target remains Python by repointing BACKUP_READ_API_UPSTREAM; "
-                "this does not change write/download/storage ownership."
+                "No mounted Python public /api/v1/data ingress rollback target remains; "
+                "rollback requires restoring a reviewed Python route target or approved "
+                "data-ingress service without changing write/download/storage ownership."
             ),
         ),
         "opt_in_smoke": _ready_ref(
@@ -200,9 +203,9 @@ def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
         "truth_summary_checks": checks,
         "conclusion": (
             "Backup public-read current evidence is source-bound to the narrow "
-            "BACKUP_READ_API_UPSTREAM GET family, Python rollback target, and opt-in "
-            "smoke contract. It preserves boundaries for broad /api, write "
-            "ownership, download/file-serving handoff, storage/artifact ownership, "
+            "BACKUP_READ_API_UPSTREAM GET family, no-mounted-public-ingress rollback "
+            "boundary, and opt-in smoke contract. It preserves boundaries for broad /api, write "
+            "ownership, restore/import runtime closeout, storage/artifact ownership, "
             "Phase 5 decommission, and Python retirement."
         ),
     }

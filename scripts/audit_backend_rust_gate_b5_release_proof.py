@@ -173,9 +173,21 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "keeps_gate_b5_blocker_truthful": _has_all(
             normalized,
             "split-runtime restart confidence plus narrow internal-lane rollback confidence",
-            "still not broad public cutover or Python shutdown proof",
             "published auth-lane rollback proof is now closed for the reviewed trio",
-            "broader expansion remains unapproved because broad public route families, runtime/scheduler ownership, storage/artifact ownership, shipped-path write/stop-writing/real-handoff rollback proof, and approval/review gates remain open",
+            "still not route-owner approval, storage/artifact handoff, or Python shutdown proof",
+            "broad public `/api` ingress is Rust-default current truth",
+            "artifact-worker lanes now also have their own truthful published baseline / rollback pair via `v0.2.12` / `v0.2.13`",
+            "still does not prove shipped-path write ownership, Python stop-writing, or real-handoff rollback discoverability",
+            "broader expansion remains unapproved because storage/artifact ownership, shipped-path write/stop-writing/real-handoff rollback proof, and approval/review gates remain open",
+        )
+        and not _has_all(
+            normalized,
+            "broader expansion remains unapproved because broad public route families, runtime/scheduler ownership, storage/artifact ownership",
+        )
+        and not _has_all(
+            normalized,
+            "published auth-lane rollback proof is now closed for the reviewed trio",
+            "still not broad public cutover or Python shutdown proof",
         ),
     }
 
@@ -216,7 +228,10 @@ def build_summary(
             "published auth-lane rollback proof is now closed via the truthful "
             "split-runtime pair `v0.2.9` → `v0.2.11` plus the recorded "
             "published-image trio rollback artifact, while broad public `/api` "
-            "cutover readiness and Python retirement remain outside scope."
+            "ingress is Rust-default current truth and route-owner approval, "
+            "storage/artifact handoff, shipped-path write/stop-writing proof, "
+            "real-handoff rollback proof, approval/review closure, Phase 5 "
+            "decommission, and Python retirement remain outside scope."
         )
     else:
         conclusion = (

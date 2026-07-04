@@ -66,8 +66,8 @@ def test_route_owner_packet_missing_backup_truth_audit_fails_review_evidence_aud
     summary = _summary(
         module,
         route_owner_approval_packet=packet.replace(
-            "`audit_backend_rust_backup_public_read_hybrid_truth.py`, ",
-            "",
+            "`audit_backend_rust_backup_public_read_hybrid_truth.py` | repo-backed truth audit",
+            "`removed_backup_public_read_truth.py` | repo-backed truth audit",
         ),
     )
 
@@ -84,7 +84,7 @@ def test_route_owner_packet_broadens_backup_public_read_scope_fails_review_evide
     summary = _summary(
         module,
         route_owner_approval_packet=packet.replace(
-            "without widening it into backup/export/restore write handoff, download/file-serving handoff, storage/artifact transfer, or broad public `/api` cutover",
+            "without widening it into backup/export/restore write handoff outside exact public ingress rows, restore/import runtime closeout, storage/artifact transfer, or broad public `/api` cutover",
             "as approval for broader `/api` and write handoff",
         ),
     )
@@ -137,8 +137,8 @@ def test_verification_missing_storage_nonclaim_fails_review_evidence_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "This verification maps reviewer-facing backup public-read evidence only:\n\n- it does **not** prove backup/export/restore write ownership handoff\n- it does **not** prove `GET /api/v1/data/export/{job_id}/download` / file-serving handoff\n- it does **not** prove storage/artifact ownership handoff",
-            "This verification maps reviewer-facing backup public-read evidence only:\n\n- it does **not** prove backup/export/restore write ownership handoff\n- it does **not** prove `GET /api/v1/data/export/{job_id}/download` / file-serving handoff\n- it does **not** prove later state",
+            "This verification maps reviewer-facing backup public-read evidence only:\n\n- it does **not** prove backup/export/restore write ownership handoff\n- it does **not** prove restore/import runtime closeout\n- it does **not** prove storage/artifact ownership handoff",
+            "This verification maps reviewer-facing backup public-read evidence only:\n\n- it does **not** prove backup/export/restore write ownership handoff\n- it does **not** prove restore/import runtime closeout\n- it does **not** prove later state",
             1,
         ),
     )

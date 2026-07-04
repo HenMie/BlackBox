@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 import importlib.util
 import sys
 from pathlib import Path
@@ -24,29 +25,195 @@ def _load_module():
     return module
 
 
+def _acceptance_gap_summary() -> dict:
+    return {
+        "phase_e_complete": False,
+        "evidence_layers": {
+            "rust_only_writer_attribution": {
+                "backup_job_id": "c6c83981-d287-4f81-a9f9-2467fbe7297a",
+                "backup_filename": "2026-04-27.tar.gz",
+                "backup_size_bytes": 747,
+                "export_job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+                "export_filename": (
+                    "dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz"
+                ),
+                "export_download_bytes": 747,
+            },
+            "acceptance_gaps": {
+                "cleanup_handoff_proof": "missing",
+                "external_storage_sign_off": "missing",
+                "phase_e_completion": "missing",
+            },
+        },
+    }
+
+
+def _backup_stop_writing_summary() -> dict:
+    return {
+        "stop_line": {
+            "phase_e_backup_stop_writing_acceptance_ready": True,
+        },
+        "accepted_scope": {
+            "artifact_class": "backups",
+            "accepted_boundary": (
+                "published rust-only exact-match backup stop-writing acceptance"
+            ),
+            "job_id": "c6c83981-d287-4f81-a9f9-2467fbe7297a",
+            "target_date": "2026-04-27",
+            "filename": "2026-04-27.tar.gz",
+            "size_bytes": 747,
+            "absent_python_services": ["blackbox-api", "blackbox-worker"],
+            "runtime_services": [
+                "blackbox-gateway",
+                "blackbox-rust-api",
+                "blackbox-rust-backup-worker",
+            ],
+            "release_tag": "v0.2.13",
+        },
+    }
+
+
+def _backup_same_artifact_python_rollback_summary() -> dict:
+    return {
+        "stop_line": {
+            "same_accepted_backup_artifact_python_rollback_discoverable": True,
+            "old_cleanup_disabled_after_backup_owner_transfer": False,
+            "external_storage_signoff_for_backup_transfer": False,
+            "phase_e_complete": False,
+        },
+        "accepted_backup_artifact": {
+            "job_id": "c6c83981-d287-4f81-a9f9-2467fbe7297a",
+            "filename": "2026-04-27.tar.gz",
+            "expected_size_bytes": 747,
+        },
+    }
+
+
+def _backup_cleanup_disabled_window_summary() -> dict:
+    return {
+        "stop_line": {
+            "old_cleanup_disabled_after_backup_owner_transfer": True,
+            "no_duplicate_deletion_or_orphaned_metadata_after_cleanup_window": True,
+            "external_storage_signoff_for_backup_transfer": False,
+            "phase_e_complete": False,
+        },
+        "accepted_backup_artifact": {
+            "job_id": "c6c83981-d287-4f81-a9f9-2467fbe7297a",
+            "filename": "2026-04-27.tar.gz",
+            "expected_size_bytes": 747,
+        },
+    }
+
+
+def _export_stop_writing_summary() -> dict:
+    return {
+        "phase_e_complete": False,
+        "stop_line": {
+            "phase_e_export_stop_writing_acceptance_ready": True,
+        },
+        "accepted_scope": {
+            "artifact_class": "exports",
+            "accepted_boundary": (
+                "published rust-only exact-match export stop-writing acceptance"
+            ),
+            "job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+            "filename": "dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz",
+            "size_bytes": 747,
+            "absent_python_services": ["blackbox-api", "blackbox-worker"],
+            "runtime_services": [
+                "blackbox-gateway",
+                "blackbox-rust-api",
+                "blackbox-rust-export-worker",
+            ],
+            "release_tag": "v0.2.13",
+        },
+    }
+
+
+def _export_same_artifact_python_rollback_summary() -> dict:
+    return {
+        "stop_line": {
+            "same_accepted_export_artifact_python_rollback_discoverable": True,
+            "external_storage_signoff_for_export_transfer": False,
+            "route_owner_manifest_export_storage_flip": False,
+            "phase_e_complete": False,
+        },
+        "accepted_export_artifact": {
+            "job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+            "filename": "dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz",
+            "expected_size_bytes": 747,
+        },
+    }
+
+
+def _export_cleanup_disabled_window_live_precheck_summary() -> dict:
+    return {
+        "stop_line": {
+            "accepted_export_file_present_in_checked_live_stacks": False,
+            "accepted_export_job_present_in_published_drill_db": False,
+            "cleanup_owner_switch_synthetic_probe_recorded": True,
+            "export_cleanup_disabled_window_for_accepted_artifact_ready": False,
+            "phase_e_complete": False,
+            "python_retirement": False,
+        },
+        "non_claims": [
+            "not export cleanup-disabled-window proof for the accepted rust-only artifact",
+        ],
+    }
+
+
+def _export_cleanup_disabled_window_fresh_candidate_summary() -> dict:
+    return {
+        "stop_line": {
+            "fresh_local_export_cleanup_disabled_window_candidate_ready": True,
+            "published_export_stop_writing_acceptance_ready": False,
+            "same_accepted_export_cleanup_disabled_window_ready": False,
+            "export_artifact_cleanup_path_packet_ready": False,
+        },
+        "checks": {
+            "fresh_local_smoke_export_completed": True,
+            "same_export_artifact_found_on_shared_storage": True,
+            "process_level_cleanup_owner_switch_enabled": True,
+            "accepted_export_existed_before_cleanup_window": True,
+            "cleanup_owner_skip_deleted_zero_with_keep_zero": True,
+            "accepted_export_remained_after_cleanup_window": True,
+            "accepted_export_size_unchanged": True,
+            "export_list_entry_preserved_after_cleanup_window": True,
+            "export_download_preserved_after_cleanup_window": True,
+        },
+        "accepted_export_artifact": {
+            "artifact_class": "exports",
+            "job_id": "decabf85-7335-4b38-be0a-cfaefeb9fe49",
+            "filename": "decabf85-7335-4b38-be0a-cfaefeb9fe49.tar.gz",
+            "expected_size_bytes": 746,
+        },
+        "non_claims": [
+            "not the published accepted export artifact cleanup-disabled-window proof",
+            "not Python old-owner stop-writing proof",
+            "not global cleanup-handoff readiness",
+        ],
+    }
+
+
 def _summary(module, **overrides):
     payload = {
-        "acceptance_gap_summary": module._read_json(module.ACCEPTANCE_GAP_AUDIT),
-        "backup_stop_writing_summary": module._read_json(
-            module.BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT
+        "acceptance_gap_summary": _acceptance_gap_summary(),
+        "backup_stop_writing_summary": _backup_stop_writing_summary(),
+        "backup_same_artifact_python_rollback_summary": (
+            _backup_same_artifact_python_rollback_summary()
         ),
-        "backup_same_artifact_python_rollback_summary": module._read_json(
-            module.BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
+        "backup_cleanup_disabled_window_summary": (
+            _backup_cleanup_disabled_window_summary()
         ),
-        "backup_cleanup_disabled_window_summary": module._read_json(
-            module.BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT
+        "export_stop_writing_summary": _export_stop_writing_summary(),
+        "export_same_artifact_python_rollback_summary": (
+            _export_same_artifact_python_rollback_summary()
         ),
-        "export_stop_writing_summary": module._read_json(
-            module.EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT
+        "export_cleanup_disabled_window_live_precheck_summary": (
+            _export_cleanup_disabled_window_live_precheck_summary()
         ),
-        "export_same_artifact_python_rollback_summary": module._read_json(
-            module.EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
-        ),
-        "export_cleanup_disabled_window_live_precheck_summary": module._read_json(
-            module.EXPORT_CLEANUP_DISABLED_WINDOW_LIVE_PRECHECK
-        ),
-        "export_cleanup_disabled_window_fresh_candidate_summary": module._read_json(
-            module.EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE
+        "export_cleanup_disabled_window_fresh_candidate_summary": (
+            _export_cleanup_disabled_window_fresh_candidate_summary()
         ),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
@@ -499,7 +666,7 @@ def test_export_cleanup_disabled_current_boundary_rejects_packet_overclaim():
 
 def test_backup_packet_truth_fails_when_stop_writing_scope_does_not_match_rollback():
     module = _load_module()
-    rollback = module._read_json(module.BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT)
+    rollback = deepcopy(_backup_same_artifact_python_rollback_summary())
     rollback["accepted_backup_artifact"]["job_id"] = (
         "00000000-0000-0000-0000-00000000ffff"
     )
@@ -519,7 +686,7 @@ def test_backup_packet_truth_fails_when_stop_writing_scope_does_not_match_rollba
 
 def test_backup_export_packet_truth_fails_when_export_scope_does_not_match_rollback():
     module = _load_module()
-    rollback = module._read_json(module.EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT)
+    rollback = deepcopy(_export_same_artifact_python_rollback_summary())
     rollback["accepted_export_artifact"]["job_id"] = (
         "00000000-0000-0000-0000-00000000eeee"
     )
@@ -539,7 +706,7 @@ def test_backup_export_packet_truth_fails_when_export_scope_does_not_match_rollb
 
 def test_backup_export_packet_truth_fails_when_export_cleanup_gap_is_overclaimed():
     module = _load_module()
-    precheck = module._read_json(module.EXPORT_CLEANUP_DISABLED_WINDOW_LIVE_PRECHECK)
+    precheck = deepcopy(_export_cleanup_disabled_window_live_precheck_summary())
     precheck["stop_line"]["export_cleanup_disabled_window_for_accepted_artifact_ready"] = True
     summary = _summary(
         module,
@@ -557,7 +724,7 @@ def test_backup_export_packet_truth_fails_when_export_cleanup_gap_is_overclaimed
 
 def test_backup_export_packet_truth_fails_when_fresh_export_cleanup_candidate_overclaims():
     module = _load_module()
-    candidate = module._read_json(module.EXPORT_CLEANUP_DISABLED_WINDOW_FRESH_CANDIDATE)
+    candidate = deepcopy(_export_cleanup_disabled_window_fresh_candidate_summary())
     candidate["stop_line"]["export_artifact_cleanup_path_packet_ready"] = True
     summary = _summary(
         module,

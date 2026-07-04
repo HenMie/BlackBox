@@ -169,10 +169,11 @@ def audit_phase_e_docs(
 def audit_phase5_blockers(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "phase5_keeps_backup_public_read_below_write_handoff": _has_all(
+        "phase5_keeps_public_data_ingress_below_storage_handoff": _has_all(
             normalized,
-            "Rust now serves the narrow public `/api/v1/data` backup public-read GET family",
-            "while Python still owns backup/export/restore writes",
+            "Rust now serves the public `/api/v1/data` backup/export/restore/import/read ingress routes",
+            "no mounted Python `/api/v1/data` public ingress rollback target",
+            "Restore/import runtime closeout beyond exact trigger routes, scheduler/runtime, storage/artifact safety, and broad `/api` ownership stay below that public ingress boundary",
             "`GET /api/v1/data/export/{job_id}/download`",
             "The backup public-read hybrid now also has an explicit operator checklist and opt-in smoke coverage, but that evidence remains route-family-specific confidence only, not write/download/storage handoff or Phase 5 proof.",
             "The backup public-read live rollback drill now records a gateway-only Rust → Python rollback and Rust restore for the narrow GET-family hybrid, but that evidence remains route-family-specific live rollback confidence only, not write/download/storage handoff or Phase 5 proof.",
@@ -182,6 +183,17 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "The storage/artifact blocker also points back to executable Batch A scaffold-only truth",
             "scaffold-only prep",
             "cannot drift into implied handoff/readiness claims",
+        ),
+        "phase5_keeps_published_batch_a_truth_below_final_acceptance": _has_all(
+            normalized,
+            "published `v0.2.13` Rust API/gateway/export-worker/backup-worker image set can run exact-match export/backup green",
+            "same-artifact Python rollback discoverability for that same Batch A path",
+            "one rust-only export job id / filename / download byte count",
+            "one backup job id / target date / filename / size",
+            "final Phase E-wide Python stop-writing claim acceptance",
+            "backup cleanup coupling acceptance",
+            "external storage sign-off",
+            "rather than missing published release-path smoke",
         ),
     }
 
@@ -294,11 +306,12 @@ def build_summary(
             "current Python source topology, Phase E planning artifacts, the Phase 5 "
             "blocker matrix, the packet-helper stop line, README index, and verification "
             "map. Exports remain the first truthful live owner-flip candidate because the "
-            "repo currently shows one route-driven Python export write path, while backups "
-            "now have public/manual + cron producer transfer and repo-local Rust-produced "
-            "archive/list parity on the shipped shape but still lack live shipped-worker "
-            "archive handoff proof, storage/cleanup ownership proof, and rollback "
-            "discoverability after a real handoff."
+            "repo currently shows one route-driven Python export write path. Backups now "
+            "have public/manual + cron producer transfer, repo-local Rust-produced "
+            "archive/list parity, published exact-match artifact-worker smoke, and "
+            "rust-only writer-attribution evidence, but final Phase E-wide Python "
+            "stop-writing acceptance, cleanup-coupled backup handoff acceptance, external "
+            "storage sign-off, and non-Batch-A Phase E lanes remain below completion."
         )
     else:
         conclusion = (
@@ -324,20 +337,19 @@ def build_summary(
             "selected_second_candidate": "backups",
             "why_exports_first": [
                 "Current repo shows one route-driven export write path: `POST /api/v1/data/export` -> `export_user_task` -> `_write_archive(...)` plus Python export cleanup.",
-                "Backups now have public/manual + cron producer transfer and repo-local Rust-produced archive/list parity on the shipped shape, but live shipped-worker handoff proof, backup storage/discoverability ownership, cleanup ownership, and rollback discoverability still remain below completion.",
-                "The landed backup public-read hybrid and rollback drill remain read/control-plane context only; they do not reduce backup write-owner or scheduler scope.",
+                "Backups now have public/manual + cron producer transfer, repo-local Rust-produced archive/list parity, published exact-match artifact-worker smoke, and rust-only writer-attribution evidence, but final Phase E-wide stop-writing acceptance, cleanup-coupled backup handoff acceptance, external storage sign-off, and non-Batch-A Phase E lanes remain below completion.",
+                "The landed `/api/v1/data` public ingress and backup public-read rollback evidence remain below storage/artifact ownership handoff and Phase 5 proof.",
             ],
             "export_minimum_missing_primitives": [
-                "real Rust export artifact writer under the normal export root",
-                "selected export owner flip that stops Python from creating new exports",
-                "post-handoff rollback discoverability across export list/job/download evidence",
+                "final Phase E-wide Python stop-writing acceptance for the export path",
+                "storage/artifact handoff acceptance that binds writer attribution to owner flip",
                 "external storage sign-off for the claimed transfer",
             ],
             "backup_minimum_missing_primitives": [
-                "live shipped-worker Rust backup archive proof under the normal backup root",
-                "storage/artifact owner-flip proof for Rust-produced backups beyond repo-local probe parity",
-                "backup rollback discoverability after a real handoff without duplicate cleanup",
+                "final Phase E-wide Python stop-writing acceptance for the backup path",
+                "cleanup-coupled backup handoff acceptance",
                 "external storage sign-off for the claimed transfer",
+                "non-Batch-A Phase E lane closure before Phase E completion",
             ],
         },
         "checks": {

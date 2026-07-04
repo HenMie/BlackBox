@@ -119,9 +119,9 @@ def _shadow_summary(
         },
         "non_claims": non_claims
         or [
-            "not public `/api/v1/data` cutover",
+            "not restore/import runtime closeout",
             "not storage/artifact ownership handoff",
-            "not backup/export/restore runtime ownership handoff",
+            "not broad public `/api` completion",
             "not Phase 5 decommission",
             "not Python retirement",
         ],
@@ -204,8 +204,8 @@ def test_shadow_summary_rejects_storage_handoff_overclaim():
         shadow_summary=_shadow_summary(
             non_claims=[
                 "Backup shadow lane proves storage/artifact ownership handoff.",
-                "not public `/api/v1/data` cutover",
-                "not backup/export/restore runtime ownership handoff",
+                "not restore/import runtime closeout",
+                "not broad public `/api` completion",
                 "not Phase 5 decommission",
                 "not Python retirement",
             ],
@@ -233,8 +233,8 @@ def test_manifest_missing_backup_python_owner_truth_fails_audit():
 
     summary = module.build_summary(
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | Python | production | Python | Python | Python | Python | Python |",
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | Rust | production | Rust | Rust | Rust | Rust | Rust |",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Python for restore/import runtime closeout residuals below public ingress; public /api/v1/data ingress routes are Rust-owned exact exceptions | production residual runtime/storage closeout | Python for restore runtime/status closeout residuals outside exact Rust public import replacement path | Python for restore worker/runtime residuals below exact Rust backup/export/restore/import public ingress exceptions | Python | Python | No mounted Python public /api/v1/data ingress rollback target; Python residual services remain below ingress |",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Rust-owned broad runtime | production residual runtime/storage closeout | Rust | Rust | Rust | Rust | n/a |",
             1,
         ),
         deploy_split_review=(
@@ -262,8 +262,8 @@ def test_manifest_missing_export_trigger_download_split_fails_audit():
 
     summary = module.build_summary(
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
-            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Rust | Python |",
+            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | Rust-owned route-family (exact POST /export and download GET -> Rust; no mounted Python export public ingress rollback target) | production | Rust AsyncJob/export closeout for narrow runtime lane; Python export route is compatibility/reference only and not mounted; Python storage/archive residuals remain below ingress | Rust for export job emission | Rust worker lane only; no broad scheduler handoff | Python | No mounted Python POST /api/v1/data/export or export download rollback target; restore reviewed Python route mount or approved export service before rollback |",
+            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | Rust-owned route-family (exact POST /export and download GET -> Rust; no mounted Python export public ingress rollback target) | production | Rust AsyncJob/export closeout for narrow runtime lane; Python export route is compatibility/reference only and not mounted; Python storage/archive residuals remain below ingress | Rust for export job emission | Rust worker lane only; no broad scheduler handoff | Rust | n/a |",
             1,
         ),
         deploy_split_review=(
@@ -296,8 +296,8 @@ def test_deploy_review_missing_nonclaim_stop_line_fails_audit():
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
         deploy_split_review=deploy_review.replace(
-            "default public `/api/` upstream still points to Python",
-            "default public `/api/` upstream now points to Rust",
+            "this is public ingress only and does not prove\n    restore/import runtime closeout, storage/artifact handoff,\n    runtime/scheduler handoff, approval/review closure, Phase 5 decommission,\n    or Python retirement",
+            "this completes all downstream ownership",
         ),
         deploy_unit_inventory=(
             REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
@@ -391,7 +391,7 @@ def test_phase5_missing_helper_materializer_stop_line_fails_audit():
             REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
         ).read_text(),
         phase5_blockers=blockers.replace(
-            "and `GET /api/v1/data/jobs/{job_id}` family, but backup/export/restore writes, download/file-serving, storage ownership, and rollback target remain Python-owned.",
+            "while backup/export/restore writes outside exact public ingress rows, restore/import runtime closeout, storage ownership, and broad rollback authority remain separate Python-owned residuals.",
             "backup state moved broadly.",
             1,
         ),
@@ -485,7 +485,7 @@ def test_readme_missing_storage_decomposition_binding_fails_audit():
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
         backend_rust_readme=readme.replace(
-            "so the backup public-read shadow lane stays grounded as Rust internal\n   control-plane only beneath the executable storage/artifact blocker\n   decomposition rather than drifting into public `/api/v1/data`,\n   storage/artifact, runtime ownership transfer, or Phase 5 decommission\n   claims.",
+            "so the backup public-read shadow lane stays grounded as Rust internal\n   control-plane beneath the exact Rust public `/api/v1/data` ingress rows\n   and executable storage/artifact blocker decomposition, without drifting into\n   restore/import runtime closeout, storage/artifact handoff, broad `/api`\n   completion, or Phase 5 decommission claims.",
             "so the backup public-read shadow lane stays grounded as a narrow internal lane.",
             1,
         ),
@@ -545,7 +545,7 @@ def test_verification_missing_storage_decomposition_binding_fails_audit():
         ).read_text(),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=verification.replace(
-            "still keep the backup public-read shadow lane grounded as Rust internal\ncontrol-plane only beneath the executable storage/artifact blocker\ndecomposition.",
+            "still keep the backup public-read shadow lane grounded as Rust internal\ncontrol-plane beneath the exact Rust public `/api/v1/data` ingress rows and\nexecutable storage/artifact blocker decomposition.",
             "still keep the backup public-read shadow lane grounded as Rust internal control-plane only.",
             1,
         ),
@@ -562,7 +562,7 @@ def test_verification_missing_storage_handoff_or_phase5_nonclaim_fails_audit():
     section_end = verification.index("\n## ", section_start + 1)
     section = verification[section_start:section_end]
     broken_section = section.replace(
-        "- it does **not** prove storage/artifact ownership handoff\n- it does **not** prove backup/export/restore runtime ownership handoff\n- it does **not** prove Phase 5 decommission\n- it does **not** prove Python retirement\n",
+        "- it does **not** prove storage/artifact ownership handoff\n- it does **not** prove backup/export/restore runtime ownership handoff\n- it does **not** prove broad public `/api` completion\n- it does **not** prove Phase 5 decommission\n- it does **not** prove Python retirement\n",
         "- it does **not** prove storage/artifact ownership handoff\n",
         1,
     )

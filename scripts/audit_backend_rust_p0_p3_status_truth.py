@@ -103,7 +103,7 @@ def audit_phase_a_packet(content: str) -> dict[str, bool]:
             "Status: approval-ready packet (external sign-off pending)",
             "This packet is **not** the approval itself.",
             "- [ ] route-owner / rollback-owner artifact approved",
-            "- [ ] auth route-family hybrid scope explicitly reviewed / approved",
+            "- [ ] auth route-family Rust-owned/no-Python-rollback scope explicitly reviewed / approved",
             "- [ ] job semantics ADR approved",
             "- [ ] storage migration ADR approved",
             "- [ ] first live shadow sample set reviewed by approver",
@@ -120,17 +120,19 @@ def audit_phase_a_packet(content: str) -> dict[str, bool]:
 def audit_phase_b_auth(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "keeps_auth_as_hybrid_not_broad_cutover": _has_all(
+        "keeps_auth_as_rust_owned_no_python_rollback_not_python_retirement": _has_all(
             normalized,
-            "This checklist verifies only the current auth route-family hybrid.",
-            "**not** prove broad public `/api` cutover, auth retirement, or Python retirement.",
+            "This checklist verifies only the current Rust-owned auth route-family with no Python auth rollback target.",
+            "The broad public `/api` default now reaches Rust through `DEFAULT_API_UPSTREAM`, but this checklist does **not** prove Python retirement or runtime/storage handoff beyond broad public `/api` default cutover.",
+            "there is no Python auth rollback target mounted in the Python FastAPI app",
+            "The Python auth router is no longer mounted.",
             "Rolling auth back by changing `AUTH_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged.",
         ),
-        "keeps_auth_as_repo_side_evidence_not_final_retirement": _has_all(
+        "keeps_auth_as_repo_side_evidence_not_phase5_retirement": _has_all(
             normalized,
             "## Repo-backed truth-source audit",
             "audit_backend_rust_auth_hybrid_truth.py",
-            "narrow auth hybrid boundary",
+            "Rust-owned auth route-family and no Python auth rollback target",
         ),
     }
 
@@ -196,10 +198,13 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "keeps_repo_side_p0_p3_blocker_truth_explicit": _has_all(
             normalized,
-            "| Auth route-family is hybrid, not retired |",
+            "| Broad public `/api` route ownership now defaults to Rust |",
+            "| Auth route-family Python rollback dependency is retired |",
             "| Candidate-write routing is still narrow and hybrid |",
+            "| Runtime/scheduler ownership is source-bound Rust default |",
+            "| Storage / artifact ownership still remains Python |",
             "| Broader expansion beyond the reviewed narrow lanes is still unapproved |",
-            "Python retirement is still blocked by active Python ownership in public route ingress, job runtime, scheduler, and storage/artifact surfaces.",
+            "Python retirement is still blocked by active Python ownership in storage/artifact surfaces plus production-path grep, rollback, migration-history, and Rust-only production verification gates.",
         ),
         "keeps_storage_artifact_blocker_decomposed": _has_all(
             normalized,
@@ -219,9 +224,11 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_p0_p3_status_truth.py`",
             "`phase5-decommission-blockers-20260329.md`",
             "approval-ready / approver-pending",
-            "auth hybrid",
+            "Rust-owned auth route-family with no Python auth rollback target",
             "published auth-lane rollback proof closed",
             "Phase C read/control-plane internalization landed",
+            "broad public `/api` ingress Rust-default only",
+            "runtime/scheduler source-bound ready",
             "`audit_backend_rust_route_owner_artifact_readiness_truth.py`",
             "the repaired storage context still nested under the pending route-owner / storage sign-off row rather than approved-state narration,",
             "the Phase 5 storage/artifact blocker still grounded beneath the executable storage/artifact blocker decomposition rather than broad cutover, implied handoff readiness, or Python-retirement progress.",
@@ -257,8 +264,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "The P0-P3 repo-side status truth audit is **not** completed "
             "Phase A external sign-off, **not** completed Phase B auth "
             "retirement, **not** Gate B.5 published-tag rollback closure, "
-            "**not** broad public `/api` cutover, **not** storage/artifact "
-            "ownership handoff, **not** Phase 5 decommission, and **not** "
+            "**not** broad public `/api` completion beyond ingress default, "
+            "**not** storage/artifact ownership handoff, **not** Phase 5 decommission, and **not** "
             "Python retirement.",
         ),
     }
@@ -279,6 +286,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_route_owner_artifact_readiness_truth.py",
             "keep the current P0-P3 repo-side status grounded beneath the executable storage/artifact blocker decomposition",
             "repaired storage context stays confined to the still-pending route-owner / storage sign-off row",
+            "broad public `/api` status is ingress-default only",
             "prepare_backend_rust_tmp_drill_stack.py",
             "phase5_blocker_current_partial_progress",
             "phase5_blocker_truth_ready=true",
@@ -309,7 +317,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove completed Phase A external sign-off",
             "does **not** prove completed Phase B auth retirement",
             "does **not** prove Gate B.5 published-tag rollback closure",
-            "does **not** prove broad public `/api` cutover",
+            "does **not** prove broad public `/api` completion beyond ingress default",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
@@ -365,7 +373,7 @@ def p0_p3_status_current_gates(
         stop_line.get("p0_p3_status_truth_ready") is True
         and stop_line.get("phase5_blocker_truth_ready") is True
         and stop_line.get("phase5_completion_truth_ready") is True
-        and stop_line.get("broad_public_api_cutover_ready") is False
+        and stop_line.get("broad_public_api_completion_beyond_ingress_ready") is False
         and stop_line.get("python_retirement_ready") is False
     )
 
@@ -374,7 +382,7 @@ def p0_p3_status_current_gates(
         "not completed Phase A external sign-off" in non_claims
         and "not completed Phase B auth retirement" in non_claims
         and "not Gate B.5 published-tag rollback closure" in non_claims
-        and "not broad public `/api` cutover" in non_claims
+        and "not broad public `/api` completion beyond ingress default" in non_claims
         and "not storage/artifact ownership handoff" in non_claims
         and "not Phase 5 decommission" in non_claims
         and "not Python retirement" in non_claims
@@ -629,7 +637,7 @@ def build_summary(
     ]
     if stop_line["p0_p3_status_truth_ready"]:
         conclusion = (
-            "P0-P3 repo-side status truth is now explicit and executable: Phase A stays approval-ready with external sign-off pending, Phase B stays auth-hybrid evidence with Python rollback still explicit, Gate B.5 published auth-lane rollback proof is closed via the truthful `v0.2.9` → `v0.2.11` release pair plus recorded trio rollback artifact, Phase C read/control-plane internalization is landed while public route ownership still remains Python, and the Phase 5 storage/artifact blocker remains decomposed into executable blocker truth rather than implied handoff readiness. Broad public `/api` cutover, storage/artifact ownership handoff, and Python retirement remain outside the current scope."
+            "P0-P3 repo-side status truth is now explicit and executable: Phase A stays approval-ready with external sign-off pending, Phase B records Rust-owned auth with no mounted Python auth rollback target while auth retirement is still not Python retirement, Gate B.5 published auth-lane rollback proof is closed via the truthful `v0.2.9` → `v0.2.11` release pair plus recorded trio rollback artifact, Phase C read/control-plane internalization is landed, broad public `/api` ingress now defaults to Rust as ingress-only truth, runtime/scheduler ownership is source-bound ready for the runtime lane, and the Phase 5 storage/artifact blocker remains decomposed into executable blocker truth rather than implied handoff readiness. Storage/artifact ownership handoff, approval/review closure, Rust-only production verification, broad `/api` completion beyond ingress default, and Python retirement remain outside the current scope."
         )
     else:
         conclusion = (

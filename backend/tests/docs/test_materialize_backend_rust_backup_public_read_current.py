@@ -36,14 +36,14 @@ def test_backup_public_read_current_materializes_read_boundary_only():
     assert summary["current_binding_ready"] is True
     assert all(summary["checks"].values())
     assert summary["gateway_boundary"]["ready"] is True
-    assert summary["python_rollback_target"]["ready"] is True
+    assert summary["no_mounted_public_ingress_rollback"]["ready"] is True
     assert summary["opt_in_smoke"]["ready"] is True
     assert summary["stop_line"] == {
         "backup_public_read_hybrid_truth_ready": True,
         "broad_api_default_unchanged": True,
         "write_download_storage_boundaries_preserved": True,
     }
-    assert "It does not prove download/file-serving handoff." in summary["non_claims"]
+    assert "It does not prove restore/import runtime closeout." in summary["non_claims"]
     assert "BACKUP_READ_API_UPSTREAM GET family" in summary["conclusion"]
 
 
@@ -61,7 +61,7 @@ def test_backup_public_read_current_rejects_missing_gateway_boundary():
     assert summary["gateway_boundary"]["ready"] is False
 
 
-def test_backup_public_read_current_rejects_missing_rollback_target():
+def test_backup_public_read_current_rejects_missing_no_mounted_ingress_rollback_boundary():
     module = _load_module()
     truth = copy.deepcopy(_truth_summary(module))
     truth["stop_line"]["runbook_backup_public_read_rollback_present"] = False
@@ -70,8 +70,8 @@ def test_backup_public_read_current_rejects_missing_rollback_target():
 
     assert summary["current_binding_ready"] is False
     assert summary["checks"]["runbook_backup_public_read_rollback_present"] is False
-    assert summary["checks"]["rollback_target_current_ready"] is False
-    assert summary["python_rollback_target"]["ready"] is False
+    assert summary["checks"]["no_mounted_public_ingress_rollback_current_ready"] is False
+    assert summary["no_mounted_public_ingress_rollback"]["ready"] is False
 
 
 def test_backup_public_read_current_rejects_missing_smoke_contract():

@@ -329,8 +329,8 @@ def test_manifest_missing_export_trigger_download_split_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
-            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Rust | Python |",
+            "Rust AsyncJob/export closeout for narrow runtime lane; Python export route is compatibility/reference only and not mounted; Python storage/archive residuals remain below ingress",
+            "Rust AsyncJob/export closeout for broad runtime lane",
             1,
         ),
     )
@@ -345,8 +345,8 @@ def test_manifest_missing_restore_import_python_boundary_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "restore execution/import closeout, archive read/write, post-restore follow-up, and storage/artifact rollback remain Python-owned",
-            "restore/import closeout remains Python-owned",
+            "Python for restore/import runtime closeout residuals below public ingress; public /api/v1/data ingress routes are Rust-owned exact exceptions",
+            "Rust owns restore/import runtime closeout residuals",
             1,
         ),
     )

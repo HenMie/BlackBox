@@ -716,7 +716,7 @@ def test_backup_doc_missing_default_api_boundary_fails_audit():
     summary = _summary(
         module,
         public_backup_read_gateway_verification=doc.replace(
-            "Rolling this route family back by changing\n`BACKUP_READ_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM`\npublic `/api/` default unchanged",
+            "`BACKUP_READ_API_UPSTREAM` should leave the\nbroader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged",
             "backup route handled elsewhere",
             1,
         ),

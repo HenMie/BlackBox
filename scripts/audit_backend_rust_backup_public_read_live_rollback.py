@@ -135,14 +135,17 @@ def audit_packet(content: str) -> dict[str, bool]:
     )
     return {
         "packet_indexes_live_rollback_drill": (
-            live_drill_row["Current status"] == "recorded live drill"
-            and "gateway-only `--no-deps` change" in live_drill_row["Purpose"]
+            live_drill_row["Current status"] == "recorded historical live drill"
+            and "historical narrow backup public-read GET-family Python rollback / Rust restore drill"
+            in live_drill_row["Purpose"]
+            and "route-family-specific artifact-local evidence"
+            in live_drill_row["Purpose"]
             and "`backup-public-read-live-rollback-drill-20260406.md`"
             in backup_signoff_row["Repo-side evidence bundle"]
         )
         and _has_all(
             backup_signoff_row["Current status"],
-            "live route-family rollback / restore evidence recorded",
+            "historical route-family rollback / restore evidence recorded",
             "blackbox-backup-read-rollback-drill",
             "compose-effective-baseline.env",
             "compose-effective-rollback.env",
@@ -151,9 +154,9 @@ def audit_packet(content: str) -> dict[str, bool]:
         )
         and _has_all(
             backup_signoff_row["Exact next action"],
-            "route-family-specific rollback evidence only",
-            "backup/export/restore write handoff",
-            "download/file-serving handoff",
+            "historical route-family-specific rollback evidence only",
+            "backup/export/restore write handoff outside exact public ingress rows",
+            "restore/import runtime closeout",
             "storage/artifact transfer",
             "blackbox-backup-read-rollback-drill",
             "distinct from the current `blackbox-rust-drill` tmp cleanup probe",

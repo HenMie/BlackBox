@@ -80,11 +80,11 @@ def test_repo_phase5_blocker_truth_audit_is_ready():
         "full_replacement_current_plan_truth_ready": False,
         "broad_api_readiness_current_partial_progress_ready": False,
         "broad_api_readiness_gate_truth_ready": False,
-        "phase_f_broad_cutover_still_blocked": False,
-        "leader_only_f3_cutover_still_blocked": False,
+        "phase_f_broad_cutover_ready": False,
+        "leader_only_f3_cutover_allowed_now": False,
         "storage_artifact_partial_progress_ready": False,
         "storage_artifact_handoff_still_blocked": False,
-        "broad_public_api_cutover_still_blocked": False,
+        "broad_public_api_completion_beyond_ingress_still_blocked": False,
         "python_retirement_still_blocked": False,
         "safe_current_lane_still_bounded_prep": False,
         "remaining_flow_plan_still_approval_first_only": False,
@@ -137,16 +137,21 @@ def _phase5_summary(
             "public_route_family_matrix_truth_ready": True,
             "storage_artifact_blocker_truth_ready": True,
             "phase5_completion_truth_ready": True,
-            "broad_public_api_cutover_ready": False,
+            "broad_public_api_cutover_ready": True,
+            "runtime_scheduler_handoff_ready": True,
+            "storage_artifact_handoff_ready": False,
+            "approval_review_closure_ready": False,
+            "rust_only_production_verification_ready": False,
             "python_retirement_ready": False,
         },
         "non_claims": non_claims
         or [
             "not Phase 5 decommission",
-            "not broad public `/api` cutover",
-            "not runtime/scheduler handoff",
+            "not broad public `/api` completion beyond ingress default",
+            "not runtime/scheduler handoff beyond source-bound lane",
             "not external approver sign-off",
             "not storage/artifact ownership handoff",
+            "not Rust-only production verification",
             "not Python retirement",
         ],
     }
@@ -169,11 +174,11 @@ def _python_retirement_blocker_summary():
             "full_replacement_current_plan_truth_ready": True,
             "broad_api_readiness_current_partial_progress_ready": True,
             "broad_api_readiness_gate_truth_ready": True,
-            "phase_f_broad_cutover_still_blocked": True,
-            "leader_only_f3_cutover_still_blocked": True,
+            "phase_f_broad_cutover_ready": True,
+            "leader_only_f3_cutover_allowed_now": True,
             "storage_artifact_partial_progress_ready": True,
             "storage_artifact_handoff_still_blocked": True,
-            "broad_public_api_cutover_still_blocked": True,
+            "broad_public_api_completion_beyond_ingress_still_blocked": True,
             "python_retirement_still_blocked": True,
             "safe_current_lane_still_bounded_prep": True,
             "remaining_flow_plan_still_approval_first_only": True,
@@ -229,11 +234,11 @@ def test_python_retirement_current_partial_progress_is_phase5_blocker_context_on
         "full_replacement_current_plan_truth_ready": True,
         "broad_api_readiness_current_partial_progress_ready": True,
         "broad_api_readiness_gate_truth_ready": True,
-        "phase_f_broad_cutover_still_blocked": True,
-        "leader_only_f3_cutover_still_blocked": True,
+        "phase_f_broad_cutover_ready": True,
+        "leader_only_f3_cutover_allowed_now": True,
         "storage_artifact_partial_progress_ready": True,
         "storage_artifact_handoff_still_blocked": True,
-        "broad_public_api_cutover_still_blocked": True,
+        "broad_public_api_completion_beyond_ingress_still_blocked": True,
         "python_retirement_still_blocked": True,
         "safe_current_lane_still_bounded_prep": True,
         "remaining_flow_plan_still_approval_first_only": True,
@@ -247,7 +252,7 @@ def test_python_retirement_current_partial_progress_rejects_broad_cutover_overcl
     module = _load_module()
     blocker_summary = _python_retirement_blocker_summary()
     blocker_summary["phase5_current_partial_progress"][
-        "broad_public_api_cutover_still_blocked"
+        "broad_public_api_completion_beyond_ingress_still_blocked"
     ] = False
 
     summary = _summary(
@@ -256,7 +261,7 @@ def test_python_retirement_current_partial_progress_rejects_broad_cutover_overcl
     )
 
     assert summary["python_retirement_current_partial_progress"][
-        "broad_public_api_cutover_still_blocked"
+        "broad_public_api_completion_beyond_ingress_still_blocked"
     ] is False
     assert summary["python_retirement_current_partial_progress"][
         "python_retirement_current_partial_progress_ready"
@@ -267,7 +272,7 @@ def test_python_retirement_current_partial_progress_rejects_f3_overclaim():
     module = _load_module()
     blocker_summary = _python_retirement_blocker_summary()
     blocker_summary["phase5_current_partial_progress"][
-        "leader_only_f3_cutover_still_blocked"
+        "leader_only_f3_cutover_allowed_now"
     ] = False
 
     summary = _summary(
@@ -276,7 +281,7 @@ def test_python_retirement_current_partial_progress_rejects_f3_overclaim():
     )
 
     assert summary["python_retirement_current_partial_progress"][
-        "leader_only_f3_cutover_still_blocked"
+        "leader_only_f3_cutover_allowed_now"
     ] is False
     assert summary["python_retirement_current_partial_progress"][
         "python_retirement_current_partial_progress_ready"
@@ -303,7 +308,38 @@ def test_phase5_summary_rejects_missing_broad_api_evidence():
     assert summary["stop_line"]["phase5_blocker_truth_ready"] is True
 
 
-def test_phase5_summary_rejects_premature_cutover_dependency():
+def test_phase5_summary_rejects_stale_broad_api_ingress_blocker():
+    module = _load_module()
+    summary = _summary(
+        module,
+        phase5_summary=_phase5_summary(
+            stop_line={
+                "phase5_blocker_truth_ready": True,
+                "public_route_family_matrix_truth_ready": True,
+                "storage_artifact_blocker_truth_ready": True,
+                "phase5_completion_truth_ready": True,
+                "broad_public_api_cutover_ready": False,
+                "runtime_scheduler_handoff_ready": True,
+                "storage_artifact_handoff_ready": False,
+                "approval_review_closure_ready": False,
+                "rust_only_production_verification_ready": False,
+                "python_retirement_ready": False,
+            },
+        ),
+    )
+
+    assert (
+        summary["phase5_blocker_current"]["phase5_blocker_dependency_chain_ready"]
+        is False
+    )
+    assert (
+        summary["phase5_blocker_current"]["phase5_blocker_current_evidence_ready"]
+        is False
+    )
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is True
+
+
+def test_phase5_summary_rejects_storage_handoff_overclaim():
     module = _load_module()
     summary = _summary(
         module,
@@ -314,6 +350,10 @@ def test_phase5_summary_rejects_premature_cutover_dependency():
                 "storage_artifact_blocker_truth_ready": True,
                 "phase5_completion_truth_ready": True,
                 "broad_public_api_cutover_ready": True,
+                "runtime_scheduler_handoff_ready": True,
+                "storage_artifact_handoff_ready": True,
+                "approval_review_closure_ready": False,
+                "rust_only_production_verification_ready": False,
                 "python_retirement_ready": False,
             },
         ),
@@ -337,10 +377,11 @@ def test_phase5_summary_rejects_decommission_overclaim():
         phase5_summary=_phase5_summary(
             non_claims=[
                 "Phase 5 decommission is complete.",
-                "not broad public `/api` cutover",
-                "not runtime/scheduler handoff",
+                "not broad public `/api` completion beyond ingress default",
+                "not runtime/scheduler handoff beyond source-bound lane",
                 "not external approver sign-off",
                 "not storage/artifact ownership handoff",
+                "not Rust-only production verification",
                 "not Python retirement",
             ],
         ),
@@ -459,7 +500,7 @@ def test_phase5_blocker_missing_auth_retirement_top_level_statement_fails_audit(
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "The auth retirement blocker now also points back to executable",
+            "The auth retirement audit now also points back to executable",
             "The auth retirement blocker status is tracked elsewhere",
             1,
         ),
@@ -478,8 +519,9 @@ def test_phase5_blocker_missing_runtime_blocker_audit_reference_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "scripts/audit_backend_rust_backup_creation_cron_owner_truth.py",
-            "removed_backup_creation_cron_owner_truth.py",
+            "scripts/materialize_backend_rust_runtime_scheduler_handoff_current.py",
+            "removed_runtime_scheduler_handoff_current.py",
+            1,
         ),
     )
 
@@ -496,8 +538,8 @@ def test_phase5_blocker_missing_top_level_runtime_scheduler_blocker_reference_fa
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py",
-            "removed_runtime_scheduler_blocker_truth.py",
+            "scripts/materialize_backend_rust_runtime_scheduler_handoff_current.py",
+            "removed_runtime_scheduler_handoff_current.py",
             1,
         ),
     )
@@ -793,7 +835,7 @@ def test_phase5_blocker_missing_storage_visibility_truth_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "That same refresh also records the current Python storage-visible services\n  `blackbox-rust-drill-blackbox-api-1`,\n  `blackbox-rust-drill-blackbox-worker-1`, and\n  `blackbox-rust-drill-blackbox-scheduler-1` plus current Rust services\n  `blackbox-rust-drill-blackbox-rust-api-1`,\n  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` all sharing\n  the same `/app/backend/storage` bind mount source in `docker inspect`.\n",
+            "the current Rust services\n  `blackbox-rust-drill-blackbox-rust-api-1`,\n  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` had no\n  `/app/backend/storage` bind mount in `docker inspect`.\n",
             "",
             1,
         ),
@@ -812,8 +854,8 @@ def test_phase5_blocker_missing_runtime_decomposition_truth_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "In Phase 5 closeout wording, that same runtime/scheduler blocker now also\n  points back to executable vectors-only memory-rebuild, backup creation /\n  cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits\n  instead of a single prose-only runtime blocker summary.",
-            "job runtime details summarized elsewhere.",
+            "In Phase 5 closeout wording, runtime/scheduler handoff is now a completed\n  source-bound readiness dependency for the runtime/scheduler lane only.",
+            "Runtime scheduler truth is tracked elsewhere.",
             1,
         ),
     )
@@ -831,14 +873,11 @@ def test_phase5_blocker_missing_top_level_runtime_scheduler_truth_statement_fail
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "The job-runtime/scheduler blocker now also points back to executable\n"
-            "  `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency\n"
-            "  audit only: it keeps the landed Phase C memory-runtime / internal-read\n"
-            "  parity, backup creation / cron, moments/diary cron, and table-fill /\n"
-            "  auto-fill blocker wording synchronized\n"
-            "  across the blocker matrix, sub-audits, README, and verification map, and\n"
-            "  does not by itself directly prove live runtime ownership in broker,\n"
-            "  scheduler, or worker implementation files.",
+            "The runtime/scheduler handoff now also points back to executable\n"
+            "  `scripts/materialize_backend_rust_runtime_scheduler_handoff_current.py` truth:\n"
+            "  it keeps scheduler_owner and worker_owner bound to rollback-profile Python\n"
+            "  services plus Rust default scheduler/worker services across the matrix, README,\n"
+            "  and verification map without claiming storage/artifact handoff or Python retirement.",
             "runtime scheduler truth is tracked elsewhere.",
             1,
         ),
@@ -922,8 +961,8 @@ def test_readme_missing_auth_retirement_nonclaim_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "The auth-retirement blocker truth audit is **not** broad public `/api`",
-            "The auth-retirement blocker truth audit is **not** route expansion",
+            "The auth-retirement blocker truth audit now records that the old auth-specific",
+            "The auth-retirement blocker truth audit is tracked elsewhere",
             1,
         ),
     )
@@ -939,8 +978,8 @@ def test_readme_missing_python_retirement_blocker_truth_index_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "`audit_backend_rust_python_retirement_blocker_truth.py`",
-            "`removed_python_retirement_blocker_truth.py`",
+            "G048 Python retirement index: `audit_backend_rust_python_retirement_blocker_truth.py`",
+            "G048 Python retirement index: `removed_python_retirement_blocker_truth.py`",
             1,
         ),
     )
@@ -1199,9 +1238,8 @@ def test_verification_missing_phase5_storage_visibility_context_fails_audit():
                 "evidence explicit as operational context only beneath the storage/artifact blocker\n"
                 "chain, while also keeping export-first candidate-selection and live-writer-feasibility\n"
                 "truth explicit beneath that same storage/artifact blocker chain, and while keeping the\n"
-                "job-runtime/scheduler blocker decomposition explicit across the\n"
-                "vectors-only memory rebuild lane plus the still-Python backup cron,\n"
-                "moments/diary cron, and table-fill / auto-fill follow-up lanes.",
+                "runtime/scheduler handoff explicit as source-bound Rust-default readiness\n"
+                "through the G100 scheduler_owner / worker_owner current packets.",
                 "healthy-at-probe refresh plus later runtime context beneath the storage/artifact blocker chain.",
                 1,
             )

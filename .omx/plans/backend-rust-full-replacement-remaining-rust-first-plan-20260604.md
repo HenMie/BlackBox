@@ -24,7 +24,9 @@ Disallowed unless explicitly re-approved:
 
 - New Python production code in `backend/app/routers`, `backend/app/services`, TaskIQ workers, scheduler surfaces, or Python control-plane adapters.
 - New Python materializers as the main implementation strategy.
-- Broad `/api` cutover before route/runtime/storage/rollback gates close.
+- Treating broad public `/api` Rust-default ingress as Phase 5 decommission,
+  storage/runtime handoff, or Python retirement before the remaining
+  storage/approval/rollback gates close.
 - Claiming helper parity, candidate-write prep, guard routes, or direct sidecar route registration as owner transfer.
 
 ### Completed/current-evidence blocks removed from the active backlog
@@ -57,9 +59,9 @@ Current blockers:
 
 | Area | Evidence | Required interpretation |
 | --- | --- | --- |
-| Phase 5 completion | `.omx/artifacts/plan-concurrency-phase5-20260607/summary.json` reports `phase5_completion_truth_ready=true`, while `broad_public_api_cutover_ready=false`, `auth_retirement_ready=false`, `runtime_scheduler_handoff_ready=false`, `storage_artifact_handoff_ready=false`, `approval_review_closure_ready=false`, and `python_retirement_ready=false`. | The repo can truthfully answer "not complete"; Rust-only completion is still blocked. |
+| Phase 5 completion | Current Phase 5 readiness audits report `phase5_completion_truth_ready=true`, `broad_public_api_cutover_ready=true`, `remaining_python_router_retirement_ready=true`, `runtime_scheduler_handoff_ready=true`, `rust_only_production_verification_ready=true`, while `storage_artifact_handoff_ready=false`, `approval_review_closure_ready=false`, and `python_retirement_ready=false`. | The repo can truthfully answer "not complete"; Rust-only completion is still blocked by storage/artifact handoff, approval/review closure, and Python retirement. |
 | Public route matrix | `.omx/artifacts/plan-concurrency-public-route-family-20260607/summary.json` reports `public_route_family_matrix_truth_ready=true` and `rust_public_routes_ready=true`, while `route_family_owner_transfer_current_ready=false`, `all_route_families_transfer_ready=false`, and rollback/dependency gates remain false. | The old R0 route-truth drift is closed. This is not route-family owner transfer. |
-| Runtime/scheduler | `.omx/artifacts/plan-concurrency-runtime-scheduler-20260607/summary.json` reports audit consistency ready, but explicitly says it does not prove live broker/scheduler/worker ownership. The current dirty moments/diary preview slice also passes the owner-boundary audit, but it is not yet a clean committed implementation slice. | Build Rust live runtime ownership; do not add Python TaskIQ logic or overclaim preview-only reliable-queue shapes. |
+| Runtime/scheduler | Current runtime/scheduler packets bind memory rebuild, backup creation, backup/export/restore artifact execution, maintenance cleanup, table-fill/auto-fill, moments publish/AI-reply, diary generation, scheduler owner, and worker owner to Rust-default evidence. Python TaskIQ files remain rollback/reference and historical evidence only. | Do not add Python TaskIQ logic or widen source-bound runtime readiness into storage/artifact handoff, approval closure, Phase 5 decommission, or Python retirement. |
 | Storage/artifact | `.omx/artifacts/plan-concurrency-storage-artifact-20260607/summary.json` reports `storage_artifact_handoff_current_ready=false`, `all_storage_domains_handoff_ready=false`, `handoff_dependency_chain_ready=false`, and `rollback_discoverability_ready=false`; restore partial prerequisites are represented but still nested under handoff blockers. | Rust storage/artifact handoff remains real implementation work. |
 | Python retirement | `.omx/artifacts/plan-concurrency-python-retirement-20260607/summary.json` reports `python_retirement_blocker_truth_ready=true`. | Retirement is blocked by current repo truth and must stay behind broad API, auth, runtime/scheduler, storage/artifact, approval/review, and Phase 5 completion closure. |
 
@@ -276,18 +278,20 @@ Python retreat action:
 - Once a route family is Rust-owned and rollback rehearsed, remove its production nginx fallback and then remove/disable the corresponding Python router from production profile.
 - Keep Python tests/audits only where they assert non-production usage or rollback historical behavior.
 
-### P3 — Controlled broad `/api` default flip to Rust
+### P3 — Broad `/api` Rust-default bake and rollback proof
 
 Entry conditions:
 
 - P1 and P2 gates pass.
 - all current public route-family contracts are `cutover_ready=true` with six-dimensional proof; current fixture count is 21 rows.
 - Runtime/scheduler/storage/cleanup approvals are closed.
-- Python remains available only as explicit rollback during bake.
+- Broad public ingress already defaults to Rust through `DEFAULT_API_UPSTREAM`;
+  explicit override remains the rollback knob during bake.
 
 Rust/gateway work:
 
-- Change rendered gateway broad `/api/` default to Rust.
+- Keep rendered gateway broad `/api/` default on Rust and prove the shipped
+  default does not hide residual Python runtime/storage ownership.
 - Keep an explicit rollback upstream during bake, not silent Python fallback.
 - Run smoke/e2e/metrics/rollback drill.
 - Verify Python receives zero normal production ingress during bake.
@@ -421,7 +425,10 @@ Recommended split:
 
 ### Wave P3/P4 serial lanes
 
-P3 broad `/api` default flip and P4 Python production retirement are deliberately serial. Do not split these into independent implementation subagents until all P2 rows are `cutover_ready=true`, rollback drills are captured, and the relevant readiness audits report no blockers.
+P3 broad `/api` Rust-default bake/rollback proof and P4 Python production
+retirement are deliberately serial. Do not split these into independent
+implementation subagents until all P2 rows are `cutover_ready=true`, rollback
+drills are captured, and the relevant readiness audits report no blockers.
 
 ### Subagent packet template
 
@@ -433,7 +440,8 @@ Allowed writes: <exact files or directories>
 Forbidden writes: shared truth files unless explicitly delegated; no Python production code
 Required reads: this plan, current git status, relevant Rust modules, relevant audit script
 Acceptance: <specific tests/audits>
-Non-claims: no broad /api cutover, no owner transfer beyond the lane gate, no Python retirement
+Non-claims: no storage/artifact handoff, no owner transfer beyond the lane gate,
+no Phase 5 decommission, no Python retirement
 Report: changed files, commands with PASS/FAIL, artifact paths, blockers, recommended handoff
 ```
 

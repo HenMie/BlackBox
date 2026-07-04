@@ -178,7 +178,7 @@ def test_phase5_blocker_missing_auth_retirement_top_level_statement_fails_audit(
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "The auth retirement audit now also points back to executable\n  `scripts/audit_backend_rust_auth_retirement_blocker_truth.py` truth only: it\n  keeps the Rust-owned auth route-family, retired Python auth rollback target,\n  reviewer-facing auth packet/blocker evidence, README index, and verification\n  map synchronized while broad public `/api`, non-auth Python routers,\n  runtime/scheduler ownership, storage/artifact ownership, approval/review\n  closure, and Python retirement remain blocked by current repo truth.",
+            "The auth retirement audit now also points back to executable\n  `scripts/audit_backend_rust_auth_retirement_blocker_truth.py` truth only: it\n  keeps the Rust-owned auth route-family, retired Python auth rollback target,\n  reviewer-facing auth packet/blocker evidence, README index, and verification\n  map synchronized while broad public `/api`, non-auth Python routers,\n  storage/artifact ownership, approval/review closure, Rust-only production\n  verification, and Python retirement remain blocked by current repo truth,\n  while runtime/scheduler ownership is source-bound ready.",
             "auth retirement status is handled elsewhere.",
             1,
         ),
@@ -196,7 +196,6 @@ def test_auth_hybrid_truth_missing_non_auth_python_nonclaim_fails_audit():
         auth_hybrid_truth_audit=audit.replace(
             "does **not** prove non-auth Python router retirement",
             "does **not** prove route retirement",
-            1,
         ),
     )
 

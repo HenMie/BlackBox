@@ -94,9 +94,9 @@ def test_repo_long_tail_crud_owner_truth_audit_is_ready():
     )
     assert summary["long_tail_crud_current"] == {
         "long_tail_crud_current_ready": False,
-        "python_long_tail_router_boundary_ready": False,
-        "exact_error_report_exception_ready": False,
-        "cleanup_task_boundary_ready": False,
+        "long_tail_route_family_retirement_ready": False,
+        "exact_error_report_route_family_ready": False,
+        "cleanup_runtime_boundary_ready": False,
         "long_tail_crud_dependency_chain_ready": False,
         "long_tail_crud_nonclaims_preserved": False,
     }
@@ -104,23 +104,23 @@ def test_repo_long_tail_crud_owner_truth_audit_is_ready():
 
 def _long_tail_summary(
     *,
-    python_long_tail_router_boundary: dict | None = None,
+    long_tail_route_family_retirement: dict | None = None,
     stop_line: dict | None = None,
     non_claims: list[str] | None = None,
 ):
     return {
-        "python_long_tail_router_boundary": python_long_tail_router_boundary
+        "long_tail_route_family_retirement": long_tail_route_family_retirement
         or {
             "ready": True,
-            "evidence_ref": "long-tail-crud/python-router-boundary.json",
+            "evidence_ref": "long-tail-crud/route-family-retirement.json",
         },
-        "exact_error_report_exception": {
+        "exact_error_report_route_family": {
             "ready": True,
-            "evidence_ref": "long-tail-crud/exact-error-report-exception.json",
+            "evidence_ref": "long-tail-crud/exact-error-report-route-family.json",
         },
-        "cleanup_task_boundary": {
+        "cleanup_runtime_boundary": {
             "ready": True,
-            "evidence_ref": "long-tail-crud/cleanup-task-boundary.json",
+            "evidence_ref": "long-tail-crud/cleanup-runtime-boundary.json",
         },
         "stop_line": stop_line
         or {
@@ -132,13 +132,10 @@ def _long_tail_summary(
         },
         "non_claims": non_claims
         or [
-            (
-                "It does not prove Rust long-tail CRUD route cutover beyond exact "
-                "error-report create."
-            ),
-            "It does not prove Rust long-tail CRUD runtime migration.",
-            "It does not prove public/admin boundary merge.",
-            "It does not prove broader remaining-domain migration claim.",
+            "It does not prove generated-image/media Vision or broad storage/artifact ownership handoff.",
+            "It does not prove cron/TaskIQ diary or moments runtime handoff.",
+            "It does not prove auto_fill_if_due/table_fill-all/writeback finalize ownership transfer.",
+            "It does not prove approval/review closure.",
             "It does not prove Phase 5 decommission.",
             "It does not prove Python retirement.",
         ],
@@ -151,26 +148,26 @@ def test_long_tail_summary_can_satisfy_current_gate_only():
 
     assert summary["long_tail_crud_current"] == {
         "long_tail_crud_current_ready": True,
-        "python_long_tail_router_boundary_ready": True,
-        "exact_error_report_exception_ready": True,
-        "cleanup_task_boundary_ready": True,
+        "long_tail_route_family_retirement_ready": True,
+        "exact_error_report_route_family_ready": True,
+        "cleanup_runtime_boundary_ready": True,
         "long_tail_crud_dependency_chain_ready": True,
         "long_tail_crud_nonclaims_preserved": True,
     }
     assert summary["stop_line"]["long_tail_crud_owner_truth_ready"] is True
 
 
-def test_long_tail_summary_rejects_missing_router_evidence():
+def test_long_tail_summary_rejects_missing_route_family_retirement_evidence():
     module = _load_module()
     summary = _summary(
         module,
         long_tail_summary=_long_tail_summary(
-            python_long_tail_router_boundary={"ready": True, "evidence_ref": ""}
+            long_tail_route_family_retirement={"ready": True, "evidence_ref": ""}
         ),
     )
 
     assert summary["long_tail_crud_current"][
-        "python_long_tail_router_boundary_ready"
+        "long_tail_route_family_retirement_ready"
     ] is False
     assert summary["long_tail_crud_current"]["long_tail_crud_current_ready"] is False
     assert summary["stop_line"]["long_tail_crud_owner_truth_ready"] is True
@@ -204,7 +201,7 @@ def test_long_tail_summary_rejects_runtime_overclaim():
         module,
         long_tail_summary=_long_tail_summary(
             non_claims=[
-                "Long-tail CRUD evidence proves Rust long-tail CRUD runtime migration."
+                "Long-tail CRUD evidence proves generated-image storage handoff and Python retirement."
             ],
         ),
     )
@@ -216,12 +213,24 @@ def test_long_tail_summary_rejects_runtime_overclaim():
     assert summary["stop_line"]["long_tail_crud_owner_truth_ready"] is True
 
 
-def test_main_app_missing_router_mount_fails_audit():
+def test_main_app_reintroduced_router_mount_fails_audit():
     module = _load_module()
     main_app = (REPO_ROOT / "backend/app/main.py").read_text()
     summary = _summary(
         module,
-        main_app=main_app.replace("app.include_router(error_reports.router)\n", "", 1),
+        main_app=main_app + "\napp.include_router(characters.router)\n",
+    )
+
+    assert summary["stop_line"]["main_app_ready"] is False
+    assert summary["stop_line"]["long_tail_crud_owner_truth_ready"] is False
+
+
+def test_main_app_reintroduced_router_import_fails_audit():
+    module = _load_module()
+    main_app = (REPO_ROOT / "backend/app/main.py").read_text()
+    summary = _summary(
+        module,
+        main_app=main_app + "\nfrom app.routers import characters\n",
     )
 
     assert summary["stop_line"]["main_app_ready"] is False
@@ -282,14 +291,14 @@ def test_service_missing_cleanup_worker_gate_fails_audit():
     assert summary["stop_line"]["long_tail_crud_owner_truth_ready"] is False
 
 
-def test_route_owner_manifest_missing_python_owned_row_fails_audit():
+def test_route_owner_manifest_reintroducing_python_rollback_fails_audit():
     module = _load_module()
     manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/characters` create/update residual except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Python | production | Python | Python | Python where background tasks are referenced indirectly; otherwise n/a | Python | Python |",
-            "| `/api/v1/characters` create/update residual except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Rust | production | Rust | Rust | n/a | Rust | Rust |",
+            "no mounted Python characters rollback target",
+            "Python router still mounted for rollback",
             1,
         ),
     )
@@ -306,8 +315,8 @@ def test_phase3_execution_plan_missing_nonclaim_fails_audit():
     summary = _summary(
         module,
         phase3_execution_plan=execution_plan.replace(
-            "no Rust long-tail CRUD runtime migration",
-            "Rust long-tail CRUD runtime migrated",
+            "no cron/TaskIQ diary or moments runtime handoff",
+            "cron/TaskIQ diary and moments runtime handed off",
             1,
         ),
     )
@@ -340,7 +349,7 @@ def test_verification_missing_phase5_nonclaim_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove Rust long-tail CRUD runtime migration",
+            "does **not** prove cron/TaskIQ diary or moments runtime handoff",
             "does **not** prove runtime state",
             1,
         ),

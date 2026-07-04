@@ -596,16 +596,16 @@ to confirm `nginx.conf`, `docker-entrypoint.sh`,
 `route-owner-manifest-v0.md`, `public-backup-read-gateway-verification.md`,
 `control-plane-rollback-runbook.md`, and
 `backend/tests/integration/test_rust_public_backup_read_contract.py` still
-agree on the narrow backup public-read GET-family hybrid rather than drifting
-into backup/export/restore write, download/file-serving, or storage/artifact
-ownership claims.
+agree on the narrow backup public-read/download/status GET-family boundary
+rather than drifting into backup/export/restore write, restore/import runtime,
+or storage/artifact ownership claims.
 
 This verification maps backup public-read hybrid truth only:
 
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove backup/export/restore write ownership handoff
-- it does **not** prove `GET /api/v1/data/export/{job_id}/download` handoff
-- it does **not** prove export file-serving or storage/artifact ownership handoff
+- it does **not** prove restore/import runtime closeout
+- it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
@@ -618,13 +618,13 @@ to confirm `route-owner-approval-packet-20260328.md`,
 `phase5-decommission-blockers-20260329.md`, and `docs/backend-rust/README.md`
 still carry the repo-backed backup public-read hybrid truth as a narrow review
 surface rather than narrating it as backup/export/restore write handoff,
-download/file-serving handoff, storage/artifact transfer, broad public `/api`
-cutover, or Python retirement.
+restore/import runtime closeout, storage/artifact transfer, broad public
+`/api` cutover, or Python retirement.
 
 This verification maps reviewer-facing backup public-read evidence only:
 
 - it does **not** prove backup/export/restore write ownership handoff
-- it does **not** prove `GET /api/v1/data/export/{job_id}/download` / file-serving handoff
+- it does **not** prove restore/import runtime closeout
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Phase 5 decommission
@@ -725,8 +725,9 @@ This verification maps Phase A sign-off scaffolds only:
 Run
 `python3 scripts/audit_backend_rust_phase5_blocker_truth.py --artifacts-dir .omx/artifacts/phase5-blocker-truth-audit`
 to confirm `phase5-decommission-blockers-20260329.md` still grounds the broad
-public `/api` Python-default blocker plus auth hybrid,
-approval/shadow-review, and broader expansion blockers in
+public `/api` Rust-default ingress truth plus auth retirement,
+approval/shadow-review, runtime/scheduler source-bound readiness, storage/artifact,
+and broader expansion blockers in
 `audit_backend_rust_broad_public_api_blocker_truth.py`,
 `audit_backend_rust_auth_retirement_blocker_truth.py`,
 `audit_backend_rust_auth_review_evidence.py`,
@@ -748,9 +749,8 @@ healthy-at-probe refresh plus the current shared-storage visibility
 evidence explicit as operational context only beneath the storage/artifact blocker
 chain, while also keeping export-first candidate-selection and live-writer-feasibility
 truth explicit beneath that same storage/artifact blocker chain, and while keeping the
-job-runtime/scheduler blocker decomposition explicit across the
-vectors-only memory rebuild lane plus the still-Python backup cron,
-moments/diary cron, and table-fill / auto-fill follow-up lanes. The audit can
+runtime/scheduler handoff explicit as source-bound Rust-default readiness
+through the G100 scheduler_owner / worker_owner current packets. The audit can
 also surface `phase5_current_partial_progress` with
 `phase5_completion_truth_ready=true`,
 `phase_e_g_current_partial_progress_ready=true`,
@@ -759,13 +759,13 @@ also surface `phase5_current_partial_progress` with
 `full_replacement_current_plan_truth_ready=true`,
 `broad_api_readiness_current_partial_progress_ready=true`,
 `broad_api_readiness_gate_truth_ready=true`,
-`phase_f_broad_cutover_still_blocked=true`,
-`leader_only_f3_cutover_still_blocked=true`, and
+`phase_f_broad_cutover_ready=true`,
+`leader_only_f3_cutover_allowed_now=true`, and
 `phase_e_g_gap_closure_still_blocked=true` as approval-first planning truth
 only plus bounded
 runtime/storage/route-family prep context only while broad public `/api`
-cutover, storage/artifact ownership handoff, and Python retirement still
-blocked.
+completion beyond ingress default, storage/artifact ownership handoff, and
+Python retirement still blocked.
 
 This verification maps Phase 5 blocker truth only:
 
@@ -2015,21 +2015,23 @@ This verification maps observability/security gate truth only:
 Run
 `python3 scripts/audit_backend_rust_broad_api_readiness_gate_truth.py --artifacts-dir .omx/artifacts/broad-api-readiness-gate-truth-audit`
 to confirm G008 broad `/api` readiness remains a gate proof rather than a
-traffic flip: Phase 1-6 prerequisite gate artifacts are present and
+Phase 5 completion claim: Phase 1-6 prerequisite gate artifacts are present and
 machine-verifiable; all route-family rows keep rollback evidence, audit
 commands, stop-lines, and `cutover_ready=false`; the route-family matrix still
-passes; and broad public `/api` remains on `DEFAULT_API_UPSTREAM` / Python. It
-can also surface broad public API blocker current partial-progress context
-through `p0_p3_status_current_partial_progress` with
+passes; and broad public `/api` remains on `DEFAULT_API_UPSTREAM` while
+DEFAULT_API_UPSTREAM now defaults to Rust. It can also surface broad public API
+blocker current partial-progress context through
+`p0_p3_status_current_partial_progress` with
 `broad_api_readiness_current_partial_progress_ready=true`,
 `broad_api_readiness_gate_truth_ready=true`,
 `phase_f_broad_cutover_still_blocked=true`, and
-`leader_only_f3_cutover_still_blocked=true` while broad public `/api`,
-storage/artifact ownership handoff, and Python retirement remain blocked.
+`leader_only_f3_cutover_still_blocked=true` while storage/artifact ownership
+handoff, runtime/scheduler handoff, approval/review closure, and Python
+retirement remain blocked.
 
 This verification maps broad API readiness gate truth only:
 
-- it does **not** prove broad public `/api` cutover
+- it does **not** prove broad public `/api` ingress is enough for Phase 5 completion
 - it does **not** prove route-family owner transfer
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove runtime/scheduler handoff
@@ -2137,13 +2139,14 @@ Run
 to confirm `route-owner-manifest-v0.md`, `deploy-split-review.md`,
 `deploy-unit-inventory.md`, and `phase5-decommission-blockers-20260329.md`
 still keep the backup public-read shadow lane grounded as Rust internal
-control-plane only beneath the executable storage/artifact blocker
-decomposition.
+control-plane beneath the exact Rust public `/api/v1/data` ingress rows and
+executable storage/artifact blocker decomposition.
 
 This verification maps backup shadow owner-boundary truth only:
 
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove backup/export/restore runtime ownership handoff
+- it does **not** prove broad public `/api` completion
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
@@ -2523,7 +2526,8 @@ to confirm `backend/app/routers/backup.py`,
 `phase5-decommission-blockers-20260329.md`, and the Rust
 backup helper contract catalogs still keep the backup public helper family
 grounded as exact response materializers beneath the shipped narrow backup
-public-read GET hybrid while POST/download flows remain Python-owned.
+public-read/download/status GET boundary while write/runtime/storage residuals
+remain outside helper evidence.
 
 This verification maps backup public-helper truth only:
 
@@ -2810,17 +2814,18 @@ to confirm `backend/app/main.py`,
 `backend/app/services/model_config.py`,
 `backend/app/services/error_log.py`,
 `route-owner-manifest-v0.md`, and
-`phase3-prereq-execution-plan.md` still keep remaining long-tail CRUD public
-traffic, product logic, and persistence grounded as Python-owned truth while
-the single `/api/v1/error-reports` create route is tracked as its own
-exact-match hybrid exception rather than a broad Rust CRUD handoff claim.
+`phase3-prereq-execution-plan.md` keep current long-tail public route-family
+retirement truth explicit: `backend/app/main.py` no longer imports or mounts the
+long-tail public routers, and characters, calendar, stickers, user-profiles,
+provider/model/prompt/settings, and exact `/api/v1/error-reports` create are
+Rust-owned route families with no mounted Python rollback target.
 
 This verification maps long-tail CRUD owner-boundary truth only:
 
-- it does **not** prove Rust long-tail CRUD route cutover beyond exact error-report create
-- it does **not** prove Rust long-tail CRUD runtime migration
-- it does **not** prove public/admin boundary merge
-- it does **not** prove broader remaining-domain migration claim
+- it does **not** prove generated-image/media Vision or broad storage/artifact ownership handoff
+- it does **not** prove cron/TaskIQ diary or moments runtime handoff
+- it does **not** prove auto_fill_if_due/table_fill-all/writeback finalize ownership transfer
+- it does **not** prove approval/review closure
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
@@ -3857,38 +3862,38 @@ This verification proves character write contract transfer only:
 
 Run
 `python3 scripts/audit_backend_rust_full_replacement_current_plan_truth.py --artifacts-dir .omx/artifacts/full-replacement-current-plan-truth-audit`
-to confirm `backend-full-rust-replacement-current-plan-20260505.md`,
+to confirm `backend-rust-full-replacement-remaining-rust-first-plan-20260604.md`,
 `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
 `phase-e-storage-artifact-handoff-execution-board-20260411.md`,
-`phase-f-broad-api-cutover-20260411.md`, `nginx.conf`,
-`docker-entrypoint.sh`, `docker-compose.yml`, `backend/app/main.py`,
-`backend/app/taskiq_broker.py`, `backend/app/taskiq_scheduler.py`,
+`nginx.conf`, `docker-entrypoint.sh`, `docker-compose.yml`,
+`backend/app/main.py`, `backend/app/taskiq_broker.py`,
+`backend/app/taskiq_scheduler.py`,
 `audit_backend_rust_broad_api_readiness_gate_truth.py`, `rust/Cargo.toml`,
 `rust/crates/api-shell/src/main.rs`, and `rust/crates/api-shell/src/app.rs`
-still keep the 2026-05-05 full-Rust replacement plan grounded in current repo
-truth: Python remains the default public `/api` owner, Python FastAPI / TaskIQ
-/ scheduler remain active, Rust public traffic remains narrow exceptions plus
-candidate/runtime prep, and
+still keep the 2026-06-04 full-Rust replacement plan grounded in current repo
+truth: broad public `/api` Rust-default ingress is explicit, the default public
+gateway surface lands on Rust through `DEFAULT_API_UPSTREAM`, Python FastAPI
+public routers are not mounted, Python TaskIQ files remain rollback/reference
+evidence only, and
 `broad_api_readiness_current_partial_progress` with
 `broad_api_readiness_gate_truth_ready=true`,
-`broad_public_api_blocker_current_partial_progress_ready=true`,
-`phase_f_broad_cutover_still_blocked=true`, and
-`leader_only_f3_cutover_still_blocked=true` remains broad-readiness blocker
-burn-down context only, not owner transfer or cutover authorization.
+`default_public_ingress_ready=true`, `broad_api_cutover_still_blocked=true`,
+`route_family_owner_transfer_still_blocked=true`,
+`phase_f_broad_cutover_ready=true`, and
+`leader_only_f3_cutover_allowed_now=true` remains public ingress truth only, not
+route-family owner transfer.
 `full_replacement_current_plan_partial_progress` with
-`phase5_completion_truth_ready=true`,
-`phase_e_g_current_partial_progress_ready=true`,
-`remaining_flow_plan_current_partial_progress_ready=true`, and
-`remaining_flow_plan_truth_ready=true` remains approval-first planning truth
-only plus bounded runtime/storage/route-family prep context only.
+`phase5_completion_truth_ready=true` remains public ingress truth only plus
+bounded storage/route-family/Python-retirement context only.
 `storage_artifact_partial_progress` with
 `restore_artifact_partial_prerequisites_ready=true` remains storage blocker
-burn-down context only while Phase F F3 broad cutover remains blocked until runtime/scheduler,
-storage/artifact, route-family parity, approval, and rollback gates close.
+burn-down context only while storage/artifact handoff, approval/review closure,
+route-family owner transfer, Phase 5 decommission, and Python retirement remain
+blocked.
 
 This verification maps the current full replacement plan truth only:
 
-- it does **not** prove broad public `/api` cutover
+- it does **not** prove broad public `/api` ingress is enough for Phase 5 completion
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove runtime/scheduler handoff
 - it does **not** prove route-family migration completion
@@ -3910,6 +3915,7 @@ tmp drill entrypoint materialization from
 still keep the current P0-P3 repo-side status grounded beneath the executable
 storage/artifact blocker decomposition while the repaired storage context
 stays confined to the still-pending route-owner / storage sign-off row and the
+broad public `/api` status is ingress-default only, while the
 tmp drill helper stays framed as repo-side tmp drill entrypoint materialization
 for recovery setup reproducibility only, not cleanup-handoff proof, and not
 Phase 5 decommission. The audit can also surface
@@ -3927,15 +3933,16 @@ Phase 5 decommission. The audit can also surface
 `leader_only_f3_cutover_still_blocked=true`, and
 `phase_e_g_gap_closure_still_blocked=true` as approval-first planning truth
 only plus bounded
-runtime/storage/route-family prep context only while broad public `/api`,
-storage/artifact ownership handoff, and Python retirement remain blocked.
+runtime/storage/route-family prep context only while broad public `/api`
+completion beyond ingress default, storage/artifact ownership handoff, and
+Python retirement remain blocked.
 
 This verification maps P0-P3 repo-side status truth only:
 
 - it does **not** prove completed Phase A external sign-off
 - it does **not** prove completed Phase B auth retirement
 - it does **not** prove Gate B.5 published-tag rollback closure
-- it does **not** prove broad public `/api` cutover
+- it does **not** prove broad public `/api` completion beyond ingress default
 - it does **not** prove same-stack postgres/bootstrap recovery
 - it does **not** prove same-stack API recovery
 - it does **not** prove storage/artifact ownership handoff

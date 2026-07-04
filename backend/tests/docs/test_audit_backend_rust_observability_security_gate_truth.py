@@ -181,7 +181,7 @@ def _production_security_signoff_summary(
         "non_claims": non_claims
         or [
             "It does not prove full provider/model/prompt/settings cutover.",
-            "It does not prove admin/error-log cleanup runtime transfer.",
+            "It does not prove broad admin/runtime transfer beyond maintenance cleanup.",
             "It does not prove broad public /api cutover.",
             "It does not prove Python retirement.",
         ],
@@ -310,6 +310,31 @@ def test_readme_missing_observability_gate_index_fails_audit():
     )
 
     assert summary["stop_line"]["docs_index_ready"] is False
+    assert summary["stop_line"]["observability_security_gate_truth_ready"] is False
+
+
+def test_admin_route_row_missing_maintenance_cleanup_boundary_fails_audit():
+    module = _load_module()
+    route_fixture = module._read_json(
+        REPO_ROOT
+        / "backend/tests/fixtures/rust_parity/public_route_family_migration_contracts.json"
+    )
+    for row in route_fixture["contracts"]:
+        if row["route_family"] == "/api/v1/admin*":
+            row["stop_line"] = row["stop_line"].replace(
+                "maintenance-worker cleanup runtime is Rust-owned",
+                "maintenance cleanup runtime ownership remains pending",
+            )
+            break
+
+    summary = _summary(module, public_route_family_fixture=route_fixture)
+
+    assert summary["details"]["admin_audit_error_log_surface"][
+        "route_family_admin_row_keeps_cleanup_runtime_and_broad_admin_blocked"
+    ] is False
+    assert summary["details"]["route_owner_observability_security_boundaries"][
+        "route_family_rows_keep_stop_lines_for_security_observability_scope"
+    ] is False
     assert summary["stop_line"]["observability_security_gate_truth_ready"] is False
 
 

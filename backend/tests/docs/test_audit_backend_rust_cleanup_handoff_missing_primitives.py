@@ -1632,6 +1632,28 @@ def test_phase5_blocker_missing_generated_image_rollback_visibility_fails_audit(
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 
+def test_phase5_blocker_missing_rust_storage_visibility_boundary_fails_audit():
+    module = _load_module()
+    phase5 = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=phase5.replace(
+            "the current Rust services\n"
+            "  `blackbox-rust-drill-blackbox-rust-api-1`,\n"
+            "  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n"
+            "  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` had no\n"
+            "  `/app/backend/storage` bind mount in `docker inspect`",
+            "the current Rust services were inspected separately",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
 def test_route_owner_manifest_missing_python_storage_owner_boundary_fails_audit():
     module = _load_module()
     manifest = (

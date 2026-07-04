@@ -37,6 +37,9 @@ def _summary(module, **overrides):
         "moments_diary_cron_schedule": (
             REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
         ).read_text(),
+        "scheduler_domains_rs": (
+            REPO_ROOT / "rust/crates/api-shell/src/scheduler_domains.rs"
+        ).read_text(),
         "main_rs": (REPO_ROOT / "rust/crates/api-shell/src/main.rs").read_text(),
         "job_semantics_adr": (
             REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
@@ -271,6 +274,27 @@ def test_backup_cron_scheduler_once_missing_lease_dispatch_gate_fails_audit():
     assert summary["stop_line"]["phase_d_cron_domains_prep_truth_ready"] is False
 
 
+def test_backup_cron_scheduler_once_missing_central_domain_fails_audit():
+    module = _load_module()
+    scheduler_domains = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_domains.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_domains_rs=scheduler_domains.replace(
+            'pub const BACKUP_CRON_SCHEDULER_DOMAIN: &str = "backup_cron";',
+            'pub const BACKUP_CRON_SCHEDULER_DOMAIN: &str = "backup_cron_later";',
+            1,
+        ),
+    )
+
+    assert summary["source_checks"][
+        "rust_backup_scheduler_once_declares_candidate_write_lease_gated_prep"
+    ] is False
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_d_cron_domains_prep_truth_ready"] is False
+
+
 def test_moments_diary_scheduler_preview_missing_role_fails_audit():
     module = _load_module()
     candidate_write = (REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs").read_text()
@@ -299,6 +323,27 @@ def test_moments_diary_scheduler_preview_missing_lease_dispatch_gate_fails_audit
         moments_diary_cron_schedule=schedule.replace(
             "pub fn build_moments_diary_cron_lease_gated_dispatch_plan(",
             "pub fn removed_moments_diary_cron_lease_gated_dispatch_plan(",
+            1,
+        ),
+    )
+
+    assert summary["source_checks"][
+        "rust_moments_diary_scheduler_preview_declares_candidate_write_lease_gated_prep"
+    ] is False
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_d_cron_domains_prep_truth_ready"] is False
+
+
+def test_moments_diary_scheduler_preview_missing_central_domain_fails_audit():
+    module = _load_module()
+    scheduler_domains = (
+        REPO_ROOT / "rust/crates/api-shell/src/scheduler_domains.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        scheduler_domains_rs=scheduler_domains.replace(
+            'pub const MOMENTS_CRON_SCHEDULER_DOMAIN: &str = "moments_cron";',
+            'pub const MOMENTS_CRON_SCHEDULER_DOMAIN: &str = "moments_cron_later";',
             1,
         ),
     )

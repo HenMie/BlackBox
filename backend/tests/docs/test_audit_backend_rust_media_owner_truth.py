@@ -1157,8 +1157,8 @@ def test_phase5_blocker_missing_live_cleanup_field_evidence_stop_line_fails_audi
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
         phase5_blockers=blockers.replace(
-            "helper materializers, live cleanup field evidence, reviewer-facing narrow backup public-read evidence, narrow public-read routing, and the live rollback drill do not equal owner transfer",
-            "helper materializers, reviewer-facing narrow backup public-read evidence, narrow public-read routing, and the live rollback drill do not equal owner transfer",
+            "helper materializers, live cleanup field evidence, reviewer-facing narrow backup public-read evidence, narrow public-read/import/media route evidence, and the live rollback drill do not equal owner transfer",
+            "helper materializers, reviewer-facing narrow backup public-read evidence, narrow public-read/import/media route evidence, and the live rollback drill do not equal owner transfer",
             1,
         ),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),

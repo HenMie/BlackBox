@@ -91,22 +91,36 @@ def audit_route_owner_approval_packet(content: str) -> dict[str, bool]:
     reviewer_ask = _normalize(_section(content, "## Current reviewer ask"))
     hard_stop = _normalize(_section(content, "## Hard stop line"))
     backup_artifact_row = next(
-        row
-        for row in artifact_rows
-        if row["Artifact"] == "`audit_backend_rust_backup_public_read_hybrid_truth.py`"
+        (
+            row
+            for row in artifact_rows
+            if row["Artifact"]
+            == "`audit_backend_rust_backup_public_read_hybrid_truth.py`"
+        ),
+        None,
     )
     backup_signoff_row = next(
-        row
-        for row in signoff_rows
-        if row["Decision item"] == "Backup public-read GET-family hybrid closeout"
+        (
+            row
+            for row in signoff_rows
+            if row["Decision item"] == "Backup public-read GET-family hybrid closeout"
+        ),
+        None,
     )
+    if backup_artifact_row is None or backup_signoff_row is None:
+        return {
+            "includes_backup_truth_audit_artifact": False,
+            "includes_backup_truth_audit_in_evidence_bundle": False,
+            "keeps_backup_review_narrow": False,
+        }
     return {
         "includes_backup_truth_audit_artifact": (
             backup_artifact_row["Current status"] == "repo-backed truth audit"
             and "narrow gateway boundary" in backup_artifact_row["Purpose"]
             and "`BACKUP_READ_API_UPSTREAM` / `DEFAULT_API_UPSTREAM` split"
             in backup_artifact_row["Purpose"]
-            and "Python rollback target" in backup_artifact_row["Purpose"]
+            and "no mounted Python /api/v1/data public ingress rollback target"
+            in backup_artifact_row["Purpose"]
         ),
         "includes_backup_truth_audit_in_evidence_bundle": _has_all(
             backup_signoff_row["Repo-side evidence bundle"],
@@ -117,28 +131,29 @@ def audit_route_owner_approval_packet(content: str) -> dict[str, bool]:
         ),
         "keeps_backup_review_narrow": _has_all(
             backup_signoff_row["Current status"],
-            "review scope, rollback expectation, and the explicit no-write/no-download/no-storage boundary are still pending sign-off",
+            "review scope, no-mounted-public-ingress rollback expectation, and the explicit no-write/no-runtime/no-storage boundary are still pending sign-off",
         )
         and _has_all(
             backup_signoff_row["Sign-off record to capture"],
             "approved backup public-read GET scope",
-            "rollback expectation",
-            "remaining Python-side write/download/storage stop-lines",
+            "no-mounted-public-ingress rollback expectation",
+            "remaining write/runtime/storage stop-lines",
         )
-        and "without widening it into backup/export/restore write handoff, download/file-serving handoff, storage/artifact transfer, or broad public `/api` cutover"
+        and "without widening it into backup/export/restore write handoff outside exact public ingress rows, restore/import runtime closeout, storage/artifact transfer, or broad public `/api` cutover"
         in backup_signoff_row["Exact next action"]
         and _has_all(
             reviewer_ask,
             "backup public-read GET-family hybrid boundary",
-            "retains Python rollback target",
+            "has no mounted Python `/api/v1/data` public ingress rollback target",
             "does not imply backup/export/restore write handoff",
+            "restore/import runtime closeout",
             "storage/artifact transfer",
             "broad public `/api` cutover",
         )
         and _has_all(
             hard_stop,
             "backup/export/restore write ownership handoff",
-            "`GET /api/v1/data/export/{job_id}/download` / file-serving handoff",
+            "restore/import runtime closeout",
             "storage/artifact ownership handoff",
             "Python retirement / Phase 5 decommission",
         )
@@ -184,12 +199,13 @@ def audit_backend_rust_readme(content: str) -> dict[str, bool]:
         "keeps_backup_review_index_narrow": _has_all(
             backup_status,
             "route-family-specific confidence only",
-            "The backup public-read hybrid truth audit is **not** broad public `/api` cutover",
-            "**not** backup/export/restore write ownership handoff",
-            "**not** full storage/artifact handoff",
+            "The backup public-read/download/status GET truth audit is **not** broad public `/api`",
+            "**not** POST backup/export/restore/import ownership outside exact trigger exceptions",
+            "**not** restore/import runtime closeout",
+            "**not** scheduler/runtime handoff",
             "**not** storage/artifact ownership handoff",
             "**not** Phase 5 decommission",
-            "and **not** Python retirement.",
+            "**not** Python retirement.",
         ),
     }
 
@@ -209,7 +225,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "keeps_verification_stop_line_narrow": _has_all(
             section,
             "it does **not** prove backup/export/restore write ownership handoff",
-            "it does **not** prove `GET /api/v1/data/export/{job_id}/download` / file-serving handoff",
+            "it does **not** prove restore/import runtime closeout",
             "it does **not** prove storage/artifact ownership handoff",
             "it does **not** prove broad public `/api` cutover",
             "it does **not** prove Phase 5 decommission",
@@ -245,8 +261,8 @@ def build_summary(
     if stop_line["backup_public_read_review_evidence_audit_ready"]:
         conclusion = (
             "Reviewer-facing backup public-read evidence is now explicit and executable across the packet, blocker, README index, "
-            "and verification map: the backup public-read hybrid truth stays narrow, Python-roll-backable, and distinct from "
-            "backup/export/restore write handoff, download/file-serving handoff, storage/artifact transfer, broad public `/api` cutover, "
+            "and verification map: the backup public-read hybrid truth stays narrow, names the no-mounted-public-ingress rollback boundary, and remains distinct from "
+            "backup/export/restore write handoff outside exact public ingress rows, restore/import runtime closeout, storage/artifact transfer, broad public `/api` cutover, "
             "Phase 5 decommission, or Python retirement."
         )
     else:

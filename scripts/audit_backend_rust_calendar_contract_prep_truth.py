@@ -286,16 +286,30 @@ def audit_route_family_matrix(
             and "broad /api cutover" in calendar_month_row["stop_line"]
             and "Python retirement" in calendar_month_row["stop_line"]
         ),
-        "matrix_keeps_sticker_autotag_and_storage_python_owned": (
+        "matrix_keeps_sticker_retired_python_rollback_and_storage_nonclaim": (
             stickers_row is not None
-            and stickers_row["traffic_owner"].startswith("hybrid")
-            and stickers_row["rollback_target"].startswith("Python")
-            and stickers_row["storage_artifact_owner"] == "Python"
-            and "DEFAULT_API_UPSTREAM" in stickers_row["gateway_surface"]
-            and "/api/v1/stickers/auto-tag -> DEFAULT_API_UPSTREAM" in stickers_row["gateway_surface"]
+            and stickers_row["traffic_owner"].startswith("Rust-owned route-family")
+            and "not mounted" in stickers_row["python_router"]
+            and stickers_row["rollback_target"].startswith("No mounted Python sticker rollback target")
+            and "POST/OPTIONS /api/v1/stickers/auto-tag -> RUST_API_UPSTREAM"
+            in stickers_row["gateway_surface"]
+            and "broad location /api/ remain DEFAULT_API_UPSTREAM" in stickers_row["gateway_surface"]
+            and "Python app has no mounted sticker rollback target" in stickers_row["gateway_surface"]
             and stickers_row["cutover_ready"] is False
-            and "auto-tag Vision generation and MediaAsset storage ownership remain Python" in stickers_row["parity_status"]
-            and "/api/v1/stickers/auto-tag remains Python-owned" in stickers_row["stop_line"]
+            and stickers_row["readiness_mode"] == "route_family_retired_python_rollback"
+            and "Python/pending for broad media/generated-image storage artifacts"
+            in stickers_row["storage_artifact_owner"]
+            and "Rust owns only route-scoped sticker auto-tag image read"
+            in stickers_row["storage_artifact_owner"]
+            and "auto-tag Vision generation" in stickers_row["parity_status"]
+            and "no mounted Python sticker rollback target" in stickers_row["parity_status"]
+            and "broad media/generated-image storage and Python retirement remain pending"
+            in stickers_row["parity_status"]
+            and "Sticker route-family Python rollback dependency is retired" in stickers_row["stop_line"]
+            and "not generated-image media runtime ownership" in stickers_row["stop_line"]
+            and "broad MediaAsset storage/artifact ownership transfer" in stickers_row["stop_line"]
+            and "not broad /api cutover" in stickers_row["stop_line"]
+            and "not Python retirement" in stickers_row["stop_line"]
         ),
         "route_owner_manifest_tracks_calendar_split_boundary": _has_all(
             manifest,
@@ -303,7 +317,8 @@ def audit_route_family_matrix(
             "`/api/v1/calendar` month/festival reads | Rust-owned route-family (gateway regex GET/OPTIONS → Rust; no mounted Python rollback)",
             "without widening into Vision auto-tag runtime ownership, MediaAsset storage/artifact ownership transfer, broad `/api` cutover, runtime/scheduler handoff, approval/review closure, or Python retirement",
             "`/api/v1/characters` list/detail + exact DELETE + create/update writes except memory toggles",
-            "Python rollback/direct route owner remains mounted: `backend/app/routers/characters.py`",
+            "Rust-owned route-family (gateway exact/regex GET/POST/PATCH/DELETE/OPTIONS → Rust; no mounted Python characters rollback target)",
+            "Python compatibility/reference only: `backend/app/routers/characters.py`; `backend/app/main.py` no longer imports or mounts `characters.router`, so there is no mounted Python characters rollback target.",
         ),
     }
 

@@ -100,13 +100,19 @@ def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
     return rows
 
 
-def _backup_manifest_row(manifest: str) -> dict[str, str]:
-    domain_rows = _table_rows(manifest, "## Domain manifest v0")
+def _find_domain_row(manifest: str, fragment: str) -> dict[str, str] | None:
     return next(
-        row
-        for row in domain_rows
-        if "backup public-read GET family" in row["Route prefix / domain"]
+        (
+            row
+            for row in _table_rows(manifest, "## Domain manifest v0")
+            if fragment in row["Route prefix / domain"]
+        ),
+        None,
     )
+
+
+def _backup_manifest_row(manifest: str) -> dict[str, str] | None:
+    return _find_domain_row(manifest, "backup public-read/download/status GET family")
 
 
 def audit_gateway(content: str) -> dict[str, bool]:
@@ -119,7 +125,7 @@ def audit_gateway(content: str) -> dict[str, bool]:
             "location ~ \"^/api/v1/data/jobs/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$\" {",
             "proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
         ),
-        "broader_public_api_default_stays_on_python": _has_all(
+        "broader_public_api_uses_default_api_upstream": _has_all(
             normalized,
             "location /api/ {",
             "proxy_pass http://${DEFAULT_API_UPSTREAM};",
@@ -140,20 +146,35 @@ def audit_entrypoint(content: str) -> dict[str, bool]:
 
 def audit_manifest(content: str) -> dict[str, bool]:
     row = _backup_manifest_row(content)
+    if row is None:
+        return {
+            "manifest_tracks_backup_public_read_current_owner": False,
+            "manifest_keeps_rollback_scope_narrow": False,
+        }
+
     evidence = row["Evidence"]
     return {
-        "manifest_tracks_backup_public_read_hybrid": (
-            row["Traffic owner"] == "hybrid (gateway default → Rust)"
+        "manifest_tracks_backup_public_read_current_owner": (
+            row["Traffic owner"]
+            == "Rust-owned route-family (backup public-read/download/status GETs → Rust; no mounted Python /api/v1/data public ingress rollback target)"
             and row["DB write owner"]
-            == "hybrid (Rust public-read query handlers; Python router still mounted for rollback)"
-            and row["Rollback target"] == "Python"
+            == "n/a for read/download/status GETs; POST backup/export/restore/import writes remain outside this row"
+            and row["Job emitter owner"]
+            == "Rust for exact public /api/v1/data backup/export/restore/import ingress rows; Python residual runtime/services remain below the public ingress boundary"
+            and row["Scheduler owner"]
+            == "Python for scheduler/runtime ownership outside this read/download/status row"
+            and row["Storage / artifact owner"] == "Python"
+            and row["Rollback target"] == "n/a"
         ),
         "manifest_keeps_rollback_scope_narrow": _has_all(
             evidence,
             "BACKUP_READ_API_UPSTREAM",
-            "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
-            "Rollback: point `BACKUP_READ_API_UPSTREAM` back to Python API",
-            "without widening into POST/download/file-serving cutover",
+            "broad location /api/ remains DEFAULT_API_UPSTREAM",
+            "No mounted Python /api/v1/data public ingress rollback target",
+            "restore reviewed Python route mount or approved data-ingress service",
+            "restore/import runtime closeout",
+            "storage/artifact handoff",
+            "Python retirement remain nonclaims",
         ),
     }
 
@@ -201,11 +222,12 @@ def audit_runbook(content: str) -> dict[str, bool]:
         "keeps_backup_public_read_rollback_nonclaims_explicit": _has_all(
             section,
             "route-family-specific",
-            "POST /api/v1/data/export",
-            "GET /api/v1/data/export/{job_id}/download",
-            "storage/artifact ownership all remain Python-owned",
+            "POST backup/export/restore/import ownership outside exact Rust public ingress rows",
+            "restore/import runtime closeout",
+            "storage/artifact ownership remain separate nonclaims",
             "not broad public `/api` cutover",
-            "or Phase 5 proof",
+            "write ownership handoff",
+            "Phase 5 proof",
         ),
     }
 
@@ -247,12 +269,13 @@ def audit_readme(content: str) -> dict[str, bool]:
             backup_status,
             "`audit_backend_rust_backup_public_read_hybrid_truth.py`",
             "route-family-specific confidence only",
-            "The backup public-read hybrid truth audit is **not** broad public `/api` cutover",
-            "**not** backup/export/restore write ownership handoff",
-            "**not** full storage/artifact handoff",
+            "The backup public-read/download/status GET truth audit is **not** broad public `/api`",
+            "**not** POST backup/export/restore/import ownership outside exact trigger exceptions",
+            "**not** restore/import runtime closeout",
+            "**not** scheduler/runtime handoff",
             "**not** storage/artifact ownership handoff",
             "**not** Phase 5 decommission",
-            "and **not** Python retirement.",
+            "**not** Python retirement.",
         ),
     }
 
@@ -275,8 +298,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             section,
             "does **not** prove broad public `/api` cutover",
             "does **not** prove backup/export/restore write ownership handoff",
-            "does **not** prove `GET /api/v1/data/export/{job_id}/download` handoff",
-            "does **not** prove export file-serving or storage/artifact ownership handoff",
+            "does **not** prove restore/import runtime closeout",
+            "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
         ),
@@ -300,7 +323,7 @@ def backup_public_read_current_summary_gates(
         return {
             "backup_public_read_current_ready": False,
             "gateway_boundary_ready": False,
-            "rollback_target_ready": False,
+            "no_mounted_public_ingress_rollback_ready": False,
             "opt_in_smoke_current_ready": False,
             "backup_public_read_dependency_chain_ready": False,
             "backup_public_read_nonclaims_preserved": False,
@@ -310,7 +333,7 @@ def backup_public_read_current_summary_gates(
         backup_public_read_summary.get("gateway_boundary")
     )
     rollback_ready = _evidence_ref_ready(
-        backup_public_read_summary.get("python_rollback_target")
+        backup_public_read_summary.get("no_mounted_public_ingress_rollback")
     )
     smoke_ready = _evidence_ref_ready(
         backup_public_read_summary.get("opt_in_smoke")
@@ -330,7 +353,7 @@ def backup_public_read_current_summary_gates(
         "It does not prove broad public /api cutover." in non_claims
         and "It does not prove backup/export/restore write ownership handoff."
         in non_claims
-        and "It does not prove download/file-serving handoff." in non_claims
+        and "It does not prove restore/import runtime closeout." in non_claims
         and "It does not prove storage/artifact ownership handoff." in non_claims
         and "It does not prove Phase 5 decommission." in non_claims
         and "It does not prove Python retirement." in non_claims
@@ -346,7 +369,7 @@ def backup_public_read_current_summary_gates(
     return {
         "backup_public_read_current_ready": current_ready,
         "gateway_boundary_ready": gateway_ready,
-        "rollback_target_ready": rollback_ready,
+        "no_mounted_public_ingress_rollback_ready": rollback_ready,
         "opt_in_smoke_current_ready": smoke_ready,
         "backup_public_read_dependency_chain_ready": dependency_ready,
         "backup_public_read_nonclaims_preserved": nonclaims_preserved,
@@ -398,9 +421,10 @@ def build_summary(
             "The repo-backed backup public-read hybrid truth sources now agree on a narrow "
             "route-family boundary: nginx keeps the public backup read GET family on "
             "`BACKUP_READ_API_UPSTREAM`, broader public `/api/` stays on "
-            "`DEFAULT_API_UPSTREAM`, rollback still targets Python, and the repo-facing docs "
-            "keep the explicit stop line that this is not broad public `/api` cutover, "
-            "backup/export/restore write handoff, download/file-serving handoff, "
+            "`DEFAULT_API_UPSTREAM`, no mounted Python public data ingress rollback target remains, "
+            "and the repo-facing docs keep the explicit stop line that this is not broad public `/api` cutover "
+            "or broad public `/api` completion proof, "
+            "backup/export/restore write handoff, restore/import runtime closeout, "
             "storage/artifact ownership handoff, Phase 5 decommission, or Python retirement."
         )
     else:

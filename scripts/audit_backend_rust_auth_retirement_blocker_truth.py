@@ -127,7 +127,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         and _has_all(
             truthful_statement,
             "The auth route-family is now Rust-owned with no mounted Python auth rollback target; treat the executable auth truth audit as route-family-specific confidence only, not as approval for broader route-owner expansion, broad public `/api` cutover, non-auth Python router retirement, or Phase 5 decommission.",
-            "The auth retirement audit now also points back to executable `scripts/audit_backend_rust_auth_retirement_blocker_truth.py` truth only: it keeps the Rust-owned auth route-family, retired Python auth rollback target, reviewer-facing auth packet/blocker evidence, README index, and verification map synchronized while broad public `/api`, non-auth Python routers, runtime/scheduler ownership, storage/artifact ownership, approval/review closure, and Python retirement remain blocked by current repo truth.",
+            "The auth retirement audit now also points back to executable `scripts/audit_backend_rust_auth_retirement_blocker_truth.py` truth only: it keeps the Rust-owned auth route-family, retired Python auth rollback target, reviewer-facing auth packet/blocker evidence, README index, and verification map synchronized while broad public `/api`, non-auth Python routers, storage/artifact ownership, approval/review closure, Rust-only production verification, and Python retirement remain blocked by current repo truth, while runtime/scheduler ownership is source-bound ready.",
         )
         and _has_all(
             normalized,

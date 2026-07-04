@@ -215,11 +215,15 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "keeps_restartability_below_phase5_blockers": _has_all(
             broader_row["Current ownership truth"],
             "Recorded drills now cover both service-scoped runtime-unit restarts",
-            "but not broad public route families",
+            "broad public `/api` ingress is Rust-default current truth",
+            "truthful published baseline / rollback pair via `v0.2.12` / `v0.2.13`",
+            "recorded published-tag restart drill for `blackbox-rust-export-worker` / `blackbox-rust-backup-worker`",
+            "still does not prove shipped-path write ownership, Python stop-writing, or real-handoff rollback discoverability",
         )
         and _has_all(
             broader_row["Why Phase 5 is still blocked"],
-            "still not broad public cutover or Python shutdown proof",
+            "still not route-owner approval, storage/artifact handoff, or Python shutdown proof",
+            "storage/artifact ownership, shipped-path write/stop-writing/real-handoff rollback proof, and approval/review gates remain open",
         ),
         "keeps_restartability_below_storage_artifact_blocker_truth": _has_all(
             normalized,

@@ -202,26 +202,31 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     runtime_row = next(
         row
         for row in matrix_rows
-        if row["Blocker"] == "Job runtime and scheduler ownership still remain partly Python"
+        if row["Blocker"] == "Runtime/scheduler ownership is source-bound Rust default"
     )
     return {
-        "keeps_vectors_only_runtime_blocker_narrow": _has_all(
+        "keeps_runtime_scheduler_current_source_bound": _has_all(
             runtime_row["Current ownership truth"],
-            "Phase C now records that `memory_rebuild_runtime` now has a Rust-owned vectors lane plus Rust internal read/control-plane parity for provider/model/prompt/conversation domains",
-            "Phase C now includes a Rust-owned vectors-only `memory_rebuild_runtime` slice plus Rust internal read/control-plane parity for provider/model/prompt/conversation domains",
-            "`table_fill` / `all`",
-            "broad public memory route ownership still remain Python-owned",
+            "Python TaskIQ worker and scheduler services are rollback-profile-only",
+            "Python cron/worker/emitter gates default off",
+            "persistent Rust scheduler/worker services default on",
+            "bind memory rebuild, backup creation, backup/export/restore artifact execution, maintenance cleanup, table-fill/auto-fill, moments publish/AI-reply, diary generation, scheduler_owner, and worker_owner to Rust default evidence",
         )
         and _has_all(
             runtime_row["Why Phase 5 is still blocked"],
-            "landed Phase C read/control-plane slices do not change public runtime ownership",
-            "`table_fill` / auto-fill orchestration",
-            "broader job-runtime/scheduler ownership remain on Python",
+            "Runtime/scheduler handoff no longer blocks Phase 5 readiness",
+            "does not prove storage/artifact handoff",
+            "approval/review closure",
+            "Rust-only production verification",
+            "completed Python retirement",
+            "Python TaskIQ files remain rollback/reference and historical evidence",
         ),
         "links_phase_c_supporting_record": _has_all(
             normalized,
             "`docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md`",
-            "still keep the remaining `table_fill` / `all` memory rebuild runtime scope on Python",
+            "`scripts/audit_backend_rust_memory_rebuild_phase_c_truth.py`",
+            "current evidence records `table_fill` / `all` as a Rust-owned default runtime lane",
+            "broad `auto_fill_if_due` orchestration and full runtime/scheduler handoff remain separate blockers",
         ),
         "keeps_phase_c_below_storage_artifact_blocker_decomposition": _has_all(
             normalized,

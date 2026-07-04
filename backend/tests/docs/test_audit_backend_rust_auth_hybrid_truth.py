@@ -255,8 +255,8 @@ def test_public_auth_doc_missing_default_public_api_guard_fails_truth_audit():
     summary = _summary(
         module,
         public_auth_verification=verification_doc.replace(
-            "`DEFAULT_API_UPSTREAM`",
-            "`REMOVED_DEFAULT_API_UPSTREAM`",
+            "DEFAULT_API_UPSTREAM",
+            "REMOVED_PUBLIC_UPSTREAM",
         ),
     )
 

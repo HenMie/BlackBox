@@ -24,9 +24,11 @@ BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
 REQUIRED_NON_CLAIMS = [
-    "It does not prove long-tail CRUD cutover.",
-    "It does not prove admin/error-log cleanup worker ownership transfer.",
+    "It does not prove long-tail admin error-log CRUD cutover.",
+    "It does not prove broad admin/runtime transfer beyond maintenance cleanup.",
     "It does not prove broad public /api cutover.",
+    "It does not prove runtime/scheduler handoff outside maintenance cleanup.",
+    "It does not prove approval/review closure.",
     "It does not prove Python retirement.",
 ]
 
@@ -61,6 +63,7 @@ def _load_audit_module():
 def _build_truth_summary() -> dict[str, Any]:
     audit = _load_audit_module()
     return audit.build_summary(
+        main_py=(REPO_ROOT / "backend/app/main.py").read_text(),
         router=ERROR_REPORTS_ROUTER.read_text(),
         schema=(REPO_ROOT / "backend/app/schemas/error_log.py").read_text(),
         service=ERROR_LOG_SERVICE.read_text(),
@@ -97,25 +100,33 @@ def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
         checks = {}
 
     contract_truth_ready = stop_line.get("error_report_contract_truth_ready") is True
-    python_reference_ready = stop_line.get("python_frontend_create_reference_ready") is True
+    python_reference_not_mounted_ready = (
+        stop_line.get("python_frontend_create_reference_not_mounted_ready") is True
+    )
     rust_contract_ready = stop_line.get("rust_error_report_contract_ready") is True
     route_boundary_ready = stop_line.get("route_family_boundary_ready") is True
     docs_ready = stop_line.get("docs_index_ready") is True
 
-    exact_create_ready = python_reference_ready and rust_contract_ready and route_boundary_ready
-    cleanup_boundary_ready = python_reference_ready and route_boundary_ready and docs_ready
+    route_family_retirement_ready = (
+        python_reference_not_mounted_ready
+        and rust_contract_ready
+        and route_boundary_ready
+    )
+    maintenance_cleanup_boundary_ready = (
+        route_family_retirement_ready and route_boundary_ready and docs_ready
+    )
     broad_api_default_unchanged = route_boundary_ready
-    python_cleanup_boundary_preserved = cleanup_boundary_ready
+    maintenance_cleanup_boundary_preserved = maintenance_cleanup_boundary_ready
     dependency_ready = (
         contract_truth_ready
         and broad_api_default_unchanged
-        and python_cleanup_boundary_preserved
+        and maintenance_cleanup_boundary_preserved
     )
     nonclaims_ready = contract_truth_ready
     current_ready = (
-        exact_create_ready
+        route_family_retirement_ready
         and route_boundary_ready
-        and cleanup_boundary_ready
+        and maintenance_cleanup_boundary_ready
         and dependency_ready
         and nonclaims_ready
     )
@@ -136,57 +147,71 @@ def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
         },
         "checks": {
             "error_report_contract_truth_ready": contract_truth_ready,
-            "python_frontend_create_reference_ready": python_reference_ready,
+            "python_frontend_create_reference_not_mounted_ready": (
+                python_reference_not_mounted_ready
+            ),
             "rust_error_report_contract_ready": rust_contract_ready,
             "route_family_boundary_ready": route_boundary_ready,
             "docs_index_ready": docs_ready,
-            "exact_create_exception_current_ready": exact_create_ready,
+            "route_family_retirement_current_ready": route_family_retirement_ready,
             "route_family_boundary_current_ready": route_boundary_ready,
-            "cleanup_boundary_current_ready": cleanup_boundary_ready,
+            "maintenance_cleanup_boundary_current_ready": (
+                maintenance_cleanup_boundary_ready
+            ),
             "broad_api_default_unchanged": broad_api_default_unchanged,
-            "python_cleanup_boundary_preserved": python_cleanup_boundary_preserved,
+            "maintenance_cleanup_boundary_preserved": (
+                maintenance_cleanup_boundary_preserved
+            ),
             "error_report_dependency_chain_ready": dependency_ready,
             "error_report_nonclaims_preserved": nonclaims_ready,
         },
-        "exact_create_exception": _ready_ref(
-            exact_create_ready,
+        "exact_error_report_route_family": _ready_ref(
+            route_family_retirement_ready,
             _display(ERROR_REPORT_FIXTURE),
             (
-                "Existing exact-match frontend create exception only; Python remains "
-                "the reference/rollback route and cleanup remains outside readiness."
+                "Rust-owned exact-match frontend create route-family; Python "
+                "error-report router is compatibility/reference only and not mounted."
             ),
         ),
         "route_family_boundary": _ready_ref(
             route_boundary_ready,
             _display(PUBLIC_ROUTE_FAMILY_FIXTURE),
             (
-                "/api/v1/error-reports stays readiness_mode=candidate_write and "
+                "/api/v1/error-reports stays "
+                "readiness_mode=route_family_retired_python_rollback and "
                 "cutover_ready=false; broad /api remains DEFAULT_API_UPSTREAM."
             ),
         ),
-        "cleanup_boundary": _ready_ref(
-            cleanup_boundary_ready,
+        "maintenance_cleanup_boundary": _ready_ref(
+            maintenance_cleanup_boundary_ready,
             _display(ERROR_LOG_SERVICE),
             (
-                "Python cleanup_error_logs_task remains a boundary marker; this "
-                "artifact does not transfer cleanup worker ownership."
+                "Rust maintenance-worker cleanup runtime is separate from frontend "
+                "create; Python cleanup_error_logs_task remains compatibility/reference "
+                "only, not a mounted rollback route target."
             ),
         ),
         "stop_line": {
             "error_report_contract_truth_ready": contract_truth_ready,
             "broad_api_default_unchanged": broad_api_default_unchanged,
-            "python_cleanup_boundary_preserved": python_cleanup_boundary_preserved,
+            "maintenance_cleanup_boundary_preserved": (
+                maintenance_cleanup_boundary_preserved
+            ),
         },
         "non_claims": list(REQUIRED_NON_CLAIMS),
         "current_binding_ready": current_ready,
         "truth_summary_checks": checks,
         "conclusion": (
-            "Error-report current evidence is source-bound to the existing exact-match "
-            "/api/v1/error-reports frontend create exception. The route family remains "
-            "candidate_write with cutover_ready=false, and Python error-log cleanup "
-            "remains a boundary marker rather than a transferred owner. This does not "
-            "prove long-tail CRUD cutover, admin/error-log cleanup worker ownership "
-            "transfer, broad /api cutover, or Python retirement."
+            "Error-report current evidence is source-bound to the Rust-owned "
+            "exact-match /api/v1/error-reports frontend create route-family with "
+            "no mounted Python error-report rollback target. The route-family row "
+            "remains route_family_retired_python_rollback with cutover_ready=false; "
+            "maintenance cleanup is a separate narrow Rust runtime boundary, and "
+            "Python cleanup_error_logs_task is compatibility/reference only. This "
+            "does not prove long-tail admin error-log CRUD cutover, broad "
+            "admin/runtime transfer beyond maintenance cleanup, broad /api cutover, "
+            "runtime/scheduler handoff outside maintenance cleanup, approval/review "
+            "closure, or Python retirement."
         ),
     }
 
@@ -194,8 +219,8 @@ def build_summary(*, truth_summary: dict[str, Any]) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Materialize error-report current create-exception evidence without "
-            "claiming broader route or cleanup ownership."
+            "Materialize error-report route-family retirement evidence without "
+            "claiming broader admin/runtime ownership."
         )
     )
     parser.add_argument(

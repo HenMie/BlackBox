@@ -183,7 +183,7 @@ def test_calendar_contract_prep_rejects_missing_leap_day_truth():
     assert summary["stop_line"]["rust_calendar_contract_prep_ready"] is False
 
 
-def test_calendar_contract_prep_rejects_sticker_route_owner_claim_in_matrix():
+def test_calendar_contract_prep_rejects_sticker_cutover_claim_in_matrix():
     module = _load_module()
     matrix = module._read_json(module.PUBLIC_ROUTE_FAMILY_FIXTURE)
     for row in matrix["contracts"]:
@@ -194,7 +194,7 @@ def test_calendar_contract_prep_rejects_sticker_route_owner_claim_in_matrix():
     summary = _summary(module, public_route_family_fixture=matrix)
 
     assert summary["checks"]["route_family_matrix"][
-        "matrix_keeps_sticker_autotag_and_storage_python_owned"
+        "matrix_keeps_sticker_retired_python_rollback_and_storage_nonclaim"
     ] is False
     assert summary["stop_line"]["route_family_matrix_boundary_ready"] is False
 

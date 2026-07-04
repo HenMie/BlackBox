@@ -162,7 +162,7 @@ def _status_summary(
             "p0_p3_status_truth_ready": True,
             "phase5_blocker_truth_ready": True,
             "phase5_completion_truth_ready": True,
-            "broad_public_api_cutover_ready": False,
+            "broad_public_api_completion_beyond_ingress_ready": False,
             "python_retirement_ready": False,
         },
         "non_claims": non_claims
@@ -170,7 +170,7 @@ def _status_summary(
             "not completed Phase A external sign-off",
             "not completed Phase B auth retirement",
             "not Gate B.5 published-tag rollback closure",
-            "not broad public `/api` cutover",
+            "not broad public `/api` completion beyond ingress default",
             "not storage/artifact ownership handoff",
             "not Phase 5 decommission",
             "not Python retirement",
@@ -335,7 +335,7 @@ def test_status_summary_rejects_premature_python_retirement_dependency():
                 "p0_p3_status_truth_ready": True,
                 "phase5_blocker_truth_ready": True,
                 "phase5_completion_truth_ready": True,
-                "broad_public_api_cutover_ready": False,
+                "broad_public_api_completion_beyond_ingress_ready": False,
                 "python_retirement_ready": True,
             },
         ),
@@ -355,7 +355,7 @@ def test_status_summary_rejects_phase_a_overclaim():
                 "Phase A external sign-off is complete.",
                 "not completed Phase B auth retirement",
                 "not Gate B.5 published-tag rollback closure",
-                "not broad public `/api` cutover",
+                "not broad public `/api` completion beyond ingress default",
                 "not storage/artifact ownership handoff",
                 "not Phase 5 decommission",
                 "not Python retirement",
@@ -385,7 +385,7 @@ def test_phase_a_packet_missing_external_pending_guard_fails_audit():
     assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
 
 
-def test_phase_b_auth_missing_hybrid_guard_fails_audit():
+def test_phase_b_auth_missing_rust_owned_no_rollback_guard_fails_audit():
     module = _load_module()
     auth_doc = (
         REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
@@ -393,8 +393,8 @@ def test_phase_b_auth_missing_hybrid_guard_fails_audit():
     summary = _summary(
         module,
         public_auth_gateway_verification=auth_doc.replace(
-            "This checklist verifies only the current auth route-family hybrid.",
-            "This checklist verifies the full public API cutover.",
+            "This checklist verifies only the current Rust-owned auth route-family with no\nPython auth rollback target.",
+            "This checklist verifies the full public API completion.",
         ),
     )
 
@@ -402,7 +402,7 @@ def test_phase_b_auth_missing_hybrid_guard_fails_audit():
     assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
 
 
-def test_phase_b_auth_missing_auth_retirement_nonclaim_fails_audit():
+def test_phase_b_auth_missing_no_python_rollback_target_fails_audit():
     module = _load_module()
     auth_doc = (
         REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
@@ -410,8 +410,8 @@ def test_phase_b_auth_missing_auth_retirement_nonclaim_fails_audit():
     summary = _summary(
         module,
         public_auth_gateway_verification=auth_doc.replace(
-            "auth retirement, or ",
-            "",
+            "there is no Python auth rollback target mounted in the Python FastAPI app",
+            "auth fallback remains available in Python FastAPI",
             1,
         ),
     )
@@ -445,7 +445,7 @@ def test_phase5_blockers_missing_blocker_truth_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "Python retirement is still blocked by active Python ownership in public route\n  ingress, job runtime, scheduler, and storage/artifact surfaces.",
+            "Python retirement is still blocked by active Python ownership in storage/artifact surfaces plus production-path grep, rollback, migration-history, and Rust-only production verification gates.",
             "Python retirement is fully unblocked.",
             1,
         ),
@@ -548,10 +548,11 @@ def test_readme_missing_phase_c_read_internalization_summary_fails_audit():
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
     summary = _summary(
         module,
-        backend_rust_readme=readme.replace(
-            "Phase C read/control-plane internalization landed",
+        backend_rust_readme=_replace_in_section(
+            readme,
+            "## Current execution addendum",
+            "Phase C read/control-plane\n   internalization landed",
             "vectors-only Phase C landed",
-            1,
         ),
     )
 
@@ -697,7 +698,7 @@ def test_verification_missing_route_owner_repaired_storage_binding_fails_audit()
         verification_evidence=_replace_in_section(
             verification,
             "## P0-P3 repo-side status truth audit",
-            "storage/artifact blocker decomposition while the repaired storage context\nstays confined to the still-pending route-owner / storage sign-off row and the\ntmp drill helper stays framed as repo-side tmp drill entrypoint materialization",
+            "storage/artifact blocker decomposition while the repaired storage context\nstays confined to the still-pending route-owner / storage sign-off row and the\nbroad public `/api` status is ingress-default only, while the\ntmp drill helper stays framed as repo-side tmp drill entrypoint materialization",
             "status truth while the tmp drill helper stays framed as repo-side tmp drill entrypoint materialization",
         ),
     )

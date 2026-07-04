@@ -300,15 +300,39 @@ def test_route_owner_manifest_missing_restore_python_owner_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | "
-            "Python | production | Python | Python | Python | Python | Python |",
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | "
-            "hybrid | production | hybrid | Python | Python | Rust | Python |",
+            "| `/api/v1/data` restore/import runtime closeout residuals | "
+            "Python for restore/import runtime closeout residuals below public ingress; "
+            "public /api/v1/data ingress routes are Rust-owned exact exceptions |",
+            "| `/api/v1/data` restore/import runtime closeout residuals | "
+            "Rust for restore/import runtime closeout residuals below public ingress; "
+            "public /api/v1/data ingress routes are Rust-owned exact exceptions |",
             1,
         ),
     )
 
     assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["export_restore_owner_truth_ready"] is False
+
+
+def test_phase5_missing_public_data_exception_stop_line_fails_audit():
+    module = _load_module()
+    phase5 = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        phase5_blockers=phase5.replace(
+            "public `/api/v1/data` backup/export/restore/import/read ingress routes "
+            "are Rust-owned exact exceptions with no mounted Python `/api/v1/data` "
+            "public ingress rollback target",
+            "public `/api/v1/data` backup/export/restore/import/read ingress routes "
+            "prove broad storage/artifact ownership handoff",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
     assert summary["stop_line"]["export_restore_owner_truth_ready"] is False
 
 

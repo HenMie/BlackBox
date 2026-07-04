@@ -207,7 +207,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             normalized,
             "Broader expansion beyond the reviewed narrow lanes is still unapproved",
             "The repo now has split-runtime restart confidence plus narrow internal-lane rollback confidence",
-            "still not broad public cutover or Python shutdown proof",
+            "still not route-owner approval, storage/artifact handoff, or Python shutdown proof",
+            "broader expansion remains unapproved because storage/artifact ownership, shipped-path write/stop-writing/real-handoff rollback proof, and approval/review gates remain open",
         ),
         "keeps_dry_run_readiness_below_storage_artifact_blocker_truth": _has_all(
             normalized,

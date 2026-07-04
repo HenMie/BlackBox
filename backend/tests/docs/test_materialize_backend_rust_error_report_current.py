@@ -25,7 +25,7 @@ def _truth_summary(module):
     return module._build_truth_summary()
 
 
-def test_error_report_current_materializes_exact_create_exception_only():
+def test_error_report_current_materializes_route_family_retirement_only():
     module = _load_module()
 
     summary = module.build_summary(truth_summary=_truth_summary(module))
@@ -33,21 +33,22 @@ def test_error_report_current_materializes_exact_create_exception_only():
     assert summary["summary_kind"] == "error_report_current"
     assert summary["current_binding_ready"] is True
     assert all(summary["checks"].values())
-    assert summary["exact_create_exception"]["ready"] is True
+    assert summary["exact_error_report_route_family"]["ready"] is True
     assert summary["route_family_boundary"]["ready"] is True
-    assert summary["cleanup_boundary"]["ready"] is True
+    assert summary["maintenance_cleanup_boundary"]["ready"] is True
     assert summary["stop_line"] == {
         "error_report_contract_truth_ready": True,
         "broad_api_default_unchanged": True,
-        "python_cleanup_boundary_preserved": True,
+        "maintenance_cleanup_boundary_preserved": True,
     }
-    assert "It does not prove long-tail CRUD cutover." in summary["non_claims"]
+    assert "It does not prove long-tail admin error-log CRUD cutover." in summary["non_claims"]
     assert (
-        "It does not prove admin/error-log cleanup worker ownership transfer."
+        "It does not prove broad admin/runtime transfer beyond maintenance cleanup."
         in summary["non_claims"]
     )
-    assert "candidate_write with cutover_ready=false" in summary["conclusion"]
-    assert "cleanup remains a boundary marker" in summary["conclusion"]
+    assert "route_family_retired_python_rollback with cutover_ready=false" in summary["conclusion"]
+    assert "no mounted Python error-report rollback target" in summary["conclusion"]
+    assert "Python cleanup_error_logs_task is compatibility/reference only" in summary["conclusion"]
 
 
 def test_error_report_current_rejects_missing_contract_truth():
@@ -76,15 +77,15 @@ def test_error_report_current_rejects_missing_route_boundary():
     assert summary["route_family_boundary"]["ready"] is False
 
 
-def test_error_report_current_rejects_missing_cleanup_boundary():
+def test_error_report_current_rejects_missing_not_mounted_reference_boundary():
     module = _load_module()
     truth = copy.deepcopy(_truth_summary(module))
-    truth["stop_line"]["python_frontend_create_reference_ready"] = False
+    truth["stop_line"]["python_frontend_create_reference_not_mounted_ready"] = False
 
     summary = module.build_summary(truth_summary=truth)
 
     assert summary["current_binding_ready"] is False
-    assert summary["checks"]["python_frontend_create_reference_ready"] is False
-    assert summary["checks"]["cleanup_boundary_current_ready"] is False
-    assert summary["checks"]["python_cleanup_boundary_preserved"] is False
-    assert summary["cleanup_boundary"]["ready"] is False
+    assert summary["checks"]["python_frontend_create_reference_not_mounted_ready"] is False
+    assert summary["checks"]["maintenance_cleanup_boundary_current_ready"] is False
+    assert summary["checks"]["maintenance_cleanup_boundary_preserved"] is False
+    assert summary["maintenance_cleanup_boundary"]["ready"] is False

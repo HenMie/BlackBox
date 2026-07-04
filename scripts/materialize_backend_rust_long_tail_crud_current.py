@@ -48,10 +48,10 @@ BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
 REQUIRED_NON_CLAIMS = [
-    "It does not prove Rust long-tail CRUD route cutover beyond exact error-report create.",
-    "It does not prove Rust long-tail CRUD runtime migration.",
-    "It does not prove public/admin boundary merge.",
-    "It does not prove broader remaining-domain migration claim.",
+    "It does not prove generated-image/media Vision or broad storage/artifact ownership handoff.",
+    "It does not prove cron/TaskIQ diary or moments runtime handoff.",
+    "It does not prove auto_fill_if_due/table_fill-all/writeback finalize ownership transfer.",
+    "It does not prove approval/review closure.",
     "It does not prove Phase 5 decommission.",
     "It does not prove Python retirement.",
 ]
@@ -291,12 +291,12 @@ def build_summary(
     broad_api_default_unchanged = route_stop.get("python_gateway_truth_ready") is True
     exact_error_report_ready = (
         error_report_current_summary.get("current_binding_ready") is True
-        and error_checks.get("exact_create_exception_current_ready") is True
+        and error_checks.get("route_family_retirement_current_ready") is True
     )
 
-    router_boundary_ready = long_tail_truth_ready
-    cleanup_boundary_ready = long_tail_truth_ready and (
-        error_checks.get("python_cleanup_boundary_preserved") is True
+    route_family_retirement_ready = long_tail_truth_ready
+    cleanup_runtime_ready = long_tail_truth_ready and (
+        error_checks.get("maintenance_cleanup_boundary_preserved") is True
     )
     dependency_ready = (
         long_tail_truth_ready
@@ -307,9 +307,9 @@ def build_summary(
     )
     nonclaims_ready = dependency_ready
     current_ready = (
-        router_boundary_ready
+        route_family_retirement_ready
         and exact_error_report_ready
-        and cleanup_boundary_ready
+        and cleanup_runtime_ready
         and dependency_ready
         and nonclaims_ready
     )
@@ -346,44 +346,46 @@ def build_summary(
             "route_owner_manifest_schema_truth_ready": schema_ready,
             "phase5_completion_truth_ready": phase5_ready,
             "broad_api_default_unchanged": broad_api_default_unchanged,
-            "python_long_tail_router_boundary_ready": router_boundary_ready,
-            "exact_error_report_exception_ready": exact_error_report_ready,
-            "cleanup_task_boundary_ready": cleanup_boundary_ready,
+            "long_tail_route_family_retirement_ready": route_family_retirement_ready,
+            "exact_error_report_route_family_ready": exact_error_report_ready,
+            "cleanup_runtime_boundary_ready": cleanup_runtime_ready,
             "long_tail_crud_dependency_chain_ready": dependency_ready,
             "long_tail_crud_nonclaims_preserved": nonclaims_ready,
         },
-        "python_long_tail_router_boundary": _ready_ref(
-            router_boundary_ready,
+        "long_tail_route_family_retirement": _ready_ref(
+            route_family_retirement_ready,
             _display(MAIN_APP),
             (
-                "Python FastAPI still mounts the remaining long-tail CRUD routers; "
-                "this is a current owner boundary, not Rust route-family cutover."
+                "Python FastAPI has no mounted long-tail public router rollback target; "
+                "characters, calendar, stickers, user-profiles, provider/model/prompt/settings, "
+                "and exact error-report create are Rust-owned public route families."
             ),
         ),
-        "exact_error_report_exception": _ready_ref(
+        "exact_error_report_route_family": _ready_ref(
             exact_error_report_ready,
             _display(ERROR_REPORT_CURRENT_MATERIALIZER),
             (
-                "Exact /api/v1/error-reports frontend create is separately bound as "
-                "candidate_write; it does not migrate the rest of long-tail CRUD."
+                "Exact /api/v1/error-reports frontend create is a Rust-owned route-family "
+                "with no mounted Python error-report rollback target."
             ),
         ),
-        "cleanup_task_boundary": _ready_ref(
-            cleanup_boundary_ready,
+        "cleanup_runtime_boundary": _ready_ref(
+            cleanup_runtime_ready,
             _display(ERROR_LOG_SERVICE),
-            "Python cleanup_error_logs_task remains a separate runtime boundary.",
+            "Error-log cleanup runtime remains separate from frontend error-report create route ownership.",
         ),
         "stop_line": stop_line,
         "non_claims": list(REQUIRED_NON_CLAIMS),
         "current_binding_ready": current_ready,
         "truth_summary_stop_line": long_tail_stop,
         "conclusion": (
-            "Long-tail CRUD current evidence is source-bound to the current Python "
-            "router/service owner boundary, with only the exact error-report create "
-            "exception separated as Rust candidate_write. It preserves non-claims for "
-            "long-tail CRUD route cutover, runtime migration, public/admin boundary "
-            "merge, broader remaining-domain migration, Phase 5 decommission, and "
-            "Python retirement."
+            "Long-tail CRUD current evidence is source-bound to Rust-owned public "
+            "route-family retirement with no mounted Python rollback targets for "
+            "characters, calendar, stickers, user-profiles, provider/model/prompt/settings, "
+            "and exact error-report create. It preserves non-claims for generated-image/media "
+            "Vision and broad storage/artifact ownership, cron/TaskIQ diary or moments runtime, "
+            "auto_fill_if_due/table_fill-all/writeback finalize ownership, approval/review "
+            "closure, Phase 5 decommission, and Python retirement."
         ),
     }
 
@@ -391,8 +393,8 @@ def build_summary(
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Materialize long-tail CRUD current evidence without claiming Rust "
-            "long-tail CRUD cutover or runtime migration."
+            "Materialize long-tail CRUD current evidence without claiming storage, "
+            "cron/runtime, approval, Phase 5, or Python retirement closure."
         )
     )
     parser.add_argument(

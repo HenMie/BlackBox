@@ -360,13 +360,20 @@ def test_route_owner_manifest_missing_backup_storage_python_owner_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust public "
-            "trigger handler; Python router still mounted for rollback) | Rust | "
-            "Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
-            "(gateway exact-match → Rust) | production | Rust | Rust | Rust | "
-            "Rust | Python | Gateway:",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | Rust-owned route-family "
+            "(exact backup trigger exception -> Rust; no mounted Python backup public "
+            "ingress rollback target) | production | Rust AsyncJob/backup closeout "
+            "for the narrow runtime lane; Python route is compatibility/reference "
+            "only and not mounted | Rust for manual and cron backup producer "
+            "entrypoints when enabled | Python scheduler remains authoritative; "
+            "Rust has no full scheduler handoff | Python | No mounted Python POST "
+            "/api/v1/data/backup rollback target; restore reviewed Python route "
+            "mount or approved backup ingress service before rollback; "
+            "backup_user_task and backup_cron_task remain residual runtime services |",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | Rust-owned route-family "
+            "(exact backup trigger exception -> Rust; no mounted Python backup public "
+            "ingress rollback target) | production | Rust broad storage handoff | Rust | "
+            "Rust | Rust | n/a |",
             1,
         ),
     )

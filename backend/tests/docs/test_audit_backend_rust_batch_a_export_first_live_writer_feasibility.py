@@ -239,6 +239,22 @@ def test_python_router_missing_export_enqueue_fails_audit():
     assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
 
 
+def test_python_catalog_without_public_job_visibility_fails_audit():
+    module = _load_module()
+    backup_catalog = (REPO_ROOT / "backend/app/services/backup_catalog.py").read_text()
+    summary = _summary(
+        module,
+        backup_catalog=backup_catalog.replace(
+            "def public_job_result(job: AsyncJob) -> dict | None:",
+            "def private_job_result(job: AsyncJob) -> dict | None:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_export_owner_chain_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
 def test_phase5_missing_export_first_feasibility_reference_fails_audit():
     module = _load_module()
     blockers = (
@@ -432,6 +448,24 @@ def test_public_job_status_lookup_without_backup_type_fails_audit():
         rust_backup_job_status_lookup=job_status_lookup.replace(
             'const SUPPORTED_PUBLIC_JOB_TYPES: [&str; 4] = ["backup", "export", "restore", "import"];',
             'const SUPPORTED_PUBLIC_JOB_TYPES: [&str; 3] = ["export", "restore", "import"];',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_lookup_ports_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_rust_export_history_lookup_without_no_follow_guard_fails_audit():
+    module = _load_module()
+    export_history_lookup = (
+        REPO_ROOT / "rust/crates/api-shell/src/async_job_export_history_lookup.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_export_history_lookup=export_history_lookup.replace(
+            "export_file_exists_no_follow(&self.export_file_path(user_id, job_id))",
+            "self.export_file_path(user_id, job_id).exists()",
             1,
         ),
     )

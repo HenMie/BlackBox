@@ -82,6 +82,10 @@ def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
 
 
+def _has_none(text: str, *needles: str) -> bool:
+    return all(needle not in text for needle in needles)
+
+
 def _section(markdown: str, heading: str) -> str:
     lines = markdown.splitlines()
     start = lines.index(heading) + 1
@@ -96,7 +100,7 @@ def _section(markdown: str, heading: str) -> str:
 def audit_main_app(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "main_app_mounts_long_tail_crud_routers_on_python": _has_all(
+        "main_app_does_not_mount_long_tail_public_routers": _has_none(
             normalized,
             "app.include_router(calendar.router)",
             "app.include_router(characters.router)",
@@ -107,6 +111,27 @@ def audit_main_app(content: str) -> dict[str, bool]:
             "app.include_router(prompts.router)",
             "app.include_router(user_profiles.router)",
             "app.include_router(error_reports.router)",
+        ),
+        "main_app_does_not_import_long_tail_public_routers": _has_none(
+            normalized,
+            "app.routers.calendar",
+            "app.routers.characters",
+            "app.routers.stickers",
+            "app.routers.model_config",
+            "app.routers.model_presets",
+            "app.routers.prompt_schemes",
+            "app.routers.prompts",
+            "app.routers.user_profiles",
+            "app.routers.error_reports",
+            "from app.routers import calendar",
+            "from app.routers import characters",
+            "from app.routers import stickers",
+            "from app.routers import model_config",
+            "from app.routers import model_presets",
+            "from app.routers import prompt_schemes",
+            "from app.routers import prompts",
+            "from app.routers import user_profiles",
+            "from app.routers import error_reports",
         ),
     }
 
@@ -272,14 +297,44 @@ def audit_services(
 def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "manifest_keeps_long_tail_crud_python_owned": _has_all(
+        "manifest_records_long_tail_route_family_retirement": _has_all(
             normalized,
-            "| `/api/v1/characters` create/update residual except memory toggles, `/api/v1/prompts` residual except variables catalog, `/api/v1/prompt-schemes`, and model-preset CRUD writes outside the validation/settings assignment exceptions | Python | production | Python | Python | Python where background tasks are referenced indirectly; otherwise n/a | Python | Python |",
-            "| `/api/v1/error-reports` frontend error report create | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public create handler; Python router still mounted for rollback) | Python cleanup task remains separate | Python for error-log cleanup task | n/a | Python |",
-            "`/api/v1/error-reports` create, `/api/v1/user-profiles`, `/api/v1/prompts/variables` plus prompt template/scheme GET/OPTIONS reads, `/api/v1/model-presets` and `/api/v1/settings/models` GET/OPTIONS reads plus model-preset validation POST and settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS plus exact DELETE, calendar month/festival GET/OPTIONS reads, sticker CRUD/search/match except auto-tag, and calendar anniversary writes are now separate hybrid rows and do not migrate these remaining long-tail CRUD families",
-            "| `/api/v1/user-profiles` user profile CRUD/default | hybrid (gateway prefix → Rust) | production | hybrid (Rust public CRUD/default handler; Python router still mounted for rollback) | n/a | n/a | n/a | Python |",
-            "`/api/v1/error-reports` create, `/api/v1/user-profiles`, `/api/v1/prompts/variables` plus prompt template/scheme GET/OPTIONS reads, `/api/v1/model-presets` and `/api/v1/settings/models` GET/OPTIONS reads plus model-preset validation POST and settings assignment PATCH, character memory-toggle writes, character list/detail GET/OPTIONS plus exact DELETE, calendar month/festival GET/OPTIONS reads, sticker CRUD/search/match except auto-tag, and calendar anniversary writes are now separate hybrid rows and do not migrate these remaining long-tail CRUD families",
+            "| `/api/v1/error-reports` frontend error report create | Rust-owned route-family (gateway exact-match → Rust; no Python error-report rollback target)",
+            "Python FastAPI: `backend/app/main.py` intentionally does not import or include `error_reports.router`",
+            "| `/api/v1/prompts/variables`, `/api/v1/prompts/templates`, `/api/v1/prompts/render-preview`, and `/api/v1/prompt-schemes` prompt catalogs/writes | Rust-owned route-family (RUST_API_UPSTREAM exact/regex exceptions; no mounted Python provider/model/prompt/settings rollback target)",
+            "no longer imports or includes `backend/app/routers/prompts.py` or `backend/app/routers/prompt_schemes.py`",
+            "| `/api/v1/model-presets` and `/api/v1/settings/models` read/write/validation/assignment model-settings catalog | Rust-owned route-family (RUST_API_UPSTREAM exact/regex exceptions; no mounted Python provider/model/prompt/settings rollback target)",
+            "no longer imports or includes `backend/app/routers/model_presets.py` or `backend/app/routers/model_config.py`",
+            "| `/api/v1/user-profiles` user profile CRUD/default | Rust-owned route-family (gateway prefix → Rust; no Python user-profile rollback target)",
+            "Python app no longer mounts `backend/app/routers/user_profiles.py`",
+            "| `/api/v1/calendar` anniversary write routes | Rust-owned route-family (gateway regex → Rust; no mounted Python rollback)",
+            "| `/api/v1/calendar` month/festival reads | Rust-owned route-family (gateway regex GET/OPTIONS → Rust; no mounted Python rollback)",
+            "| `/api/v1/stickers` route-family | Rust-owned route-family (gateway exact/regex CRUD/search/match + POST/OPTIONS auto-tag → Rust; no mounted Python sticker rollback target)",
+            "| `/api/v1/characters` memory-toggle writes | Rust-owned route-family (gateway regex memory-toggle exception → Rust; no mounted Python characters rollback target)",
+            "| `/api/v1/characters` list/detail + exact DELETE + create/update writes except memory toggles | Rust-owned route-family (gateway exact/regex GET/POST/PATCH/DELETE/OPTIONS → Rust; no mounted Python characters rollback target)",
             "| long-tail CRUD | not part of first write-owner proof |",
+        ),
+        "manifest_preserves_residual_nonclaims_after_retirement": _has_all(
+            normalized,
+            "generated-image runtime",
+            "media auto-tag/Vision side effects",
+            "broad storage/artifact",
+            "cron generation, TaskIQ diary worker execution, and residual runtime ownership",
+            "cron generation, TaskIQ moment publish/AI-reply worker execution, and residual runtime ownership",
+            "auto_fill_if_due",
+            "table_fill-all",
+            "worker runtime execution",
+            "writeback finalize/result shaping",
+            "storage/artifact handoff",
+            "approval/review closure",
+            "Phase 5 decommission",
+            "Python retirement",
+        ),
+        "manifest_does_not_reintroduce_old_python_owned_long_tail_row": _has_none(
+            normalized,
+            "remaining long-tail CRUD remains explicitly Python-owned",
+            "Python FastAPI still mounts the remaining long-tail CRUD routers",
+            "Python router still mounted for rollback",
         ),
     }
 
@@ -287,16 +342,19 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
 def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "phase3_execution_plan_closes_long_tail_crud_as_python_stop_line": _has_all(
+        "phase3_execution_plan_closes_long_tail_route_family_retirement": _has_all(
             normalized,
             "**long-tail CRUD owner-boundary re-evaluation** is now treated as closed",
-            "remaining long-tail CRUD remains explicitly Python-owned",
-            "single-route `/api/v1/error-reports` create is now a separate exact-match Rust hybrid exception",
-            "`backend/app/main.py` still mounts the long-tail routers directly on the Python FastAPI app",
+            "long-tail public route-family retirement truth is explicit",
+            "`backend/app/main.py` no longer imports or mounts the long-tail public routers",
+            "characters, calendar, stickers, user-profiles, provider/model/prompt/settings, and exact error-report create are Rust-owned public route families with no mounted Python rollback target",
             "Python `cleanup_error_logs_task`",
-            "no Rust long-tail CRUD route cutover beyond the exact error-report create exception",
-            "no Rust long-tail CRUD runtime migration",
-            "no public/admin boundary merge",
+            "no generated-image/media Vision or broad storage/artifact ownership handoff",
+            "no cron/TaskIQ diary or moments runtime handoff",
+            "no auto_fill_if_due/table_fill-all/writeback finalize ownership transfer",
+            "no approval/review closure",
+            "no Phase 5 decommission",
+            "no Python retirement",
         ),
     }
 
@@ -324,10 +382,11 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "readme_keeps_long_tail_crud_nonclaims_explicit": _has_all(
             normalized,
-            "The long-tail CRUD owner-boundary truth audit is **not** Rust long-tail CRUD route cutover beyond exact error-report create",
-            "**not** Rust long-tail CRUD runtime migration",
-            "**not** public/admin boundary merge",
-            "**not** broader remaining-domain migration claim",
+            "The long-tail CRUD owner-boundary truth audit records Rust-owned public route-family retirement for characters, calendar, stickers, user-profiles, provider/model/prompt/settings, and exact error-report create with no mounted Python rollback targets",
+            "**not** generated-image/media Vision or broad storage/artifact ownership handoff",
+            "**not** cron/TaskIQ diary or moments runtime handoff",
+            "**not** auto_fill_if_due/table_fill-all/writeback finalize ownership transfer",
+            "**not** approval/review closure",
             "**not** Phase 5 decommission",
             "**not** Python retirement",
         ),
@@ -357,10 +416,10 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         ),
         "verification_keeps_long_tail_crud_stop_line": _has_all(
             section,
-            "does **not** prove Rust long-tail CRUD route cutover beyond exact error-report create",
-            "does **not** prove Rust long-tail CRUD runtime migration",
-            "does **not** prove public/admin boundary merge",
-            "does **not** prove broader remaining-domain migration claim",
+            "does **not** prove generated-image/media Vision or broad storage/artifact ownership handoff",
+            "does **not** prove cron/TaskIQ diary or moments runtime handoff",
+            "does **not** prove auto_fill_if_due/table_fill-all/writeback finalize ownership transfer",
+            "does **not** prove approval/review closure",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
         ),
@@ -383,21 +442,21 @@ def long_tail_crud_current_summary_gates(
     if not long_tail_summary:
         return {
             "long_tail_crud_current_ready": False,
-            "python_long_tail_router_boundary_ready": False,
-            "exact_error_report_exception_ready": False,
-            "cleanup_task_boundary_ready": False,
+            "long_tail_route_family_retirement_ready": False,
+            "exact_error_report_route_family_ready": False,
+            "cleanup_runtime_boundary_ready": False,
             "long_tail_crud_dependency_chain_ready": False,
             "long_tail_crud_nonclaims_preserved": False,
         }
 
-    router_boundary_ready = _evidence_ref_ready(
-        long_tail_summary.get("python_long_tail_router_boundary")
+    route_family_retirement_ready = _evidence_ref_ready(
+        long_tail_summary.get("long_tail_route_family_retirement")
     )
-    error_report_exception_ready = _evidence_ref_ready(
-        long_tail_summary.get("exact_error_report_exception")
+    error_report_route_family_ready = _evidence_ref_ready(
+        long_tail_summary.get("exact_error_report_route_family")
     )
-    cleanup_task_boundary_ready = _evidence_ref_ready(
-        long_tail_summary.get("cleanup_task_boundary")
+    cleanup_runtime_boundary_ready = _evidence_ref_ready(
+        long_tail_summary.get("cleanup_runtime_boundary")
     )
 
     stop_line = long_tail_summary.get("stop_line", {})
@@ -413,28 +472,30 @@ def long_tail_crud_current_summary_gates(
 
     non_claims = " ".join(long_tail_summary.get("non_claims", []))
     nonclaims_preserved = (
-        "It does not prove Rust long-tail CRUD route cutover beyond exact error-report create."
+        "It does not prove generated-image/media Vision or broad storage/artifact ownership handoff."
         in non_claims
-        and "It does not prove Rust long-tail CRUD runtime migration." in non_claims
-        and "It does not prove public/admin boundary merge." in non_claims
-        and "It does not prove broader remaining-domain migration claim."
+        and "It does not prove cron/TaskIQ diary or moments runtime handoff."
+        in non_claims
+        and "It does not prove auto_fill_if_due/table_fill-all/writeback finalize ownership transfer."
+        in non_claims
+        and "It does not prove approval/review closure."
         in non_claims
         and "It does not prove Phase 5 decommission." in non_claims
         and "It does not prove Python retirement." in non_claims
     )
     current_ready = (
-        router_boundary_ready
-        and error_report_exception_ready
-        and cleanup_task_boundary_ready
+        route_family_retirement_ready
+        and error_report_route_family_ready
+        and cleanup_runtime_boundary_ready
         and dependency_ready
         and nonclaims_preserved
     )
 
     return {
         "long_tail_crud_current_ready": current_ready,
-        "python_long_tail_router_boundary_ready": router_boundary_ready,
-        "exact_error_report_exception_ready": error_report_exception_ready,
-        "cleanup_task_boundary_ready": cleanup_task_boundary_ready,
+        "long_tail_route_family_retirement_ready": route_family_retirement_ready,
+        "exact_error_report_route_family_ready": error_report_route_family_ready,
+        "cleanup_runtime_boundary_ready": cleanup_runtime_boundary_ready,
         "long_tail_crud_dependency_chain_ready": dependency_ready,
         "long_tail_crud_nonclaims_preserved": nonclaims_preserved,
     }
@@ -511,12 +572,14 @@ def build_summary(
     if stop_line["long_tail_crud_owner_truth_ready"]:
         conclusion = (
             "Long-tail CRUD owner-boundary truth is explicit and executable across "
-            "the Python FastAPI mounts, the long-tail routers/services, the route-owner "
-            "manifest, the Phase 3 stop-line, the README index, and the verification "
-            "map. The repo keeps remaining long-tail CRUD public traffic, product "
-            "logic, and persistence on Python; exact error-report create is a "
-            "separate Rust hybrid exception, and the Python error-log cleanup task "
-            "remains separate from that route handoff."
+            "the Python FastAPI no-mounted-rollback boundary, the compatibility/reference "
+            "routers/services, the route-owner manifest, the Phase 3 stop-line, the "
+            "README index, and the verification map. The repo records long-tail public "
+            "route-family retirement for characters, calendar, stickers, user-profiles, "
+            "provider/model/prompt/settings, and exact error-report create with no mounted "
+            "Python rollback target, while generated-image/media storage, cron/TaskIQ "
+            "diary/moments runtime, auto_fill_if_due/table_fill-all/writeback finalize, "
+            "approval/review closure, Phase 5, and Python retirement remain nonclaims."
         )
     else:
         conclusion = (

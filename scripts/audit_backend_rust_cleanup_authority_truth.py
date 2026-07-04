@@ -320,11 +320,12 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "phase5_keeps_cleanup_authority_python_owned": _has_all(
             storage_row["Current ownership truth"],
-            "cleanup authority are still Python-owned",
+            "cleanup authority, and broad storage/artifact ownership are still Python-owned/pending",
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],
-            "restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts",
+            "Python still owns discoverability, archive layout, restore safety, cleanup, generated-image runtime/storage side effects, and broad storage/artifact authority for storage-backed artifacts",
+            "exact import trigger routing plus Rust public media list/upload/file-serving/delete routing are route-scoped Rust exceptions only",
             "live rollback drill do not equal owner transfer",
         ),
     }
@@ -336,22 +337,21 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         "manifest_keeps_cleanup_under_python_storage_artifact_owner": _has_all(
             normalized,
             "- storage/artifact owner = Python",
-            "| `/api/v1/data` export trigger + download (`POST /export`, "
-            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
-            "production | hybrid (Rust public trigger/download handlers; Python router "
-            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust public "
-            "trigger handler; Python router still mounted for rollback) | Rust | "
-            "Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust "
-            "restore-start AsyncJob creation; Python restore worker still owns "
-            "running/completed/failed closeout) | Rust | Python | Python | "
-            "Python | Gateway:",
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | Python | production | Python | Python | "
-            "Python | Python | Python |",
+            "| `/api/v1/data` backup public-read/download/status GET family (`/backups`, `/exports`, `/export/{job_id}/download`, `/jobs/{job_id}`) | Rust-owned route-family (backup public-read/download/status GETs → Rust; no mounted Python /api/v1/data public ingress rollback target) |",
+            "Python app has no mounted /api/v1/data public ingress rollback target",
+            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | Rust-owned route-family (exact POST /export and download GET -> Rust; no mounted Python export public ingress rollback target) |",
+            "Python storage/archive residuals remain below ingress",
+            "archive discoverability and storage owner chain remain Python-owned until later handoff",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | Rust-owned route-family (exact backup trigger exception -> Rust; no mounted Python backup public ingress rollback target) |",
+            "retention/cleanup/storage owner chain remains pending below the ingress boundary",
+            "| `/api/v1/data` restore trigger (`POST /restore`) | Rust-owned route-family (exact restore trigger exception -> Rust; no mounted Python restore public ingress rollback target) |",
+            "restore executor and import closeout remain Python-owned below ingress",
+            "| `/api/v1/data` import trigger (`POST /import`) | Rust-owned route-family (exact import trigger exception -> Rust; no mounted Python import public ingress rollback target) |",
+            "Python for broad backup/export/restore artifacts and cleanup authority",
+            "Rust owns only the exact import upload temp archive consumption/staging side effects for this route",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Python for restore/import runtime closeout residuals below public ingress; public /api/v1/data ingress routes are Rust-owned exact exceptions |",
+            "storage/artifact cleanup remain unmigrated below exact Rust public ingress exceptions",
+            "Residual restore/import runtime closeout, archive/import follow-up, and storage/artifact cleanup remain Python-owned below exact Rust public ingress exceptions",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
         )
     }

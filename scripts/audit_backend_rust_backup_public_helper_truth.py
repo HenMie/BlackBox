@@ -113,6 +113,17 @@ def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
     return rows
 
 
+def _find_domain_row(content: str, fragment: str) -> dict[str, str] | None:
+    return next(
+        (
+            row
+            for row in _table_rows(content, "## Domain manifest v0")
+            if fragment in row["Route prefix / domain"]
+        ),
+        None,
+    )
+
+
 def audit_backup_router(content: str, tests: str) -> dict[str, bool]:
     normalized = _normalize(content)
     normalized_tests = _normalize(tests)
@@ -204,7 +215,8 @@ def audit_backup_router(content: str, tests: str) -> dict[str, bool]:
             "@router.post(\"/export\", response_model=ExportResponse)",
             "@router.post(\"/restore\", response_model=RestoreResponse)",
             "@router.post(\"/import\", response_model=ImportResponse)",
-            "@router.get(\"/export/{job_id}/download\")",
+            "async def _materialize_export_download_not_ready_public_detail(",
+            "async def _materialize_export_download_missing_file_public_detail(",
             "if rust_candidate_write_enabled():",
             "rust_payload = await create_candidate_export_start(user_id=user.id)",
             "return await _materialize_export_start_public_response(job_id)",
@@ -323,45 +335,79 @@ def audit_rust_public_api(backup_api: str, public_api_mod: str) -> dict[str, boo
 
 
 def audit_route_owner_manifest(content: str) -> dict[str, bool]:
-    domain_rows = _table_rows(content, "## Domain manifest v0")
-    public_read_row = next(
-        row
-        for row in domain_rows
-        if "backup public-read GET family" in row["Route prefix / domain"]
+    public_read_row = _find_domain_row(
+        content, "backup public-read/download/status GET family"
     )
-    export_trigger_download_row = next(
-        row
-        for row in domain_rows
-        if "export trigger + download" in row["Route prefix / domain"]
+    export_trigger_download_row = _find_domain_row(
+        content, "export trigger + download"
     )
-    restore_import_row = next(
-        row
-        for row in domain_rows
-        if "restore/import writes" in row["Route prefix / domain"]
+    backup_trigger_row = _find_domain_row(content, "backup trigger (`POST /backup`)")
+    restore_trigger_row = _find_domain_row(content, "restore trigger (`POST /restore`)")
+    import_trigger_row = _find_domain_row(content, "import trigger (`POST /import`)")
+    restore_import_residual_row = _find_domain_row(
+        content, "restore/import runtime closeout residuals"
     )
+    if (
+        public_read_row is None
+        or export_trigger_download_row is None
+        or backup_trigger_row is None
+        or restore_trigger_row is None
+        or import_trigger_row is None
+        or restore_import_residual_row is None
+    ):
+        return {"route_owner_manifest_keeps_backup_owner_split_truthful": False}
+
     return {
         "route_owner_manifest_keeps_backup_owner_split_truthful": (
-            public_read_row["Traffic owner"] == "hybrid (gateway default → Rust)"
+            public_read_row["Traffic owner"]
+            == "Rust-owned route-family (backup public-read/download/status GETs → Rust; no mounted Python /api/v1/data public ingress rollback target)"
             and public_read_row["DB write owner"]
-            == "hybrid (Rust public-read query handlers; Python router still mounted for rollback)"
-            and public_read_row["Job emitter owner"] == "Python"
-            and public_read_row["Scheduler owner"] == "Python"
+            == "n/a for read/download/status GETs; POST backup/export/restore/import writes remain outside this row"
+            and public_read_row["Job emitter owner"]
+            == "Rust for exact public /api/v1/data backup/export/restore/import ingress rows; Python residual runtime/services remain below the public ingress boundary"
+            and public_read_row["Scheduler owner"]
+            == "Python for scheduler/runtime ownership outside this read/download/status row"
             and public_read_row["Storage / artifact owner"] == "Python"
-            and public_read_row["Rollback target"] == "Python"
+            and public_read_row["Rollback target"] == "n/a"
             and export_trigger_download_row["Traffic owner"]
-            == "hybrid (gateway exact-match → Rust)"
+            == "Rust-owned route-family (exact POST /export and download GET -> Rust; no mounted Python export public ingress rollback target)"
             and export_trigger_download_row["DB write owner"]
-            == "hybrid (Rust public trigger/download handlers; Python router still mounted for rollback)"
-            and export_trigger_download_row["Job emitter owner"] == "Rust"
-            and export_trigger_download_row["Scheduler owner"] == "Rust"
+            == "Rust AsyncJob/export closeout for narrow runtime lane; Python export route is compatibility/reference only and not mounted; Python storage/archive residuals remain below ingress"
+            and export_trigger_download_row["Job emitter owner"]
+            == "Rust for export job emission"
+            and export_trigger_download_row["Scheduler owner"]
+            == "Rust worker lane only; no broad scheduler handoff"
             and export_trigger_download_row["Storage / artifact owner"] == "Python"
-            and export_trigger_download_row["Rollback target"] == "Python"
-            and restore_import_row["Traffic owner"] == "Python"
-            and restore_import_row["DB write owner"] == "Python"
-            and restore_import_row["Job emitter owner"] == "Python"
-            and restore_import_row["Scheduler owner"] == "Python"
-            and restore_import_row["Storage / artifact owner"] == "Python"
-            and restore_import_row["Rollback target"] == "Python"
+            and "No mounted Python POST /api/v1/data/export or export download rollback target"
+            in export_trigger_download_row["Rollback target"]
+            and backup_trigger_row["Traffic owner"]
+            == "Rust-owned route-family (exact backup trigger exception -> Rust; no mounted Python backup public ingress rollback target)"
+            and backup_trigger_row["Storage / artifact owner"] == "Python"
+            and "No mounted Python POST /api/v1/data/backup rollback target"
+            in backup_trigger_row["Rollback target"]
+            and restore_trigger_row["Traffic owner"]
+            == "Rust-owned route-family (exact restore trigger exception -> Rust; no mounted Python restore public ingress rollback target)"
+            and restore_trigger_row["Job emitter owner"] == "Rust emits Python restore_user_task"
+            and restore_trigger_row["Scheduler owner"] == "Python"
+            and restore_trigger_row["Storage / artifact owner"] == "Python"
+            and "No mounted Python POST /api/v1/data/restore rollback target"
+            in restore_trigger_row["Rollback target"]
+            and import_trigger_row["Traffic owner"]
+            == "Rust-owned route-family (exact import trigger exception -> Rust; no mounted Python import public ingress rollback target)"
+            and import_trigger_row["Storage / artifact owner"]
+            == "Python for broad backup/export/restore artifacts and cleanup authority; Rust owns only the exact import upload temp archive consumption/staging side effects for this route"
+            and "No mounted Python POST /api/v1/data/import rollback target"
+            in import_trigger_row["Rollback target"]
+            and restore_import_residual_row["Traffic owner"]
+            == "Python for restore/import runtime closeout residuals below public ingress; public /api/v1/data ingress routes are Rust-owned exact exceptions"
+            and restore_import_residual_row["DB write owner"]
+            == "Python for restore runtime/status closeout residuals outside exact Rust public import replacement path"
+            and restore_import_residual_row["Job emitter owner"]
+            == "Python for restore worker/runtime residuals below exact Rust backup/export/restore/import public ingress exceptions"
+            and restore_import_residual_row["Scheduler owner"] == "Python"
+            and restore_import_residual_row["Storage / artifact owner"] == "Python"
+            and "No mounted Python public /api/v1/data ingress rollback target"
+            in restore_import_residual_row["Rollback target"]
         ),
     }
 
@@ -376,8 +422,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         ),
         "phase5_keeps_backup_public_helper_truth_narrow": _has_all(
             truthful_statement,
-            "Rust now serves the narrow public `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) through gateway-scoped hybrid routing",
-            "while Python still owns backup/export/restore writes, `GET /api/v1/data/export/{job_id}/download`, file-serving, storage/artifact safety, and rollback target",
+            "Rust now serves the public `/api/v1/data` backup/export/restore/import/read ingress routes (`/backups`, `/exports`, `/export/{job_id}/download`, `/jobs/{job_id}`, `/backup`, `/export`, `/restore`, and `/import`) through exact gateway-scoped Rust routing with no mounted Python `/api/v1/data` public ingress rollback target",
+            "Restore/import runtime closeout beyond exact trigger routes, scheduler/runtime, storage/artifact safety, and broad `/api` ownership stay below that public ingress boundary and remain separate nonclaims",
         ),
     }
 

@@ -174,10 +174,11 @@ def audit_repo_truth_sources(
         ),
         "phase5_keeps_python_retirement_blocked_by_active_python_ownership": _has_all(
             blockers,
-            "Broad public `/api` route ownership still lands on Python",
-            "Job runtime and scheduler ownership still remain partly Python",
+            "Broad public `/api` ingress no longer blocks Phase 5",
+            "runtime/scheduler ownership no longer block Phase 5 readiness",
             "Storage / artifact ownership still remains Python",
-            "Python retirement is still blocked by active Python ownership",
+            "storage/artifact ownership, approval/review closure, Rust-only production verification, and Python retirement remain blocked by current repo truth",
+            "Python retirement is still blocked by active Python ownership in storage/artifact surfaces plus production-path grep, rollback, migration-history, and Rust-only production verification gates.",
         ),
         "readme_indexes_db_migration_audit": _has_all(
             readme_norm,

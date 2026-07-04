@@ -118,7 +118,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     broad_row = next(
         row
         for row in matrix_rows
-        if row["Blocker"] == "Broad public `/api` route ownership still lands on Python"
+        if row["Blocker"] == "Broad public `/api` route ownership now defaults to Rust"
     )
     auth_row = next(
         row
@@ -133,7 +133,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     runtime_row = next(
         row
         for row in matrix_rows
-        if row["Blocker"] == "Job runtime and scheduler ownership still remain partly Python"
+        if row["Blocker"] == "Runtime/scheduler ownership is source-bound Rust default"
     )
     broader_row = next(
         row
@@ -146,17 +146,48 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "backend/app/main.py",
             "nginx.conf",
             "docker-entrypoint.sh",
+            "docker-compose.yml",
+            ".env.example",
+            ".env.dev.example",
             "docs/backend-rust/route-owner-manifest-v0.md",
             "docs/backend-rust/public-auth-gateway-verification.md",
             "docs/backend-rust/public-backup-read-gateway-verification.md",
             "scripts/audit_backend_rust_broad_public_api_blocker_truth.py",
         )
         and _has_all(
+            broad_row["Current ownership truth"],
+            "DEFAULT_API_UPSTREAM now defaults to Rust",
+            "default public traffic owner for the shipped `/api` surface is Rust",
+            "explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+            "This is public ingress only",
+            "runtime/scheduler ownership is tracked by the G100 source-bound Rust-default handoff packet",
+            "route-family-specific exceptions remain executable beneath the Rust default",
+        )
+        and _has_all(
+            broad_row["Why Phase 5 is still blocked"],
+            "Broad public `/api` ingress no longer blocks Phase 5",
+            "does not prove restore/import runtime closeout",
+            "does not prove storage/artifact handoff",
+            "does not prove scheduler/runtime handoff",
+            "does not prove approval/review closure",
+            "does not prove Rust-only production verification",
+            "does not prove Python retirement",
+        )
+        and _has_all(
             truthful_statement,
             "The broad public `/api` blocker now also points back to executable",
             "scripts/audit_backend_rust_broad_public_api_blocker_truth.py",
-            "the default public `/api` gateway surface still lands on Python",
-            "route-family-specific exceptions only, not broad public `/api` ownership",
+            "the default public `/api` gateway surface now lands on Rust via DEFAULT_API_UPSTREAM",
+            "Broad public `/api` ingress now defaults to Rust via DEFAULT_API_UPSTREAM",
+            "explicit DEFAULT_API_UPSTREAM override remains the rollback knob",
+            "route-family-specific exceptions remain executable beneath the Rust default",
+            "This is broad public ingress ownership only",
+            "not restore/import runtime closeout",
+            "not storage/artifact ownership handoff",
+            "not scheduler/runtime handoff",
+            "not approval/review closure",
+            "not Phase 5 decommission",
+            "not Python retirement",
         ),
         "indexes_auth_review_evidence": _has_all(
             auth_row["Exact repo evidence"],
@@ -168,10 +199,11 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         ),
         "indexes_auth_retirement_blocker_evidence": _has_all(
             truthful_statement,
-            "The auth retirement blocker now also points back to executable `scripts/audit_backend_rust_auth_retirement_blocker_truth.py` blocker truth only",
+            "The auth retirement audit now also points back to executable `scripts/audit_backend_rust_auth_retirement_blocker_truth.py` truth only",
             "retired Python auth rollback target",
-            "broad public `/api` cutover",
-            "live approver sign-off",
+            "broad public `/api`, non-auth Python routers",
+            "approval/review closure",
+            "Rust-only production verification",
             "Python retirement",
         ),
         "indexes_phase_a_signoff_evidence": _has_all(
@@ -223,11 +255,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "`Running database migrations...` and `/health` 200",
             ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
             "were both `running` with docker inspect health `healthy`",
-            "current API tail no longer showed",
-            "same-stack operational context only, not cleanup-handoff / storage-artifact handoff / Phase 5 proof.",
             "the current Python storage-visible services",
-            "plus current Rust services",
-            "all sharing the same `/app/backend/storage` bind mount source in `docker inspect`",
+            "the current Rust services",
+            "had no `/app/backend/storage` bind mount in `docker inspect`",
             "same-stack Python cleanup probe as present-state operational context only",
             "rollback discoverability after a real handoff",
             "rollback-capable control plane",
@@ -257,7 +287,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             truthful_statement,
             "simple “is Phase 5 actually complete?” answer",
             "blocker truth only: no",
-            "Broad public `/api`, non-auth Python router retirement, runtime/scheduler ownership, storage/artifact ownership, approval/review closure, and Python retirement all remain blocked by current repo truth.",
+            "Broad public `/api` ingress and source-bound runtime/scheduler ownership no longer block Phase 5 readiness",
+            "storage/artifact ownership, approval/review closure, Rust-only production verification, and Python retirement remain blocked by current repo truth.",
         ),
         "indexes_python_retirement_blocker_evidence": _has_all(
             truthful_statement,
@@ -270,18 +301,48 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         ),
         "indexes_runtime_scheduler_blocker_evidence": _has_all(
             runtime_row["Exact repo evidence"],
-            "scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py",
+            "docker-compose.yml",
+            ".env.example",
+            ".env.dev.example",
+            "docker-entrypoint.sh",
+            "backend/app/config.py",
+            "scripts/materialize_backend_rust_scheduler_handoff_current.py",
+            "scripts/materialize_backend_rust_worker_handoff_current.py",
+            "scripts/materialize_backend_rust_runtime_scheduler_handoff_current.py",
+            ".omx/artifacts/scheduler-handoff-current/summary.json",
+            ".omx/artifacts/worker-handoff-current/summary.json",
+            ".omx/artifacts/runtime-scheduler-handoff-current/summary.json",
+        )
+        and _has_all(
+            runtime_row["Current ownership truth"],
+            "Python TaskIQ worker and scheduler services are rollback-profile-only",
+            "Python cron/worker/emitter gates default off",
+            "persistent Rust scheduler/worker services default on",
+            "backup cron, moments/diary cron, and moments/diary worker execution",
+            "scheduler_owner, and worker_owner to Rust default evidence",
+        )
+        and _has_all(
+            runtime_row["Why Phase 5 is still blocked"],
+            "Runtime/scheduler handoff no longer blocks Phase 5 readiness",
+            "does not prove storage/artifact handoff",
+            "approval/review closure",
+            "Rust-only production verification",
+            "production-path grep cleanup",
+            "post-retirement rollback readiness",
+            "migration-history retirement",
+            "completed Python retirement",
+            "Python TaskIQ files remain rollback/reference and historical evidence",
         )
         and _has_all(
             normalized,
-            "scripts/audit_backend_rust_memory_rebuild_phase_c_truth.py",
-            "scripts/audit_backend_rust_backup_creation_cron_owner_truth.py",
-            "scripts/audit_backend_rust_moments_diary_cron_owner_truth.py",
-            "scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py",
-            "The job-runtime/scheduler blocker now points back to executable Phase C memory-runtime / internal-read parity truth plus backup creation / cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits instead of a single prose-only runtime blocker summary.",
-            "The job-runtime/scheduler blocker now also points back to executable `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency audit only: it keeps the landed Phase C memory-runtime / internal-read parity, backup creation / cron, moments/diary cron, and table-fill / auto-fill blocker wording synchronized across the blocker matrix, sub-audits, README, and verification map, and does not by itself directly prove live runtime ownership in broker, scheduler, or worker implementation files.",
-            "In Phase 5 closeout wording, that same runtime/scheduler blocker now also points back to executable vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits instead of a single prose-only runtime blocker summary.",
-            "backup creation runtime, moments/diary scheduled execution, table-fill / auto-fill orchestration, and broader scheduler/runtime ownership remain Python-owned",
+            "The runtime/scheduler handoff now points back to executable G100 current packets for scheduler_owner and worker_owner source-bound Rust defaults instead of a prose-only runtime blocker summary.",
+            "The runtime/scheduler handoff now also points back to executable `scripts/materialize_backend_rust_runtime_scheduler_handoff_current.py` truth",
+            "scheduler_owner and worker_owner bound to rollback-profile Python services plus Rust default scheduler/worker services",
+            "runtime/scheduler handoff is now a completed source-bound readiness dependency for the runtime/scheduler lane only",
+            "**not** storage/artifact handoff",
+            "**not** approval/review closure",
+            "**not** Rust-only production verification",
+            "**not** completed Python retirement",
         ),
         "indexes_gate_b5_release_proof": _has_all(
             broader_row["Exact repo evidence"],
@@ -302,19 +363,16 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             broader_row["Why Phase 5 is still blocked"],
-            "still not broad public cutover or Python shutdown proof",
+            "still not route-owner approval, storage/artifact handoff, or Python shutdown proof",
             "published auth-lane rollback proof is now closed for the reviewed trio",
-            "broader expansion remains unapproved because broad public route families, runtime/scheduler ownership, storage/artifact ownership, shipped-path write/stop-writing/real-handoff rollback proof, and approval/review gates remain open",
+            "broader expansion remains unapproved because storage/artifact ownership, shipped-path write/stop-writing/real-handoff rollback proof, and approval/review gates remain open",
         )
         and _has_all(
             truthful_statement,
             "route-family-specific confidence only",
-            "In Phase 5 closeout wording, that same runtime/scheduler blocker now also points back to executable vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits instead of a single prose-only runtime blocker summary.",
-            "backup creation runtime, moments/diary scheduled execution, table-fill / auto-fill orchestration, and broader scheduler/runtime ownership remain Python-owned",
+            "runtime/scheduler handoff is now a completed source-bound readiness dependency",
             "`backup_restore_vector_rebuild_followup` anchor plus candidate_write restore-start job-emitter prep helper",
             "storage/artifact rollback handoff",
-            "Rust now serves the narrow public `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) through gateway-scoped hybrid routing",
-            "backup public-read reviewer-facing evidence audit now keeps the route-owner packet, blocker matrix, README index, and verification map synchronized around that same narrow GET-family hybrid",
             "storage migration ADR still remains approval-ready plus approver-pending only",
             "cleanup authority stays Python-owned",
             "cleaner-handoff proof is still missing",
@@ -335,28 +393,25 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         "keeps_phase5_storage_routes_python_owned": _has_all(
             normalized,
             "| `/api/v1/data` export trigger + download (`POST /export`, "
-            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
-            "production | hybrid (Rust public trigger/download handlers; Python router "
-            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust public "
-            "trigger handler; Python router still mounted for rollback) | Rust | "
-            "Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust "
-            "restore-start AsyncJob creation; Python restore worker still owns "
-            "running/completed/failed closeout) | Rust | Python | Python | "
-            "Python | Gateway:",
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | Python | production | Python | Python | "
-            "Python | Python | Python |",
-            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match "
-            "GET/OPTIONS → Rust) | production metadata-list exception with candidate_write "
-            "internal helpers | hybrid (Rust metadata-list read plus direct upload/delete sidecars and candidate_write "
-            "MediaAsset upload/delete helpers and list/lookup truth; Python production public "
-            "writes/file-serving/generated-image runtime) | Python | n/a | Python "
-            "(Rust direct upload/delete sidecars and candidate_write file write/delete/visibility prep only; no storage "
-            "handoff) | Python | Gateway:",
+            "`GET /export/{job_id}/download`) | Rust-owned route-family "
+            "(exact POST /export and download GET -> Rust; no mounted Python "
+            "export public ingress rollback target)",
+            "Python storage/archive residuals remain below ingress",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | "
+            "Rust-owned route-family (exact backup trigger exception -> Rust; "
+            "no mounted Python backup public ingress rollback target)",
+            "live shipped-worker archive/storage/cleanup owner chain and rollback target remain Python-owned until a later handoff",
+            "| `/api/v1/data` restore trigger (`POST /restore`) | "
+            "Rust-owned route-family (exact restore trigger exception -> Rust; "
+            "no mounted Python restore public ingress rollback target)",
+            "Python still owns restore worker/runtime, import closeout, and broader storage-backed restore semantics",
+            "| `/api/v1/data` import trigger (`POST /import`) | Rust-owned route-family",
+            "no broad /api fallback or storage/runtime handoff implied",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Python for restore/import runtime closeout residuals below public ingress",
+            "Status: restore runtime/status closeout, broad archive/import follow-up, and storage/artifact cleanup remain unmigrated below exact Rust public ingress exceptions",
+            "Residual restore/import runtime closeout, archive/import follow-up, and storage/artifact cleanup remain Python-owned below exact Rust public ingress exceptions",
+            "| `/api/v1/media` media/image pipeline | Rust-owned route-family",
+            "Python generated-image/runtime residuals remain",
             "storage/artifact ownership remains Python until storage ADR approval",
         )
     }
@@ -384,7 +439,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_approval_review_blocker_truth.py`",
             "`audit_backend_rust_storage_artifact_blocker_truth.py`",
             "`audit_backend_rust_gate_b5_release_proof.py`",
-            "`audit_backend_rust_python_retirement_blocker_truth.py`",
+            "G048 Python retirement index: `audit_backend_rust_python_retirement_blocker_truth.py`",
             "`phase5_current_partial_progress`",
             "`phase5_completion_truth_ready=true`",
             "`phase_e_g_current_partial_progress_ready=true`",
@@ -393,8 +448,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`full_replacement_current_plan_truth_ready=true`",
             "`broad_api_readiness_current_partial_progress_ready=true`",
             "`broad_api_readiness_gate_truth_ready=true`",
-            "`phase_f_broad_cutover_still_blocked=true`",
-            "`leader_only_f3_cutover_still_blocked=true`",
+            "`phase_f_broad_cutover_ready=true`",
+            "`leader_only_f3_cutover_allowed_now=true`",
             "`phase_e_g_gap_closure_still_blocked=true`",
             "approval-first planning truth only",
             "bounded runtime/storage/route-family prep context only",
@@ -404,8 +459,9 @@ def audit_readme(content: str) -> dict[str, bool]:
             normalized,
             "Phase 5 decommission is still blocked.",
             "route-family-specific confidence only",
-            "The auth-retirement blocker truth audit is **not** broad public `/api` cutover",
-            "The Python-retirement blocker truth audit is **not** broad public `/api`",
+            "The auth-retirement blocker truth audit now records that the old auth-specific",
+            "blocker is retired; it is **not** broad public `/api` cutover",
+            "The Python-retirement blocker truth audit is **not** broad public `/api` ingress cutover proof",
             "The Phase A sign-off scaffold audit is **not** external approver sign-off",
             "The reviewer-facing backup public-read evidence audit is **not** broad public `/api` cutover",
             "The storage/artifact blocker truth audit is **not** storage/artifact",
@@ -444,8 +500,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "full_replacement_current_plan_truth_ready=true",
             "broad_api_readiness_current_partial_progress_ready=true",
             "broad_api_readiness_gate_truth_ready=true",
-            "phase_f_broad_cutover_still_blocked=true",
-            "leader_only_f3_cutover_still_blocked=true",
+            "phase_f_broad_cutover_ready=true",
+            "leader_only_f3_cutover_allowed_now=true",
             "phase_e_g_gap_closure_still_blocked=true",
             "approval-first planning truth only",
             "bounded runtime/storage/route-family prep context only",
@@ -453,7 +509,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "fresh healthy-at-probe refresh",
             "shared-storage visibility evidence",
             "operational context only beneath the storage/artifact blocker chain",
-            "job-runtime/scheduler blocker decomposition",
+            "runtime/scheduler handoff explicit as source-bound Rust-default readiness",
+            "G100 scheduler_owner / worker_owner current packets",
         ),
         "keeps_phase5_verification_stop_line_truthful": _has_all(
             phase5_section,
@@ -515,17 +572,22 @@ def phase5_blocker_current_gates(
         and stop_line.get("public_route_family_matrix_truth_ready") is True
         and stop_line.get("storage_artifact_blocker_truth_ready") is True
         and stop_line.get("phase5_completion_truth_ready") is True
-        and stop_line.get("broad_public_api_cutover_ready") is False
+        and stop_line.get("broad_public_api_cutover_ready") is True
+        and stop_line.get("runtime_scheduler_handoff_ready") is True
+        and stop_line.get("storage_artifact_handoff_ready") is False
+        and stop_line.get("approval_review_closure_ready") is False
+        and stop_line.get("rust_only_production_verification_ready") is False
         and stop_line.get("python_retirement_ready") is False
     )
 
     non_claims = " ".join(phase5_summary.get("non_claims", []))
     nonclaims_preserved = (
         "not Phase 5 decommission" in non_claims
-        and "not broad public `/api` cutover" in non_claims
+        and "not broad public `/api` completion beyond ingress default" in non_claims
         and "not runtime/scheduler handoff" in non_claims
         and "not external approver sign-off" in non_claims
         and "not storage/artifact ownership handoff" in non_claims
+        and "not Rust-only production verification" in non_claims
         and "not Python retirement" in non_claims
     )
     current_ready = (
@@ -568,11 +630,11 @@ def python_retirement_current_partial_progress_from_summary(
             "full_replacement_current_plan_truth_ready": False,
             "broad_api_readiness_current_partial_progress_ready": False,
             "broad_api_readiness_gate_truth_ready": False,
-            "phase_f_broad_cutover_still_blocked": False,
-            "leader_only_f3_cutover_still_blocked": False,
+            "phase_f_broad_cutover_ready": False,
+            "leader_only_f3_cutover_allowed_now": False,
             "storage_artifact_partial_progress_ready": False,
             "storage_artifact_handoff_still_blocked": False,
-            "broad_public_api_cutover_still_blocked": False,
+            "broad_public_api_completion_beyond_ingress_still_blocked": False,
             "python_retirement_still_blocked": False,
             "safe_current_lane_still_bounded_prep": False,
             "remaining_flow_plan_still_approval_first_only": False,
@@ -620,11 +682,11 @@ def python_retirement_current_partial_progress_from_summary(
     broad_api_readiness_gate_truth_ready = (
         progress.get("broad_api_readiness_gate_truth_ready") is True
     )
-    phase_f_broad_cutover_still_blocked = (
-        progress.get("phase_f_broad_cutover_still_blocked") is True
+    phase_f_broad_cutover_ready = (
+        progress.get("phase_f_broad_cutover_ready") is True
     )
-    leader_only_f3_cutover_still_blocked = (
-        progress.get("leader_only_f3_cutover_still_blocked") is True
+    leader_only_f3_cutover_allowed_now = (
+        progress.get("leader_only_f3_cutover_allowed_now") is True
     )
     storage_partial_ready = (
         progress.get("storage_artifact_partial_progress_ready") is True
@@ -632,8 +694,9 @@ def python_retirement_current_partial_progress_from_summary(
     storage_still_blocked = (
         progress.get("storage_artifact_handoff_still_blocked") is True
     )
-    broad_api_still_blocked = (
-        progress.get("broad_public_api_cutover_still_blocked") is True
+    broad_api_completion_still_blocked = (
+        progress.get("broad_public_api_completion_beyond_ingress_still_blocked")
+        is True
     )
     python_retirement_still_blocked = (
         progress.get("python_retirement_still_blocked") is True
@@ -659,11 +722,11 @@ def python_retirement_current_partial_progress_from_summary(
         and current_plan_truth_ready
         and broad_api_readiness_current_partial_progress_ready
         and broad_api_readiness_gate_truth_ready
-        and phase_f_broad_cutover_still_blocked
-        and leader_only_f3_cutover_still_blocked
+        and phase_f_broad_cutover_ready
+        and leader_only_f3_cutover_allowed_now
         and storage_partial_ready
         and storage_still_blocked
-        and broad_api_still_blocked
+        and broad_api_completion_still_blocked
         and python_retirement_still_blocked
         and safe_current_lane
         and approval_first_only
@@ -689,11 +752,13 @@ def python_retirement_current_partial_progress_from_summary(
             broad_api_readiness_current_partial_progress_ready
         ),
         "broad_api_readiness_gate_truth_ready": broad_api_readiness_gate_truth_ready,
-        "phase_f_broad_cutover_still_blocked": phase_f_broad_cutover_still_blocked,
-        "leader_only_f3_cutover_still_blocked": leader_only_f3_cutover_still_blocked,
+        "phase_f_broad_cutover_ready": phase_f_broad_cutover_ready,
+        "leader_only_f3_cutover_allowed_now": leader_only_f3_cutover_allowed_now,
         "storage_artifact_partial_progress_ready": storage_partial_ready,
         "storage_artifact_handoff_still_blocked": storage_still_blocked,
-        "broad_public_api_cutover_still_blocked": broad_api_still_blocked,
+        "broad_public_api_completion_beyond_ingress_still_blocked": (
+            broad_api_completion_still_blocked
+        ),
         "python_retirement_still_blocked": python_retirement_still_blocked,
         "safe_current_lane_still_bounded_prep": safe_current_lane,
         "remaining_flow_plan_still_approval_first_only": approval_first_only,

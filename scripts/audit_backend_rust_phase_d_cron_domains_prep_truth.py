@@ -17,6 +17,7 @@ BACKUP_CRON_SCHEDULE = REPO_ROOT / "rust/crates/api-shell/src/backup_cron_schedu
 MOMENTS_DIARY_CRON_SCHEDULE = (
     REPO_ROOT / "rust/crates/api-shell/src/moments_diary_cron_schedule.rs"
 )
+SCHEDULER_DOMAINS_RS = REPO_ROOT / "rust/crates/api-shell/src/scheduler_domains.rs"
 MAIN_RS = REPO_ROOT / "rust/crates/api-shell/src/main.rs"
 JOB_SEMANTICS_ADR = REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
 PHASE_D_PREP_DOC = REPO_ROOT / "docs/backend-rust/phase-d-cron-domains-prep-20260412.md"
@@ -82,6 +83,7 @@ def audit_sources(
     candidate_write_rs: str,
     backup_cron_schedule: str,
     moments_diary_cron_schedule: str,
+    scheduler_domains_rs: str,
     main_rs: str,
     job_semantics_adr: str,
 ) -> dict[str, bool]:
@@ -92,6 +94,7 @@ def audit_sources(
     normalized_candidate = _normalize(candidate_write_rs)
     normalized_backup_cron_schedule = _normalize(backup_cron_schedule)
     normalized_moments_diary_cron_schedule = _normalize(moments_diary_cron_schedule)
+    normalized_scheduler_domains = _normalize(scheduler_domains_rs)
     normalized_main = _normalize(main_rs)
     normalized_adr = _normalize(job_semantics_adr)
 
@@ -146,12 +149,20 @@ def audit_sources(
         )
         and _has_all(
             normalized_backup_cron_schedule,
-            "pub const BACKUP_CRON_SCHEDULER_DOMAIN: &str = \"backup_cron\";",
+            "use crate::scheduler_domains::BACKUP_CRON_SCHEDULER_DOMAIN;",
+            "BACKUP_CRON_SCHEDULER_DOMAIN",
             "pub fn backup_cron_schedule_key(target_date: &str) -> String",
             "pub fn build_backup_cron_lease_gated_dispatch_plan(",
             "SchedulerLeaseDecision::Acquired",
             "SchedulerLeaseDecision::DuplicateSuppressed",
             "only allows candidate dispatch after an acquired scheduler lease decision",
+        )
+        and _has_all(
+            normalized_scheduler_domains,
+            "pub const BACKUP_CRON_SCHEDULER_DOMAIN: &str = \"backup_cron\";",
+            "pub const MOMENTS_CRON_SCHEDULER_DOMAIN: &str = \"moments_cron\";",
+            "pub const DIARY_CRON_SCHEDULER_DOMAIN: &str = \"diary_cron\";",
+            "SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS",
         )
         and _has_all(
             normalized_main,
@@ -182,8 +193,9 @@ def audit_sources(
         )
         and _has_all(
             normalized_moments_diary_cron_schedule,
-            "pub const MOMENTS_CRON_SCHEDULER_DOMAIN: &str = \"moments_cron\";",
-            "pub const DIARY_CRON_SCHEDULER_DOMAIN: &str = \"diary_cron\";",
+            "use crate::scheduler_domains::{DIARY_CRON_SCHEDULER_DOMAIN, MOMENTS_CRON_SCHEDULER_DOMAIN};",
+            "MOMENTS_CRON_SCHEDULER_DOMAIN",
+            "DIARY_CRON_SCHEDULER_DOMAIN",
             "pub fn moments_cron_schedule_key(target_minute: &str) -> String",
             "pub fn diary_cron_schedule_key(target_minute: &str) -> String",
             "pub fn build_moments_diary_cron_lease_gated_dispatch_plan(",
@@ -193,6 +205,13 @@ def audit_sources(
             "does not query active users or characters",
             "enqueue or execute publish/generation workers",
             "transfer auto-post or auto-generation ownership",
+        )
+        and _has_all(
+            normalized_scheduler_domains,
+            "pub const BACKUP_CRON_SCHEDULER_DOMAIN: &str = \"backup_cron\";",
+            "pub const MOMENTS_CRON_SCHEDULER_DOMAIN: &str = \"moments_cron\";",
+            "pub const DIARY_CRON_SCHEDULER_DOMAIN: &str = \"diary_cron\";",
+            "SUPPORTED_SCHEDULER_OWNER_FLIP_DOMAINS",
         )
         and _has_all(
             normalized_main,
@@ -343,6 +362,7 @@ def build_summary(
     candidate_write_rs: str,
     backup_cron_schedule: str,
     moments_diary_cron_schedule: str,
+    scheduler_domains_rs: str,
     main_rs: str,
     job_semantics_adr: str,
     phase_d_prep_doc: str,
@@ -356,6 +376,7 @@ def build_summary(
         candidate_write_rs=candidate_write_rs,
         backup_cron_schedule=backup_cron_schedule,
         moments_diary_cron_schedule=moments_diary_cron_schedule,
+        scheduler_domains_rs=scheduler_domains_rs,
         main_rs=main_rs,
         job_semantics_adr=job_semantics_adr,
     )
@@ -394,6 +415,7 @@ def build_summary(
             "candidate_write_rs": display_path(CANDIDATE_WRITE_RS),
             "backup_cron_schedule": display_path(BACKUP_CRON_SCHEDULE),
             "moments_diary_cron_schedule": display_path(MOMENTS_DIARY_CRON_SCHEDULE),
+            "scheduler_domains_rs": display_path(SCHEDULER_DOMAINS_RS),
             "main_rs": display_path(MAIN_RS),
             "job_semantics_adr": display_path(JOB_SEMANTICS_ADR),
             "phase_d_prep_doc": display_path(PHASE_D_PREP_DOC),
@@ -432,6 +454,7 @@ def main() -> int:
         candidate_write_rs=_read(CANDIDATE_WRITE_RS),
         backup_cron_schedule=_read(BACKUP_CRON_SCHEDULE),
         moments_diary_cron_schedule=_read(MOMENTS_DIARY_CRON_SCHEDULE),
+        scheduler_domains_rs=_read(SCHEDULER_DOMAINS_RS),
         main_rs=_read(MAIN_RS),
         job_semantics_adr=_read(JOB_SEMANTICS_ADR),
         phase_d_prep_doc=_read(PHASE_D_PREP_DOC),

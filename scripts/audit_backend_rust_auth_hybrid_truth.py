@@ -204,9 +204,12 @@ def audit_public_auth_verification(content: str) -> dict[str, bool]:
         "keeps_broad_cutover_stop_line": _has_all(
             normalized,
             "This checklist verifies only the current Rust-owned auth route-family with no Python auth rollback target.",
-            "does **not** prove broad public `/api` cutover",
             "does **not** prove Python retirement",
-            "leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged.",
+            "does **not** prove non-auth Python router retirement",
+            "does **not** prove storage/artifact handoff",
+            "does **not** prove runtime/scheduler handoff",
+            "does **not** prove approval/review closure",
+            "broader public `/api/` default unchanged",
             "The Python auth router is no longer mounted.",
         ),
     }

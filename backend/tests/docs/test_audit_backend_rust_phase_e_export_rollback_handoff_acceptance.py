@@ -26,21 +26,111 @@ def _load_module():
     return module
 
 
+def _acceptance_gap_summary() -> dict:
+    return {
+        "phase_e_complete": False,
+        "evidence_layers": {
+            "rust_only_writer_attribution": {
+                "export_job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+            },
+            "published_rollback_discoverability": {
+                "export_job_id": "9c21314f-9ada-4b8b-b0f9-fb867118ea04",
+            },
+            "acceptance_gaps": {
+                "external_storage_sign_off": "missing",
+                "phase_e_completion": "missing",
+            },
+        },
+    }
+
+
+def _export_stop_writing_summary() -> dict:
+    return {
+        "stop_line": {
+            "phase_e_export_stop_writing_acceptance_ready": True,
+        },
+        "accepted_scope": {
+            "accepted_boundary": (
+                "published rust-only exact-match export stop-writing acceptance"
+            ),
+            "job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+            "filename": "dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz",
+            "size_bytes": 747,
+            "release_tag": "v0.2.13",
+        },
+    }
+
+
+def _published_full_rollback_summary() -> dict:
+    return {
+        "export_job_id": "9c21314f-9ada-4b8b-b0f9-fb867118ea04",
+        "rollback_export_job_status": 200,
+        "rollback_exports_status": 200,
+        "rollback_export_download_status": 200,
+        "restored_export_job_status": 200,
+        "restored_exports_status": 200,
+        "restored_export_download_status": 200,
+    }
+
+
+def _export_same_artifact_python_rollback_summary() -> dict:
+    return {
+        "stop_line": {
+            "same_accepted_export_artifact_python_rollback_discoverable": True,
+            "external_storage_signoff_for_export_transfer": False,
+            "route_owner_manifest_export_storage_flip": False,
+            "phase_e_complete": False,
+        },
+        "accepted_export_artifact": {
+            "job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+            "filename": "dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz",
+            "expected_size_bytes": 747,
+        },
+    }
+
+
+def _completion_plan_text() -> str:
+    return """
+audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py records that
+export rollback/discoverability handoff acceptance remains blocked by external
+sign-off and route-owner manifest flip. The same accepted export artifact is
+now Python-rollback discoverable via
+`.omx/artifacts/phase-e-export-same-artifact-python-rollback-v0213-20260430/summary.json`.
+external storage sign-off for export transfer remains pending.
+"""
+
+
+def _export_proof_checklist_text() -> str:
+    return """
+audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py records that
+export rollback/discoverability handoff acceptance remains blocked by external
+sign-off and route-owner manifest flip. It records that the same accepted export artifact is now Python-rollback
+discoverable via
+`.omx/artifacts/phase-e-export-same-artifact-python-rollback-v0213-20260430/summary.json`.
+external storage sign-off for export transfer remains pending.
+"""
+
+
+def _export_proof_harness_text() -> str:
+    return """
+audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py records that
+export rollback/discoverability handoff acceptance remains blocked by external
+sign-off and route-owner manifest flip. The published rollback job stays
+prerequisite-only and distinct from the stop-writing artifact.
+"""
+
+
 def _summary(module, **overrides):
     payload = {
-        "acceptance_gap_summary": module._read_json(module.ACCEPTANCE_GAP_AUDIT),
-        "export_stop_writing_summary": module._read_json(
-            module.EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT
+        "acceptance_gap_summary": _acceptance_gap_summary(),
+        "export_stop_writing_summary": _export_stop_writing_summary(),
+        "published_full_rollback_summary": _published_full_rollback_summary(),
+        "export_same_artifact_python_rollback_summary": (
+            _export_same_artifact_python_rollback_summary()
         ),
-        "published_full_rollback_summary": module._read_json(
-            module.PUBLISHED_FULL_ROLLBACK_AUDIT
-        ),
-        "export_same_artifact_python_rollback_summary": module._read_json(
-            module.EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
-        ),
-        "completion_plan": module.COMPLETION_PLAN.read_text(),
-        "export_proof_checklist": module.EXPORT_PROOF_CHECKLIST.read_text(),
-        "export_proof_harness": module.EXPORT_PROOF_HARNESS.read_text(),
+        "completion_plan": _completion_plan_text(),
+        "export_proof_checklist": _export_proof_checklist_text(),
+        "export_proof_harness": _export_proof_harness_text(),
         "backend_rust_readme": module.BACKEND_RUST_README.read_text(),
         "verification_evidence": module.VERIFICATION_EVIDENCE.read_text(),
         "route_owner_approval_packet": module.ROUTE_OWNER_APPROVAL_PACKET.read_text(),
@@ -88,7 +178,7 @@ def test_export_rollback_handoff_acceptance_audit_defines_missing_proof_shape():
 
 def test_export_rollback_handoff_requires_export_stop_writing_baseline_ready():
     module = _load_module()
-    stop_writing = module._read_json(module.EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT)
+    stop_writing = _export_stop_writing_summary()
     stop_writing["stop_line"]["phase_e_export_stop_writing_acceptance_ready"] = False
     summary = _summary(module, export_stop_writing_summary=stop_writing)
 
@@ -102,7 +192,7 @@ def test_export_rollback_handoff_requires_export_stop_writing_baseline_ready():
 
 def test_export_rollback_handoff_rejects_non_object_stop_writing_scope():
     module = _load_module()
-    stop_writing = module._read_json(module.EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT)
+    stop_writing = _export_stop_writing_summary()
     stop_writing["accepted_scope"] = ["not-an-object"]
     summary = _summary(module, export_stop_writing_summary=stop_writing)
 
@@ -116,7 +206,7 @@ def test_export_rollback_handoff_rejects_non_object_stop_writing_scope():
 
 def test_export_rollback_handoff_rejects_non_object_acceptance_gap_layers():
     module = _load_module()
-    acceptance_gap = module._read_json(module.ACCEPTANCE_GAP_AUDIT)
+    acceptance_gap = _acceptance_gap_summary()
     acceptance_gap["evidence_layers"] = ["not-an-object"]
     summary = _summary(module, acceptance_gap_summary=acceptance_gap)
 
@@ -130,7 +220,7 @@ def test_export_rollback_handoff_rejects_non_object_acceptance_gap_layers():
 
 def test_export_rollback_handoff_rejects_collapsed_rollback_and_stop_writing_jobs():
     module = _load_module()
-    rollback = module._read_json(module.PUBLISHED_FULL_ROLLBACK_AUDIT)
+    rollback = _published_full_rollback_summary()
     rollback["export_job_id"] = "dec6b422-735a-4eb3-9287-f7130923f9e9"
     summary = _summary(module, published_full_rollback_summary=rollback)
 
@@ -144,8 +234,8 @@ def test_export_rollback_handoff_rejects_collapsed_rollback_and_stop_writing_job
 
 def test_export_rollback_handoff_rejects_non_string_distinct_job_ids():
     module = _load_module()
-    stop_writing = module._read_json(module.EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT)
-    rollback = module._read_json(module.PUBLISHED_FULL_ROLLBACK_AUDIT)
+    stop_writing = _export_stop_writing_summary()
+    rollback = _published_full_rollback_summary()
     stop_writing["accepted_scope"]["job_id"] = 1
     rollback["export_job_id"] = 2
     summary = _summary(
@@ -164,7 +254,7 @@ def test_export_rollback_handoff_rejects_non_string_distinct_job_ids():
 
 def test_export_rollback_handoff_requires_green_rollback_download_surfaces():
     module = _load_module()
-    rollback = module._read_json(module.PUBLISHED_FULL_ROLLBACK_AUDIT)
+    rollback = _published_full_rollback_summary()
     rollback["restored_export_download_status"] = 404
     summary = _summary(module, published_full_rollback_summary=rollback)
 
@@ -178,7 +268,7 @@ def test_export_rollback_handoff_requires_green_rollback_download_surfaces():
 
 def test_export_rollback_handoff_requires_same_artifact_python_rollback_probe():
     module = _load_module()
-    same_artifact = module._read_json(module.EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT)
+    same_artifact = _export_same_artifact_python_rollback_summary()
     same_artifact["stop_line"][
         "same_accepted_export_artifact_python_rollback_discoverable"
     ] = False
@@ -196,8 +286,8 @@ def test_export_rollback_handoff_requires_same_artifact_python_rollback_probe():
 
 def test_export_rollback_handoff_rejects_bool_stop_writing_size():
     module = _load_module()
-    stop_writing = module._read_json(module.EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT)
-    same_artifact = module._read_json(module.EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT)
+    stop_writing = _export_stop_writing_summary()
+    same_artifact = _export_same_artifact_python_rollback_summary()
     stop_writing["accepted_scope"]["size_bytes"] = True
     same_artifact["accepted_export_artifact"]["expected_size_bytes"] = True
     summary = _summary(
@@ -216,7 +306,7 @@ def test_export_rollback_handoff_rejects_bool_stop_writing_size():
 
 def test_export_rollback_handoff_requires_docs_to_name_same_artifact_proof_shape():
     module = _load_module()
-    checklist = module.EXPORT_PROOF_CHECKLIST.read_text().replace(
+    checklist = _export_proof_checklist_text().replace(
         "records that the same accepted export artifact is now Python-rollback\n"
         "discoverable via",
         "records that export rollback checks happen later",
@@ -248,8 +338,8 @@ def test_export_rollback_handoff_requires_external_signoff_pending_boundary():
 def test_export_rollback_handoff_requires_route_owner_manifest_to_keep_storage_owner_python():
     module = _load_module()
     manifest = module.ROUTE_OWNER_MANIFEST.read_text().replace(
-        "| Rust | Rust | Python | Python | Gateway:",
-        "| Rust | Rust | Rust | Python | Gateway:",
+        "Python storage/archive residuals remain below ingress",
+        "Rust storage/archive residuals are complete",
         1,
     )
     summary = _summary(module, route_owner_manifest=manifest)

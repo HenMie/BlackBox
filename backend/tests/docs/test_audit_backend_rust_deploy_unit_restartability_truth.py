@@ -317,6 +317,25 @@ def test_phase5_missing_storage_blocker_decomposition_fails_audit():
     assert summary["stop_line"]["deploy_unit_restartability_truth_ready"] is False
 
 
+def test_phase5_missing_restartability_nonhandoff_boundary_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "still does not prove shipped-path write ownership, Python "
+            "stop-writing, or real-handoff rollback discoverability",
+            "now proves shipped-path write ownership and Python stop-writing",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["deploy_unit_restartability_truth_ready"] is False
+
+
 def test_readme_missing_storage_blocker_decomposition_binding_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()

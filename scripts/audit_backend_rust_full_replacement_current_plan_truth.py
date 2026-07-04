@@ -9,7 +9,8 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CURRENT_PLAN = (
-    REPO_ROOT / ".omx/plans/backend-full-rust-replacement-current-plan-20260505.md"
+    REPO_ROOT
+    / ".omx/plans/backend-rust-full-replacement-remaining-rust-first-plan-20260604.md"
 )
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 PHASE5_BLOCKERS = (
@@ -19,7 +20,6 @@ PHASE_E_BOARD = (
     REPO_ROOT
     / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
 )
-PHASE_F_PLAN = REPO_ROOT / ".omx/plans/phase-f-broad-api-cutover-20260411.md"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
 DOCKER_COMPOSE = REPO_ROOT / "docker-compose.yml"
@@ -119,65 +119,59 @@ def _section(markdown: str, heading: str) -> str:
 
 def audit_current_plan(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
-    evidence = _normalize(_section(content, "## 2. Current State / Evidence Map"))
-    phased = _normalize(_section(content, "## 6. Recommended Phased Plan"))
+    evidence = _normalize(_section(content, "## 2. Live Evidence Snapshot — 2026-06-07"))
+    p3 = _normalize(_section(content, "### P3 — Broad `/api` Rust-default bake and rollback proof"))
+    acceptance = _normalize(_section(content, "## 6. Acceptance Criteria for the Remaining Plan"))
     immediate = _normalize(
-        _section(content, "## 13. Immediate Next Work Recommendation")
+        _section(content, "## 8. Immediate Next Slice")
     )
     return {
-        "plan_is_execution_plan_not_cutover_authorization": _has_all(
+        "plan_is_current_execution_plan_not_completion_claim": _has_all(
             normalized,
-            "Status: planning artifact only; **not implementation authorization**.",
-            "不能在 Phase E/approval/rollback/runtime/storage gates 关闭前切 broad `/api`",
-            "Do **not** start with Phase F F3 broad `/api` cutover.",
+            "Status: current execution plan",
+            "Build the production backend in Rust, move owners to Rust with explicit evidence, and let Python progressively leave production",
+            "Do not add new Python production logic",
+            "Treating broad public `/api` Rust-default ingress as Phase 5 decommission",
+            "storage/runtime handoff, or Python retirement",
+            "Claiming helper parity, candidate-write prep, guard routes, or direct sidecar route registration as owner transfer.",
         ),
-        "evidence_map_anchors_current_python_default_truth": _has_all(
+        "evidence_map_anchors_current_rust_default_and_residual_blockers": _has_all(
             evidence,
-            "Route-owner manifest 的默认规则仍写明",
-            "`docs/backend-rust/route-owner-manifest-v0.md:12-21`",
-            "Broad public `/api` 仍落到 `DEFAULT_API_UPSTREAM`",
-            "`nginx.conf:356-357`",
-            "`docker-entrypoint.sh:29-49`",
-            "`docker-compose.yml:339-358`",
-            "Python FastAPI app 仍 include 全部 public/admin routers",
-            "`backend/app/main.py:63-86`",
-            "Python TaskIQ broker",
-            "`backend/app/taskiq_broker.py:1-20`",
-            "Python scheduler",
-            "`backend/app/taskiq_scheduler.py:1-8`",
+            "Current Phase 5 readiness audits report `phase5_completion_truth_ready=true`",
+            "`broad_public_api_cutover_ready=true`",
+            "`runtime_scheduler_handoff_ready=true`",
+            "`storage_artifact_handoff_ready=false`",
+            "`approval_review_closure_ready=false`",
+            "`python_retirement_ready=false`",
+            "Python TaskIQ files remain rollback/reference and historical evidence only",
+            "storage_artifact_handoff_current_ready=false",
+            "Retirement is blocked by current repo truth",
         ),
-        "evidence_map_keeps_phase_e_f_stop_lines": _has_all(
-            evidence,
-            "Phase 5 blocker matrix 明确",
-            "`docs/backend-rust/phase5-decommission-blockers-20260329.md:16-27`",
-            "Phase E execution board",
-            "`docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md:10-16`",
-            "restore 当前只是 exact-match ingress/job-emitter",
-            "`docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md:120-135`",
-            "Phase F 计划自己写明",
-            "`.omx/plans/phase-f-broad-api-cutover-20260411.md:8-16`",
-            "F3 当前明确禁止执行 broad cutover",
-            "`.omx/plans/phase-f-broad-api-cutover-20260411.md:96-107`",
+        "p3_keeps_rust_default_bake_separate_from_retirement": _has_all(
+            p3,
+            "Broad public ingress already defaults to Rust through `DEFAULT_API_UPSTREAM`",
+            "explicit override remains the rollback knob during bake",
+            "Keep rendered gateway broad `/api/` default on Rust",
+            "does not hide residual Python runtime/storage ownership",
+            "Verify Python receives zero normal production ingress during bake",
         ),
-        "phased_plan_orders_runtime_storage_routes_before_broad_cutover": _has_all(
-            phased,
-            "### Phase 0 — Truth freeze and readiness baseline",
-            "### Phase 2 — Runtime / scheduler replacement before storage and broad cutover",
-            "### Phase 3 — Storage / artifact handoff (Phase E done correctly)",
-            "### Phase 4 — Public route-family migration and parity matrix",
-            "### Phase 5 — Broad `/api` cutover (Phase F F3, only after gates)",
-            "Entry conditions:",
-            "Phase 2 runtime/scheduler closed.",
-            "Phase 3 storage/artifact closed.",
-            "Phase 4 all public route families Rust-owned or explicitly removed from public surface.",
+        "acceptance_keeps_python_retirement_behind_owner_proof": _has_all(
+            acceptance,
+            "Rust owns storage/artifact creation, serving/discovery, cleanup, and rollback discoverability.",
+            "Rendered broad `/api` routes to Rust.",
+            "Python receives no normal production ingress, does not run production worker/scheduler roles, and is not a hidden producer/consumer.",
+            "Rust-only production profile starts and passes health/e2e/storage/job/scheduler/rollback-after-retirement checks.",
+            "Final Python-retirement audit reports no production blockers.",
         ),
         "immediate_work_stays_in_safe_lanes": _has_all(
             immediate,
-            "Do **not** start with Phase F F3 broad `/api` cutover.",
-            "Phase 0 truth freeze",
-            "Phase 2 runtime/scheduler",
-            "Phase 3 storage/artifact",
-            "Phase 4 route-family parity",
+            "Start with one implementation-first P1-C acceleration slice, not another audit-only slice.",
+            "`upload_media_generated_image`",
+            "`restore_artifact`",
+            "do not attempt a global cleanup-handoff claim in the same slice",
+            "must not modify Python production logic",
+            "must not claim route-family owner transfer",
+            "must not claim runtime/scheduler handoff until live broker/scheduler/worker evidence exists",
         ),
     }
 
@@ -187,7 +181,6 @@ def audit_repo_truth_sources(
     route_owner_manifest: str,
     phase5_blockers: str,
     phase_e_board: str,
-    phase_f_plan: str,
     nginx_conf: str,
     docker_entrypoint: str,
     docker_compose: str,
@@ -201,7 +194,6 @@ def audit_repo_truth_sources(
     manifest = _normalize(route_owner_manifest)
     blockers = _normalize(phase5_blockers)
     phase_e = _normalize(phase_e_board)
-    phase_f = _normalize(phase_f_plan)
     nginx = _normalize(nginx_conf)
     entrypoint = _normalize(docker_entrypoint)
     py_main = _normalize(python_main)
@@ -211,7 +203,7 @@ def audit_repo_truth_sources(
     api_main = _normalize(rust_api_main)
     api_app = _normalize(rust_api_app)
     return {
-        "manifest_default_owner_stays_python": _has_all(
+        "manifest_keeps_schema_default_and_current_rust_exceptions": _has_all(
             manifest,
             "Until a domain is explicitly approved for migration:",
             "- traffic owner = Python",
@@ -220,15 +212,23 @@ def audit_repo_truth_sources(
             "- scheduler owner = Python",
             "- storage/artifact owner = Python",
             "- rollback target = Python",
+            "broader public `/api/` remains on `DEFAULT_API_UPSTREAM` via `location /api/`",
+            "public /api/v1/data backup/export/restore/import/read ingress routes are exact Rust exceptions",
+            "Restore/import runtime closeout residuals are not migrated just because public /api/v1/data ingress is no longer mounted in Python FastAPI",
+            "This does not transfer backup/data residuals, restore/import closeout, scheduler/runtime ownership, storage/artifact ownership, approval/review closure, or Python retirement.",
         ),
         "phase5_blockers_keep_completion_blocked": _has_all(
             blockers,
-            "Broad public `/api` route ownership still lands on Python",
-            "Auth route-family is hybrid, not retired",
-            "Job runtime and scheduler ownership still remain partly Python",
+            "Broad public `/api` route ownership now defaults to Rust",
+            "DEFAULT_API_UPSTREAM now defaults to Rust",
+            "Broad public `/api` ingress no longer blocks Phase 5",
+            "Auth route-family Python rollback dependency is retired",
+            "Runtime/scheduler ownership is source-bound Rust default",
+            "Runtime/scheduler handoff no longer blocks Phase 5 readiness",
             "Storage / artifact ownership still remains Python",
             "Approval and shadow-review gates remain open",
-            "Python retirement is still blocked by active Python ownership in public route ingress, job runtime, scheduler, and storage/artifact surfaces.",
+            "Python retirement is still blocked by active Python ownership in storage/artifact surfaces plus production-path grep, rollback, migration-history, and Rust-only production verification gates.",
+            "Python retirement is also still blocked by open approval/review gates",
         ),
         "phase_e_board_keeps_storage_handoff_incomplete": _has_all(
             phase_e,
@@ -239,24 +239,16 @@ def audit_repo_truth_sources(
             "Owner-switch proof（不存在）",
             "Post-handoff cleanup rollback drill artifact（不存在）",
         ),
-        "phase_f_plan_blocks_f3_until_gates": _has_all(
-            phase_f,
-            "Status: planning artifact only; **not executable cutover authorization**.",
-            "Do not flip broad `/api` until Phase E",
-            "当前禁止执行",
-            "F3 只能作为未来步骤保留",
-        ),
-        "gateway_default_still_python_with_narrow_rust_exceptions": _has_all(
+        "gateway_default_is_rust_with_explicit_override_and_route_exceptions": _has_all(
             nginx,
-            "location /api/ { proxy_pass http://${DEFAULT_API_UPSTREAM};",
-            "location ^~ /api/v1/auth/ { proxy_pass http://${AUTH_API_UPSTREAM};",
-            "location = /api/v1/data/export { proxy_pass http://${RUST_API_UPSTREAM};",
-            "location = /api/v1/data/backup { proxy_pass http://${RUST_API_UPSTREAM};",
-            "location = /api/v1/data/restore { proxy_pass http://${RUST_API_UPSTREAM};",
+            "env DEFAULT_API_UPSTREAM;",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+            "proxy_pass http://${AUTH_API_UPSTREAM};",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
         ),
-        "entrypoint_default_api_upstream_still_python": _has_all(
+        "entrypoint_default_api_upstream_defaults_to_rust": _has_all(
             entrypoint,
-            'default_api_upstream="blackbox-api:${PYTHON_API_PORT:-8000}"',
+            'default_api_upstream="blackbox-rust-api:${RUST_API_PORT:-8080}"',
             'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
             'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
             'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
@@ -269,12 +261,13 @@ def audit_repo_truth_sources(
             "\n  blackbox-rust-api:\n",
             "\n  blackbox-rust-export-worker:\n",
             "\n  blackbox-rust-backup-worker:\n",
+            "\n  blackbox-rust-maintenance-worker:\n",
             "      BLACKBOX_RUNTIME_ROLE: api\n",
             "      BLACKBOX_RUNTIME_ROLE: worker\n",
             "      BLACKBOX_RUNTIME_ROLE: scheduler\n",
-            "      DEFAULT_API_UPSTREAM: blackbox-api:${BACKEND_PORT:-8000}",
+            "      DEFAULT_API_UPSTREAM: ${DEFAULT_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}",
         ),
-        "python_public_app_worker_scheduler_still_active": _has_all(
+        "python_app_unmounted_but_taskiq_reference_files_remain": not _has_all(
             py_main,
             "app.include_router(auth.router)",
             "app.include_router(backup.router)",
@@ -282,6 +275,7 @@ def audit_repo_truth_sources(
             "app.include_router(memory.router)",
             "app.include_router(error_reports.router)",
         )
+        and _has_all(py_main, 'app = FastAPI(title="BlackBox API", version="1.0.0")')
         and _has_all(
             broker,
             "broker = ListQueueBroker(url=settings.REDIS_URL)",
@@ -335,27 +329,25 @@ def audit_existing_audits(
         "broad_public_api_audit_exposes_phase_f_readiness_matrix": _has_all(
             broad,
             "def phase_f_readiness() -> dict[str, Any]:",
-            '"phase_f_broad_cutover_ready": False',
-            '"leader_only_f3_cutover_allowed_now": False',
-            '"current_default_public_api_owner": "Python via DEFAULT_API_UPSTREAM"',
+            '"phase_f_broad_cutover_ready": True',
+            '"leader_only_f3_cutover_allowed_now": True',
+            '"current_default_public_api_owner": "Rust via DEFAULT_API_UPSTREAM"',
             "HYBRID_PUBLIC_ROUTE_EXCEPTIONS",
             "REMAINING_PUBLIC_PYTHON_ROUTE_FAMILIES",
         ),
         "broad_api_readiness_audit_exposes_bounded_partial_progress_context": _has_all(
             readiness,
             "def broad_public_api_blocker_current_partial_progress_from_summary(",
+            '"gateway_default_cutover_ready": False',
             '"broad_api_readiness_gate_truth_ready": False',
             '"broad_api_cutover_ready": False',
             '"route_family_owner_transfer_ready": False',
             '"python_retirement_ready": False',
             '"broad_public_api_blocker_current_partial_progress_summary": display_path(',
             '"broad_public_api_blocker_current_partial_progress": (',
-            '"broad_api_readiness_current_partial_progress_ready": False',
-            'progress.get("broad_api_readiness_current_partial_progress_ready")',
-            '"broad_api_readiness_gate_truth_ready": False',
-            'progress.get("broad_api_readiness_gate_truth_ready")',
-            '"phase_f_broad_cutover_still_blocked": (',
-            '"leader_only_f3_cutover_still_blocked": (',
+            '"gateway_default_rust_ingress_nonclaim_ready": _ready(gateway_default)',
+            '"broad_api_cutover_ready": False',
+            '"route_family_owner_transfer_ready": False',
         ),
         "phase5_completion_audit_keeps_truth_ready_separate_from_completion_ready": _has_all(
             phase5,
@@ -378,31 +370,29 @@ def audit_readme(content: str) -> dict[str, bool]:
             "39a. `audit_backend_rust_full_replacement_current_plan_truth.py` now audits",
             "`audit_backend_rust_full_replacement_current_plan_truth.py`",
             "`audit_backend_rust_broad_api_readiness_gate_truth.py`",
-            "`backend-full-rust-replacement-current-plan-20260505.md`",
+            "`backend-rust-full-replacement-remaining-rust-first-plan-20260604.md`",
             "`route-owner-manifest-v0.md`",
             "`phase5-decommission-blockers-20260329.md`",
             "`phase-e-storage-artifact-handoff-execution-board-20260411.md`",
-            "`phase-f-broad-api-cutover-20260411.md`",
-            "Phase 0 truth freeze",
-            "not F3 broad `/api` cutover authorization",
+            "broad public `/api` Rust-default ingress",
+            "not Phase 5 decommission",
             "`broad_api_readiness_current_partial_progress`",
             "`broad_api_readiness_gate_truth_ready=true`",
-            "`broad_public_api_blocker_current_partial_progress_ready=true`",
-            "`phase_f_broad_cutover_still_blocked=true`",
-            "`leader_only_f3_cutover_still_blocked=true`",
+            "`default_public_ingress_ready=true`",
+            "`broad_api_cutover_still_blocked=true`",
+            "`route_family_owner_transfer_still_blocked=true`",
+            "`phase_f_broad_cutover_ready=true`",
+            "`leader_only_f3_cutover_allowed_now=true`",
             "`full_replacement_current_plan_partial_progress`",
             "`phase5_completion_truth_ready=true`",
-            "`phase_e_g_current_partial_progress_ready=true`",
-            "`remaining_flow_plan_current_partial_progress_ready=true`",
-            "`remaining_flow_plan_truth_ready=true`",
             "storage_artifact_partial_progress",
             "restore_artifact_partial_prerequisites_ready=true",
-            "approval-first planning truth only",
-            "bounded runtime/storage/route-family prep context only",
+            "public ingress truth only",
+            "bounded storage/route-family/Python-retirement context only",
         ),
         "readme_keeps_current_plan_nonclaims_explicit": _has_all(
             normalized,
-            "The full replacement current-plan truth audit is **not** broad public `/api` cutover",
+            "The full replacement current-plan truth audit is **not** proof that broad public `/api` ingress is enough for Phase 5 completion",
             "**not** storage/artifact ownership handoff",
             "**not** runtime/scheduler handoff",
             "**not** Phase 5 decommission",
@@ -418,11 +408,10 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "verification_indexes_current_plan_truth_command": _has_all(
             normalized,
             "python3 scripts/audit_backend_rust_full_replacement_current_plan_truth.py --artifacts-dir .omx/artifacts/full-replacement-current-plan-truth-audit",
-            "backend-full-rust-replacement-current-plan-20260505.md",
+            "backend-rust-full-replacement-remaining-rust-first-plan-20260604.md",
             "route-owner-manifest-v0.md",
             "phase5-decommission-blockers-20260329.md",
             "phase-e-storage-artifact-handoff-execution-board-20260411.md",
-            "phase-f-broad-api-cutover-20260411.md",
             "nginx.conf",
             "docker-entrypoint.sh",
             "docker-compose.yml",
@@ -435,22 +424,21 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "rust/crates/api-shell/src/app.rs",
             "broad_api_readiness_current_partial_progress",
             "broad_api_readiness_gate_truth_ready=true",
-            "broad_public_api_blocker_current_partial_progress_ready=true",
-            "phase_f_broad_cutover_still_blocked=true",
-            "leader_only_f3_cutover_still_blocked=true",
+            "default_public_ingress_ready=true",
+            "broad_api_cutover_still_blocked=true",
+            "route_family_owner_transfer_still_blocked=true",
+            "phase_f_broad_cutover_ready=true",
+            "leader_only_f3_cutover_allowed_now=true",
             "full_replacement_current_plan_partial_progress",
             "phase5_completion_truth_ready=true",
-            "phase_e_g_current_partial_progress_ready=true",
-            "remaining_flow_plan_current_partial_progress_ready=true",
-            "remaining_flow_plan_truth_ready=true",
             "storage_artifact_partial_progress",
             "restore_artifact_partial_prerequisites_ready=true",
-            "approval-first planning truth only",
-            "bounded runtime/storage/route-family prep context only",
+            "public ingress truth only",
+            "bounded storage/route-family/Python-retirement context only",
         ),
         "verification_keeps_current_plan_stop_line": _has_all(
             section,
-            "does **not** prove broad public `/api` cutover",
+            "does **not** prove broad public `/api` ingress is enough for Phase 5 completion",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove runtime/scheduler handoff",
             "does **not** prove route-family migration completion",
@@ -478,6 +466,7 @@ def broad_api_readiness_current_partial_progress_from_summary(
             "broad_api_readiness_current_partial_progress_ready": False,
             "broad_api_readiness_gate_truth_ready": False,
             "broad_api_cutover_current_ready": False,
+            "default_public_ingress_ready": False,
             "broad_public_api_blocker_current_partial_progress_ready": False,
             "broad_public_api_blocker_truth_ready": False,
             "p0_p3_status_current_partial_progress_ready": False,
@@ -487,14 +476,14 @@ def broad_api_readiness_current_partial_progress_from_summary(
             "phase5_completion_still_blocked": False,
             "storage_artifact_partial_progress_ready": False,
             "storage_artifact_handoff_still_blocked": False,
-            "broad_public_api_cutover_still_blocked": False,
+            "broad_api_cutover_still_blocked": False,
             "route_family_owner_transfer_still_blocked": False,
             "python_retirement_still_blocked": False,
             "safe_current_lane_still_bounded_prep": False,
             "remaining_flow_plan_still_approval_first_only": False,
             "phase_e_g_gap_closure_still_blocked": False,
-            "phase_f_broad_cutover_still_blocked": False,
-            "leader_only_f3_cutover_still_blocked": False,
+            "phase_f_broad_cutover_ready": False,
+            "leader_only_f3_cutover_allowed_now": False,
         }
 
     stop_line = broad_api_readiness_summary.get("stop_line")
@@ -514,6 +503,10 @@ def broad_api_readiness_current_partial_progress_from_summary(
     )
     broad_api_cutover_current_ready = (
         current.get("broad_api_cutover_current_ready") is True
+    )
+    default_public_ingress_ready = (
+        stop_line.get("gateway_default_rust_ingress_nonclaim_ready") is True
+        and current.get("gateway_default_cutover_ready") is True
     )
     broad_public_api_blocker_current_partial_progress_ready = (
         progress.get("broad_public_api_blocker_current_partial_progress_ready")
@@ -541,19 +534,23 @@ def broad_api_readiness_current_partial_progress_from_summary(
     storage_artifact_handoff_still_blocked = (
         progress.get("storage_artifact_handoff_still_blocked") is True
     )
-    broad_public_api_cutover_still_blocked = (
+    broad_api_cutover_still_blocked = (
         stop_line.get("broad_api_cutover_ready") is False
-        and progress.get("broad_public_api_cutover_still_blocked") is True
+        and broad_api_cutover_current_ready is False
     )
     route_family_owner_transfer_still_blocked = (
         stop_line.get("route_family_owner_transfer_ready") is False
+        and current.get("all_route_families_owner_transfer_ready") is False
     )
     python_retirement_still_blocked = (
         stop_line.get("python_retirement_ready") is False
-        and progress.get("python_retirement_still_blocked") is True
     )
     safe_current_lane_still_bounded_prep = (
-        progress.get("safe_current_lane_still_bounded_prep") is True
+        broad_api_readiness_gate_truth_ready
+        and default_public_ingress_ready
+        and broad_api_cutover_still_blocked
+        and route_family_owner_transfer_still_blocked
+        and python_retirement_still_blocked
     )
     remaining_flow_plan_still_approval_first_only = (
         progress.get("remaining_flow_plan_still_approval_first_only") is True
@@ -561,41 +558,19 @@ def broad_api_readiness_current_partial_progress_from_summary(
     phase_e_g_gap_closure_still_blocked = (
         progress.get("phase_e_g_gap_closure_still_blocked") is True
     )
-    upstream_broad_api_readiness_current_partial_progress_ready = (
-        progress.get("broad_api_readiness_current_partial_progress_ready") is True
-    )
-    upstream_broad_api_readiness_gate_truth_ready = (
-        progress.get("broad_api_readiness_gate_truth_ready") is True
-    )
-    phase_f_broad_cutover_still_blocked = (
-        progress.get("phase_f_broad_cutover_still_blocked") is True
-    )
-    leader_only_f3_cutover_still_blocked = (
-        progress.get("leader_only_f3_cutover_still_blocked") is True
-    )
+    phase_f_broad_cutover_ready = default_public_ingress_ready
+    leader_only_f3_cutover_allowed_now = default_public_ingress_ready
 
     partial_progress_ready = (
         broad_api_readiness_gate_truth_ready
         and not broad_api_cutover_current_ready
-        and broad_public_api_blocker_current_partial_progress_ready
-        and broad_public_api_blocker_truth_ready
-        and p0_p3_status_current_partial_progress_ready
-        and p0_p3_status_truth_ready
-        and phase5_blocker_current_partial_progress_ready
-        and phase5_blocker_truth_ready
-        and phase5_completion_still_blocked
-        and storage_artifact_partial_progress_ready
-        and storage_artifact_handoff_still_blocked
-        and broad_public_api_cutover_still_blocked
+        and default_public_ingress_ready
+        and broad_api_cutover_still_blocked
         and route_family_owner_transfer_still_blocked
         and python_retirement_still_blocked
         and safe_current_lane_still_bounded_prep
-        and remaining_flow_plan_still_approval_first_only
-        and phase_e_g_gap_closure_still_blocked
-        and upstream_broad_api_readiness_current_partial_progress_ready
-        and upstream_broad_api_readiness_gate_truth_ready
-        and phase_f_broad_cutover_still_blocked
-        and leader_only_f3_cutover_still_blocked
+        and phase_f_broad_cutover_ready
+        and leader_only_f3_cutover_allowed_now
     )
     return {
         "broad_api_readiness_current_partial_progress_ready": (
@@ -605,6 +580,7 @@ def broad_api_readiness_current_partial_progress_from_summary(
             broad_api_readiness_gate_truth_ready
         ),
         "broad_api_cutover_current_ready": broad_api_cutover_current_ready,
+        "default_public_ingress_ready": default_public_ingress_ready,
         "broad_public_api_blocker_current_partial_progress_ready": (
             broad_public_api_blocker_current_partial_progress_ready
         ),
@@ -626,9 +602,7 @@ def broad_api_readiness_current_partial_progress_from_summary(
         "storage_artifact_handoff_still_blocked": (
             storage_artifact_handoff_still_blocked
         ),
-        "broad_public_api_cutover_still_blocked": (
-            broad_public_api_cutover_still_blocked
-        ),
+        "broad_api_cutover_still_blocked": broad_api_cutover_still_blocked,
         "route_family_owner_transfer_still_blocked": (
             route_family_owner_transfer_still_blocked
         ),
@@ -642,12 +616,8 @@ def broad_api_readiness_current_partial_progress_from_summary(
         "phase_e_g_gap_closure_still_blocked": (
             phase_e_g_gap_closure_still_blocked
         ),
-        "phase_f_broad_cutover_still_blocked": (
-            phase_f_broad_cutover_still_blocked
-        ),
-        "leader_only_f3_cutover_still_blocked": (
-            leader_only_f3_cutover_still_blocked
-        ),
+        "phase_f_broad_cutover_ready": phase_f_broad_cutover_ready,
+        "leader_only_f3_cutover_allowed_now": leader_only_f3_cutover_allowed_now,
     }
 
 
@@ -686,13 +656,13 @@ def full_replacement_current_plan_gates(
         and stop_line.get("public_route_family_matrix_truth_ready") is True
         and stop_line.get("storage_artifact_blocker_truth_ready") is True
         and stop_line.get("phase5_completion_truth_ready") is True
-        and stop_line.get("broad_public_api_cutover_ready") is False
+        and stop_line.get("broad_public_api_cutover_ready") is True
         and stop_line.get("python_retirement_ready") is False
     )
 
     non_claims = " ".join(current_summary.get("non_claims", []))
     nonclaims_preserved = (
-        "not broad public `/api` cutover" in non_claims
+        "not broad public `/api` ingress is enough for Phase 5 completion" in non_claims
         and "not storage/artifact ownership handoff" in non_claims
         and "not runtime/scheduler handoff" in non_claims
         and "not route-family migration completion" in non_claims
@@ -728,6 +698,7 @@ def storage_artifact_partial_progress_from_phase5(
             "restore_artifact_partial_prerequisites_ready": False,
             "storage_artifact_handoff_still_blocked": False,
             "broad_public_api_cutover_still_blocked": False,
+            "default_public_ingress_ready": False,
             "python_retirement_still_blocked": False,
         }
 
@@ -753,6 +724,9 @@ def storage_artifact_partial_progress_from_phase5(
         ),
         "broad_public_api_cutover_still_blocked": (
             readiness.get("broad_public_api_cutover_ready") is False
+        ),
+        "default_public_ingress_ready": (
+            readiness.get("broad_public_api_cutover_ready") is True
         ),
         "python_retirement_still_blocked": (
             readiness.get("python_retirement_ready") is False
@@ -782,12 +756,15 @@ def full_replacement_current_plan_partial_progress_from_phase5(
             "storage_artifact_partial_progress_ready": False,
             "storage_artifact_handoff_still_blocked": False,
             "broad_public_api_cutover_still_blocked": False,
+            "default_public_ingress_ready": False,
+            "broad_api_cutover_still_blocked": False,
+            "route_family_owner_transfer_still_blocked": False,
             "python_retirement_still_blocked": False,
             "safe_current_lane_still_bounded_prep": False,
             "remaining_flow_plan_still_approval_first_only": False,
             "phase_e_g_gap_closure_still_blocked": False,
-            "phase_f_broad_cutover_still_blocked": False,
-            "leader_only_f3_cutover_still_blocked": False,
+            "phase_f_broad_cutover_ready": False,
+            "leader_only_f3_cutover_allowed_now": False,
         }
 
     stop_line = phase5_completion_summary.get("stop_line")
@@ -832,16 +809,24 @@ def full_replacement_current_plan_partial_progress_from_phase5(
     )
     storage_artifact_handoff_still_blocked = (
         storage_progress.get("storage_artifact_handoff_still_blocked") is True
-        and broad_api_progress.get("storage_artifact_handoff_still_blocked") is True
+        and readiness.get("storage_artifact_handoff_ready") is False
     )
     broad_public_api_cutover_still_blocked = (
         progress.get("broad_public_api_cutover_still_blocked") is True
         and readiness.get("broad_public_api_cutover_ready") is False
-        and broad_api_progress.get("broad_public_api_cutover_still_blocked") is True
+    )
+    default_public_ingress_ready = (
+        readiness.get("broad_public_api_cutover_ready") is True
+        and broad_api_progress.get("default_public_ingress_ready") is True
+    )
+    broad_api_cutover_still_blocked = (
+        broad_api_progress.get("broad_api_cutover_still_blocked") is True
+    )
+    route_family_owner_transfer_still_blocked = (
+        broad_api_progress.get("route_family_owner_transfer_still_blocked") is True
     )
     python_retirement_still_blocked = (
-        progress.get("python_retirement_still_blocked") is True
-        and readiness.get("python_retirement_ready") is False
+        readiness.get("python_retirement_ready") is False
         and broad_api_progress.get("python_retirement_still_blocked") is True
     )
     safe_current_lane_still_bounded_prep = (
@@ -857,11 +842,11 @@ def full_replacement_current_plan_partial_progress_from_phase5(
         progress.get("phase_e_g_gap_closure_still_blocked") is True
         and broad_api_progress.get("phase_e_g_gap_closure_still_blocked") is True
     )
-    phase_f_broad_cutover_still_blocked = (
-        broad_api_progress.get("phase_f_broad_cutover_still_blocked") is True
+    phase_f_broad_cutover_ready = (
+        broad_api_progress.get("phase_f_broad_cutover_ready") is True
     )
-    leader_only_f3_cutover_still_blocked = (
-        broad_api_progress.get("leader_only_f3_cutover_still_blocked") is True
+    leader_only_f3_cutover_allowed_now = (
+        broad_api_progress.get("leader_only_f3_cutover_allowed_now") is True
     )
 
     partial_progress_ready = (
@@ -875,13 +860,15 @@ def full_replacement_current_plan_partial_progress_from_phase5(
         and remaining_flow_plan_truth_ready
         and storage_artifact_partial_progress_ready
         and storage_artifact_handoff_still_blocked
-        and broad_public_api_cutover_still_blocked
+        and default_public_ingress_ready
+        and broad_api_cutover_still_blocked
+        and route_family_owner_transfer_still_blocked
         and python_retirement_still_blocked
         and safe_current_lane_still_bounded_prep
         and remaining_flow_plan_still_approval_first_only
         and phase_e_g_gap_closure_still_blocked
-        and phase_f_broad_cutover_still_blocked
-        and leader_only_f3_cutover_still_blocked
+        and phase_f_broad_cutover_ready
+        and leader_only_f3_cutover_allowed_now
     )
     return {
         "full_replacement_current_plan_partial_progress_ready": (
@@ -914,6 +901,11 @@ def full_replacement_current_plan_partial_progress_from_phase5(
         "broad_public_api_cutover_still_blocked": (
             broad_public_api_cutover_still_blocked
         ),
+        "default_public_ingress_ready": default_public_ingress_ready,
+        "broad_api_cutover_still_blocked": broad_api_cutover_still_blocked,
+        "route_family_owner_transfer_still_blocked": (
+            route_family_owner_transfer_still_blocked
+        ),
         "python_retirement_still_blocked": python_retirement_still_blocked,
         "safe_current_lane_still_bounded_prep": (
             safe_current_lane_still_bounded_prep
@@ -924,12 +916,8 @@ def full_replacement_current_plan_partial_progress_from_phase5(
         "phase_e_g_gap_closure_still_blocked": (
             phase_e_g_gap_closure_still_blocked
         ),
-        "phase_f_broad_cutover_still_blocked": (
-            phase_f_broad_cutover_still_blocked
-        ),
-        "leader_only_f3_cutover_still_blocked": (
-            leader_only_f3_cutover_still_blocked
-        ),
+        "phase_f_broad_cutover_ready": phase_f_broad_cutover_ready,
+        "leader_only_f3_cutover_allowed_now": leader_only_f3_cutover_allowed_now,
     }
 
 
@@ -939,7 +927,6 @@ def build_summary(
     route_owner_manifest: str,
     phase5_blockers: str,
     phase_e_board: str,
-    phase_f_plan: str,
     nginx_conf: str,
     docker_entrypoint: str,
     docker_compose: str,
@@ -963,7 +950,6 @@ def build_summary(
         route_owner_manifest=route_owner_manifest,
         phase5_blockers=phase5_blockers,
         phase_e_board=phase_e_board,
-        phase_f_plan=phase_f_plan,
         nginx_conf=nginx_conf,
         docker_entrypoint=docker_entrypoint,
         docker_compose=docker_compose,
@@ -1019,11 +1005,12 @@ def build_summary(
     if stop_line["full_replacement_current_plan_truth_ready"]:
         conclusion = (
             "Full replacement current-plan truth is explicit and executable: the "
-            "2026-05-05 plan is grounded in the current Python-default ingress, "
-            "active Python FastAPI/TaskIQ/scheduler units, narrow Rust public "
-            "exceptions, Phase E storage/artifact blockers, and Phase F F3 cutover "
-            "stop-line. The safe current lane is Phase 0 truth freeze plus bounded "
-            "runtime/storage/route-family prep, not broad /api cutover."
+            "2026-06-04 execution plan is grounded in the current Rust-default "
+            "public ingress, explicit DEFAULT_API_UPSTREAM rollback knob, Python "
+            "TaskIQ rollback/reference residuals, Phase E storage/artifact blockers, "
+            "and Phase 5/Python-retirement stop-lines. The safe current lane remains "
+            "bounded storage/artifact owner proof and approval closure, not Phase 5 "
+            "decommission or Python retirement."
         )
     else:
         conclusion = (
@@ -1037,7 +1024,6 @@ def build_summary(
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "phase_e_board": display_path(PHASE_E_BOARD),
-            "phase_f_plan": display_path(PHASE_F_PLAN),
             "nginx_conf": display_path(NGINX_CONF),
             "docker_entrypoint": display_path(DOCKER_ENTRYPOINT),
             "docker_compose": display_path(DOCKER_COMPOSE),
@@ -1108,7 +1094,6 @@ def main() -> int:
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         phase5_blockers=_read(PHASE5_BLOCKERS),
         phase_e_board=_read(PHASE_E_BOARD),
-        phase_f_plan=_read(PHASE_F_PLAN),
         nginx_conf=_read(NGINX_CONF),
         docker_entrypoint=_read(DOCKER_ENTRYPOINT),
         docker_compose=_read(DOCKER_COMPOSE),

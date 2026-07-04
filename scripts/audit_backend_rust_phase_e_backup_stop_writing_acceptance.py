@@ -356,10 +356,19 @@ def audit_route_owner_manifest_boundary(*, route_owner_manifest: str) -> dict[st
         "route_owner_manifest_keeps_backup_storage_owner_python_below_handoff": _has_all(
             manifest,
             "- storage/artifact owner = Python",
-            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
-            "(gateway exact-match → Rust) | production | hybrid (Rust public "
-            "trigger handler; Python router still mounted for rollback) | Rust | "
-            "Rust | Python | Python | Gateway:",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | Rust-owned "
+            "route-family (exact backup trigger exception -> Rust; no mounted "
+            "Python backup public ingress rollback target) | production | Rust "
+            "AsyncJob/backup closeout for the narrow runtime lane; Python route "
+            "is compatibility/reference only and not mounted | Rust for manual "
+            "and cron backup producer entrypoints when enabled | Python scheduler "
+            "remains authoritative; Rust has no full scheduler handoff | Python | "
+            "No mounted Python POST /api/v1/data/backup rollback target; restore "
+            "reviewed Python route mount or approved backup ingress service before "
+            "rollback; backup_user_task and backup_cron_task remain residual runtime "
+            "services |",
+            "Status: Rust-owned exact backup trigger public ingress; retention/cleanup/storage owner chain remains pending below the ingress boundary.",
+            "Nonclaim: Do not widen Rust-owned exact backup trigger ingress into backup storage/artifact ownership, cleanup ownership, scheduler transfer, broad `/api` cutover, or Python retirement.",
             "live shipped-worker archive/storage/cleanup owner chain and rollback target remain Python-owned until a later handoff",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
         )

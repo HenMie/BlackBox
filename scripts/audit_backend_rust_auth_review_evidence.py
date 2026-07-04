@@ -155,7 +155,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     broad_public_row = next(
         row
         for row in matrix_rows
-        if row["Blocker"] == "Broad public `/api` route ownership still lands on Python"
+        if row["Blocker"] == "Broad public `/api` route ownership now defaults to Rust"
     )
     auth_row = next(
         row
@@ -173,7 +173,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         ),
         "keeps_phase5_stop_line_narrow": _has_all(
             broad_public_row["Why Phase 5 is still blocked"],
-            "Python cannot be retired",
+            "Broad public `/api` ingress no longer blocks Phase 5",
+            "does not prove Python retirement",
         )
         and _has_all(
             auth_row["Why Phase 5 is still blocked"],

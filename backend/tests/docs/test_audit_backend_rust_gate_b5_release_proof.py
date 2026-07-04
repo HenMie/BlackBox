@@ -156,3 +156,39 @@ def test_published_release_doc_missing_split_runtime_release_pair_stop_line_fail
 
     assert summary["stop_line"]["published_release_doc_ready"] is False
     assert summary["stop_line"]["gate_b5_release_proof_ready"] is False
+
+
+def test_phase5_blockers_reject_old_broad_api_and_runtime_scheduler_blocker_claim():
+    module = _load_module()
+    phase5_blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+        deploy_split_review=(
+            REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
+        ).read_text(),
+        published_release_audit=(
+            REPO_ROOT / "docs/backend-rust/published-release-image-audit-20260401.md"
+        ).read_text(),
+        phase5_blockers=phase5_blockers.replace(
+            (
+                "broader expansion remains unapproved because storage/artifact "
+                "ownership, shipped-path write/stop-writing/real-handoff rollback "
+                "proof, and approval/review gates remain open"
+            ),
+            (
+                "broader expansion remains unapproved because broad public route "
+                "families, runtime/scheduler ownership, storage/artifact "
+                "ownership, shipped-path write/stop-writing/real-handoff rollback "
+                "proof, and approval/review gates remain open"
+            ),
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["gate_b5_release_proof_ready"] is False

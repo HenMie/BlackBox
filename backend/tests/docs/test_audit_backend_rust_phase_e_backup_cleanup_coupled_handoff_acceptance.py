@@ -26,20 +26,126 @@ def _load_module():
     return module
 
 
+def _acceptance_gap_summary() -> dict:
+    return {
+        "phase_e_complete": False,
+        "evidence_layers": {
+            "rust_only_writer_attribution": {
+                "backup_job_id": "c6c83981-d287-4f81-a9f9-2467fbe7297a",
+                "backup_filename": "2026-04-27.tar.gz",
+                "backup_size_bytes": 747,
+                "export_job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+                "export_filename": (
+                    "dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz"
+                ),
+                "export_download_bytes": 747,
+            },
+            "published_rollback_discoverability": {
+                "backup_job_id": "ffa2a505-060b-494a-8b37-a236a1b44f49",
+                "backup_filename": "2026-04-27.tar.gz",
+            },
+            "acceptance_gaps": {
+                "cleanup_coupled_backup_handoff_acceptance": "missing",
+                "cleanup_handoff_proof": "missing",
+                "external_storage_sign_off": "missing",
+                "phase_e_completion": "missing",
+            },
+        },
+    }
+
+
+def _backup_stop_writing_summary() -> dict:
+    return {
+        "stop_line": {
+            "phase_e_backup_stop_writing_acceptance_ready": True,
+        },
+        "accepted_scope": {
+            "artifact_class": "backups",
+            "accepted_boundary": (
+                "published rust-only exact-match backup stop-writing acceptance"
+            ),
+            "job_id": "c6c83981-d287-4f81-a9f9-2467fbe7297a",
+            "target_date": "2026-04-27",
+            "filename": "2026-04-27.tar.gz",
+            "size_bytes": 747,
+            "absent_python_services": ["blackbox-api", "blackbox-worker"],
+            "runtime_services": [
+                "blackbox-gateway",
+                "blackbox-rust-api",
+                "blackbox-rust-backup-worker",
+            ],
+            "release_tag": "v0.2.13",
+        },
+    }
+
+
+def _backup_same_artifact_python_rollback_summary() -> dict:
+    return {
+        "stop_line": {
+            "same_accepted_backup_artifact_python_rollback_discoverable": True,
+            "old_cleanup_disabled_after_backup_owner_transfer": False,
+            "no_duplicate_deletion_or_orphaned_metadata_after_cleanup_window": False,
+            "external_storage_signoff_for_backup_transfer": False,
+            "phase_e_complete": False,
+        },
+        "accepted_backup_artifact": {
+            "job_id": "c6c83981-d287-4f81-a9f9-2467fbe7297a",
+            "filename": "2026-04-27.tar.gz",
+            "expected_size_bytes": 747,
+        },
+    }
+
+
+def _backup_cleanup_disabled_window_summary() -> dict:
+    return {
+        "stop_line": {
+            "old_cleanup_disabled_after_backup_owner_transfer": True,
+            "no_duplicate_deletion_or_orphaned_metadata_after_cleanup_window": True,
+            "external_storage_signoff_for_backup_transfer": False,
+            "phase_e_complete": False,
+        },
+        "accepted_backup_artifact": {
+            "job_id": "c6c83981-d287-4f81-a9f9-2467fbe7297a",
+            "filename": "2026-04-27.tar.gz",
+            "expected_size_bytes": 747,
+        },
+    }
+
+
+def _backup_plan_text() -> str:
+    return """
+    audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py
+    backup cleanup-coupled handoff acceptance remains blocked by external sign-off
+    old cleanup disabled after backup owner transfer is now proved via `.omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json`
+    same accepted backup artifact is now Python-rollback discoverable via `.omx/artifacts/phase-e-backup-same-artifact-python-rollback-v0213-20260430/summary.json`
+    no duplicate deletion or orphaned metadata across the cleanup window is now proved
+    external storage sign-off still pending unless actually received
+    """
+
+
+def _completion_plan_text() -> str:
+    return """
+    audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py
+    backup cleanup-coupled handoff acceptance remains blocked by external sign-off
+    old cleanup disabled after backup owner transfer is now proved via `.omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json`
+    same accepted backup artifact is now Python-rollback discoverable via `.omx/artifacts/phase-e-backup-same-artifact-python-rollback-v0213-20260430/summary.json`
+    no duplicate deletion or orphaned metadata across the cleanup window is now proved
+    external storage sign-off still pending unless actually received
+    """
+
+
 def _summary(module, **overrides):
     payload = {
-        "acceptance_gap_summary": module._read_json(module.ACCEPTANCE_GAP_AUDIT),
-        "backup_stop_writing_summary": module._read_json(
-            module.BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT
+        "acceptance_gap_summary": _acceptance_gap_summary(),
+        "backup_stop_writing_summary": _backup_stop_writing_summary(),
+        "backup_same_artifact_python_rollback_summary": (
+            _backup_same_artifact_python_rollback_summary()
         ),
-        "backup_same_artifact_python_rollback_summary": module._read_json(
-            module.BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
+        "backup_cleanup_disabled_window_summary": (
+            _backup_cleanup_disabled_window_summary()
         ),
-        "backup_cleanup_disabled_window_summary": module._read_json(
-            module.BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT
-        ),
-        "backup_plan": module.BACKUP_PLAN.read_text(),
-        "completion_plan": module.COMPLETION_PLAN.read_text(),
+        "backup_plan": _backup_plan_text(),
+        "completion_plan": _completion_plan_text(),
         "backend_rust_readme": module.BACKEND_RUST_README.read_text(),
         "verification_evidence": module.VERIFICATION_EVIDENCE.read_text(),
         "cleanup_missing_primitives_script": module.CLEANUP_MISSING_PRIMITIVES_AUDIT.read_text(),
@@ -90,7 +196,7 @@ def test_backup_cleanup_coupled_handoff_acceptance_audit_defines_missing_proof_s
 
 def test_backup_cleanup_coupled_handoff_requires_existing_stop_writing_baseline_ready():
     module = _load_module()
-    stop_writing = module._read_json(module.BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT)
+    stop_writing = _backup_stop_writing_summary()
     stop_writing["stop_line"]["phase_e_backup_stop_writing_acceptance_ready"] = False
     summary = _summary(module, backup_stop_writing_summary=stop_writing)
 
@@ -102,7 +208,7 @@ def test_backup_cleanup_coupled_handoff_requires_existing_stop_writing_baseline_
 
 def test_backup_cleanup_coupled_handoff_rejects_non_object_stop_writing_scope():
     module = _load_module()
-    stop_writing = module._read_json(module.BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT)
+    stop_writing = _backup_stop_writing_summary()
     stop_writing["accepted_scope"] = ["not-an-object"]
     summary = _summary(module, backup_stop_writing_summary=stop_writing)
 
@@ -114,7 +220,7 @@ def test_backup_cleanup_coupled_handoff_rejects_non_object_stop_writing_scope():
 
 def test_backup_cleanup_coupled_handoff_rejects_non_object_acceptance_gap_layers():
     module = _load_module()
-    acceptance_gap = module._read_json(module.ACCEPTANCE_GAP_AUDIT)
+    acceptance_gap = _acceptance_gap_summary()
     acceptance_gap["evidence_layers"] = ["not-an-object"]
     summary = _summary(module, acceptance_gap_summary=acceptance_gap)
 
@@ -126,7 +232,7 @@ def test_backup_cleanup_coupled_handoff_rejects_non_object_acceptance_gap_layers
 
 def test_backup_cleanup_coupled_handoff_requires_same_artifact_python_rollback_probe():
     module = _load_module()
-    same_artifact = module._read_json(module.BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT)
+    same_artifact = _backup_same_artifact_python_rollback_summary()
     same_artifact["stop_line"][
         "same_accepted_backup_artifact_python_rollback_discoverable"
     ] = False
@@ -142,7 +248,7 @@ def test_backup_cleanup_coupled_handoff_requires_same_artifact_python_rollback_p
 
 def test_backup_cleanup_coupled_handoff_requires_disabled_cleanup_window_probe():
     module = _load_module()
-    cleanup_window = module._read_json(module.BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT)
+    cleanup_window = _backup_cleanup_disabled_window_summary()
     cleanup_window["stop_line"][
         "no_duplicate_deletion_or_orphaned_metadata_after_cleanup_window"
     ] = False
@@ -156,9 +262,9 @@ def test_backup_cleanup_coupled_handoff_requires_disabled_cleanup_window_probe()
 
 def test_backup_cleanup_coupled_handoff_rejects_bool_stop_writing_size():
     module = _load_module()
-    stop_writing = module._read_json(module.BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT)
-    same_artifact = module._read_json(module.BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT)
-    cleanup_window = module._read_json(module.BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT)
+    stop_writing = _backup_stop_writing_summary()
+    same_artifact = _backup_same_artifact_python_rollback_summary()
+    cleanup_window = _backup_cleanup_disabled_window_summary()
     stop_writing["accepted_scope"]["size_bytes"] = True
     same_artifact["accepted_backup_artifact"]["expected_size_bytes"] = True
     cleanup_window["accepted_backup_artifact"]["expected_size_bytes"] = True
@@ -180,7 +286,7 @@ def test_backup_cleanup_coupled_handoff_rejects_bool_stop_writing_size():
 
 def test_backup_cleanup_coupled_handoff_rejects_collapsed_same_filename_layers():
     module = _load_module()
-    acceptance_gap = module._read_json(module.ACCEPTANCE_GAP_AUDIT)
+    acceptance_gap = _acceptance_gap_summary()
     acceptance_gap["evidence_layers"]["published_rollback_discoverability"][
         "backup_job_id"
     ] = "c6c83981-d287-4f81-a9f9-2467fbe7297a"
@@ -194,7 +300,7 @@ def test_backup_cleanup_coupled_handoff_rejects_collapsed_same_filename_layers()
 
 def test_backup_cleanup_coupled_handoff_requires_docs_to_name_pending_proof_shape():
     module = _load_module()
-    backup_plan = module.BACKUP_PLAN.read_text().replace(
+    backup_plan = _backup_plan_text().replace(
         "same accepted backup artifact is now Python-rollback discoverable via",
         "backup rollback checks happen later",
         1,
@@ -225,14 +331,8 @@ def test_backup_cleanup_coupled_handoff_requires_external_signoff_pending_bounda
 def test_backup_cleanup_coupled_handoff_requires_route_owner_manifest_to_keep_storage_owner_python():
     module = _load_module()
     manifest = module.ROUTE_OWNER_MANIFEST.read_text().replace(
-        "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
-        "(gateway exact-match → Rust) | production | hybrid (Rust public "
-        "trigger handler; Python router still mounted for rollback) | Rust | "
-        "Rust | Python | Python | Gateway:",
-        "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid "
-        "(gateway exact-match → Rust) | production | hybrid (Rust public "
-        "trigger handler; Python router still mounted for rollback) | Rust | "
-        "Rust | Rust | Python | Gateway:",
+        "Status: Rust-owned exact backup trigger public ingress; retention/cleanup/storage owner chain remains pending below the ingress boundary.",
+        "Status: Rust-owned exact backup trigger public ingress; retention/cleanup/storage owner chain is complete below the ingress boundary.",
         1,
     )
     summary = _summary(module, route_owner_manifest=manifest)

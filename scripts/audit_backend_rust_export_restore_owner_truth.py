@@ -168,7 +168,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             phase5_blocked_reason,
-            "discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts",
+            "Python still owns discoverability, archive layout, restore safety, cleanup, generated-image runtime/storage side effects, and broad storage/artifact authority for storage-backed artifacts",
+            "exact import trigger routing plus Rust public media list/upload/file-serving/delete routing are route-scoped Rust exceptions only",
             "helper materializers",
             "do not equal owner transfer",
         )
@@ -176,8 +177,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             normalized,
             "backend/app/services/backup_restore.py",
             "No truthful repo-side statement can currently claim:",
-            "- broad public `/api` cutover to Rust",
             "- storage/artifact ownership handoff",
+            "public `/api/v1/data` backup/export/restore/import/read ingress routes are Rust-owned exact exceptions with no mounted Python `/api/v1/data` public ingress rollback target",
         ),
     }
 
@@ -188,15 +189,14 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         "keeps_export_restore_route_storage_boundary_python_owned": _has_all(
             normalized,
             "| `/api/v1/data` export trigger + download (`POST /export`, "
-            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
-            "production | hybrid (Rust public trigger/download handlers; Python router "
-            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
-            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid (gateway exact-match → Rust) | "
-            "production | hybrid (Rust restore-start AsyncJob creation; Python restore worker still owns running/completed/failed closeout) | "
-            "Rust | Python | Python | Python |",
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; restore worker/closeout) | "
-            "Python | production | Python | Python | Python | Python | Python |",
-            "restore execution/import closeout, archive read/write, post-restore follow-up, and storage/artifact rollback remain Python-owned even though the exact restore trigger can now land on Rust and candidate_write restore may use internal Rust preflight/upload-stage helpers below Python closeout",
+            "`GET /export/{job_id}/download`) | Rust-owned route-family (exact POST /export and download GET -> Rust; no mounted Python export public ingress rollback target) | "
+            "production | Rust AsyncJob/export closeout for narrow runtime lane; Python export route is compatibility/reference only and not mounted; Python storage/archive residuals remain below ingress",
+            "Status: POST export trigger and download GET are Rust-owned public ingress; archive discoverability and storage owner chain remain Python-owned until later handoff.",
+            "| `/api/v1/data` restore trigger (`POST /restore`) | Rust-owned route-family (exact restore trigger exception -> Rust; no mounted Python restore public ingress rollback target) | "
+            "production | Rust for restore-start AsyncJob creation at public ingress; Python owns restore runtime/import closeout below ingress",
+            "Status: Rust-owned exact restore trigger ingress; restore executor and import closeout remain Python-owned below ingress.",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Python for restore/import runtime closeout residuals below public ingress; public /api/v1/data ingress routes are Rust-owned exact exceptions |",
+            "Residual restore/import runtime closeout, archive/import follow-up, and storage/artifact cleanup remain Python-owned below exact Rust public ingress exceptions",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
         )
     }

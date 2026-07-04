@@ -347,13 +347,19 @@ def audit_route_owner_manifest_boundary(*, route_owner_manifest: str) -> dict[st
     return {
         "route_owner_manifest_keeps_export_storage_owner_python_below_handoff": _has_all(
             manifest,
-            "- storage/artifact owner = Python",
             "| `/api/v1/data` export trigger + download (`POST /export`, "
-            "`GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | "
-            "production | hybrid (Rust public trigger/download handlers; Python router "
-            "still mounted for rollback) | Rust | Rust | Python | Python | Gateway:",
-            "without widening into broad `/api` cutover or storage/artifact owner handoff",
-            "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
+            "`GET /export/{job_id}/download`) | Rust-owned route-family "
+            "(exact POST /export and download GET -> Rust; no mounted Python "
+            "export public ingress rollback target) | production | Rust "
+            "AsyncJob/export closeout for narrow runtime lane; Python export "
+            "route is compatibility/reference only and not mounted; Python "
+            "storage/archive residuals remain below ingress | Rust for export "
+            "job emission | Rust worker lane only; no broad scheduler handoff | "
+            "Python | No mounted Python POST /api/v1/data/export or export "
+            "download rollback target; restore reviewed Python route mount or "
+            "approved export service before rollback |",
+            "Status: POST export trigger and download GET are Rust-owned public ingress; archive discoverability and storage owner chain remain Python-owned until later handoff.",
+            "Nonclaim: Do not widen Rust-owned exact POST/download ingress into storage/artifact owner handoff, restore/import runtime closeout, broad `/api` cutover, or Python retirement.",
         )
     }
 

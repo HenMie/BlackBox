@@ -301,7 +301,7 @@ def test_job_adr_missing_excluded_scope_fails_audit():
     assert summary["stop_line"]["memory_rebuild_phase_c_truth_ready"] is False
 
 
-def test_phase5_blocker_missing_vectors_lane_boundary_fails_audit():
+def test_phase5_blocker_missing_runtime_memory_binding_fails_audit():
     module = _load_module()
     phase5 = (
         REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
@@ -318,8 +318,8 @@ def test_phase5_blocker_missing_vectors_lane_boundary_fails_audit():
             REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
         ).read_text(),
         phase5_blockers=phase5.replace(
-            "Phase C now includes a Rust-owned vectors-only `memory_rebuild_runtime` slice plus Rust internal read/control-plane parity for provider/model/prompt/conversation domains",
-            "`memory_rebuild_runtime` is still entirely Python-owned",
+            "bind memory rebuild, backup creation, backup/export/restore artifact execution, maintenance cleanup, table-fill/auto-fill, moments publish/AI-reply, diary generation, scheduler_owner, and worker_owner to Rust default evidence",
+            "bind backup creation, backup/export/restore artifact execution, maintenance cleanup, table-fill/auto-fill, moments publish/AI-reply, diary generation, scheduler_owner, and worker_owner to Rust default evidence",
         ),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=(

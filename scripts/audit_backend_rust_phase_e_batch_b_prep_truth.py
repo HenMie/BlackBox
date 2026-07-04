@@ -137,14 +137,14 @@ def _stage_restore_upload_files_preflight_guarded(function_body: str) -> bool:
 
     if _normalize(function_body[:inspect_pos]) != _normalize(expected_pre_inspect):
         return False
-    if function_body[inspect_pos + len(inspect_call) : guard_pos].strip():
-        return False
 
     guard_end = guard_pos + len(no_upload_guard)
     mutating_upload_stage_ops = (
         "remove_dir_all(",
         "create_dir_all(",
+        "hard_link(",
         "rename(",
+        "rename_restore_path_no_replace(",
         "remove_file(",
         "copy(",
         "fs::write(",
@@ -152,6 +152,9 @@ def _stage_restore_upload_files_preflight_guarded(function_body: str) -> bool:
         "restore_uploads_from_backup(backup_dir, uploads_dir)",
         ".unpack(",
     )
+    before_no_upload_guard = function_body[inspect_pos + len(inspect_call) : guard_pos]
+    if any(operation in before_no_upload_guard for operation in mutating_upload_stage_ops):
+        return False
 
     ordered_stage_ops = (
         "if stage_dir.exists()",
@@ -160,8 +163,8 @@ def _stage_restore_upload_files_preflight_guarded(function_body: str) -> bool:
         "fs::remove_dir_all(backup_dir)",
         "fs::create_dir_all(stage_dir)",
         "entry\n                .unpack(&target)",
-        "fs::rename(uploads_dir, backup_dir)",
-        "fs::rename(stage_dir, uploads_dir)",
+        "rename_restore_path_no_replace(uploads_dir, backup_dir)",
+        "rename_restore_path_no_replace(stage_dir, uploads_dir)",
     )
     positions: list[int] = []
     position = guard_end
@@ -479,8 +482,8 @@ def audit_sources(
             "validate_upload_archive_path(&normalized_path)",
             "segment.is_empty() || segment == \".\" || segment == \"..\"",
             "restore_uploads_from_backup(",
-            "fs::rename(uploads_dir, backup_dir)",
-            "fs::rename(stage_dir, uploads_dir)",
+            "rename_restore_path_no_replace(uploads_dir, backup_dir)",
+            "rename_restore_path_no_replace(stage_dir, uploads_dir)",
             "inspect_restore_archive_lists_data_tables_and_upload_files",
             "inspect_restore_archive_rejects_missing_data_json",
             "inspect_restore_archive_rejects_unsafe_upload_paths",
@@ -1033,7 +1036,10 @@ def audit_sources(
             "pub fn validate_media_upload_public_route_candidate(",
             "fn validate_media_upload_same_user_storage_path(",
             "media_relative_storage_path_is_safe(storage_path)",
-            "storage_path.starts_with(&expected_prefix)",
+            "let parts: Vec<&str> = storage_path.split('/').collect();",
+            "parts.len() == 5",
+            "parts[0] == \"uploads\"",
+            "parts[1] == expected_user_id.as_str()",
             "validates_public_route_candidate_upload_gate",
             "public_route_candidate_rejects_cross_user_storage_path",
             "pub async fn create_media_upload(",
@@ -1044,14 +1050,18 @@ def audit_sources(
             "public_route_candidate_delete_rejects_cross_user_storage_path",
             "pub async fn delete_media_upload(",
             "let asset_response = delete_media_asset(pool, &asset_request).await?;",
-            "let file_response = delete_media_file(",
+            "materialize_media_upload_delete_after_asset_response(storage_root, request, asset_response)",
+            "fn materialize_media_upload_delete_after_asset_response(",
+            "let file_deleted = delete_media_upload_file_with_absence_check(",
             "async fn delete_media_upload_preserves_file_when_asset_delete_errors()",
         )
         and _has_in_order(
             normalized_rust_media_upload_impl,
             "pub async fn delete_media_upload(",
             "let asset_response = delete_media_asset(pool, &asset_request).await?;",
-            "let file_response = delete_media_file(",
+            "materialize_media_upload_delete_after_asset_response(storage_root, request, asset_response)",
+            "fn materialize_media_upload_delete_after_asset_response(",
+            "let file_deleted = delete_media_upload_file_with_absence_check(",
         )
         and _has_all(
             normalized_rust_message_media,
@@ -1153,29 +1163,24 @@ def audit_route_owner_manifest_boundary(content: str) -> dict[str, bool]:
     return {
         "restore_trigger_ingress_is_rust_exact_match_below_python_runtime": _has_all(
             normalized,
-            "| `/api/v1/data` restore trigger (`POST /restore`) | hybrid (gateway exact-match → Rust) | "
-            "production | hybrid (Rust restore-start AsyncJob creation; Python restore worker still owns running/completed/failed closeout) | "
-            "Rust | Python | Python | Python |",
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | Python | production | Python | Python | Python | "
-            "Python | Python |",
-            "restore execution/import closeout, archive read/write, post-restore follow-up, and storage/artifact rollback remain Python-owned",
+            "| `/api/v1/data` restore trigger (`POST /restore`) | Rust-owned route-family (exact restore trigger exception -> Rust; no mounted Python restore public ingress rollback target) | production | Rust for restore-start AsyncJob creation at public ingress; Python owns restore runtime/import closeout below ingress | Rust emits Python restore_user_task | Python | Python | No mounted Python POST /api/v1/data/restore rollback target; restore reviewed Python route mount or approved restore ingress service before rollback; restore_user_task remains residual runtime service |",
+            "Status: Rust-owned exact restore trigger ingress; restore executor and import closeout remain Python-owned below ingress.",
+            "Nonclaim: Do not widen Rust-owned exact restore trigger ingress/job emission into restore runtime, import closeout, uploads extraction, storage/artifact rollback, broad `/api` cutover, or Python retirement.",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Python for restore/import runtime closeout residuals below public ingress; public /api/v1/data ingress routes are Rust-owned exact exceptions | production residual runtime/storage closeout | Python for restore runtime/status closeout residuals outside exact Rust public import replacement path | Python for restore worker/runtime residuals below exact Rust backup/export/restore/import public ingress exceptions | Python | Python | No mounted Python public /api/v1/data ingress rollback target; Python residual services remain below ingress |",
+            "Status: restore runtime/status closeout, broad archive/import follow-up, and storage/artifact cleanup remain unmigrated below exact Rust public ingress exceptions.",
+            "Nonclaim: Residual restore/import runtime closeout, archive/import follow-up, and storage/artifact cleanup remain Python-owned below exact Rust public ingress exceptions; this is not broad `/api` cutover or Python retirement.",
         ),
         "media_route_family_stays_python_owned_below_candidate_write_prep": _has_all(
             normalized,
-            "| `/api/v1/media` media/image pipeline | hybrid (gateway exact-match "
-            "GET/OPTIONS → Rust) | production metadata-list exception with "
-            "candidate_write internal helpers | hybrid (Rust metadata-list read "
-            "plus direct upload/delete sidecars and candidate_write MediaAsset upload/delete helpers and list/lookup "
-            "truth; Python production public writes/file-serving/generated-image runtime) | "
-            "Python | n/a | Python (Rust direct upload/delete sidecars and candidate_write file write/delete/visibility "
-            "prep only; no storage handoff) | Python |",
-            "backend/app/routers/media.py",
+            "| `/api/v1/media` media/image pipeline | Rust-owned route-family (gateway exact/UUID media list/upload/file-serving/delete exceptions → Rust; no mounted Python media rollback target) | production media list/upload/file-serving/delete route-family retirement with generated-image/runtime residuals | Rust public upload MediaAsset create and public delete MediaAsset delete; Rust public media metadata-list/file-serving handlers own route-scoped user MediaAsset reads and file-serving lookup; Python generated-image runtime, media auto-tag/Vision side effects, and residual broad storage-backed flows remain outside this slice | Python/generated-image pipeline and media auto-tag/Vision side effects | n/a | Rust route-scoped user media only; broad storage/artifact ownership handoff remains Python/pending | n/a |",
+            "Gateway: `nginx.conf` `GET/OPTIONS /api/v1/media`, `POST/OPTIONS /api/v1/media/upload`, and UUID `GET/DELETE/OPTIONS /api/v1/media/{media_id}` → `RUST_API_UPSTREAM` with non-allowed-method fallback to `DEFAULT_API_UPSTREAM`; generated-image runtime routes and broader `/api/` remain on `DEFAULT_API_UPSTREAM`.",
+            "Python media router is compatibility/reference only, not mounted: `backend/app/routers/media.py`; `backend/app/main.py` no longer imports or includes `media.router`.",
+            "Python generated-image/runtime residuals remain in `backend/app/services/image_gen.py`, `backend/app/services/media.py`, and `backend/app/services/rust_candidate_write.py`.",
             "rust/crates/api-shell/src/media_storage_path.rs",
-            "Rust has direct sidecar POST `/api/v1/media/upload` multipart upload capability plus GET and DELETE `/api/v1/media/{media_id}` file-serving/delete route registration, but there is no nginx exception for those paths and no Rust media upload/delete/file-serving production route owner",
             "rust/crates/api-shell/src/public_api/media.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
-            "no nginx exception",
+            "Rollback: no mounted Python media rollback target remains; restore a reviewed Python media route target or approved media service before rollback, without widening into generated-image runtime, media auto-tag/Vision side effects, broad storage/artifact owner handoff, broad `/api` cutover, or Python retirement",
+            "generated-image runtime, media auto-tag/Vision side effects, broad storage/artifact handoff, schedulers/workers, broad `/api`, and Python retirement remain pending.",
         ),
     }
 

@@ -69,7 +69,7 @@ def test_repo_backup_public_read_hybrid_truth_audit_is_ready():
     assert summary["backup_public_read_current"] == {
         "backup_public_read_current_ready": False,
         "gateway_boundary_ready": False,
-        "rollback_target_ready": False,
+        "no_mounted_public_ingress_rollback_ready": False,
         "opt_in_smoke_current_ready": False,
         "backup_public_read_dependency_chain_ready": False,
         "backup_public_read_nonclaims_preserved": False,
@@ -87,9 +87,9 @@ def _backup_public_read_summary(
             "ready": True,
             "evidence_ref": "backup-public-read/gateway-boundary.json",
         },
-        "python_rollback_target": {
+        "no_mounted_public_ingress_rollback": {
             "ready": True,
-            "evidence_ref": "backup-public-read/python-rollback-target.json",
+            "evidence_ref": "backup-public-read/no-mounted-public-ingress-rollback.json",
         },
         "opt_in_smoke": opt_in_smoke
         or {
@@ -106,7 +106,7 @@ def _backup_public_read_summary(
         or [
             "It does not prove broad public /api cutover.",
             "It does not prove backup/export/restore write ownership handoff.",
-            "It does not prove download/file-serving handoff.",
+            "It does not prove restore/import runtime closeout.",
             "It does not prove storage/artifact ownership handoff.",
             "It does not prove Phase 5 decommission.",
             "It does not prove Python retirement.",
@@ -124,13 +124,13 @@ def test_backup_public_read_summary_can_satisfy_read_boundary_only():
     assert summary["backup_public_read_current"] == {
         "backup_public_read_current_ready": True,
         "gateway_boundary_ready": True,
-        "rollback_target_ready": True,
+        "no_mounted_public_ingress_rollback_ready": True,
         "opt_in_smoke_current_ready": True,
         "backup_public_read_dependency_chain_ready": True,
         "backup_public_read_nonclaims_preserved": True,
     }
     assert summary["stop_line"]["backup_public_read_hybrid_truth_audit_ready"] is True
-    assert "download/file-serving handoff" in summary["conclusion"]
+    assert "restore/import runtime closeout" in summary["conclusion"]
 
 
 def test_backup_public_read_summary_rejects_missing_smoke_evidence():
@@ -191,15 +191,15 @@ def test_backup_public_read_summary_rejects_write_handoff_overclaim():
     assert summary["stop_line"]["backup_public_read_hybrid_truth_audit_ready"] is True
 
 
-def test_manifest_missing_backup_read_python_rollback_fails_truth_audit():
+def test_manifest_missing_backup_read_no_mounted_ingress_rollback_fails_truth_audit():
     module = _load_module()
     manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
 
     summary = _summary(
         module,
         manifest=manifest.replace(
-            "| `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) | hybrid (gateway default → Rust) | production | hybrid (Rust public-read query handlers; Python router still mounted for rollback) | Python | Python | Python | Python |",
-            "| `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) | hybrid (gateway default → Rust) | production | hybrid (Rust public-read query handlers; Python router still mounted for rollback) | Python | Python | Python | Rust |",
+            "No mounted Python /api/v1/data public ingress rollback target; restore reviewed Python route mount or approved data-ingress service before rollback.",
+            "Python public data ingress rollback target is mounted.",
         ),
     )
 
@@ -216,7 +216,7 @@ def test_public_backup_doc_missing_write_handoff_nonclaim_fails_truth_audit():
     summary = _summary(
         module,
         public_backup_verification=doc.replace(
-            "It does **not** prove broad public `/api` cutover, backup/export/restore write\nownership handoff, `GET /api/v1/data/export/{job_id}/download`\ndownload/file-serving handoff, storage/artifact ownership handoff, Phase 5\ndecommission, or Python retirement.",
+            "It does **not** prove broad public `/api` cutover,\nbackup/export/restore write ownership handoff, storage/artifact ownership\nhandoff, restore/import runtime closeout, scheduler/runtime handoff, Phase 5\ndecommission, or Python retirement.",
             "It only proves backup state.",
         ),
     )
@@ -234,7 +234,7 @@ def test_runbook_missing_backup_read_route_family_scope_fails_truth_audit():
     summary = _summary(
         module,
         rollback_runbook=runbook.replace(
-            "This rollback is route-family-specific; `POST /api/v1/data/export`,\n   `POST /api/v1/data/restore`, `POST /api/v1/data/import`,\n   `GET /api/v1/data/export/{job_id}/download`, file-serving, and\n   storage/artifact ownership all remain Python-owned, so the exercise is not\n   broad public `/api` cutover, write ownership handoff, or Phase 5 proof.",
+            "This rollback is route-family-specific;\n   POST backup/export/restore/import ownership outside exact Rust public\n   ingress rows, restore/import runtime closeout, scheduler/runtime, and\n   storage/artifact ownership remain separate nonclaims, so the exercise is not\n   broad public `/api` cutover, write ownership handoff, or Phase 5 proof.",
             "This rollback is a broad API rollback.",
         ),
     )
@@ -287,7 +287,7 @@ def test_verification_missing_download_nonclaim_fails_truth_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove `GET /api/v1/data/export/{job_id}/download` handoff",
+            "does **not** prove restore/import runtime closeout",
             "does **not** prove backup state",
             1,
         ),

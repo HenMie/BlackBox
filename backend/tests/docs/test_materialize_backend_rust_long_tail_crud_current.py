@@ -37,7 +37,7 @@ def _summary(module, **overrides):
     return module.build_summary(**payload)
 
 
-def test_long_tail_crud_current_materializes_python_boundary_only():
+def test_long_tail_crud_current_materializes_route_family_retirement_only():
     module = _load_module()
 
     summary = _summary(module)
@@ -45,9 +45,9 @@ def test_long_tail_crud_current_materializes_python_boundary_only():
     assert summary["summary_kind"] == "long_tail_crud_current"
     assert summary["current_binding_ready"] is True
     assert all(summary["checks"].values())
-    assert summary["python_long_tail_router_boundary"]["ready"] is True
-    assert summary["exact_error_report_exception"]["ready"] is True
-    assert summary["cleanup_task_boundary"]["ready"] is True
+    assert summary["long_tail_route_family_retirement"]["ready"] is True
+    assert summary["exact_error_report_route_family"]["ready"] is True
+    assert summary["cleanup_runtime_boundary"]["ready"] is True
     assert summary["stop_line"] == {
         "long_tail_crud_owner_truth_ready": True,
         "public_route_family_matrix_truth_ready": True,
@@ -56,13 +56,13 @@ def test_long_tail_crud_current_materializes_python_boundary_only():
         "broad_api_default_unchanged": True,
     }
     assert (
-        "It does not prove Rust long-tail CRUD runtime migration."
+        "It does not prove cron/TaskIQ diary or moments runtime handoff."
         in summary["non_claims"]
     )
-    assert "exact error-report create exception" in summary["conclusion"]
+    assert "no mounted Python rollback targets" in summary["conclusion"]
 
 
-def test_long_tail_crud_current_rejects_missing_python_router_boundary():
+def test_long_tail_crud_current_rejects_missing_route_family_retirement():
     module = _load_module()
     payload = _fixture_payload(module)
     long_tail = copy.deepcopy(payload["long_tail_truth_summary"])
@@ -71,8 +71,8 @@ def test_long_tail_crud_current_rejects_missing_python_router_boundary():
     summary = _summary(module, long_tail_truth_summary=long_tail)
 
     assert summary["current_binding_ready"] is False
-    assert summary["checks"]["python_long_tail_router_boundary_ready"] is False
-    assert summary["python_long_tail_router_boundary"]["ready"] is False
+    assert summary["checks"]["long_tail_route_family_retirement_ready"] is False
+    assert summary["long_tail_route_family_retirement"]["ready"] is False
 
 
 def test_long_tail_crud_current_rejects_missing_route_matrix_dependency():
@@ -110,8 +110,8 @@ def test_long_tail_crud_current_rejects_missing_exact_error_report_exception():
     summary = _summary(module, error_report_current_summary=error_report)
 
     assert summary["current_binding_ready"] is False
-    assert summary["checks"]["exact_error_report_exception_ready"] is False
-    assert summary["exact_error_report_exception"]["ready"] is False
+    assert summary["checks"]["exact_error_report_route_family_ready"] is False
+    assert summary["exact_error_report_route_family"]["ready"] is False
 
 
 def test_long_tail_crud_current_rejects_phase5_truth_drift():

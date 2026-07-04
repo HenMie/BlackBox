@@ -854,11 +854,12 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],
-            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts",
+            "Python still owns discoverability, archive layout, restore safety, cleanup, generated-image runtime/storage side effects, and broad storage/artifact authority for storage-backed artifacts",
+            "exact import trigger routing plus Rust public media list/upload/file-serving/delete routing are route-scoped Rust exceptions only, not broad storage/runtime handoff",
             "helper materializers",
             "live cleanup field evidence",
             "reviewer-facing narrow backup public-read evidence",
-            "narrow public-read routing",
+            "narrow public-read/import/media route evidence",
             "live rollback drill",
             "do not equal owner transfer",
         ),

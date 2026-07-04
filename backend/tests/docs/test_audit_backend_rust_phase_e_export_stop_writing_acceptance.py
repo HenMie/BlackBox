@@ -24,18 +24,148 @@ def _load_module():
     return module
 
 
+def _acceptance_gap_summary() -> dict:
+    return {
+        "phase_e_complete": False,
+        "stop_line": {
+            "published_acceptance_gap_truth_ready": True,
+        },
+        "evidence_layers": {
+            "published_rollback_discoverability": {
+                "export_job_id": "9c21314f-9ada-4b8b-b0f9-fb867118ea04",
+            },
+            "rust_only_writer_attribution": {
+                "export_job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+            },
+            "acceptance_gaps": {
+                "final_phase_e_wide_python_stop_writing_acceptance": "missing",
+                "cleanup_coupled_backup_handoff_acceptance": "missing",
+                "external_storage_sign_off": "missing",
+                "restore_upload_media_ownership_handoff": "missing",
+                "cleanup_handoff_proof": "missing",
+                "phase_e_completion": "missing",
+            },
+        },
+    }
+
+
+def _runtime_summary() -> dict:
+    return {
+        "snapshot": {
+            "blackbox-gateway": {
+                "image": "chouann/blackbox-gateway:0.2.13",
+                "state": "running",
+                "health": "healthy",
+            },
+            "blackbox-rust-api": {
+                "image": "chouann/blackbox-rust-api:0.2.13",
+                "state": "running",
+                "health": "healthy",
+            },
+            "blackbox-rust-export-worker": {
+                "image": "chouann/blackbox-rust-export-worker:0.2.13",
+                "state": "running",
+                "health": "healthy",
+            },
+        },
+    }
+
+
+def _export_trigger_summary() -> dict:
+    return {
+        "status": 200,
+        "body": {
+            "job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+            "status": "pending",
+        },
+    }
+
+
+def _export_polls_summary() -> list[dict]:
+    return [
+        {
+            "job_status": {
+                "body": {
+                    "id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+                    "job_type": "export",
+                    "status": "completed",
+                    "result": {
+                        "download_ready": True,
+                        "filename": (
+                            "dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz"
+                        ),
+                        "size_bytes": 747,
+                    },
+                },
+            },
+            "exports": {
+                "body": {
+                    "exports": [
+                        {
+                            "job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+                            "status": "completed",
+                            "download_ready": True,
+                            "filename": (
+                                "dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz"
+                            ),
+                            "size_bytes": 747,
+                        },
+                    ],
+                },
+            },
+        }
+    ]
+
+
+def _export_download_summary() -> dict:
+    return {
+        "status": 200,
+        "headers": {
+            "content-disposition": (
+                'attachment; filename="dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz"'
+            ),
+        },
+        "body_bytes": 747,
+    }
+
+
+def _completion_plan_text() -> str:
+    return """
+audit_backend_rust_phase_e_export_stop_writing_acceptance.py records that export
+stop-writing acceptance is now closed only for the published rust-only
+exact-match export artifact. This is not full Phase E storage/artifact handoff.
+"""
+
+
+def _export_proof_checklist_text() -> str:
+    return """
+audit_backend_rust_phase_e_export_stop_writing_acceptance.py records that export
+stop-writing acceptance is now closed only for the published rust-only
+exact-match export artifact. external storage sign-off remains pending.
+"""
+
+
+def _export_proof_harness_text() -> str:
+    return """
+audit_backend_rust_phase_e_export_stop_writing_acceptance.py records that export
+stop-writing acceptance is now closed only for the published rust-only
+exact-match export artifact. backup cleanup-coupled handoff acceptance remains
+open.
+"""
+
+
 def _summary(module, **overrides):
     payload = {
-        "acceptance_gap_summary": module._read_json(module.ACCEPTANCE_GAP_AUDIT),
-        "runtime": module._read_json(module.RUST_ONLY_RUNTIME),
-        "export_trigger": module._read_json(module.RUST_ONLY_EXPORT_TRIGGER),
-        "export_polls": module._read_json(module.RUST_ONLY_EXPORT_POLLS),
-        "export_download": module._read_json(module.RUST_ONLY_EXPORT_DOWNLOAD),
+        "acceptance_gap_summary": _acceptance_gap_summary(),
+        "runtime": _runtime_summary(),
+        "export_trigger": _export_trigger_summary(),
+        "export_polls": _export_polls_summary(),
+        "export_download": _export_download_summary(),
         "backup_router": module.BACKUP_ROUTER.read_text(),
         "backup_router_test": module.BACKUP_ROUTER_TEST.read_text(),
-        "completion_plan": module.COMPLETION_PLAN.read_text(),
-        "export_proof_checklist": module.EXPORT_PROOF_CHECKLIST.read_text(),
-        "export_proof_harness": module.EXPORT_PROOF_HARNESS.read_text(),
+        "completion_plan": _completion_plan_text(),
+        "export_proof_checklist": _export_proof_checklist_text(),
+        "export_proof_harness": _export_proof_harness_text(),
         "backend_rust_readme": module.BACKEND_RUST_README.read_text(),
         "verification_evidence": module.VERIFICATION_EVIDENCE.read_text(),
         "route_owner_manifest": module.ROUTE_OWNER_MANIFEST.read_text(),
@@ -80,7 +210,7 @@ def test_export_stop_writing_acceptance_audit_is_ready():
 
 def test_export_stop_writing_acceptance_requires_python_services_absent():
     module = _load_module()
-    runtime = module._read_json(module.RUST_ONLY_RUNTIME)
+    runtime = _runtime_summary()
     runtime["snapshot"]["blackbox-api"] = {
         "service": "blackbox-api",
         "image": "chouann/blackbox-api:0.2.13",
@@ -97,7 +227,7 @@ def test_export_stop_writing_acceptance_requires_python_services_absent():
 
 def test_export_stop_writing_acceptance_requires_same_job_history_and_download():
     module = _load_module()
-    export_polls = module._read_json(module.RUST_ONLY_EXPORT_POLLS)
+    export_polls = _export_polls_summary()
     export_polls[-1]["exports"]["body"]["exports"][0]["job_id"] = (
         "00000000-0000-0000-0000-000000000000"
     )
@@ -111,10 +241,10 @@ def test_export_stop_writing_acceptance_requires_same_job_history_and_download()
 
 def test_export_stop_writing_acceptance_rejects_bool_size_bytes():
     module = _load_module()
-    export_polls = module._read_json(module.RUST_ONLY_EXPORT_POLLS)
+    export_polls = _export_polls_summary()
     export_polls[-1]["job_status"]["body"]["result"]["size_bytes"] = True
     export_polls[-1]["exports"]["body"]["exports"][0]["size_bytes"] = True
-    export_download = module._read_json(module.RUST_ONLY_EXPORT_DOWNLOAD)
+    export_download = _export_download_summary()
     export_download["body_bytes"] = True
     summary = _summary(
         module,
@@ -130,7 +260,7 @@ def test_export_stop_writing_acceptance_rejects_bool_size_bytes():
 
 def test_export_stop_writing_acceptance_rejects_non_object_job_result_shape():
     module = _load_module()
-    export_polls = module._read_json(module.RUST_ONLY_EXPORT_POLLS)
+    export_polls = _export_polls_summary()
     export_polls[-1]["job_status"]["body"]["result"] = ["not-an-object"]
     summary = _summary(module, export_polls=export_polls)
 
@@ -145,9 +275,9 @@ def test_export_stop_writing_acceptance_rejects_non_object_job_result_shape():
 
 def test_export_stop_writing_acceptance_rejects_non_string_job_id_and_filename():
     module = _load_module()
-    export_trigger = module._read_json(module.RUST_ONLY_EXPORT_TRIGGER)
-    export_polls = module._read_json(module.RUST_ONLY_EXPORT_POLLS)
-    export_download = module._read_json(module.RUST_ONLY_EXPORT_DOWNLOAD)
+    export_trigger = _export_trigger_summary()
+    export_polls = _export_polls_summary()
+    export_download = _export_download_summary()
     export_trigger["body"]["job_id"] = 1
     export_polls[-1]["job_status"]["body"]["id"] = 1
     export_polls[-1]["job_status"]["body"]["result"]["filename"] = 2
@@ -191,7 +321,7 @@ def test_export_stop_writing_acceptance_requires_router_non_python_boundary_test
 
 def test_export_stop_writing_acceptance_requires_layer_separation():
     module = _load_module()
-    acceptance_gap_summary = module._read_json(module.ACCEPTANCE_GAP_AUDIT)
+    acceptance_gap_summary = _acceptance_gap_summary()
     acceptance_gap_summary["evidence_layers"]["published_rollback_discoverability"][
         "export_job_id"
     ] = "dec6b422-735a-4eb3-9287-f7130923f9e9"
@@ -205,7 +335,7 @@ def test_export_stop_writing_acceptance_requires_layer_separation():
 
 def test_export_stop_writing_acceptance_rejects_non_object_acceptance_gap_layers():
     module = _load_module()
-    acceptance_gap_summary = module._read_json(module.ACCEPTANCE_GAP_AUDIT)
+    acceptance_gap_summary = _acceptance_gap_summary()
     acceptance_gap_summary["evidence_layers"] = ["not-an-object"]
     summary = _summary(module, acceptance_gap_summary=acceptance_gap_summary)
 
@@ -218,7 +348,7 @@ def test_export_stop_writing_acceptance_rejects_non_object_acceptance_gap_layers
 
 def test_export_stop_writing_acceptance_rejects_non_object_acceptance_gap_stop_line():
     module = _load_module()
-    acceptance_gap_summary = module._read_json(module.ACCEPTANCE_GAP_AUDIT)
+    acceptance_gap_summary = _acceptance_gap_summary()
     acceptance_gap_summary["stop_line"] = ["not-an-object"]
     summary = _summary(module, acceptance_gap_summary=acceptance_gap_summary)
 
@@ -234,7 +364,7 @@ def test_export_stop_writing_acceptance_rejects_non_object_acceptance_gap_stop_l
 
 def test_export_stop_writing_acceptance_rejects_non_string_rollback_layer_job_id():
     module = _load_module()
-    acceptance_gap_summary = module._read_json(module.ACCEPTANCE_GAP_AUDIT)
+    acceptance_gap_summary = _acceptance_gap_summary()
     acceptance_gap_summary["evidence_layers"]["published_rollback_discoverability"][
         "export_job_id"
     ] = 1
@@ -248,7 +378,7 @@ def test_export_stop_writing_acceptance_rejects_non_string_rollback_layer_job_id
 
 def test_export_stop_writing_acceptance_requires_docs_index():
     module = _load_module()
-    completion_plan = module.COMPLETION_PLAN.read_text().replace(
+    completion_plan = _completion_plan_text().replace(
         "audit_backend_rust_phase_e_export_stop_writing_acceptance.py",
         "removed_export_stop_writing_acceptance.py",
     )
@@ -263,8 +393,8 @@ def test_export_stop_writing_acceptance_requires_docs_index():
 def test_export_stop_writing_acceptance_requires_route_owner_manifest_storage_boundary():
     module = _load_module()
     manifest = module.ROUTE_OWNER_MANIFEST.read_text().replace(
-        "| Rust | Rust | Python | Python | Gateway:",
-        "| Rust | Rust | Rust | Python | Gateway:",
+        "Python storage/archive residuals remain below ingress",
+        "Rust storage/archive residuals are complete",
         1,
     )
     summary = _summary(module, route_owner_manifest=manifest)

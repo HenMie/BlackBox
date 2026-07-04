@@ -8,7 +8,7 @@ behaves correctly when traffic reaches the **nginx gateway**
 
 This checklist is **operator evidence**, not a substitute for Phase 5 formal
 sign-off documents. Use it after deploy changes or when debugging the current
-backup public-read hybrid boundary.
+backup public-read/download/status GET boundary.
 
 ## Preconditions
 
@@ -18,7 +18,7 @@ backup public-read hybrid boundary.
 | Gateway | Requests must hit the gateway listener, not only direct FastAPI/Rust ports. |
 | Upstream | `docker-entrypoint.sh` exports `BACKUP_READ_API_UPSTREAM` (default: Rust API). Confirm `nginx.conf` has exact/regex backup public-read locations that proxy to `http://${BACKUP_READ_API_UPSTREAM}` while the broader `location /api/` still points to `DEFAULT_API_UPSTREAM` (default Rust API). |
 | Auth | These endpoints still require an authenticated user. Obtain a bearer token through the gateway (for example via `/api/v1/auth/login` as documented in `public-auth-gateway-verification.md`). |
-| Route-family scope | This checklist covers only backup public-read GET traffic. It does **not** include `POST /api/v1/data/export`, `POST /api/v1/data/restore`, `POST /api/v1/data/import`, or `GET /api/v1/data/export/{job_id}/download`. |
+| Route-family scope | This checklist covers only backup public-read/download/status GET traffic. It does **not** include POST backup/export/restore/import ownership beyond the exact Rust public ingress rows, restore/import runtime closeout, scheduler/runtime, or storage/artifact handoff. |
 
 ## Steps (happy path)
 
@@ -32,22 +32,26 @@ backup public-read hybrid boundary.
 
 ## Rollback drill pointer
 
-To send this narrow public-read route family back to the Python API at the
-gateway, set `BACKUP_READ_API_UPSTREAM` to the Python API upstream (for example
-`blackbox-api:8000` in compose) and recreate the gateway container. Full steps:
+There is no mounted Python `/api/v1/data` public ingress rollback target in the
+current Python FastAPI app. Emergency rollback for this narrow GET family
+requires first restoring a reviewed Python route mount or pointing
+`BACKUP_READ_API_UPSTREAM` to another approved data-ingress service, then
+recreating the gateway container. Full steps:
 `docs/backend-rust/control-plane-rollback-runbook.md` (section
 **Backup public-read GET family gateway rollback**).
 
 ## Truthful boundary
 
-This checklist verifies only the current backup public-read GET-family hybrid.
-It does **not** prove Python retirement or runtime/storage handoff beyond broad public `/api` default cutover, backup/export/restore write
-ownership handoff, `GET /api/v1/data/export/{job_id}/download`
-download/file-serving handoff, storage/artifact ownership handoff, Phase 5
-decommission, or Python retirement. `DEFAULT_API_UPSTREAM` now defaults to Rust. Rolling this route family back by changing
-`BACKUP_READ_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM`
-public `/api/` default unchanged, and it must not be narrated as write/storage
-owner transfer.
+This checklist verifies only the current backup public-read/download/status
+GET-family boundary. It does **not** prove broad public `/api` cutover,
+backup/export/restore write ownership handoff, storage/artifact ownership
+handoff, restore/import runtime closeout, scheduler/runtime handoff, Phase 5
+decommission, or Python retirement. `DEFAULT_API_UPSTREAM` now defaults to
+Rust, but this checklist does **not** prove Python retirement or
+runtime/storage handoff beyond broad public `/api` default cutover. Any
+emergency target change through `BACKUP_READ_API_UPSTREAM` should leave the
+broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged, and it must
+not be narrated as write/storage owner transfer.
 
 ## Repo-backed truth-source audit
 

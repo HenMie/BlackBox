@@ -520,11 +520,11 @@ def test_route_owner_manifest_collapsed_restore_import_row_fails_audit():
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` restore/import writes except trigger (`POST /import`; "
-            "restore worker/closeout) | Python | production | Python | Python | "
-            "Python | Python | Python |",
-            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | "
-            "Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Python for "
+            "restore/import runtime closeout residuals below public ingress; public "
+            "/api/v1/data ingress routes are Rust-owned exact exceptions |",
+            "| `/api/v1/data` restore/import runtime closeout residuals | Rust-owned "
+            "route-family because public ingress routes moved to Rust |",
             1,
         ),
     )
