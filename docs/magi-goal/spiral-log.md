@@ -8370,6 +8370,67 @@ Non-claims preserved:
   payloads, delete confirmation behavior, pagination, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DW - 审视
+
+Questions:
+
+1. Do model preset cards expose a named list structure when multiple presets
+   are present?
+2. Are validate, edit, and delete controls distinguishable by target preset?
+3. Can this improve management clarity without changing validation, edit, or
+   delete behavior?
+
+Findings:
+
+- The model preset surface rendered a clear visual card stack, but not a named
+  list/listitem structure.
+- Each card action used generic names such as `validate`, `edit`, and `delete`,
+  which are ambiguous in a list of provider/model presets.
+- Existing model preset tests already covered validation and delete failures,
+  so they could be tightened to query the target-specific controls.
+
+## 2026-07-04 UI Cycle DW - 执行
+
+Changes:
+
+- Added a localized model preset list label with `role="list"` and per-card
+  `role="listitem"` semantics.
+- Added localized `validateFor`, `editFor`, and `deleteFor` action labels that
+  include the preset name at runtime.
+- Updated model preset tests to query the preset list and target-specific
+  validate/delete buttons.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-presets-page.test.tsx`
+  passed: 1 file, 4 tests.
+- `cd frontend && npm run lint -- src/app/admin/model-presets/page.tsx tests/components/admin/model-presets-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/model-presets/page.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 614 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DW - 提升
+
+Direction:
+
+- Repeated management cards should expose both list semantics and target-aware
+  action names; otherwise destructive or external-provider actions blur
+  together.
+- Keep provider validation behavior unchanged while making the control contract
+  easier to inspect and test.
+
+Non-claims preserved:
+
+- This does not change model preset validation, edit dialog behavior, delete
+  payloads, task-default assignment behavior, provider probing, or backend
+  APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

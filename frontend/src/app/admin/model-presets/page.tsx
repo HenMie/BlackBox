@@ -152,7 +152,7 @@ export default function AdminModelPresetsPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3" role="list" aria-label={t("presetList")}>
           {error ? (
             <div role="alert" className="flex flex-col gap-2 rounded-[1.25rem] border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
               <p className="text-destructive">{error}</p>
@@ -165,7 +165,7 @@ export default function AdminModelPresetsPage() {
             <p role="status" className="text-xs text-muted-foreground">{t("loading")}</p>
           ) : null}
           {presets.map((preset) => (
-            <Card key={preset.id} className="rounded-[1.75rem] border-paper-border/25 bg-paper/80 shadow-none shadow-[0_20px_50px_oklch(0.31_0.03_55/0.06)]">
+            <Card key={preset.id} className="rounded-[1.75rem] border-paper-border/25 bg-paper/80 shadow-none shadow-[0_20px_50px_oklch(0.31_0.03_55/0.06)]" role="listitem">
               <CardContent className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
@@ -181,9 +181,18 @@ export default function AdminModelPresetsPage() {
                   <ModelPresetPricingSummary preset={preset} />
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-1">
-                  <Button variant="outline" size="sm" onClick={() => handleValidate(preset)} disabled={validatingId === preset.id} aria-busy={validatingId === preset.id}>{validatingId === preset.id ? t("validating") : t("validate")}</Button>
-                  <Button variant="ghost" size="icon" onClick={() => handleEdit(preset)} title={t("edit")} aria-label={t("edit")}><Pencil className="size-4" /></Button>
-                  <Button variant="ghost" size="icon" className="text-destructive" onClick={() => openDeleteDialog(preset)} disabled={deletingId === preset.id} title={t("delete")} aria-label={t("delete")}><Trash2 className="size-4" /></Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleValidate(preset)}
+                    disabled={validatingId === preset.id}
+                    aria-busy={validatingId === preset.id}
+                    aria-label={t("validateFor", { name: preset.name })}
+                  >
+                    {validatingId === preset.id ? t("validating") : t("validate")}
+                  </Button>
+                  <Button variant="ghost" size="icon" onClick={() => handleEdit(preset)} title={t("edit")} aria-label={t("editFor", { name: preset.name })}><Pencil className="size-4" /></Button>
+                  <Button variant="ghost" size="icon" className="text-destructive" onClick={() => openDeleteDialog(preset)} disabled={deletingId === preset.id} title={t("delete")} aria-label={t("deleteFor", { name: preset.name })}><Trash2 className="size-4" /></Button>
                 </div>
               </CardContent>
             </Card>

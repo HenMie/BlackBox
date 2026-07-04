@@ -84,7 +84,8 @@ describe("AdminModelPresetsPage", () => {
 
     render(<AdminModelPresetsPage />);
 
-    await user.click(screen.getByRole("button", { name: "delete" }));
+    expect(within(screen.getByRole("list", { name: "presetList" })).getByRole("listitem")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "deleteFor" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("deleteConfirm");
 
@@ -111,7 +112,7 @@ describe("AdminModelPresetsPage", () => {
 
     render(<AdminModelPresetsPage />);
 
-    await user.click(screen.getByRole("button", { name: "validate" }));
+    await user.click(screen.getByRole("button", { name: "validateFor" }));
 
     await waitFor(() => {
       expect(mocks.toastError).toHaveBeenCalledWith(
