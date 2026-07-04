@@ -85,6 +85,7 @@ export function UserProfileEditorDialog({
               }
               placeholder={t("usernamePlaceholder")}
               maxLength={100}
+              aria-label={t("username")}
             />
           </FormField>
           <FormField label={t("persona")}>
@@ -94,6 +95,7 @@ export function UserProfileEditorDialog({
               placeholder={t("personaPlaceholder")}
               rows={4}
               className="min-h-24 max-h-40 resize-y overflow-y-auto [field-sizing:fixed]"
+              aria-label={t("persona")}
             />
           </FormField>
           <FormField label={t("signature")}>
@@ -104,6 +106,7 @@ export function UserProfileEditorDialog({
               }
               placeholder={t("signaturePlaceholder")}
               maxLength={200}
+              aria-label={t("signature")}
             />
           </FormField>
           <FormField label={t("birthday")}>
@@ -111,6 +114,7 @@ export function UserProfileEditorDialog({
               type="date"
               value={form.birthday}
               onChange={(event) => setForm((value) => ({ ...value, birthday: event.target.value }))}
+              aria-label={t("birthday")}
             />
           </FormField>
         </div>

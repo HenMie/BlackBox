@@ -6415,6 +6415,64 @@ Non-claims preserved:
   submit payloads, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CP - 审视
+
+Questions:
+
+1. Do user profile editor fields expose accessible names matching their visible
+   labels?
+2. Can profile field naming improve without changing profile save behavior or
+   the surrounding panel tests?
+3. Is a direct dialog test preferable to extending the panel test that currently
+   mocks the dialog?
+
+Findings:
+
+- `UserProfileEditorDialog` rendered username, persona, signature, and birthday
+  fields with visible labels, but the labels were not bound to the actual
+  controls.
+- The existing `UserProfilesPanel` tests intentionally mock the editor dialog,
+  so they cannot verify real field accessibility.
+- A direct dialog test can keep the scope small and avoid changing panel
+  behavior.
+
+## 2026-07-04 UI Cycle CP - 执行
+
+Changes:
+
+- Added explicit accessible names to username, persona, signature, and birthday
+  fields.
+- Added a direct `UserProfileEditorDialog` test for the four named fields.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/user-profile-editor-dialog.test.tsx`
+  passed: 1 file, 1 test.
+- `cd frontend && npm run lint -- src/components/settings/user-profile-editor-dialog.tsx tests/components/settings/user-profile-editor-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/user-profile-editor-dialog.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 115 files, 605 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CP - 提升
+
+Direction:
+
+- Dialogs that are mocked in parent tests need their own focused tests for real
+  field behavior and accessibility.
+- Identity/profile forms are high-touch personalization surfaces, so every field
+  should be queryable and operable by its user-facing concept.
+
+Non-claims preserved:
+
+- This does not change avatar upload behavior, profile form state updates,
+  save/create disabling, status message behavior, profile panel behavior, or
+  layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
