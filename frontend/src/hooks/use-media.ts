@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { ApiError, api } from "@/lib/api";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
@@ -37,11 +37,26 @@ export function useMediaUpload() {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const uploadSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      mountedRef.current = false;
+      uploadSeqRef.current += 1;
+    };
+  }, []);
 
   const uploadWithResult = useCallback(async (file: File): Promise<MediaUploadResult> => {
-    setUploading(true);
-    setProgress(0);
-    setError(null);
+    const uploadSeq = uploadSeqRef.current + 1;
+    uploadSeqRef.current = uploadSeq;
+    const canWriteState = () => mountedRef.current && uploadSeqRef.current === uploadSeq;
+
+    if (canWriteState()) {
+      setUploading(true);
+      setProgress(0);
+      setError(null);
+    }
 
     try {
       const formData = new FormData();
@@ -55,14 +70,20 @@ export function useMediaUpload() {
         body: formData,
       });
 
-      setProgress(100);
+      if (canWriteState()) {
+        setProgress(100);
+      }
       return { ok: true, asset };
     } catch (error) {
       const message = resolveMediaErrorMessage(error, "Failed to upload file");
-      setError(message);
+      if (canWriteState()) {
+        setError(message);
+      }
       return { ok: false, error: message };
     } finally {
-      setUploading(false);
+      if (canWriteState()) {
+        setUploading(false);
+      }
     }
   }, []);
 
@@ -78,22 +99,49 @@ export function useMediaList() {
   const [assets, setAssets] = useState<MediaAsset[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      mountedRef.current = false;
+      requestSeqRef.current += 1;
+    };
+  }, []);
 
   const refresh = useCallback(async () => {
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+    const canWriteState = () => mountedRef.current && requestSeqRef.current === requestSeq;
+
     try {
-      setLoading(true);
+      if (canWriteState()) {
+        setLoading(true);
+      }
       const data = await api<MediaAsset[]>("/v1/media");
-      setAssets(data);
-      setError(null);
+      if (canWriteState()) {
+        setAssets(data);
+        setError(null);
+      }
     } catch (error) {
-      setError(resolveMediaErrorMessage(error, "Failed to load media assets"));
+      if (canWriteState()) {
+        setError(resolveMediaErrorMessage(error, "Failed to load media assets"));
+      }
     } finally {
-      setLoading(false);
+      if (canWriteState()) {
+        setLoading(false);
+      }
     }
   }, []);
 
   const deleteAsset = useCallback(async (id: string) => {
+    requestSeqRef.current += 1;
+    if (mountedRef.current) {
+      setLoading(false);
+    }
     await api(`/v1/media/${id}`, { method: "DELETE" });
+    if (!mountedRef.current) return;
+
     setAssets((prev) => prev.filter((a) => a.id !== id));
   }, []);
 

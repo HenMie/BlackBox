@@ -13921,6 +13921,82 @@ Next questions:
 3. Should chat trust indicators display a more explicit healthy state when no
    stale memory exists?
 
+## 2026-07-04 UI Cycle HF - 审视
+
+Questions:
+
+1. Can an older upload failure overwrite the visible state after a newer upload
+   already succeeded?
+2. Can an in-flight media list refresh reintroduce an asset after the user has
+   deleted it?
+3. Can media hooks avoid unmounted/stale state writes without changing upload
+   or media API semantics?
+
+Findings:
+
+- `useMediaUpload` let every upload completion write `uploading`, `progress`,
+  and `error`, so a slow older failure could overwrite a newer successful
+  upload state.
+- `useMediaList.refresh()` could complete after `deleteAsset()` and write an
+  older asset list that still contained the deleted asset.
+- Neither hook had a mounted/request freshness boundary, so stale async work
+  could still attempt to update hook state after the active operation changed.
+
+## 2026-07-04 UI Cycle HF - 执行
+
+Change:
+
+- Added mounted and upload-sequence refs to `useMediaUpload`.
+- Guarded upload state writes so only the latest active upload can update
+  `uploading`, `progress`, or `error`.
+- Added mounted and request-sequence refs to `useMediaList`.
+- Guarded list refresh state writes and made `deleteAsset()` invalidate
+  in-flight list refreshes before deleting.
+- Added tests for an older upload failure completing after a newer upload
+  success.
+- Added tests for an older refresh completing after a delete without restoring
+  the deleted asset.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-media.test.ts tests/components/file-uploader.test.tsx`
+  passed: 2 files, 16 tests.
+- `cd frontend && npm run lint -- src/hooks/use-media.ts tests/unit/hooks/use-media.test.ts tests/components/file-uploader.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-media.ts frontend/tests/unit/hooks/use-media.test.ts frontend/tests/components/file-uploader.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 682 tests.
+
+## 2026-07-04 UI Cycle HF - 提升
+
+Direction:
+
+- Media operations are shared by avatar upload, sticker upload, chat
+  attachments, and file preview flows, so hook-level operation freshness gives
+  several UI surfaces the same protection without duplicating guards.
+- Mutations that make prior list snapshots obsolete should invalidate in-flight
+  refreshes before awaiting the mutation response.
+
+Non-claims preserved:
+
+- This does not change media upload API semantics, file validation limits,
+  attachment UX, avatar upload presentation, or media URL generation.
+- This does not add cancellation; stale upload/list requests may still finish,
+  but stale completions cannot mutate active media hook state.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do model/provider/settings hooks need active-operation guards for concurrent
+   saves or validations?
+2. Are there shared mutation hooks where an older failure can overwrite a newer
+   success message?
+3. Should media upload expose per-file operation ids if future UI supports true
+   multi-file uploads?
+
 ## Cycle 67 - 审视
 
 Questions:
