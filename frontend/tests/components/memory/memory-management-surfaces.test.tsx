@@ -306,6 +306,7 @@ describe("memory management surfaces", () => {
 
     expect(screen.getByRole("button", { name: "closeDrawer" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "changeStatus" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "perPage" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "previousPage" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "nextPage" })).toBeInTheDocument();
   });

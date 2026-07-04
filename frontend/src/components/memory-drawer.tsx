@@ -1176,7 +1176,7 @@ function PaginationBar({
           value={String(pageSize)}
           onValueChange={(v) => onPageSizeChange(Number(v))}
         >
-          <SelectTrigger className="h-7 w-14 text-xs px-2">
+          <SelectTrigger className="h-7 w-14 text-xs px-2" aria-label={t("perPage")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

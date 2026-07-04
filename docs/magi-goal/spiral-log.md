@@ -7953,6 +7953,65 @@ Non-claims preserved:
   provider filtering, admin permissions, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DP - 审视
+
+Questions:
+
+1. Which remaining Select-trigger findings are real omissions versus multiline
+   `aria-label` false positives?
+2. Does the memory drawer pagination page-size selector have a clear accessible
+   name?
+3. Can it be covered inside the existing drawer chrome and pagination test?
+
+Findings:
+
+- Several static hits were already named via multiline `aria-label` attributes,
+  including contact-list profile selection and table-scheme UI type selection.
+- The memory drawer page-size selector was a real omission: it displayed the
+  numeric page size between total and `/page` copy but the combobox itself was
+  unnamed.
+- The existing memory drawer chrome test already checked close, status, and
+  pagination controls, so it was the right place to assert the page-size
+  combobox.
+
+## 2026-07-04 UI Cycle DP - 执行
+
+Changes:
+
+- Added `aria-label={t("perPage")}` to the memory drawer page-size
+  `SelectTrigger`.
+- Extended the memory management surface test to assert the page-size combobox
+  by role and name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 1 file, 10 tests.
+- `cd frontend && npm run lint -- src/components/memory-drawer.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-drawer.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 117 files, 612 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DP - 提升
+
+Direction:
+
+- Compact pagination controls still need descriptive names; numeric current
+  values alone are not enough for assistive navigation.
+- When static searches produce multiline false positives, inspect before
+  editing and keep the patch narrow.
+
+Non-claims preserved:
+
+- This does not change memory table pagination math, page-size options,
+  record loading, save/delete flows, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
