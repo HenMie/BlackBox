@@ -337,10 +337,10 @@ describe("memory management surfaces", () => {
 
     render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
 
-    expect(screen.getByRole("button", { name: "closeDrawer" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "closeDrawer" })).toHaveAttribute("title", "closeDrawer");
     expect(screen.getByRole("button", { name: "changeStatus" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "perPage" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "previousPage" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "nextPage" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "previousPage" })).toHaveAttribute("title", "previousPage");
+    expect(screen.getByRole("button", { name: "nextPage" })).toHaveAttribute("title", "nextPage");
   });
 });

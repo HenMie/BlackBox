@@ -9469,6 +9469,64 @@ Non-claims preserved:
   message state, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EO - 审视
+
+Questions:
+
+1. Do memory drawer chrome controls expose hover titles matching their
+   accessible names?
+2. Can close, previous page, and next page controls reuse existing localized
+   strings without changing drawer state or pagination behavior?
+3. Does the existing drawer surface test cover the title/name contract?
+
+Findings:
+
+- The memory drawer close button and pagination icon buttons already had
+  localized accessible names.
+- Those icon-only controls did not expose matching `title` values for pointer
+  users, which made dense drawer chrome less discoverable than the branch and
+  anniversary navigation controls just hardened.
+- The existing memory-management surface test already rendered all three
+  controls, so it could assert the hover-title contract without adding a new
+  fixture.
+
+## 2026-07-04 UI Cycle EO - 执行
+
+Changes:
+
+- Added `title` values to the memory drawer close, previous page, and next page
+  buttons using the existing drawer translation keys.
+- Updated the memory-management surface test to assert the three title values.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 1 file, 11 tests.
+- `cd frontend && npm run lint -- src/components/memory-drawer.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-drawer.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 619 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle EO - 提升
+
+Direction:
+
+- Memory drawer chrome should stay consistent with chat and calendar chrome:
+  compact icon controls need the same localized action text for both assistive
+  technology and pointer hover discovery.
+- Existing surface tests should keep asserting these small naming contracts
+  because the controls are high-frequency entry points in a dense modal.
+
+Non-claims preserved:
+
+- This does not change memory drawer open/close state, page-size selection,
+  pagination behavior, record loading, write paths, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

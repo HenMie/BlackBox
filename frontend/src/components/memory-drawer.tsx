@@ -205,7 +205,13 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
           <DialogDescription className="sr-only">{t("manageMemoryDesc")}</DialogDescription>
           <div className="flex items-center gap-1">
             <DialogClose asChild>
-              <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer" aria-label={t("closeDrawer")}>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                aria-label={t("closeDrawer")}
+                title={t("closeDrawer")}
+              >
                 <X className="h-4 w-4" />
               </Button>
             </DialogClose>
@@ -1224,6 +1230,7 @@ function PaginationBar({
             size="icon"
             className="h-7 w-7 cursor-pointer"
             aria-label={t("previousPage")}
+            title={t("previousPage")}
             disabled={currentPage <= 0}
             onClick={() => onPageChange(currentPage - 1)}
           >
@@ -1237,6 +1244,7 @@ function PaginationBar({
             size="icon"
             className="h-7 w-7 cursor-pointer"
             aria-label={t("nextPage")}
+            title={t("nextPage")}
             disabled={currentPage >= totalPages - 1}
             onClick={() => onPageChange(currentPage + 1)}
           >
