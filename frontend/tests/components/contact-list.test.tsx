@@ -329,6 +329,27 @@ describe("ContactList", () => {
     expect(screen.getByRole("combobox", { name: "selectProfile" })).toBeInTheDocument();
   });
 
+  it("uses the select failure fallback when a new conversation cannot be opened", async () => {
+    const user = userEvent.setup();
+    mockProfiles = [
+      { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
+    ];
+    mockCreateConversation.mockResolvedValueOnce({ id: "conv-new" });
+    mockSelectConversation.mockRejectedValueOnce(new Error(""));
+
+    await renderContactList();
+
+    await user.click(screen.getByTestId("new-conversation-row-char-1"));
+    await user.click(screen.getAllByRole("button", { name: "newChat" })[1]);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("selectConversationFailed");
+    });
+    expect(mockCreateConversation).toHaveBeenCalledTimes(1);
+    expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
+    expect(screen.getByRole("combobox", { name: "selectProfile" })).toBeInTheDocument();
+  });
+
   it("marks conversation creation busy and blocks duplicate submissions", async () => {
     const user = userEvent.setup();
     const createRequest = createDeferred<{ id: string }>();

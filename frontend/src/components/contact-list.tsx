@@ -220,6 +220,7 @@ export function ContactList({
       const pad = (n: number) => String(n).padStart(2, "0");
       const charName = charMap.get(requestCharacterId)?.name ?? "";
       const title = `${charName} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      let createdConversationId: string | null = null;
       try {
         const conv = await createConversation(
           requestCharacterId,
@@ -227,6 +228,7 @@ export function ContactList({
           profileId,
         );
         if (createRequestSeqRef.current !== requestSeq) return;
+        createdConversationId = conv.id;
 
         setCollapsedOverrides((prev) => ({
           ...prev,
@@ -241,7 +243,14 @@ export function ContactList({
       } catch (error) {
         if (createRequestSeqRef.current !== requestSeq) return;
 
-        setConversationError(resolveContactErrorMessage(error, t("newConversationFailed")));
+        setConversationError(
+          resolveContactErrorMessage(
+            error,
+            createdConversationId
+              ? t("selectConversationFailed")
+              : t("newConversationFailed"),
+          ),
+        );
       } finally {
         if (createRequestSeqRef.current !== requestSeq) return;
 

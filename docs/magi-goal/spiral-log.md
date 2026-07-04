@@ -22466,3 +22466,61 @@ Non-claims:
 - This does not change user profile API behavior or cache invalidation.
 - This does not cancel already-sent profile mutation requests.
 - This does not broaden profile validation or add new profile constraints.
+
+## 2026-07-04 UI Cycle IT - 审视
+
+Questions:
+
+1. When starting a new conversation, can the UI distinguish creation failure
+   from failure to open the created conversation?
+2. Does the fallback error copy match the operation phase that actually failed?
+3. Can the profile selector stay recoverable when the second phase fails?
+
+Findings:
+
+- `handleNewConversation` did both creation and selection in one `try` block.
+- If creation succeeded but `selectConversation` failed without a concrete
+  message, the fallback copy still said the new conversation failed.
+- That made a successful create look like a failed create, which is misleading
+  in a relationship-first conversation entry point.
+
+## 2026-07-04 UI Cycle IT - 执行
+
+Changes:
+
+- Tracked whether a conversation id had already been created before the catch
+  path runs.
+- Kept concrete API/Error messages as the first source of truth.
+- Used the select-conversation fallback only when creation had succeeded and
+  opening the new conversation failed.
+- Added regression coverage for a successful create followed by a generic
+  select failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/contact-list.test.tsx`
+  passed: 17 tests.
+- `cd frontend && npm run lint -- src/components/contact-list.tsx tests/components/contact-list.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/contact-list.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 728 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IT - 提升
+
+Direction:
+
+- Multi-step UI actions should report the failed phase, not only the outer
+  action label.
+- Recovery surfaces should remain open after a later phase fails so users can
+  retry or change input without losing context.
+
+Non-claims:
+
+- This does not change conversation creation, selection, or routing APIs.
+- This does not cancel an already-created conversation when selection fails.
+- This does not add retry throttling or automatic rollback.
