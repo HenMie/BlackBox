@@ -208,9 +208,9 @@ function ManualExportSection({
       contentClassName="space-y-4"
       action={
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={onExport} disabled={busy}>
+          <Button variant="outline" size="sm" onClick={onExport} disabled={busy} aria-busy={busy}>
             <ArrowDownToLine className="size-4" />
-            {busy ? "..." : activeExportJobId ? t("exporting") : t("exportData")}
+            {busy || activeExportJobId ? t("exporting") : t("exportData")}
           </Button>
           {activeExportJobId ? <Badge>{t("exportPolling")}</Badge> : null}
         </div>
@@ -386,6 +386,7 @@ function ExportRow({
   onDownload: () => void;
 }) {
   const t = useTranslations("settings");
+  const tc = useTranslations("common");
   const statusLabel = t(`exportStatus.${item.status}`);
   const statusVariant = exportStatusVariant(item.status);
 
@@ -417,9 +418,10 @@ function ExportRow({
           size="sm"
           onClick={onDownload}
           disabled={!item.download_ready || downloading}
+          aria-busy={downloading}
           className="shrink-0"
         >
-          {downloading ? "..." : t("downloadExport")}
+          {downloading ? tc("downloading") : t("downloadExport")}
         </Button>
       </CardContent>
     </Card>

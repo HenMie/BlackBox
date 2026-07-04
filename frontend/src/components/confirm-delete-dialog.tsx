@@ -79,8 +79,9 @@ export function ConfirmDeleteDialog({
             variant="destructive"
             onClick={onConfirm}
             disabled={!isMatch || loading}
+            aria-busy={loading}
           >
-            {loading ? "..." : t("confirmDelete")}
+            {loading ? tc("deleting") : t("confirmDelete")}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,6 +19,16 @@ const mockHook = vi.fn();
 vi.mock("@/hooks/use-backup", () => ({
   useBackups: () => mockHook(),
 }));
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 describe("BackupManagementPanel", () => {
   const refresh = vi.fn();
@@ -128,12 +138,18 @@ describe("BackupManagementPanel", () => {
 
   it("shows the concrete export start failure", async () => {
     vi.useRealTimers();
-    startExport.mockRejectedValue(new Error("export queue offline"));
+    const exportRequest = createDeferred<unknown>();
+    startExport.mockReturnValueOnce(exportRequest.promise);
 
     const user = userEvent.setup();
     render(<BackupManagementPanel />);
 
     await user.click(screen.getByRole("button", { name: "settings.exportData" }));
+
+    const exportingButton = await screen.findByRole("button", { name: "settings.exporting" });
+    expect(exportingButton).toHaveAttribute("aria-busy", "true");
+
+    exportRequest.reject(new Error("export queue offline"));
 
     expect(await screen.findByText("export queue offline")).toBeInTheDocument();
     expect(refresh).not.toHaveBeenCalled();
@@ -226,6 +242,8 @@ describe("BackupManagementPanel", () => {
 
   it("calls downloadExport when clicking download", async () => {
     vi.useRealTimers();
+    const downloadRequest = createDeferred<void>();
+    downloadExport.mockReturnValueOnce(downloadRequest.promise);
     mockHook.mockReturnValue({
       backups: [],
       exports: [
@@ -254,6 +272,14 @@ describe("BackupManagementPanel", () => {
     render(<BackupManagementPanel />);
 
     await user.click(screen.getByRole("button", { name: "settings.downloadExport" }));
+
+    const downloadingButton = await screen.findByRole("button", { name: "common.downloading" });
+    expect(downloadingButton).toHaveAttribute("aria-busy", "true");
+
+    await act(async () => {
+      downloadRequest.resolve();
+      await downloadRequest.promise;
+    });
 
     expect(downloadExport).toHaveBeenCalledWith("job-ok", "job-ok.tar.gz");
   });

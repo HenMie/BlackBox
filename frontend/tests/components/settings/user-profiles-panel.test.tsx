@@ -78,6 +78,16 @@ vi.mock("@/components/settings/user-profile-editor-dialog", () => ({
     ) : null,
 }));
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("UserProfilesPanel", () => {
   beforeEach(() => {
     mocks.profiles = [];
@@ -137,6 +147,7 @@ describe("UserProfilesPanel", () => {
 
   it("keeps the delete confirmation open and shows the concrete delete failure", async () => {
     const user = userEvent.setup();
+    const deleteRequest = createDeferred<unknown>();
     mocks.profiles = [
       {
         id: "profile-1",
@@ -157,13 +168,18 @@ describe("UserProfilesPanel", () => {
         is_default: true,
       },
     ];
-    mocks.remove.mockRejectedValueOnce(new Error("profile is linked to active chats"));
+    mocks.remove.mockReturnValueOnce(deleteRequest.promise);
 
     render(<UserProfilesPanel />);
 
     await user.click(screen.getAllByRole("button", { name: "userProfile.deleteProfile" })[0]);
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "common.confirm" }));
+
+    const deletingButton = await within(dialog).findByRole("button", { name: "common.deleting" });
+    expect(deletingButton).toHaveAttribute("aria-busy", "true");
+
+    deleteRequest.reject(new Error("profile is linked to active chats"));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "profile is linked to active chats",

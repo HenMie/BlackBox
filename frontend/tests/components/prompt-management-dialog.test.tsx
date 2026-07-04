@@ -96,6 +96,16 @@ const mockSchemes = [
 
 const mockRefresh = vi.fn();
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 vi.mock("@/hooks/use-prompt-schemes", () => ({
   usePromptSchemes: usePromptSchemesMock,
   createPromptScheme: createPromptSchemeMock,
@@ -329,7 +339,8 @@ describe("PromptManagementDialog", () => {
 
   it("keeps the create dialog open and shows concrete create failures", async () => {
     const user = userEvent.setup();
-    createTemplateMock.mockRejectedValueOnce(new Error("template service offline"));
+    const createRequest = createDeferred<unknown>();
+    createTemplateMock.mockReturnValueOnce(createRequest.promise);
 
     await renderDialog({
       chatSchemeId: "scheme-1",
@@ -343,6 +354,11 @@ describe("PromptManagementDialog", () => {
       "Focused Chat",
     );
     await user.click(screen.getByRole("button", { name: "character.createScheme" }));
+
+    const creatingButton = await screen.findByRole("button", { name: "common.creating" });
+    expect(creatingButton).toHaveAttribute("aria-busy", "true");
+
+    createRequest.reject(new Error("template service offline"));
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent("template service offline");

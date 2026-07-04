@@ -13,6 +13,8 @@
     "saving": "Saving...",
     "creating": "Creating...",
     "adding": "Adding...",
+    "deleting": "Deleting...",
+    "downloading": "Downloading...",
     "close": "Close",
     "invalidJson": "Invalid JSON",
     "saveFailed": "Save failed",

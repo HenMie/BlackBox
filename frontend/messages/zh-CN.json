@@ -13,6 +13,8 @@
     "saving": "保存中...",
     "creating": "创建中...",
     "adding": "添加中...",
+    "deleting": "删除中...",
+    "downloading": "下载中...",
     "close": "关闭",
     "invalidJson": "无效的 JSON",
     "saveFailed": "保存失败",

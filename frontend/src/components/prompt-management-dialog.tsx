@@ -154,6 +154,7 @@ function ScopeTabContent({
 }) {
   const t = useTranslations("promptManagement");
   const tc = useTranslations("character");
+  const common = useTranslations("common");
 
   const {
     schemes,
@@ -378,8 +379,9 @@ function ScopeTabContent({
               <Button
                 onClick={handleCreateScheme}
                 disabled={creating || !newName.trim()}
+                aria-busy={creating}
               >
-                {creating ? "..." : tc("createScheme")}
+                {creating ? common("creating") : tc("createScheme")}
               </Button>
             </div>
           </DialogContent>

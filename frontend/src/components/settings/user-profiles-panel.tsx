@@ -291,7 +291,7 @@ export function UserProfilesPanel() {
               aria-busy={deleting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {deleting ? "..." : tc("confirm")}
+              {deleting ? tc("deleting") : tc("confirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

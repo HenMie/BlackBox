@@ -26,6 +26,16 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 const character = mockCharacter as Character;
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("CharacterSidebar", () => {
   beforeEach(() => {
     useCharactersMock.mockReset();
@@ -70,7 +80,8 @@ describe("CharacterSidebar", () => {
   it("shows the concrete delete error instead of swallowing it", async () => {
     const user = userEvent.setup();
     const refresh = vi.fn();
-    apiMock.mockRejectedValueOnce(new Error("character is locked"));
+    const deleteRequest = createDeferred<unknown>();
+    apiMock.mockReturnValueOnce(deleteRequest.promise);
     useCharactersMock.mockReturnValue({
       characters: [character],
       loading: false,
@@ -83,6 +94,11 @@ describe("CharacterSidebar", () => {
     await user.click(screen.getByRole("button", { name: "deleteCharacter" }));
     await user.type(screen.getByLabelText("typeNameToConfirm"), "Test Character");
     await user.click(screen.getByRole("button", { name: "confirmDelete" }));
+
+    const deletingButton = await screen.findByRole("button", { name: "deleting" });
+    expect(deletingButton).toHaveAttribute("aria-busy", "true");
+
+    deleteRequest.reject(new Error("character is locked"));
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent("character is locked");

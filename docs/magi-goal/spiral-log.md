@@ -7465,6 +7465,70 @@ Non-claims preserved:
   conditions, layout, or model/preset filtering.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DH - 审视
+
+Questions:
+
+1. Are there remaining production buttons whose busy state is only `...`?
+2. Can delete, create, export, and download states use specific localized verbs
+   rather than a generic loading placeholder?
+3. Can those states be made testable without changing request sequencing or
+   confirmation flow?
+
+Findings:
+
+- Remaining punctuation-only busy labels appeared in character deletion,
+  prompt scheme creation, backup export/download, and user profile deletion
+  surfaces.
+- `common.creating` and `settings.exporting` already existed; `deleting` and
+  `downloading` were missing as reusable common action states.
+- Backup restore/import confirmation closes before the async work runs, so this
+  cycle avoided inventing a new pending confirmation UI there.
+
+## 2026-07-04 UI Cycle DH - 执行
+
+Changes:
+
+- Added `common.deleting` and `common.downloading` translations in English and
+  Chinese.
+- Replaced punctuation-only busy labels with explicit localized action labels
+  in confirm delete, prompt management create, prompt scheme selector create,
+  backup export/download, and user profile delete buttons.
+- Added `aria-busy` to the updated buttons that did not already expose it.
+- Added or extended component tests with deferred promises to assert the visible
+  pending label and busy state before requests resolve or reject.
+
+Verification:
+
+- `rg -n 'loading \? "\.\.\."|creating \? "\.\.\."|busy \? "\.\.\."|downloading \? "\.\.\."|deleting \? "\.\.\."' frontend/src`
+  returned no matches.
+- `cd frontend && npm test -- --run tests/components/character-sidebar.test.tsx tests/components/prompt-management-dialog.test.tsx tests/components/prompt-scheme-selector.test.tsx tests/components/settings/user-profiles-panel.test.tsx tests/components/backup-management-panel.test.tsx`
+  passed: 5 files, 28 tests.
+- `cd frontend && npm run lint -- src/components/confirm-delete-dialog.tsx src/components/prompt-management-dialog.tsx src/components/prompt-scheme-selector.tsx src/components/settings/backup-management-view.tsx src/components/settings/user-profiles-panel.tsx tests/components/character-sidebar.test.tsx tests/components/prompt-management-dialog.test.tsx tests/components/prompt-scheme-selector.test.tsx tests/components/settings/user-profiles-panel.test.tsx tests/components/backup-management-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/confirm-delete-dialog.tsx frontend/src/components/prompt-management-dialog.tsx frontend/src/components/prompt-scheme-selector.tsx frontend/src/components/settings/backup-management-view.tsx frontend/src/components/settings/user-profiles-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 117 files, 612 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DH - 提升
+
+Direction:
+
+- Use action-specific busy labels for destructive, creation, export, and
+  download controls; generic punctuation makes state opaque and hard to verify.
+- Keep confirmation-flow changes separate from copy/a11y fixes so async control
+  behavior remains easy to reason about.
+
+Non-claims preserved:
+
+- This does not change request payloads, confirmation timing, polling behavior,
+  import/restore flow, or backup file handling.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

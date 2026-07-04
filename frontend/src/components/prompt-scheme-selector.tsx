@@ -59,6 +59,7 @@ export function PromptSchemeSelector({
   required = false,
 }: PromptSchemeSelectorProps) {
   const t = useTranslations("character");
+  const tc = useTranslations("common");
   const { schemes, loading, error, refresh } = usePromptSchemes(scope);
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -203,8 +204,9 @@ export function PromptSchemeSelector({
             <Button
               onClick={handleCreate}
               disabled={creating || !newName.trim()}
+              aria-busy={creating}
             >
-              {creating ? "..." : t("createScheme")}
+              {creating ? tc("creating") : t("createScheme")}
             </Button>
           </DialogFooter>
         </DialogContent>
