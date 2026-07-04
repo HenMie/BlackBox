@@ -10609,6 +10609,69 @@ Next questions:
 2. Are admin tables using row click patterns that should instead expose explicit detail buttons?
 3. Can the next block stay focused enough to keep the full verification cadence and commit immediately?
 
+## 2026-07-04 UI Cycle FI - 审视
+
+Questions:
+
+1. Does the admin error log table expose a keyboard-accessible detail action on desktop?
+2. Can the desktop and compact mobile detail affordances share the same action naming?
+3. Can row selection, batch deletion, cleanup, and detail viewing remain independent controls?
+
+Findings:
+
+- The desktop error log table opened details through a clickable `<tr>`, while
+  the same row also contained a checkbox for selection.
+- The compact mobile card already had an explicit detail button, but it lacked
+  a `title` matching the accessible action name.
+- The existing `viewDetail` translation already carries the row message, so no
+  new copy key was needed.
+
+## 2026-07-04 UI Cycle FI - 执行
+
+Change:
+
+- Removed whole-row click handling and cursor styling from the desktop error
+  log table row.
+- Added a real desktop detail button in its own table column with matching
+  `aria-label` and `title`.
+- Added matching `title` attributes to desktop/mobile row selection checkboxes
+  and the compact mobile detail button.
+- Updated the admin observability test to assert both desktop and compact
+  controls, then open details through the new desktop button.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-observability-pages.test.tsx` passed: 5 tests.
+- `cd frontend && npm run lint -- src/app/admin/errors/page.tsx tests/components/admin/admin-observability-pages.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/errors/page.tsx frontend/tests/components/admin/admin-observability-pages.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 626 tests.
+
+## 2026-07-04 UI Cycle FI - 提升
+
+Direction:
+
+- Admin tables should not use whole-row click targets when the row also
+  contains checkboxes or secondary controls; expose row actions as named
+  buttons in a stable column.
+- Reuse existing object-specific translations for action labels before adding
+  new copy surface.
+
+Non-claims preserved:
+
+- This does not change error log fetching, deletion, cleanup retention,
+  pagination, dialog data loading, backend APIs, or mobile layout structure.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which remaining admin or settings table rows still rely on non-button row interactions?
+2. Are selection checkboxes consistently titled after being labeled?
+3. Can the next block improve one remaining interaction surface without broad layout churn?
+
 ## Cycle 67 - 审视
 
 Questions:

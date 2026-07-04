@@ -189,11 +189,27 @@ describe("Admin observability pages", () => {
     expect(screen.getByRole("combobox", { name: "admin.errorTable.allSources" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "admin.errorTable.path" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "admin.errorTable.selectAll" })).toBeInTheDocument();
-    expect(within(screen.getByRole("table")).getByRole("checkbox", { name: "admin.errorTable.selectRow" })).toBeInTheDocument();
-    expect(within(screen.getByRole("list", { name: "admin.errorTable.compactList" })).getByRole("checkbox", { name: "admin.errorTable.selectRow" })).toBeInTheDocument();
+    const table = screen.getByRole("table");
+    const compactList = screen.getByRole("list", { name: "admin.errorTable.compactList" });
+    expect(within(table).getByRole("checkbox", { name: "admin.errorTable.selectRow" })).toHaveAttribute(
+      "title",
+      "admin.errorTable.selectRow",
+    );
+    expect(within(compactList).getByRole("checkbox", { name: "admin.errorTable.selectRow" })).toHaveAttribute(
+      "title",
+      "admin.errorTable.selectRow",
+    );
+    expect(within(table).getByRole("button", { name: "admin.errorTable.viewDetail" })).toHaveAttribute(
+      "title",
+      "admin.errorTable.viewDetail",
+    );
+    expect(within(compactList).getByRole("button", { name: "admin.errorTable.viewDetail" })).toHaveAttribute(
+      "title",
+      "admin.errorTable.viewDetail",
+    );
     expect(screen.getAllByText("任务失败").length).toBeGreaterThanOrEqual(1);
 
-    await user.click(within(screen.getByRole("table")).getByRole("checkbox", { name: "admin.errorTable.selectRow" }));
+    await user.click(within(table).getByRole("checkbox", { name: "admin.errorTable.selectRow" }));
     await user.click(screen.getByRole("button", { name: /admin.errorTable.deleteSelected/i }));
 
     await waitFor(() => {
@@ -207,7 +223,7 @@ describe("Admin observability pages", () => {
     });
     expect(toastSuccessMock).toHaveBeenCalledWith("admin.errorTable.cleanupSuccess");
 
-    await user.click(within(screen.getByRole("list", { name: "admin.errorTable.compactList" })).getByRole("button", { name: "admin.errorTable.viewDetail" }));
+    await user.click(within(table).getByRole("button", { name: "admin.errorTable.viewDetail" }));
     expect(await screen.findByRole("heading", { name: "admin.errorTable.detail" })).toBeInTheDocument();
     expect(screen.getByText("Traceback")).toBeInTheDocument();
   });

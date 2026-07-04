@@ -192,65 +192,92 @@ export default function AdminErrorLogsPage() {
                       <th className="px-4 py-3 font-medium">{tErr("path")}</th>
                       <th className="px-4 py-3 font-medium">{tErr("message")}</th>
                       <th className="px-4 py-3 font-medium">{tErr("statusCode")}</th>
+                      <th className="px-4 py-3 text-right font-medium">{tErr("detail")}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.items.map((log: ErrorLog) => (
-                      <tr key={log.id} className="border-b border-paper-border/45 transition-colors hover:bg-paper-muted/35 cursor-pointer" onClick={() => setSelectedId(log.id)}>
-                        <td className="px-4 py-4" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            checked={selectedIds.has(log.id)}
-                            onChange={() => toggleSelect(log.id)}
-                            className="rounded"
-                            aria-label={tErr("selectRow", { message: log.message })}
-                          />
-                        </td>
-                        <td className="px-4 py-4 text-xs text-muted-foreground whitespace-nowrap">{new Date(log.created_at).toLocaleString()}</td>
-                        <td className="px-4 py-4"><Badge variant="outline" className={LEVEL_COLORS[log.level] || ""}>{log.level}</Badge></td>
-                        <td className="px-4 py-4 text-xs text-muted-foreground">{log.source}</td>
-                        <td className="px-4 py-4 max-w-[180px] truncate font-mono text-xs text-muted-foreground">{log.path || "—"}</td>
-                        <td className="px-4 py-4 max-w-[320px] truncate text-xs text-muted-foreground">{log.message}</td>
-                        <td className="px-4 py-4 font-mono text-xs text-muted-foreground">{log.status_code ?? "—"}</td>
-                      </tr>
-                    ))}
+                    {data.items.map((log: ErrorLog) => {
+                      const selectRowLabel = tErr("selectRow", { message: log.message });
+                      const viewDetailLabel = tErr("viewDetail", { message: log.message });
+
+                      return (
+                        <tr key={log.id} className="border-b border-paper-border/45 transition-colors hover:bg-paper-muted/35">
+                          <td className="px-4 py-4">
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.has(log.id)}
+                              onChange={() => toggleSelect(log.id)}
+                              className="rounded"
+                              aria-label={selectRowLabel}
+                              title={selectRowLabel}
+                            />
+                          </td>
+                          <td className="px-4 py-4 text-xs text-muted-foreground whitespace-nowrap">{new Date(log.created_at).toLocaleString()}</td>
+                          <td className="px-4 py-4"><Badge variant="outline" className={LEVEL_COLORS[log.level] || ""}>{log.level}</Badge></td>
+                          <td className="px-4 py-4 text-xs text-muted-foreground">{log.source}</td>
+                          <td className="px-4 py-4 max-w-[180px] truncate font-mono text-xs text-muted-foreground">{log.path || "—"}</td>
+                          <td className="px-4 py-4 max-w-[320px] truncate text-xs text-muted-foreground">{log.message}</td>
+                          <td className="px-4 py-4 font-mono text-xs text-muted-foreground">{log.status_code ?? "—"}</td>
+                          <td className="px-4 py-4 text-right">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 px-2 text-xs"
+                              onClick={() => setSelectedId(log.id)}
+                              aria-label={viewDetailLabel}
+                              title={viewDetailLabel}
+                            >
+                              <Eye className="mr-1 size-3.5" />
+                              {tErr("detail")}
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
 
               <div className="divide-y divide-paper-border/45 md:hidden" role="list" aria-label={tErr("compactList")}>
-                {data.items.map((log: ErrorLog) => (
-                  <div key={log.id} className="space-y-3 px-4 py-4 active:bg-paper-muted/35" role="listitem">
-                    <div className="flex items-center justify-between gap-3">
-                      <Badge variant="outline" className={LEVEL_COLORS[log.level] || ""}>{log.level}</Badge>
-                      <span className="rounded-full bg-paper-muted/55 px-2.5 py-1 text-[11px] text-muted-foreground">{new Date(log.created_at).toLocaleString()}</span>
+                {data.items.map((log: ErrorLog) => {
+                  const selectRowLabel = tErr("selectRow", { message: log.message });
+                  const viewDetailLabel = tErr("viewDetail", { message: log.message });
+
+                  return (
+                    <div key={log.id} className="space-y-3 px-4 py-4 active:bg-paper-muted/35" role="listitem">
+                      <div className="flex items-center justify-between gap-3">
+                        <Badge variant="outline" className={LEVEL_COLORS[log.level] || ""}>{log.level}</Badge>
+                        <span className="rounded-full bg-paper-muted/55 px-2.5 py-1 text-[11px] text-muted-foreground">{new Date(log.created_at).toLocaleString()}</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">{log.source} · {log.path || "—"}</p>
+                      <p className="text-sm">{log.message}</p>
+                      <div className="flex items-center justify-between gap-3">
+                        <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(log.id)}
+                            onChange={() => toggleSelect(log.id)}
+                            className="rounded"
+                            aria-label={selectRowLabel}
+                            title={selectRowLabel}
+                          />
+                          {tErr("select")}
+                        </label>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 px-2 text-xs"
+                          onClick={() => setSelectedId(log.id)}
+                          aria-label={viewDetailLabel}
+                          title={viewDetailLabel}
+                        >
+                          <Eye className="mr-1 size-3.5" />
+                          {tErr("detail")}
+                        </Button>
+                      </div>
                     </div>
-                    <p className="text-xs text-muted-foreground">{log.source} · {log.path || "—"}</p>
-                    <p className="text-sm">{log.message}</p>
-                    <div className="flex items-center justify-between gap-3">
-                      <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.has(log.id)}
-                          onChange={() => toggleSelect(log.id)}
-                          className="rounded"
-                          aria-label={tErr("selectRow", { message: log.message })}
-                        />
-                        {tErr("select")}
-                      </label>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 px-2 text-xs"
-                        onClick={() => setSelectedId(log.id)}
-                        aria-label={tErr("viewDetail", { message: log.message })}
-                      >
-                        <Eye className="mr-1 size-3.5" />
-                        {tErr("detail")}
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {totalPages > 1 ? (
