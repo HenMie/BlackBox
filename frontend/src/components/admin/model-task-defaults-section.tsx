@@ -46,6 +46,19 @@ const TASK_TYPES: Array<{
   { key: "table_fill", translationKey: "table_fill", presetType: "text" },
 ];
 
+function resolveAdminTaskDefaultSaveError(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 interface ModelTaskDefaultsSectionProps {
   presets: NormalizedModelPreset[];
   presetsVersion: number;
@@ -102,7 +115,7 @@ export function ModelTaskDefaultsSection({
             />
           ))
         )}
-        {error ? <p className="text-xs text-destructive">{error}</p> : null}
+        {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
       </CardContent>
     </Card>
   );
@@ -154,11 +167,7 @@ function AdminTaskDefaultRow({
       await saveAdminModelTaskDefault(taskType, selectedPresetId);
       onSaved();
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message || tc("saveFailed"));
-      } else {
-        setError(tc("saveFailed"));
-      }
+      setError(resolveAdminTaskDefaultSaveError(err, tc("saveFailed")));
     } finally {
       setSaving(false);
     }

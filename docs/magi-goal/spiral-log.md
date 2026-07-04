@@ -22640,3 +22640,60 @@ Non-claims:
 - This does not rewire the settings workspace back to the older component.
 - This does not change model assignment payloads or preset selection rules.
 - This does not remove the older component.
+
+## 2026-07-04 UI Cycle IW - 审视
+
+Questions:
+
+1. Do admin model task default failures follow the same concrete-error policy
+   as user-facing model assignment saves?
+2. Is the top-level defaults load error announced as a failure state?
+3. Are ordinary thrown `Error` messages preserved in row-level save failures?
+
+Findings:
+
+- Row-level admin default save errors already used `role="alert"`, but only
+  `ApiError` messages survived.
+- Generic `Error` messages were collapsed to `common.saveFailed`, losing the
+  operational detail needed to diagnose admin model routing.
+- The section-level hook error was visual-only text without alert semantics.
+
+## 2026-07-04 UI Cycle IW - 执行
+
+Changes:
+
+- Added a shared `resolveAdminTaskDefaultSaveError` helper.
+- Preserved non-empty `ApiError`, generic `Error`, and string messages before
+  falling back to `common.saveFailed`.
+- Marked section-level defaults errors with `role="alert"`.
+- Added regression coverage for defaults load alerts and concrete save failure
+  alerts.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-task-defaults-section.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/admin/model-task-defaults-section.tsx tests/components/admin/model-task-defaults-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/admin/model-task-defaults-section.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 733 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IW - 提升
+
+Direction:
+
+- Admin model-routing controls need the same error visibility as end-user
+  settings because they influence all downstream model behavior.
+- Section-level failures should be announced, not only row-level mutation
+  failures.
+
+Non-claims:
+
+- This does not change admin default save APIs or payloads.
+- This does not add retry, rollback, or fallback model routing.
+- This does not change preset compatibility filtering.

@@ -6,6 +6,7 @@ import { ModelTaskDefaultsSection } from "@/components/admin/model-task-defaults
 
 const mocks = vi.hoisted(() => ({
   defaults: [] as Array<Record<string, unknown>>,
+  error: "",
   refresh: vi.fn(),
   save: vi.fn(),
 }));
@@ -26,7 +27,7 @@ vi.mock("@/hooks/use-admin-model-task-defaults", () => ({
   useAdminModelTaskDefaults: () => ({
     defaults: mocks.defaults,
     loading: false,
-    error: "",
+    error: mocks.error,
     refresh: mocks.refresh,
   }),
   saveAdminModelTaskDefault: (...args: unknown[]) => mocks.save(...args),
@@ -69,6 +70,7 @@ describe("ModelTaskDefaultsSection", () => {
     ];
     mocks.refresh.mockReset();
     mocks.save.mockReset().mockResolvedValue(undefined);
+    mocks.error = "";
   });
 
   it("saves admin default assignment for a task", async () => {
@@ -251,5 +253,55 @@ describe("ModelTaskDefaultsSection", () => {
     );
 
     expect(screen.queryByRole("option", { name: "noDefault" })).not.toBeInTheDocument();
+  });
+
+  it("announces defaults loading errors", () => {
+    mocks.error = "admin defaults unavailable";
+
+    render(<ModelTaskDefaultsSection presets={[]} presetsVersion={0} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("admin defaults unavailable");
+  });
+
+  it("shows concrete save failures as alerts", async () => {
+    const user = userEvent.setup();
+    mocks.save.mockRejectedValueOnce(new Error("admin default denied"));
+
+    render(
+      <ModelTaskDefaultsSection
+        presets={[
+          {
+            id: "preset-embed",
+            name: "Embed Default",
+            provider: "openai",
+            base_url: null,
+            key_hint: null,
+            model_name: "text-embedding-3-large",
+            preset_type: "embedding",
+            input_price_per_million: 0,
+            cache_write_input_price_per_million: 0,
+            cache_read_input_price_per_million: 0,
+            output_price_per_million: 0,
+            is_valid: true,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ]}
+        presetsVersion={0}
+      />,
+    );
+
+    const row = getTaskRow("taskTypes.embedding");
+    await user.click(
+      within(row).getByRole("combobox", {
+        name: "taskTypes.embedding - selectPreset",
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: /Embed Default/ }));
+    await user.click(within(row).getByRole("button", { name: "save" }));
+
+    expect(await within(row).findByRole("alert")).toHaveTextContent(
+      "admin default denied",
+    );
   });
 });
