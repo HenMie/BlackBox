@@ -178,21 +178,26 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
           {/* Pack tabs */}
           {!query.trim() && packs.length > 1 && (
             <div className="flex gap-1 overflow-x-auto border-b px-2 py-1">
-              {packs.map((pack) => (
-                <button
-                  key={pack.id}
-                  type="button"
-                  onClick={() => setActivePack(pack.id)}
-                  className={cn(
-                    "shrink-0 rounded-md px-2 py-1 text-xs transition-colors",
-                    activePack === pack.id
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:bg-muted"
-                  )}
-                >
-                  {pack.name}
-                </button>
-              ))}
+              {packs.map((pack) => {
+                const isActivePack = activePack === pack.id;
+                return (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    title={pack.name}
+                    aria-pressed={isActivePack}
+                    onClick={() => setActivePack(pack.id)}
+                    className={cn(
+                      "shrink-0 rounded-md px-2 py-1 text-xs transition-colors",
+                      isActivePack
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:bg-muted"
+                    )}
+                  >
+                    {pack.name}
+                  </button>
+                );
+              })}
             </div>
           )}
 

@@ -10350,6 +10350,57 @@ Next questions:
 2. Are there menu triggers where the title and accessible name diverge from the current selected item?
 3. Can the next block stay small enough to preserve the full verification cadence and immediate commit rhythm?
 
+## 2026-07-04 UI Cycle FD - 审视
+
+Questions:
+
+1. In the sticker picker, does pack switching expose the current selected pack without relying on color alone?
+2. Do overflowed pack chips provide a native title for hover inspection?
+3. Can the improvement stay limited to pack-switch semantics without touching sticker loading/search/upload behavior?
+
+Findings:
+
+- The sticker picker trigger already had an accessible name and title.
+- Multi-pack buttons were visually distinct, but the active pack state was only color-coded.
+- Pack buttons did not provide native titles, which makes compact overflow navigation less inspectable.
+
+## 2026-07-04 UI Cycle FD - 执行
+
+Change:
+
+- Added `title={pack.name}` to sticker picker pack buttons.
+- Added `aria-pressed` to expose the active pack state on each pack button.
+- Added a two-pack test covering default active state, pack titles, and active-state switching after click.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-picker.test.tsx` passed: 7 tests.
+- `cd frontend && npm run lint -- src/components/sticker-picker.tsx tests/components/sticker-picker.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-picker.tsx frontend/tests/components/sticker-picker.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 625 tests.
+
+## 2026-07-04 UI Cycle FD - 提升
+
+Direction:
+
+- For compact chat tools, selection state should be explicit in DOM semantics, not only in palette or contrast.
+- Keep small interaction tests near existing failure-path tests so the component’s ergonomic contract evolves together with its error contract.
+
+Non-claims preserved:
+
+- This does not change sticker search, pack loading, quick upload, pack creation, persistence, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which other chat-adjacent compact selectors still rely on color-only active state?
+2. Are there icon-only popover triggers whose title and visible tooltip drift from the action they perform?
+3. Can the next small block keep the same targeted plus full frontend verification cadence?
+
 ## Cycle 67 - 审视
 
 Questions:

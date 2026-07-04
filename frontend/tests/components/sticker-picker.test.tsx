@@ -200,6 +200,28 @@ describe("StickerPicker", () => {
     expect(screen.getByAltText("happy, wave")).toBeInTheDocument();
   });
 
+  it("titles pack tabs and exposes the active pack state", async () => {
+    const user = userEvent.setup();
+    mocks.packs = [makePack("pack-daily", "Daily"), makePack("pack-favorites", "Favorites")];
+
+    render(<StickerPicker onSelect={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "manageStickers" }));
+
+    const dailyPack = await screen.findByRole("button", { name: "Daily" });
+    const favoritesPack = screen.getByRole("button", { name: "Favorites" });
+
+    expect(dailyPack).toHaveAttribute("title", "Daily");
+    expect(dailyPack).toHaveAttribute("aria-pressed", "true");
+    expect(favoritesPack).toHaveAttribute("title", "Favorites");
+    expect(favoritesPack).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(favoritesPack);
+
+    expect(dailyPack).toHaveAttribute("aria-pressed", "false");
+    expect(favoritesPack).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("quick uploads into the first available pack without creating another pack", async () => {
     mocks.packs = [makePack("pack-existing", "Daily")];
     mocks.addStickerToPack.mockResolvedValue(makeSticker("pack-existing"));
