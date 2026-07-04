@@ -492,6 +492,7 @@
     "hudLoading": "Loading memory tables",
     "hudLoadFailed": "Memory tables unavailable",
     "hudRetryLoadSchemes": "Retry loading memory tables",
+    "hudPinnedSaveFailed": "Pinned table preference was not saved",
     "worldAnchor": "World Anchor",
     "mentalState": "Mental State",
     "characters": "Key Figures",

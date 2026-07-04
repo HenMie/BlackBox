@@ -4820,6 +4820,14 @@ Verification:
 - `cd frontend && npm run lint`
   passed.
 - `cd frontend && npm test -- --run`
+  passed: 107 files, 571 tests.
+- `cd frontend && npm run build`
+  passed; Next generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
   passed: 107 files, 570 tests.
 - `cd frontend && npm run build`
   passed; Next generated 20 static pages.
@@ -4840,6 +4848,63 @@ Non-claims preserved:
 - This does not add default/fallback memory table schemes.
 - This does not change memory table scheme API behavior or caching.
 - This does not prove memory record fetching behavior for each table.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle BO - 审视
+
+Questions:
+
+1. When a user changes the memory HUD pinned-table preference, can local storage
+   failure be seen instead of silently losing persistence?
+2. Should the switch visually change before persistence is confirmed?
+3. Can the failure stay local to the popover without adding fake persistence or
+   fallback storage?
+
+Findings:
+
+- `saveHudPinned` swallowed all storage and JSON failures.
+- `toggleTable` performed the storage write inside a state updater, so the
+  switch could look changed even if the preference was not persisted.
+- The popover already has enough space to show a compact error message next to
+  the controls.
+
+## 2026-07-04 UI Cycle BO - 执行
+
+Changes:
+
+- Made `saveHudPinned` surface storage/JSON failures to the caller.
+- Moved pinned-table persistence out of the state updater.
+- Updated the switch state only after the preference is saved successfully.
+- Added a local popover alert for pinned-table save failures.
+- Added English and Simplified Chinese copy for the save failure.
+- Added a component test that forces `localStorage.setItem` to fail and proves
+  the switch stays checked with the concrete error visible.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory-hud.test.tsx`
+  passed: 1 file, 8 tests.
+- `cd frontend && npm run lint -- src/components/memory-hud.tsx tests/components/memory-hud.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  printed `messages json ok`.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-hud.tsx`
+  returned `[]`.
+
+## 2026-07-04 UI Cycle BO - 提升
+
+Direction:
+
+- User-initiated preference changes should be commit-after-success, not visual
+  success followed by hidden persistence loss.
+- Keep storage errors close to the control that caused them so recovery is
+  understandable without global noise.
+
+Non-claims preserved:
+
+- This does not add fallback storage or migrate pinned-table preferences.
+- This does not change initial pinned-table read fallback behavior.
+- This does not change memory table scheme or memory record APIs.
 - This does not run Playwright E2E or remote CI.
 
 ## Cycle 67 - 审视

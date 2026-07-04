@@ -50,14 +50,22 @@ function getHudPinned(characterId: string): string[] | null {
 }
 
 function saveHudPinned(characterId: string, tables: string[]) {
-  try {
-    const raw = localStorage.getItem(HUD_STORAGE_KEY);
-    const map: Record<string, string[]> = raw ? JSON.parse(raw) : {};
-    map[characterId] = tables;
-    localStorage.setItem(HUD_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    /* noop */
+  const raw = localStorage.getItem(HUD_STORAGE_KEY);
+  const map = raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
+  localStorage.setItem(
+    HUD_STORAGE_KEY,
+    JSON.stringify({ ...map, [characterId]: tables }),
+  );
+}
+
+function resolveHudStorageErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
   }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }
 
 // ---------------------------------------------------------------------------
@@ -78,6 +86,7 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
   const t = useTranslations("memory");
   const { schemes, loading: schemesLoading, error: schemesError, refresh } = useTableSchemes();
   const [pinned, setPinned] = useState<string[]>(() => getHudPinned(characterId) ?? [...DEFAULT_PINNED]);
+  const [pinnedSaveError, setPinnedSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (schemes.length === 0) refresh();
@@ -105,15 +114,20 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
   const toggleTable = useCallback(
     (tableKey: string) => {
       if (!characterId) return;
-      setPinned((prev) => {
-        const next = prev.includes(tableKey)
-          ? prev.filter((k) => k !== tableKey)
-          : [...prev, tableKey];
+      const next = pinned.includes(tableKey)
+        ? pinned.filter((k) => k !== tableKey)
+        : [...pinned, tableKey];
+      try {
         saveHudPinned(characterId, next);
-        return next;
-      });
+        setPinned(next);
+        setPinnedSaveError(null);
+      } catch (error) {
+        setPinnedSaveError(
+          resolveHudStorageErrorMessage(error, t("hudPinnedSaveFailed")),
+        );
+      }
     },
-    [characterId],
+    [characterId, pinned, t],
   );
 
   if (schemes.length === 0) {
@@ -178,6 +192,11 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
                 <span className="truncate">{table.displayName}</span>
               </label>
             ))}
+            {pinnedSaveError ? (
+              <p role="alert" className="mt-1 rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1.5 text-[11px] leading-4 text-destructive">
+                {pinnedSaveError}
+              </p>
+            ) : null}
           </PopoverContent>
         </Popover>
       ) : null}

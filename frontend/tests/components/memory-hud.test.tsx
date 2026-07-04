@@ -70,6 +70,7 @@ vi.mock("@/stores/chat-store", () => ({
 
 describe("MemoryHUD", () => {
   beforeEach(() => {
+    localStorage.clear();
     mockTableData = {};
     mockSchemes = defaultMockSchemes;
     mockSchemeLoading = false;
@@ -200,5 +201,27 @@ describe("MemoryHUD", () => {
     fireEvent.click(retryButton);
 
     expect(mockRefreshSchemes).toHaveBeenCalledWith({ force: true });
+  });
+
+  it("keeps pinned-table changes visible as unsaved when local storage fails", () => {
+    const setItemSpy = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new Error("storage locked");
+    });
+
+    try {
+      render(<MemoryHUD characterId="char-1" />);
+
+      fireEvent.click(screen.getByRole("button", { name: "hudPinnedTables" }));
+      const worldSwitch = screen.getByRole("switch", { name: "World" });
+
+      expect(worldSwitch).toBeChecked();
+
+      fireEvent.click(worldSwitch);
+
+      expect(worldSwitch).toBeChecked();
+      expect(screen.getByRole("alert")).toHaveTextContent("storage locked");
+    } finally {
+      setItemSpy.mockRestore();
+    }
   });
 });
