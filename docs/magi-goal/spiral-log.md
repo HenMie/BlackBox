@@ -21337,3 +21337,64 @@ Non-claims:
   backend.
 - This does not change prompt template or prompt scheme API semantics.
 - This does not add cross-scope create notifications.
+
+## 2026-07-04 UI Cycle IA - 审视
+
+Questions:
+
+1. Can users understand what the icon-only prompt-scheme delete button will
+   delete?
+2. What happens if the user clicks delete repeatedly while the DELETE request is
+   still in flight?
+3. Can a delayed delete failure for an old selected scheme appear after the
+   current selected scheme has changed?
+
+Findings:
+
+- The delete button in `PromptManagementDialog` was icon-only without an
+  accessible name or title.
+- Delete requests had no pending state, so repeated clicks could open repeated
+  confirmations and dispatch duplicate DELETE calls.
+- Delete failure handling was not tied to the scheme that initiated the delete,
+  so stale failures could be shown after selection changed.
+
+## 2026-07-04 UI Cycle IA - 执行
+
+Changes:
+
+- Added localized prompt-management labels for deleting a specific scheme.
+- Added `aria-label`, `title`, `aria-busy`, and disabled pending state to the
+  delete scheme button.
+- Added an in-flight delete ref and selected-scheme ref so duplicate deletes are
+  blocked and stale delete failures do not overwrite the current view.
+- Added regression tests for delete button naming, duplicate-delete blocking,
+  and stale delete failure isolation.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed: 11 tests.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 707 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle IA - 提升
+
+Direction:
+
+- Icon-only destructive actions need object-specific names, not only visual
+  placement or color.
+- Destructive async actions should keep their own in-flight identity so retries,
+  duplicate clicks, and stale failures remain attached to the initiating item.
+
+Non-claims:
+
+- This does not replace the native confirmation with a custom confirmation
+  dialog.
+- This does not change prompt-scheme DELETE API behavior.
+- This does not add undo or recovery after a successful delete.

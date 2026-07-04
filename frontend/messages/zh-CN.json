@@ -1414,6 +1414,8 @@
     "schemeCreateDesc": "创建一个新的提示词方案，并为它生成可编辑模板。",
     "schemeLoadFailed": "提示词方案加载失败，已保留当前可见方案。",
     "createSchemeFailed": "创建方案失败，请稍后重试。",
+    "deleteScheme": "删除方案",
+    "deleteSchemeFor": "删除方案 {name}",
     "deleteSchemeFailed": "删除方案失败，请稍后重试。",
     "retryLoad": "重新加载",
     "templateLoadFailed": "加载模板失败，请稍后重试。",

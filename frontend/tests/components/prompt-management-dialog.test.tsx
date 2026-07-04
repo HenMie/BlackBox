@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import userEvent from "@testing-library/user-event";
 import { PromptManagementDialog } from "@/components/prompt-management-dialog";
@@ -181,7 +181,7 @@ describe("PromptManagementDialog", () => {
   async function renderDialog(
     props: Partial<ComponentProps<typeof PromptManagementDialog>> = {},
   ) {
-    render(
+    const result = render(
       <PromptManagementDialog
         open={true}
         onOpenChange={onOpenChange}
@@ -192,6 +192,8 @@ describe("PromptManagementDialog", () => {
     await waitFor(() => {
       expect(screen.getByText("promptManagement.scopeChat")).toBeInTheDocument();
     });
+
+    return result;
   }
 
   it("renders tabs for all three scopes when open", async () => {
@@ -261,6 +263,89 @@ describe("PromptManagementDialog", () => {
 
     expect(screen.getByRole("combobox", { name: "promptManagement.selectScheme" })).toBeInTheDocument();
     expect(screen.getByText("promptManagement.createScheme")).toBeInTheDocument();
+  });
+
+  it("names delete scheme action and blocks duplicate deletes while pending", async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const deleteRequest = createDeferred<void>();
+    deletePromptSchemeMock.mockReturnValueOnce(deleteRequest.promise);
+
+    await renderDialog({
+      chatSchemeId: "scheme-2",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    const deleteButton = screen.getByRole("button", {
+      name: "promptManagement.deleteSchemeFor",
+    });
+    expect(deleteButton).toHaveAttribute("title", "promptManagement.deleteSchemeFor");
+
+    await user.click(deleteButton);
+
+    expect(confirmSpy).toHaveBeenCalledWith("promptManagement.deleteSchemeConfirm");
+    expect(deletePromptSchemeMock).toHaveBeenCalledWith("scheme-2");
+    expect(deletePromptSchemeMock).toHaveBeenCalledTimes(1);
+    expect(deleteButton).toHaveAttribute("aria-busy", "true");
+    expect(deleteButton).toBeDisabled();
+
+    await user.click(deleteButton);
+
+    expect(deletePromptSchemeMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      deleteRequest.resolve();
+      await deleteRequest.promise;
+    });
+
+    await waitFor(() => {
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+    });
+    expect(onChatSchemeChange).toHaveBeenCalledWith(null);
+
+    confirmSpy.mockRestore();
+  });
+
+  it("ignores stale delete failures after the selected scheme changes", async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const deleteRequest = createDeferred<void>();
+    deletePromptSchemeMock.mockReturnValueOnce(deleteRequest.promise);
+
+    const { rerender } = await renderDialog({
+      chatSchemeId: "scheme-2",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: "promptManagement.deleteSchemeFor" }),
+    );
+
+    rerender(
+      <PromptManagementDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        chatSchemeId="scheme-1"
+        onChatSchemeChange={onChatSchemeChange}
+        characterId="char-1"
+      />,
+    );
+
+    await act(async () => {
+      deleteRequest.reject(new Error("delete service offline"));
+      try {
+        await deleteRequest.promise;
+      } catch {
+        // The component owns the visible error; the rejected test promise is expected here.
+      }
+    });
+
+    expect(screen.queryByText("delete service offline")).not.toBeInTheDocument();
+    expect(onChatSchemeChange).not.toHaveBeenCalledWith(null);
+
+    confirmSpy.mockRestore();
   });
 
   it("shows a retryable scheme load failure without hiding existing schemes", async () => {

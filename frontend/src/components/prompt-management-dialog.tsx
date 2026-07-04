@@ -188,11 +188,15 @@ function ScopeTabContent({
   // Resolve template_id from selected scheme
   const activeScheme = schemes.find((s) => s.id === activeSchemeId);
   const templateId = activeScheme?.template_id ?? null;
+  const activeSchemeIdRef = useRef(activeSchemeId);
+  activeSchemeIdRef.current = activeSchemeId;
 
   // Create scheme
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
+  const [deletingSchemeId, setDeletingSchemeId] = useState<string | null>(null);
+  const deletingSchemeIdRef = useRef<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const handleCreateOpenChange = (open: boolean) => {
@@ -226,19 +230,38 @@ function ScopeTabContent({
 
   // Delete scheme
   const handleDeleteScheme = async () => {
-    if (!activeSchemeId) return;
-    const scheme = schemes.find((s) => s.id === activeSchemeId);
+    if (!activeSchemeId || deletingSchemeIdRef.current === activeSchemeId) return;
+    const requestSchemeId = activeSchemeId;
+    const scheme = schemes.find((s) => s.id === requestSchemeId);
     if (!scheme || scheme.is_default) return;
     if (!confirm(t("deleteSchemeConfirm", { name: scheme.name }))) return;
+    deletingSchemeIdRef.current = requestSchemeId;
+    setDeletingSchemeId(requestSchemeId);
     setActionError(null);
     try {
-      await deletePromptScheme(activeSchemeId);
+      await deletePromptScheme(requestSchemeId);
       await refreshSchemes();
-      handleSchemeChange(null);
+      if (activeSchemeIdRef.current === requestSchemeId) {
+        handleSchemeChange(null);
+      }
     } catch (error) {
-      setActionError(resolvePromptManagementError(error, t("deleteSchemeFailed")));
+      if (activeSchemeIdRef.current === requestSchemeId) {
+        setActionError(resolvePromptManagementError(error, t("deleteSchemeFailed")));
+      }
+    } finally {
+      setDeletingSchemeId((current) =>
+        current === requestSchemeId ? null : current,
+      );
+      if (deletingSchemeIdRef.current === requestSchemeId) {
+        deletingSchemeIdRef.current = null;
+      }
     }
   };
+
+  const deletingActiveScheme = !!activeSchemeId && deletingSchemeId === activeSchemeId;
+  const deleteSchemeLabel = activeScheme
+    ? t("deleteSchemeFor", { name: activeScheme.name })
+    : t("deleteScheme");
 
   return (
     <div className="space-y-4">
@@ -307,6 +330,10 @@ function ScopeTabContent({
             variant="outline"
             size="sm"
             onClick={handleDeleteScheme}
+            disabled={deletingActiveScheme}
+            aria-busy={deletingActiveScheme}
+            aria-label={deleteSchemeLabel}
+            title={deleteSchemeLabel}
             className="shrink-0 text-destructive hover:text-destructive"
           >
             <Trash2 className="size-3.5" />

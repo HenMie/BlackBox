@@ -1414,6 +1414,8 @@
     "schemeCreateDesc": "Create a new prompt scheme and generate an editable template for it.",
     "schemeLoadFailed": "Failed to load prompt schemes. Current visible schemes were kept.",
     "createSchemeFailed": "Failed to create scheme. Please try again.",
+    "deleteScheme": "Delete Scheme",
+    "deleteSchemeFor": "Delete scheme {name}",
     "deleteSchemeFailed": "Failed to delete scheme. Please try again.",
     "retryLoad": "Reload",
     "templateLoadFailed": "Failed to load template. Please try again.",
