@@ -430,6 +430,7 @@
   "character": {
     "title": "Character",
     "editCharacter": "Edit Character",
+    "editCharacterFor": "Edit character {name}",
     "newCharacter": "New Character",
     "name": "Name",
     "basicInfo": "Character Info",
@@ -442,6 +443,7 @@
     "typeNameToConfirm": "Type \"{name}\" to confirm",
     "confirmDelete": "Confirm Delete",
     "deleteCharacter": "Delete Character",
+    "deleteCharacterFor": "Delete character {name}",
     "deleteSuccess": "Character deleted",
     "deleteFailed": "Delete failed",
     "memorySettings": "Memory Settings",

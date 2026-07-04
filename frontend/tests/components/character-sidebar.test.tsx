@@ -8,6 +8,23 @@ import { mockCharacter } from "../mocks/handlers";
 const useCharactersMock = vi.hoisted(() => vi.fn());
 const apiMock = vi.hoisted(() => vi.fn());
 
+vi.mock("next-intl", () => ({
+  useTranslations: () => {
+    const t = (key: string, values?: Record<string, unknown>) => {
+      if (
+        (key === "editCharacterFor" || key === "deleteCharacterFor") &&
+        typeof values?.name === "string"
+      ) {
+        return `${key}:${values.name}`;
+      }
+      return key;
+    };
+    t.rich = (key: string) => key;
+    t.raw = (key: string) => key;
+    return t;
+  },
+}));
+
 vi.mock("@/hooks/use-characters", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/use-characters")>();
   return {
@@ -74,6 +91,12 @@ describe("CharacterSidebar", () => {
     render(<CharacterSidebar selectedId={character.id} onSelect={vi.fn()} />);
 
     expect(screen.getByText("Test Character")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "editCharacterFor:Test Character" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "deleteCharacterFor:Test Character" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("character refresh unavailable");
   });
 
@@ -91,7 +114,9 @@ describe("CharacterSidebar", () => {
 
     render(<CharacterSidebar selectedId={null} onSelect={vi.fn()} />);
 
-    await user.click(screen.getByRole("button", { name: "deleteCharacter" }));
+    await user.click(
+      screen.getByRole("button", { name: "deleteCharacterFor:Test Character" }),
+    );
     await user.type(screen.getByLabelText("typeNameToConfirm"), "Test Character");
     await user.click(screen.getByRole("button", { name: "confirmDelete" }));
 

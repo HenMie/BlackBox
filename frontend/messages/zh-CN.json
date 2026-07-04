@@ -430,6 +430,7 @@
   "character": {
     "title": "角色",
     "editCharacter": "编辑角色",
+    "editCharacterFor": "编辑角色 {name}",
     "newCharacter": "新建角色",
     "name": "名称",
     "basicInfo": "角色基本信息",
@@ -442,6 +443,7 @@
     "typeNameToConfirm": "请输入「{name}」以确认删除",
     "confirmDelete": "确认删除",
     "deleteCharacter": "删除角色",
+    "deleteCharacterFor": "删除角色 {name}",
     "deleteSuccess": "角色已删除",
     "deleteFailed": "删除失败",
     "memorySettings": "记忆设置",

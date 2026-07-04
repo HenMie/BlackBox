@@ -135,7 +135,8 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
                     variant="ghost"
                     size="icon"
                     className="h-6 w-6"
-                    aria-label={t("editCharacter")}
+                    aria-label={t("editCharacterFor", { name: char.name })}
+                    title={t("editCharacterFor", { name: char.name })}
                     onClick={(e) => {
                       e.stopPropagation();
                       handleEdit(char);
@@ -147,7 +148,8 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
                     variant="ghost"
                     size="icon"
                     className="h-6 w-6 text-destructive"
-                    aria-label={t("deleteCharacter")}
+                    aria-label={t("deleteCharacterFor", { name: char.name })}
+                    title={t("deleteCharacterFor", { name: char.name })}
                     onClick={(e) => {
                       e.stopPropagation();
                       setDeletingCharacter(char);

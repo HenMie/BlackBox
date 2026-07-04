@@ -8925,6 +8925,68 @@ Non-claims preserved:
   file-size validation, or remove execution behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EF - 审视
+
+Questions:
+
+1. Do character row edit and delete controls identify which character they
+   affect?
+2. Can row-level action labels become target-aware without changing selection,
+   edit dialog, or delete confirmation behavior?
+3. Does the delete-error regression test still prove the confirmation flow after
+   the trigger name changes?
+
+Findings:
+
+- Character rows displayed the character name visually, but the edit and delete
+  icon buttons used generic accessible names.
+- The delete confirmation dialog already included the character name, but the
+  trigger before that confirmation did not.
+- The existing delete-error test entered the flow through the generic
+  `deleteCharacter` button, so it did not protect target-aware row actions.
+
+## 2026-07-04 UI Cycle EF - 执行
+
+Changes:
+
+- Added target-aware `editCharacterFor` and `deleteCharacterFor` messages in
+  English and Chinese.
+- Changed character row edit and delete buttons to include the concrete
+  character name in their accessible names and titles.
+- Updated the character sidebar test translation mock to expose only the new
+  row-action interpolation and kept the delete confirmation form labels stable.
+- Updated tests to assert both target-aware row actions and the unchanged
+  concrete delete-error flow.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-sidebar.test.tsx`
+  passed: 1 file, 3 tests.
+- `cd frontend && npm run lint -- src/components/character-sidebar.tsx tests/components/character-sidebar.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-sidebar.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 616 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EF - 提升
+
+Direction:
+
+- Row actions should be independently understandable even when they sit beside a
+  named row and before a target-aware confirmation dialog.
+- Test mocks can selectively expose interpolation so a new accessibility
+  contract is tested without destabilizing unrelated form-label assertions.
+
+Non-claims preserved:
+
+- This does not change character selection, creation, edit dialog behavior,
+  delete execution, delete confirmation copy, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
