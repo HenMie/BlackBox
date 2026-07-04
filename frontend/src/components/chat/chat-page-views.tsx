@@ -29,6 +29,7 @@ export interface ChatViewProps {
   ChatInputComponent: ComponentType<{
     onSend: (payload: SendMessagePayload) => void;
     disabled?: boolean;
+    conversationId?: string | null;
     characterId?: string | null;
     onMemoryOpen?: () => void;
   }>;
@@ -197,8 +198,10 @@ export function DesktopChatView({
         onMemoryHealthRefresh={onMemoryHealthRefresh}
       />
       <ChatInputComponent
+        key={conversationId}
         onSend={sendMessage}
         disabled={sending}
+        conversationId={conversationId}
         characterId={conv?.character_id}
         onMemoryOpen={onMemoryOpen}
       />
@@ -261,8 +264,10 @@ export function MobileChatView({
         onMemoryHealthRefresh={onMemoryHealthRefresh}
       />
       <ChatInputComponent
+        key={conversationId}
         onSend={sendMessage}
         disabled={sending}
+        conversationId={conversationId}
         characterId={conv?.character_id}
         onMemoryOpen={onMemoryOpen}
       />

@@ -13238,6 +13238,83 @@ Next questions:
 3. Are there remaining shared loading states that span unrelated visible
    contexts?
 
+## 2026-07-04 UI Cycle GW - 审视
+
+Questions:
+
+1. Can a pasted/file upload started in one conversation append its result to a
+   different conversation draft if the user switches before completion?
+2. Does switching conversations clear local attachment draft state instead of
+   preserving files for the wrong recipient?
+3. Can stale upload completions be ignored without hiding current-context
+   upload failures?
+
+Findings:
+
+- `DesktopChatView` and `MobileChatView` reused the same chat input instance
+  while only passing `characterId`, so the composer had no conversation
+  boundary.
+- `ChatInput` kept attachment draft and upload queue state locally, and
+  appended `uploadWithResult()` completions directly into the visible composer.
+- Existing tests covered upload success, concrete failures, thrown failures,
+  and queue ordering, but not conversation switches while an upload was
+  pending.
+
+## 2026-07-04 UI Cycle GW - 执行
+
+Change:
+
+- Passed `conversationId` into the chat composer from desktop and mobile chat
+  views.
+- Keyed the composer by `conversationId` so local draft state, including text
+  and attachments, remounts per visible conversation.
+- Added an upload context generation and mounted-instance guard inside
+  `ChatInput`, so upload completions, queue catch handlers, stale failures, and
+  queue finalization only mutate the still-live initiating composer.
+- Added chat input tests for clearing keyed draft attachments and ignoring a
+  late pasted-upload completion after conversation change.
+- Added a chat view test with a stateful composer stub proving the desktop
+  composer remounts when `conversationId` changes.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/chat-input.test.tsx tests/components/chat/chat-page-views.test.tsx`
+  passed: 2 files, 31 tests.
+- `cd frontend && npm run lint -- src/components/chat/chat-input.tsx src/components/chat/chat-page-views.tsx tests/components/chat/chat-input.test.tsx tests/components/chat/chat-page-views.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/chat-input.tsx frontend/src/components/chat/chat-page-views.tsx frontend/tests/components/chat/chat-input.test.tsx frontend/tests/components/chat/chat-page-views.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `git diff --check` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 657 tests.
+
+## 2026-07-04 UI Cycle GW - 提升
+
+Direction:
+
+- Treat composer draft state as conversation-scoped: local text, attachment,
+  and pending upload state should not survive a visible conversation boundary.
+- Keep current-context upload failures explicit, while stale completions from
+  an unmounted or old-context composer should not project errors or attachments
+  into the active draft.
+
+Non-claims preserved:
+
+- This does not prove live media backend upload or storage behavior.
+- This does not change send payload serialization, accepted file types, or
+  media endpoint semantics.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Are memory/profile data hooks protected from stale owner transitions?
+2. Should draft text ever be persisted per conversation instead of discarded on
+   composer remount?
+3. Are there remaining local queues keyed only by component lifetime rather
+   than visible conversation, character, or profile context?
+
 ## Cycle 67 - 审视
 
 Questions:

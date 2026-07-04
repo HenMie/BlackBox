@@ -261,6 +261,61 @@ describe("ChatInput", () => {
     expect(screen.getByRole("button", { name: "removeAttachment:pasted-note.txt" })).toBeInTheDocument();
   });
 
+  it("clears draft attachments when the conversation changes", async () => {
+    mockUpload.mockResolvedValueOnce(
+      createMediaAsset("asset-conv-1", "conv-one.txt", "text/plain"),
+    );
+    const onSend = vi.fn();
+    const { rerender } = render(<ChatInput key="conv-1" onSend={onSend} conversationId="conv-1" />);
+
+    const pastedFile = new File(["conv-one"], "conv-one.txt", {
+      type: "text/plain",
+    });
+    await triggerPaste({
+      clipboardData: createClipboardData({ items: [createFileItem(pastedFile)] }),
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent);
+
+    expect(await screen.findByText("conv-one.txt")).toBeInTheDocument();
+
+    rerender(<ChatInput key="conv-2" onSend={onSend} conversationId="conv-2" />);
+
+    await waitFor(() => {
+      expect(screen.queryByText("conv-one.txt")).not.toBeInTheDocument();
+    });
+  });
+
+  it("ignores pasted upload completions after the conversation changes", async () => {
+    const staleUpload = createDeferred<ReturnType<typeof createMediaAsset> | null>();
+    mockUpload.mockImplementationOnce(() => staleUpload.promise);
+    const onSend = vi.fn();
+    const { rerender } = render(<ChatInput key="conv-1" onSend={onSend} conversationId="conv-1" />);
+
+    const pastedFile = new File(["late"], "late-upload.txt", {
+      type: "text/plain",
+    });
+    await triggerPaste({
+      clipboardData: createClipboardData({ items: [createFileItem(pastedFile)] }),
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent);
+
+    await waitFor(() => {
+      expect(mockUpload).toHaveBeenCalledWith(pastedFile);
+    });
+
+    rerender(<ChatInput key="conv-2" onSend={onSend} conversationId="conv-2" />);
+
+    await act(async () => {
+      staleUpload.resolve(createMediaAsset("asset-late", "late-upload.txt", "text/plain"));
+      await staleUpload.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText("late-upload.txt")).not.toBeInTheDocument();
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
   it("names attachment remove buttons by filename", async () => {
     mockUpload
       .mockResolvedValueOnce(createMediaAsset("asset-10", "first.txt", "text/plain"))

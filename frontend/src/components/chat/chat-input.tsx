@@ -32,6 +32,7 @@ interface ChatInputProps {
   onSend: (payload: SendMessagePayload) => void;
   disabled?: boolean;
   className?: string;
+  conversationId?: string | null;
   characterId?: string | null;
   onMemoryOpen?: () => void;
   reduceMotionOverride?: boolean;
@@ -41,6 +42,11 @@ interface QueuedAttachment {
   asset: MediaAsset;
   type: "image" | "sticker" | "file";
   stickerId?: string;
+}
+
+interface UploadContext {
+  conversationId: string | null;
+  generation: number;
 }
 
 function resolveAttachmentType(mimeType: string): "image" | "file" {
@@ -125,7 +131,16 @@ function getComposerMotionState({
   };
 }
 
-export function ChatInput({ onSend, disabled, className, characterId, onMemoryOpen, reduceMotionOverride }: ChatInputProps) {
+export function ChatInput({
+  onSend,
+  disabled,
+  className,
+  conversationId,
+  characterId,
+  onMemoryOpen,
+  reduceMotionOverride,
+}: ChatInputProps) {
+  const normalizedConversationId = conversationId ?? null;
   const [attachments, setAttachments] = useState<QueuedAttachment[]>([]);
   const [hasText, setHasText] = useState(false);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
@@ -135,6 +150,11 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const uploadContextRef = useRef<UploadContext>({
+    conversationId: normalizedConversationId,
+    generation: 0,
+  });
+  const isMountedRef = useRef(false);
   const uploadStatusId = useId();
   const { uploadWithResult, uploading } = useMediaUpload();
   const sendRef = useRef<() => void>(() => {});
@@ -142,14 +162,23 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
   const shouldReduceMotion = reduceMotionOverride ?? systemReduceMotion;
   const t = useTranslations("chat");
 
+  const isCurrentUploadContext = useCallback((context: UploadContext) => {
+    const current = uploadContextRef.current;
+    return isMountedRef.current
+      && current.conversationId === context.conversationId
+      && current.generation === context.generation;
+  }, []);
+
   const uploadFiles = useCallback(
-    async (files: File[]) => {
+    async (files: File[], context: UploadContext) => {
       if (files.length === 0) return;
 
       const failureMessages: string[] = [];
       for (const file of files) {
         try {
           const result = await uploadWithResult(file);
+          if (!isCurrentUploadContext(context)) return;
+
           if (!result.ok) {
             failureMessages.push(result.error);
             continue;
@@ -158,33 +187,44 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
           const type = resolveAttachmentType(result.asset.mime_type);
           setAttachments((prev) => [...prev, { asset: result.asset, type }]);
         } catch (error) {
+          if (!isCurrentUploadContext(context)) return;
+
           failureMessages.push(resolveAttachmentUploadErrorMessage(error, t("attachmentUploadFailed")));
         }
       }
 
-      if (failureMessages.length > 0) {
+      if (failureMessages.length > 0 && isCurrentUploadContext(context)) {
         toast.error(failureMessages[0]);
       }
     },
-    [t, uploadWithResult],
+    [isCurrentUploadContext, t, uploadWithResult],
   );
 
   const enqueueUpload = useCallback(
     (files: File[]) => {
       if (disabled || files.length === 0) return;
 
+      const context = uploadContextRef.current;
       setQueuedUploadBatches((prev) => prev + 1);
       uploadQueueRef.current = uploadQueueRef.current
         .catch((error: unknown) => {
+          if (!isCurrentUploadContext(context)) return;
+
           console.error("Previous queued upload failed", error);
           toast.error(resolveAttachmentUploadErrorMessage(error, t("attachmentUploadFailed")));
         })
-        .then(() => uploadFiles(files))
+        .then(() => {
+          if (!isCurrentUploadContext(context)) return;
+
+          return uploadFiles(files, context);
+        })
         .finally(() => {
+          if (!isCurrentUploadContext(context)) return;
+
           setQueuedUploadBatches((prev) => Math.max(0, prev - 1));
         });
     },
-    [disabled, t, uploadFiles],
+    [disabled, isCurrentUploadContext, t, uploadFiles],
   );
   const isUploadingFiles = uploading || queuedUploadBatches > 0;
 
@@ -230,6 +270,29 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
       },
     },
   });
+
+  useEffect(() => {
+    isMountedRef.current = true;
+
+    return () => {
+      isMountedRef.current = false;
+      uploadContextRef.current = {
+        conversationId: uploadContextRef.current.conversationId,
+        generation: uploadContextRef.current.generation + 1,
+      };
+      uploadQueueRef.current = Promise.resolve();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (uploadContextRef.current.conversationId === normalizedConversationId) return;
+
+    uploadContextRef.current = {
+      conversationId: normalizedConversationId,
+      generation: uploadContextRef.current.generation + 1,
+    };
+    uploadQueueRef.current = Promise.resolve();
+  }, [normalizedConversationId]);
 
   const handleSend = useCallback(() => {
     if (disabled || isUploadingFiles) return;

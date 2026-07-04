@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect, useState } from "react";
 import type { ComponentProps } from "react";
 import {
   ChatOnboardingState,
@@ -405,6 +406,53 @@ describe("Chat page views", () => {
         userProfileName: "Refreshed Profile",
       }),
     );
+  });
+
+  it("remounts the desktop composer when the conversation changes", async () => {
+    const user = userEvent.setup();
+    const mountedConversations: Array<string | null> = [];
+
+    function StatefulChatInput({ conversationId }: { conversationId?: string | null }) {
+      const [label, setLabel] = useState("draft");
+
+      useEffect(() => {
+        mountedConversations.push(conversationId ?? null);
+      }, [conversationId]);
+
+      return (
+        <button
+          type="button"
+          data-testid="composer-state"
+          onClick={() => setLabel("edited")}
+        >
+          {label}:{conversationId}
+        </button>
+      );
+    }
+
+    const { rerender } = render(
+      <DesktopChatView
+        {...buildDesktopProps({
+          ChatInputComponent: StatefulChatInput,
+        })}
+      />,
+    );
+
+    await user.click(screen.getByTestId("composer-state"));
+    expect(screen.getByTestId("composer-state")).toHaveTextContent("edited:conv-1");
+
+    rerender(
+      <DesktopChatView
+        {...buildDesktopProps({
+          conversationId: "conv-2",
+          conv: { ...mockConversation, id: "conv-2" },
+          ChatInputComponent: StatefulChatInput,
+        })}
+      />,
+    );
+
+    expect(screen.getByTestId("composer-state")).toHaveTextContent("draft:conv-2");
+    expect(mountedConversations).toEqual(["conv-1", "conv-2"]);
   });
 
   it("hides subtitle when profile name is missing", () => {
