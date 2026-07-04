@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MomentCard } from "@/components/moment-card";
 import type { Moment } from "@/hooks/use-moments";
@@ -179,5 +179,51 @@ describe("MomentCard", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("Comment moderation failed");
     });
     expect(commentInput).toHaveValue("Please keep this comment");
+  });
+
+  it("surfaces interaction refresh failures after posting a comment", async () => {
+    vi.useFakeTimers();
+    const onComment = vi.fn().mockResolvedValue({
+      id: "interaction-new",
+      moment_id: "moment-1",
+      user_id: "user-1",
+      interaction_type: "comment" as const,
+      content: "Refresh me",
+      actor_type: "user" as const,
+      created_at: new Date().toISOString(),
+    });
+    const onInteractionsRefresh = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Comment refresh failed"));
+
+    try {
+      render(
+        <MomentCard
+          moment={makeMoment()}
+          onLike={defaultProps.onLike}
+          onComment={onComment}
+          onInteractionsRefresh={onInteractionsRefresh}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "viewAllComments" }));
+      const commentInput = screen.getByRole("textbox", { name: "addComment" });
+      fireEvent.change(commentInput, { target: { value: "Refresh me" } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "post" }));
+      });
+
+      expect(onComment).toHaveBeenCalledWith("moment-1", "Refresh me");
+      expect(commentInput).toHaveValue("");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+
+      expect(onInteractionsRefresh).toHaveBeenCalledWith("moment-1");
+      expect(screen.getByRole("alert")).toHaveTextContent("Comment refresh failed");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

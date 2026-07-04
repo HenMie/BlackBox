@@ -120,8 +120,8 @@ export function MomentCard({
         refreshTimerRef.current = setTimeout(async () => {
           try {
             await onInteractionsRefresh(moment.id);
-          } catch {
-            // ignore background refresh failures
+          } catch (error) {
+            setActionError(resolveInteractionErrorMessage(error, t("interactionFailed")));
           }
         }, 5000);
       }

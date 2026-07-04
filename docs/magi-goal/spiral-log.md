@@ -11582,6 +11582,72 @@ Next questions:
 3. Which remaining social/chat surfaces still rely on hardcoded English labels
    inside reusable primitives?
 
+## 2026-07-04 UI Cycle FX - 审视
+
+Questions:
+
+1. Does `MomentCard` silently swallow delayed interaction refresh failures after
+   a successful comment post?
+2. Can those failures be surfaced through the existing card alert without
+   changing the successful comment submission flow?
+3. Can the test cover the delayed refresh path without waiting five real
+   seconds?
+
+Findings:
+
+- The delayed `onInteractionsRefresh` call used `catch {}` with a comment that
+  explicitly ignored background refresh failures.
+- The card already has `actionError` and `resolveInteractionErrorMessage()` for
+  visible like/comment failures.
+- An initial fake-timer test using `userEvent` timed out; the stable test path
+  uses `fireEvent` for synchronous field/button events and `act()` for the
+  delayed timer.
+
+## 2026-07-04 UI Cycle FX - 执行
+
+Change:
+
+- Replaced the empty delayed-refresh catch with
+  `setActionError(resolveInteractionErrorMessage(...))`.
+- Preserved successful comment submission, draft clearing after success, the
+  five-second refresh delay, and timer cleanup behavior.
+- Added a focused test proving delayed refresh failures display the concrete
+  backend error after a successful comment post.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/moment-card.test.tsx` passed: 8 tests.
+- `cd frontend && npm run lint -- src/components/moment-card.tsx tests/components/moment-card.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/moment-card.tsx frontend/tests/components/moment-card.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 632 tests.
+
+## 2026-07-04 UI Cycle FX - 提升
+
+Direction:
+
+- Background reconciliation failures in user-facing social flows should become
+  visible, because silent refresh failures leave the user with stale context and
+  no recovery clue.
+- Keep test fake timers scoped to the delayed behavior itself; avoid coupling
+  user-event internals to fake timers when a direct event is enough.
+
+Non-claims preserved:
+
+- This does not change comment creation payloads, like behavior, refresh delay,
+  moments feed ownership, or backend interaction APIs.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Are there other empty catches or ignored background failures in the frontend?
+2. Should variable-picker wheel containment remain the only non-modal
+   propagation stop?
+3. Are social feed recovery actions explicit enough when refresh/fetch fails?
+
 ## Cycle 67 - 审视
 
 Questions:
