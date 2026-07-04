@@ -111,8 +111,13 @@ describe("SocialPage", () => {
     expect(screen.getByText("social.headerDescSelected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "social.generateMoment" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "social.diaryEntry" }));
-    await user.click(screen.getByRole("button", { name: "social.calendarEntry" }));
+    const diaryEntryButton = screen.getByRole("button", { name: "social.diaryEntry" });
+    const calendarEntryButton = screen.getByRole("button", { name: "social.calendarEntry" });
+    expect(diaryEntryButton).toHaveAttribute("title", "social.diaryEntry");
+    expect(calendarEntryButton).toHaveAttribute("title", "social.calendarEntry");
+
+    await user.click(diaryEntryButton);
+    await user.click(calendarEntryButton);
 
     expect(pushMock).toHaveBeenNthCalledWith(1, "/social/diary");
     expect(pushMock).toHaveBeenNthCalledWith(2, "/social/calendar");

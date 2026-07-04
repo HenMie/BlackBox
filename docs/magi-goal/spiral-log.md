@@ -12168,6 +12168,69 @@ Next questions:
 2. Should title/aria parity be checked for chat and social primary controls?
 3. Are any accessible names still overly generic after the recent passes?
 
+## 2026-07-04 UI Cycle GG - 审视
+
+Questions:
+
+1. Which compact icon-only buttons still have aria labels without matching titles?
+2. Are social header navigation buttons covered by existing tests?
+3. Can the fix keep Tooltip behavior unchanged while adding native title parity?
+
+Findings:
+
+- A read-only scan found several compact aria-labelled controls without titles.
+- The social page diary and calendar header buttons are icon-only primary
+  navigation controls with Tooltip content but no native title.
+- The existing social page test already exercises both buttons and route pushes,
+  so it can lock title parity without adding a new test surface.
+
+## 2026-07-04 UI Cycle GG - 执行
+
+Change:
+
+- Added `title={t("diaryEntry")}` and `title={t("calendarEntry")}` to the
+  social page header icon buttons.
+- Strengthened the social page test to assert both titles before clicking the
+  navigation buttons.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/app/social-page.test.tsx` passed: 2
+  tests.
+- `cd frontend && npm run lint -- src/app/social/page.tsx tests/app/social-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/social/page.tsx frontend/tests/app/social-page.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 639 tests.
+
+## 2026-07-04 UI Cycle GG - 提升
+
+Direction:
+
+- Tooltip-only icon buttons should still expose native titles when they are
+  persistent navigation controls.
+- Title/aria parity checks should prioritize compact primary controls over
+  date-grid cells where title may only duplicate spoken date labels.
+
+Non-claims preserved:
+
+- This does not change social page routing, character filtering, Tooltip
+  behavior, header layout, feed rendering, or calendar/diary pages.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Should prompt batch action and settings help icon get the same title parity
+   treatment?
+2. Are calendar day buttons better left without title because their accessible
+   names already expose dates?
+3. Which compact icon-only control has the most user impact after social
+   navigation?
+
 ## Cycle 67 - 审视
 
 Questions:

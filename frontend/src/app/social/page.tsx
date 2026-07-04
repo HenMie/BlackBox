@@ -82,6 +82,7 @@ export default function SocialPage() {
                         className="h-10 w-10 rounded-full text-[color:var(--theme-shell-accent)] hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-[color:var(--theme-shell-accent)]"
                         onClick={() => router.push("/social/diary")}
                         aria-label={t("diaryEntry")}
+                        title={t("diaryEntry")}
                       >
                         <BookOpen className="size-4" />
                       </Button>
@@ -96,6 +97,7 @@ export default function SocialPage() {
                         className="h-10 w-10 rounded-full text-[color:var(--theme-shell-accent)] hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-[color:var(--theme-shell-accent)]"
                         onClick={() => router.push("/social/calendar")}
                         aria-label={t("calendarEntry")}
+                        title={t("calendarEntry")}
                       >
                         <Calendar className="size-4" />
                       </Button>
