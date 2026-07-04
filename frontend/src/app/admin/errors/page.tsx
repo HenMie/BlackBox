@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { AlertTriangle, ChevronLeft, ChevronRight, Trash2, Clock } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, Clock, Eye, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -218,15 +218,37 @@ export default function AdminErrorLogsPage() {
                 </table>
               </div>
 
-              <div className="divide-y divide-paper-border/45 md:hidden">
+              <div className="divide-y divide-paper-border/45 md:hidden" role="list" aria-label={tErr("compactList")}>
                 {data.items.map((log: ErrorLog) => (
-                  <div key={log.id} className="space-y-2 px-4 py-4 active:bg-paper-muted/35" onClick={() => setSelectedId(log.id)}>
+                  <div key={log.id} className="space-y-3 px-4 py-4 active:bg-paper-muted/35" role="listitem">
                     <div className="flex items-center justify-between gap-3">
                       <Badge variant="outline" className={LEVEL_COLORS[log.level] || ""}>{log.level}</Badge>
                       <span className="rounded-full bg-paper-muted/55 px-2.5 py-1 text-[11px] text-muted-foreground">{new Date(log.created_at).toLocaleString()}</span>
                     </div>
                     <p className="text-xs text-muted-foreground">{log.source} · {log.path || "—"}</p>
                     <p className="text-sm">{log.message}</p>
+                    <div className="flex items-center justify-between gap-3">
+                      <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(log.id)}
+                          onChange={() => toggleSelect(log.id)}
+                          className="rounded"
+                          aria-label={tErr("selectRow", { message: log.message })}
+                        />
+                        {tErr("select")}
+                      </label>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 px-2 text-xs"
+                        onClick={() => setSelectedId(log.id)}
+                        aria-label={tErr("viewDetail", { message: log.message })}
+                      >
+                        <Eye className="mr-1 size-3.5" />
+                        {tErr("detail")}
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>
