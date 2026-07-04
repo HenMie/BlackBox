@@ -212,4 +212,24 @@ describe("TableSchemeEditor", () => {
 
     expect(screen.getByRole("button", { name: "tsRemoveColumn" })).toBeInTheDocument();
   });
+
+  it("names column input type selectors with column context", async () => {
+    const user = userEvent.setup();
+    useTableSchemesMock.mockReturnValue({
+      schemes: [editableTableScheme],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(<TableSchemeEditor />);
+
+    await user.click(screen.getByText("Editable Table Scheme"));
+    await user.click(screen.getByText("World"));
+    await user.click(screen.getByText("Location"));
+
+    expect(
+      screen.getByRole("combobox", { name: "tsUiType - Location" }),
+    ).toBeInTheDocument();
+  });
 });

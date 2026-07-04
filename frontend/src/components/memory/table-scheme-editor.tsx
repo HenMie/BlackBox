@@ -736,7 +736,10 @@ function TableDefEditor({
                         }
                         disabled={readOnly}
                       >
-                        <SelectTrigger className="h-7 text-xs w-full">
+                        <SelectTrigger
+                          className="h-7 text-xs w-full"
+                          aria-label={`${t("tsUiType")} - ${col.name || col.key || t("tsUnnamed")}`}
+                        >
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>

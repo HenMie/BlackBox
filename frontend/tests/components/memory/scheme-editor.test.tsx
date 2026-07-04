@@ -207,6 +207,18 @@ describe("SchemeEditor", () => {
     expect(screen.getByRole("button", { name: "backToList" })).toBeInTheDocument();
   });
 
+  it("names the block role selector", async () => {
+    const user = userEvent.setup();
+    mockSchemesState({ schemes: [fillScheme] });
+
+    render(<SchemeEditor />);
+
+    await user.click(screen.getByText("Editable Fill Scheme"));
+    await user.click(screen.getByText("Greeting Block"));
+
+    expect(screen.getByRole("combobox", { name: "blockRole" })).toBeInTheDocument();
+  });
+
   it("keeps the block delete confirmation open with the concrete failure", async () => {
     const user = userEvent.setup();
     const refresh = mockSchemesState({ schemes: [fillScheme] });

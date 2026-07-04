@@ -6184,6 +6184,65 @@ Non-claims preserved:
   page reset behavior, ledger rendering, chart rendering, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CL - 审视
+
+Questions:
+
+1. Do memory scheme editors expose names for embedded schema select controls?
+2. Can repeated table-column controls be named with row context instead of a
+   generic label?
+3. Can the change stay limited to accessibility metadata and tests?
+
+Findings:
+
+- The table-fill scheme block role selector had visible `blockRole` text but an
+  unlabeled `SelectTrigger`.
+- The table-scheme column UI type selector had visible `tsUiType` text but an
+  unlabeled trigger inside a repeated column editor.
+- Repeated column controls need column context in their accessible name; a
+  generic `tsUiType` name would be ambiguous once multiple columns are open.
+
+## 2026-07-04 UI Cycle CL - 执行
+
+Changes:
+
+- Added `aria-label={t("blockRole")}` to the table-fill block role selector.
+- Added a column-context label to table-scheme UI type selectors:
+  `tsUiType - {column name/key}`.
+- Added focused component tests for the block role selector and column UI type
+  selector.
+
+Verification:
+
+- First focused run exposed a test-path issue: the table row was expanded but
+  the column row was not, so the target combobox was not rendered. The test was
+  corrected to follow the real path: scheme -> table -> column.
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx tests/components/memory/table-scheme-editor.test.tsx`
+  passed: 2 files, 16 tests.
+- `cd frontend && npm run lint -- src/components/memory/scheme-editor.tsx src/components/memory/table-scheme-editor.tsx tests/components/memory/scheme-editor.test.tsx tests/components/memory/table-scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/scheme-editor.tsx frontend/src/components/memory/table-scheme-editor.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 114 files, 601 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CL - 提升
+
+Direction:
+
+- Repeated schema editors should include row or field context in control names
+  so keyboard and assistive-technology users can distinguish identical controls.
+- Tests for nested editors should follow the same expand path a user takes,
+  instead of assuming hidden detail controls are already mounted.
+
+Non-claims preserved:
+
+- This does not change scheme data shape, role persistence, column update
+  semantics, read-only rules, table expansion state, save behavior, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

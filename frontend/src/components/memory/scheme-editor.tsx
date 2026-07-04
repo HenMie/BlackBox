@@ -739,7 +739,7 @@ function BlockForm({
         <div className="flex-1 space-y-1">
           <Label className="text-xs text-muted-foreground">{t("blockRole")}</Label>
           <Select value={role} onValueChange={(v) => { setRole(v); setDirty(true); }} disabled={readOnly}>
-            <SelectTrigger className="h-8 text-xs">
+            <SelectTrigger className="h-8 text-xs" aria-label={t("blockRole")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
