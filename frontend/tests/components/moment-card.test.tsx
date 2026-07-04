@@ -37,6 +37,16 @@ function makeMoment(overrides: Partial<Moment> = {}): Moment {
   };
 }
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve;
+    reject = promiseReject;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("MomentCard", () => {
   const defaultProps = {
     onLike: vi.fn().mockResolvedValue(true),
@@ -103,6 +113,44 @@ describe("MomentCard", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("Like service unavailable");
     });
     expect(likeButton).not.toBeDisabled();
+  });
+
+  it("clears pending like state on moment change and ignores the previous failure", async () => {
+    const user = userEvent.setup();
+    const pendingLike = createDeferred<boolean>();
+    const onLike = vi.fn().mockReturnValueOnce(pendingLike.promise);
+
+    const { rerender } = render(
+      <MomentCard moment={makeMoment()} onLike={onLike} onComment={defaultProps.onComment} />,
+    );
+
+    const likeButton = screen.getByRole("button", { name: "likes" });
+    await user.click(likeButton);
+
+    await waitFor(() => {
+      expect(likeButton).toBeDisabled();
+    });
+
+    rerender(
+      <MomentCard
+        moment={makeMoment({ id: "moment-2", content: "Another moment" })}
+        onLike={onLike}
+        onComment={defaultProps.onComment}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Another moment")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "likes" })).not.toBeDisabled();
+    });
+
+    await act(async () => {
+      pendingLike.reject(new Error("Old like failed"));
+      await expect(pendingLike.promise).rejects.toThrow("Old like failed");
+    });
+
+    expect(screen.queryByText("Old like failed")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("shows comment input when comment icon is clicked", async () => {
@@ -222,6 +270,56 @@ describe("MomentCard", () => {
 
       expect(onInteractionsRefresh).toHaveBeenCalledWith("moment-1");
       expect(screen.getByRole("alert")).toHaveTextContent("Comment refresh failed");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels a scheduled interaction refresh when the card moves to another moment", async () => {
+    vi.useFakeTimers();
+    const onComment = vi.fn().mockResolvedValue({
+      id: "interaction-new",
+      moment_id: "moment-1",
+      user_id: "user-1",
+      interaction_type: "comment" as const,
+      content: "Do not refresh later",
+      actor_type: "user" as const,
+      created_at: new Date().toISOString(),
+    });
+    const onInteractionsRefresh = vi.fn();
+
+    try {
+      const { rerender } = render(
+        <MomentCard
+          moment={makeMoment()}
+          onLike={defaultProps.onLike}
+          onComment={onComment}
+          onInteractionsRefresh={onInteractionsRefresh}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "viewAllComments" }));
+      const commentInput = screen.getByRole("textbox", { name: "addComment" });
+      fireEvent.change(commentInput, { target: { value: "Do not refresh later" } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "post" }));
+      });
+
+      rerender(
+        <MomentCard
+          moment={makeMoment({ id: "moment-2", content: "Another moment" })}
+          onLike={defaultProps.onLike}
+          onComment={onComment}
+          onInteractionsRefresh={onInteractionsRefresh}
+        />,
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+
+      expect(onInteractionsRefresh).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

@@ -21089,3 +21089,66 @@ Non-claims:
 - This does not change moment feed loading, pagination, or moment generation
   API semantics.
 - This does not add cross-character background completion notifications.
+
+## 2026-07-04 UI Cycle HW - 审视
+
+Questions:
+
+1. Do moment-card actions keep their pending/error state scoped to the visible
+   moment?
+2. Can a delayed like failure from an old moment write an alert into the current
+   card?
+3. Can a delayed interaction-refresh timer run after the card has moved to
+   another moment?
+
+Findings:
+
+- `MomentCard` already surfaced concrete like/comment/refresh failures and
+  blocked duplicate visible actions.
+- The state was not invalidated by `moment.id`, so direct card reuse could carry
+  pending like/comment state, draft UI, lightbox state, or old refresh timers
+  into a different moment.
+- The delayed interaction refresh after comment posting was tied to the closure
+  moment id rather than the current visible moment.
+
+## 2026-07-04 UI Cycle HW - 执行
+
+Changes:
+
+- Added per-moment request sequencing for like, comment, and delayed
+  interaction refresh operations.
+- Reset contextual card UI when `moment.id` changes: pending flags, action
+  errors, comment draft, comment drawer, heart animation, lightbox, and timers.
+- Replaced state-only duplicate guards with refs so immediate repeated clicks
+  cannot start duplicate like/comment requests.
+- Added regression tests for stale like failure isolation and cancellation of
+  scheduled interaction refresh after a card moves to another moment.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/moment-card.test.tsx`
+  passed: 10 tests.
+- `cd frontend && npm run lint -- src/components/moment-card.tsx tests/components/moment-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json src/components/moment-card.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 702 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle HW - 提升
+
+Direction:
+
+- Card-level interactions should be scoped to the rendered entity id, not just
+  the React component instance.
+- Delayed follow-up work should be canceled or invalidated when the visible
+  entity changes, while current-entity failures remain explicit.
+
+Non-claims:
+
+- This does not change social feed pagination or backend interaction APIs.
+- This does not add optimistic like/comment updates inside `MomentCard`.
+- This does not change `MomentsFeed` enrichment or cache behavior.

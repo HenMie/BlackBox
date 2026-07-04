@@ -65,27 +65,65 @@ export function MomentCard({
   const lastTapRef = useRef(0);
   const heartTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const momentIdRef = useRef(moment.id);
+  const likeRequestSeqRef = useRef(0);
+  const commentRequestSeqRef = useRef(0);
+  const refreshRequestSeqRef = useRef(0);
+  const likingRef = useRef(false);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
+    momentIdRef.current = moment.id;
+    likeRequestSeqRef.current += 1;
+    commentRequestSeqRef.current += 1;
+    refreshRequestSeqRef.current += 1;
+    likingRef.current = false;
+    submittingRef.current = false;
+    clearTimeout(heartTimerRef.current);
+    clearTimeout(refreshTimerRef.current);
+    setCommentText("");
+    setShowComments(false);
+    setLiking(false);
+    setSubmitting(false);
+    setActionError(null);
+    setShowHeart(false);
+    setLightboxImg(null);
     return () => {
+      likeRequestSeqRef.current += 1;
+      commentRequestSeqRef.current += 1;
+      refreshRequestSeqRef.current += 1;
+      likingRef.current = false;
+      submittingRef.current = false;
       clearTimeout(heartTimerRef.current);
       clearTimeout(refreshTimerRef.current);
     };
+  }, [moment.id]);
+
+  const isCurrentMomentRequest = useCallback((requestSeq: number, requestMomentId: string, seqRef: { current: number }) => {
+    return seqRef.current === requestSeq && momentIdRef.current === requestMomentId;
   }, []);
 
   const handleLike = useCallback(async () => {
-    if (liking) return;
+    if (likingRef.current) return;
 
+    const requestMomentId = moment.id;
+    const requestSeq = likeRequestSeqRef.current + 1;
+    likeRequestSeqRef.current = requestSeq;
+    likingRef.current = true;
     setActionError(null);
     setLiking(true);
     try {
-      await onLike(moment.id);
+      await onLike(requestMomentId);
     } catch (error) {
+      if (!isCurrentMomentRequest(requestSeq, requestMomentId, likeRequestSeqRef)) return;
       setActionError(resolveInteractionErrorMessage(error, t("interactionFailed")));
     } finally {
-      setLiking(false);
+      if (isCurrentMomentRequest(requestSeq, requestMomentId, likeRequestSeqRef)) {
+        likingRef.current = false;
+        setLiking(false);
+      }
     }
-  }, [liking, moment.id, onLike, t]);
+  }, [isCurrentMomentRequest, moment.id, onLike, t]);
 
   const handleDoubleTap = useCallback(() => {
     if (!liked) {
@@ -108,29 +146,43 @@ export function MomentCard({
   );
 
   const handleComment = useCallback(async () => {
-    if (!commentText.trim() || submitting) return;
+    if (!commentText.trim() || submittingRef.current) return;
 
+    const requestMomentId = moment.id;
+    const requestSeq = commentRequestSeqRef.current + 1;
+    const nextCommentText = commentText.trim();
+    commentRequestSeqRef.current = requestSeq;
+    submittingRef.current = true;
     setActionError(null);
     setSubmitting(true);
     try {
-      await onComment(moment.id, commentText.trim());
+      await onComment(requestMomentId, nextCommentText);
+      if (!isCurrentMomentRequest(requestSeq, requestMomentId, commentRequestSeqRef)) return;
       setCommentText("");
 
       if (onInteractionsRefresh) {
+        clearTimeout(refreshTimerRef.current);
+        const refreshSeq = refreshRequestSeqRef.current + 1;
+        refreshRequestSeqRef.current = refreshSeq;
         refreshTimerRef.current = setTimeout(async () => {
           try {
-            await onInteractionsRefresh(moment.id);
+            await onInteractionsRefresh(requestMomentId);
           } catch (error) {
+            if (!isCurrentMomentRequest(refreshSeq, requestMomentId, refreshRequestSeqRef)) return;
             setActionError(resolveInteractionErrorMessage(error, t("interactionFailed")));
           }
         }, 5000);
       }
     } catch (error) {
+      if (!isCurrentMomentRequest(requestSeq, requestMomentId, commentRequestSeqRef)) return;
       setActionError(resolveInteractionErrorMessage(error, t("interactionFailed")));
     } finally {
-      setSubmitting(false);
+      if (isCurrentMomentRequest(requestSeq, requestMomentId, commentRequestSeqRef)) {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
     }
-  }, [moment.id, commentText, submitting, onComment, onInteractionsRefresh, t]);
+  }, [commentText, isCurrentMomentRequest, moment.id, onComment, onInteractionsRefresh, t]);
 
   const timeStr = useRelativeTime(moment.published_at);
 
