@@ -169,8 +169,14 @@ describe("Admin observability pages", () => {
 
     render(<AdminLogsPage />);
 
-    expect(screen.getByRole("button", { name: "admin.pagination.prev" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "admin.pagination.next" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "admin.pagination.prev" })).toHaveAttribute(
+      "title",
+      "admin.pagination.prev",
+    );
+    expect(screen.getByRole("button", { name: "admin.pagination.next" })).toHaveAttribute(
+      "title",
+      "admin.pagination.next",
+    );
   });
 
   it("shows error details and supports explicit cleanup actions", async () => {
@@ -237,8 +243,14 @@ describe("Admin observability pages", () => {
 
     render(<AdminErrorLogsPage />);
 
-    expect(screen.getByRole("button", { name: "admin.pagination.prev" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "admin.pagination.next" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "admin.pagination.prev" })).toHaveAttribute(
+      "title",
+      "admin.pagination.prev",
+    );
+    expect(screen.getByRole("button", { name: "admin.pagination.next" })).toHaveAttribute(
+      "title",
+      "admin.pagination.next",
+    );
   });
 
   it("shows concrete error maintenance action failures", async () => {

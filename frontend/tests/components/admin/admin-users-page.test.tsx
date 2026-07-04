@@ -175,7 +175,13 @@ describe("AdminUsersPage", () => {
     expect(screen.getByRole("combobox", { name: "allStatuses" })).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "compactList" })).getByRole("listitem")).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "compactList" })).getByRole("button", { name: "actionsFor" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "prev" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "next" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "prev" })).toHaveAttribute(
+      "title",
+      "prev",
+    );
+    expect(screen.getByRole("button", { name: "next" })).toHaveAttribute(
+      "title",
+      "next",
+    );
   });
 });

@@ -9587,6 +9587,66 @@ Non-claims preserved:
   loading, conversation switching, popover state, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EQ - 审视
+
+Questions:
+
+1. Do admin table pagination icon buttons expose hover titles matching their
+   accessible names?
+2. Are errors, audit logs, and users pagination controls consistent with each
+   other?
+3. Can the single-line pagination JSX be clarified without changing page state
+   behavior?
+
+Findings:
+
+- Admin errors, logs, and users pages all had compact previous/next pagination
+  icon buttons with localized `aria-label` values but no matching `title`
+  attributes.
+- The three pages used the same pagination pattern, so leaving one different
+  would make the admin maintenance UI inconsistent.
+- Existing admin tests already render the paginated state for all three pages
+  and can assert the title/name contract.
+
+## 2026-07-04 UI Cycle EQ - 执行
+
+Changes:
+
+- Added localized `title` values to previous/next pagination buttons on admin
+  errors, audit logs, and users pages.
+- Split the formerly single-line button JSX into readable multi-line blocks
+  while preserving disabled and click behavior.
+- Updated admin observability and users tests to assert pagination titles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-observability-pages.test.tsx tests/components/admin/admin-users-page.test.tsx`
+  passed: 2 files, 9 tests.
+- `cd frontend && npm run lint -- src/app/admin/errors/page.tsx src/app/admin/logs/page.tsx src/app/admin/users/page.tsx tests/components/admin/admin-observability-pages.test.tsx tests/components/admin/admin-users-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/errors/page.tsx frontend/src/app/admin/logs/page.tsx frontend/src/app/admin/users/page.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 619 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle EQ - 提升
+
+Direction:
+
+- Admin maintenance pages should share the same pagination affordance contract:
+  visible page text, accessible button names, and hover titles should all remain
+  aligned.
+- Repeated compact admin controls are worth keeping readable in JSX because they
+  are likely to be copied across future maintenance tables.
+
+Non-claims preserved:
+
+- This does not change admin filtering, pagination state semantics, data
+  fetching, permissions, cleanup/delete actions, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
