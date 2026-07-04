@@ -22103,3 +22103,63 @@ Non-claims:
 - This does not cancel already-sent visibility save requests.
 - This does not change visibility read behavior.
 - This does not add retry, optimistic rollback, or merge semantics.
+
+## 2026-07-04 UI Cycle IN - 审视
+
+Questions:
+
+1. What happens if a drawer table row save is still pending when the drawer
+   switches to another character?
+2. Can the old row editor, saving state, or failure message remain visible in
+   the new character's table panel?
+3. Does the drawer's dynamic table editor have a stable entity identity beyond
+   only the active table view?
+
+Findings:
+
+- `MemoryDrawer` keyed `MemoryTableEditor` by the active view only, so the table
+  editor survived character switches.
+- The nested row editor owns local editing, saving, delete dialog, pagination,
+  and error state; those states should not carry across character identity.
+- A stale row save failure could arrive after switching characters and still be
+  associated with the visible editor instance.
+
+## 2026-07-04 UI Cycle IN - 执行
+
+Changes:
+
+- Included `characterId` in the `MemoryTableEditor` key inside `MemoryDrawer`.
+- Let the drawer remount dynamic table editors when the character changes,
+  clearing old row-editing, saving, delete, pagination, and error state.
+- Added regression coverage for switching characters while a drawer row update
+  is still pending.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 13 tests.
+- `cd frontend && npm run lint -- src/components/memory-drawer.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-drawer.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 721 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IN - 提升
+
+Direction:
+
+- Stateful editors should be keyed by the full entity identity they edit, not
+  only by the selected tab or view name.
+- Remounting is the cleanest tool when the whole editing context is invalid;
+  request guards are better when the same editing context must remain mounted.
+
+Non-claims:
+
+- This does not cancel already-sent table save requests.
+- This does not change table CRUD APIs or refresh semantics.
+- This does not change standalone `MemoryTableView`, which is not used by the
+  drawer path.

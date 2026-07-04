@@ -378,6 +378,36 @@ describe("memory management surfaces", () => {
     expect(updateMock).toHaveBeenCalledWith("task-1", { title: "Updated Task" });
   });
 
+  it("drops stale drawer row editor state after switching characters", async () => {
+    const user = userEvent.setup();
+    const pendingUpdate = createDeferred<void>();
+    updateMock.mockReturnValueOnce(pendingUpdate.promise);
+
+    const { rerender } = render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
+
+    await user.click(screen.getByRole("button", { name: "editMemoryRecordFor:Existing Task" }));
+    await user.click(screen.getByRole("button", { name: "mockSave" }));
+    expect(screen.getByRole("button", { name: "mockSave" })).toBeDisabled();
+
+    rerender(<MemoryDrawer characterId="char-2" open initialView="tasks" />);
+
+    expect(screen.queryByRole("button", { name: "mockSave" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "editMemoryRecordFor:Existing Task" }))
+      .toHaveAttribute("aria-expanded", "false");
+
+    await act(async () => {
+      pendingUpdate.reject(new Error("old drawer table save failed"));
+      try {
+        await pendingUpdate.promise;
+      } catch {
+        // Expected rejection; the stale drawer editor must not own the new panel.
+      }
+    });
+
+    expect(screen.queryByText("old drawer table save failed")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "mockSave" })).not.toBeInTheDocument();
+  });
+
   it("keeps the drawer single-row editor visible with the concrete save failure", async () => {
     const user = userEvent.setup();
     updateMock.mockRejectedValueOnce(new Error("single row write locked"));

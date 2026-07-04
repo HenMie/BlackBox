@@ -499,7 +499,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 <MemoryRecallConfig characterId={characterId} />
               ) : currentTable ? (
                 <MemoryTableEditor
-                  key={resolvedActiveView}
+                  key={`${characterId}:${resolvedActiveView}`}
                   tableName={resolvedActiveView}
                   characterId={characterId}
                   singleRow={currentTable?.singleRow ?? false}
