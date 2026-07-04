@@ -306,6 +306,7 @@
     "uploadFile": "上传文件",
     "uploadingAttachments": "正在上传附件...",
     "uploadingAttachmentsStatus": "附件上传中，完成后即可发送。",
+    "attachmentUploadFailed": "附件上传失败，请稍后重试。",
     "attachmentFallback": "第 {index} 个附件",
     "removeAttachment": "移除附件 {name}",
     "addImage": "添加图片",

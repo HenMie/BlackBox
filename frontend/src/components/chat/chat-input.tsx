@@ -47,6 +47,16 @@ function resolveAttachmentType(mimeType: string): "image" | "file" {
   return mimeType.startsWith("image/") ? "image" : "file";
 }
 
+function resolveAttachmentUploadErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 function extractClipboardFiles(clipboardData: DataTransfer | null): File[] {
   if (!clipboardData) return [];
 
@@ -138,21 +148,25 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
 
       const failureMessages: string[] = [];
       for (const file of files) {
-        const result = await uploadWithResult(file);
-        if (!result.ok) {
-          failureMessages.push(result.error);
-          continue;
-        }
+        try {
+          const result = await uploadWithResult(file);
+          if (!result.ok) {
+            failureMessages.push(result.error);
+            continue;
+          }
 
-        const type = resolveAttachmentType(result.asset.mime_type);
-        setAttachments((prev) => [...prev, { asset: result.asset, type }]);
+          const type = resolveAttachmentType(result.asset.mime_type);
+          setAttachments((prev) => [...prev, { asset: result.asset, type }]);
+        } catch (error) {
+          failureMessages.push(resolveAttachmentUploadErrorMessage(error, t("attachmentUploadFailed")));
+        }
       }
 
       if (failureMessages.length > 0) {
         toast.error(failureMessages[0]);
       }
     },
-    [uploadWithResult],
+    [t, uploadWithResult],
   );
 
   const enqueueUpload = useCallback(
@@ -163,13 +177,14 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
       uploadQueueRef.current = uploadQueueRef.current
         .catch((error: unknown) => {
           console.error("Previous queued upload failed", error);
+          toast.error(resolveAttachmentUploadErrorMessage(error, t("attachmentUploadFailed")));
         })
         .then(() => uploadFiles(files))
         .finally(() => {
           setQueuedUploadBatches((prev) => Math.max(0, prev - 1));
         });
     },
-    [disabled, uploadFiles],
+    [disabled, t, uploadFiles],
   );
   const isUploadingFiles = uploading || queuedUploadBatches > 0;
 

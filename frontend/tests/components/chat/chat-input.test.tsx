@@ -333,6 +333,33 @@ describe("ChatInput", () => {
     });
   });
 
+  it("shows thrown upload errors and keeps the upload queue usable", async () => {
+    mockUpload
+      .mockRejectedValueOnce(new Error("media worker crashed"))
+      .mockResolvedValueOnce(createMediaAsset("asset-queued", "queued.txt", "text/plain"));
+    render(<ChatInput onSend={vi.fn()} />);
+
+    const failedFile = new File(["bad"], "crash.txt", { type: "text/plain" });
+    await triggerPaste({
+      clipboardData: createClipboardData({ items: [createFileItem(failedFile)] }),
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent);
+
+    await waitFor(() => {
+      expect(mockToastError).toHaveBeenCalledWith("media worker crashed");
+    });
+
+    const queuedFile = new File(["queued"], "queued.txt", { type: "text/plain" });
+    await triggerPaste({
+      clipboardData: createClipboardData({ items: [createFileItem(queuedFile)] }),
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent);
+
+    await waitFor(() => {
+      expect(screen.getByText("queued.txt")).toBeInTheDocument();
+    });
+  });
+
   it("ignores non-file paste content", async () => {
     render(<ChatInput onSend={vi.fn()} />);
 

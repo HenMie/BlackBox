@@ -306,6 +306,7 @@
     "uploadFile": "Upload file",
     "uploadingAttachments": "Uploading attachments...",
     "uploadingAttachmentsStatus": "Attachments are uploading. You can send after they finish.",
+    "attachmentUploadFailed": "Attachment upload failed. Please try again.",
     "attachmentFallback": "attachment {index}",
     "removeAttachment": "Remove attachment {name}",
     "addImage": "Add image",

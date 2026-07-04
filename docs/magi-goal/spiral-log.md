@@ -11648,6 +11648,74 @@ Next questions:
    propagation stop?
 3. Are social feed recovery actions explicit enough when refresh/fetch fails?
 
+## 2026-07-04 UI Cycle FY - 审视
+
+Questions:
+
+1. Can a thrown attachment upload error become visible to the user rather than
+   only logging to the console?
+2. Does the upload queue remain usable after an unexpected upload exception?
+3. Can the fix reuse existing toast behavior without changing normal
+   `{ ok: false, error }` upload failures?
+
+Findings:
+
+- `useMediaUpload.uploadWithResult()` normally returns `{ ok: false, error }`,
+  but the chat input queue did not handle a direct thrown exception inside
+  `uploadFiles()`.
+- The queue-level catch only logged the previous queue failure with
+  `console.error`, so a single unexpected upload exception could be invisible to
+  the user.
+- Existing tests already covered normal rejected upload results and queued
+  upload ordering, but not thrown upload exceptions.
+
+## 2026-07-04 UI Cycle FY - 执行
+
+Change:
+
+- Added `resolveAttachmentUploadErrorMessage()` and catch handling inside each
+  queued file upload.
+- Kept queue-level error logging, but also shows a toast if the previous queue
+  promise unexpectedly rejects.
+- Added localized `chat.attachmentUploadFailed` fallback copy and a test proving
+  thrown upload errors toast their concrete message while later uploads still
+  attach successfully.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/chat-input.test.tsx` passed: 14 tests.
+- `cd frontend && npm run lint -- src/components/chat/chat-input.tsx tests/components/chat/chat-input.test.tsx` passed after adding the required `t` dependency to `enqueueUpload`.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/chat-input.tsx frontend/tests/components/chat/chat-input.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 633 tests.
+
+## 2026-07-04 UI Cycle FY - 提升
+
+Direction:
+
+- User-triggered upload failures should surface at the interaction point even
+  when they arrive through unexpected exceptions rather than structured
+  `{ ok: false }` results.
+- Queue catch blocks may preserve forward progress, but they still need a
+  user-visible error when the failed work belongs to a user action.
+
+Non-claims preserved:
+
+- This does not change media upload endpoints, attachment serialization, send
+  payloads, sticker attachment behavior, or paste default handling.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which remaining console-only failure is tied to a user-visible action rather
+   than development-only cleanup?
+2. Should prompt-canvas unmount flush failures become visible in the prompt
+   editor surface?
+3. Can variable-picker containment now be left as a documented scroll boundary?
+
 ## Cycle 67 - 审视
 
 Questions:
