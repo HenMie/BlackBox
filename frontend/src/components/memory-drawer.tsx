@@ -148,6 +148,19 @@ interface MemoryDrawerProps {
 }
 
 export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: MemoryDrawerProps) {
+  const drawerIdentityKey = `${characterId ?? "none"}:${open ? initialView ?? "default" : "closed"}`;
+  return (
+    <MemoryDrawerContent
+      key={drawerIdentityKey}
+      characterId={characterId}
+      open={open}
+      initialView={initialView}
+      onOpenChange={onOpenChange}
+    />
+  );
+}
+
+function MemoryDrawerContent({ characterId, open, initialView, onOpenChange }: MemoryDrawerProps) {
   const [activeView, setActiveView] = useState<string>(initialView ?? "");
   const t = useTranslations("memory");
 
@@ -181,8 +194,8 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
   }, [activeScheme, schemes]);
 
   const resolvedActiveView = useMemo(
-    () => resolveActiveMemoryView(open ? (initialView ?? activeView) : activeView, dynamicTables),
-    [open, initialView, activeView, dynamicTables],
+    () => resolveActiveMemoryView(activeView, dynamicTables),
+    [activeView, dynamicTables],
   );
 
 

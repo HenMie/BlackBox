@@ -442,6 +442,19 @@ describe("memory management surfaces", () => {
     expect(screen.getByTestId("mock-table-fill-tab")).toHaveTextContent("config");
   });
 
+  it("lets drawer navigation override the initial view while open", async () => {
+    const user = userEvent.setup();
+
+    render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
+
+    expect(screen.getByText("Existing Task")).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole("button", { name: "visibilityConfig" })[0]);
+
+    expect(await screen.findByText("visibilityHint")).toBeInTheDocument();
+    expect(screen.queryByText("Existing Task")).not.toBeInTheDocument();
+  });
+
   it("keeps the drawer single-row editor visible with the concrete save failure", async () => {
     const user = userEvent.setup();
     updateMock.mockRejectedValueOnce(new Error("single row write locked"));

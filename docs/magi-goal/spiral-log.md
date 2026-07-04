@@ -22282,3 +22282,66 @@ Non-claims:
 - This does not cancel already-sent vector clear or load requests.
 - This does not change vector query, pagination, or clear-all semantics.
 - This does not alter rebuild panel behavior.
+
+## 2026-07-04 UI Cycle IQ - 审视
+
+Questions:
+
+1. If the memory drawer opens with `initialView="tasks"`, can the user switch to
+   another drawer view while it remains open?
+2. Does `initialView` act as an initial seed, or does it keep overriding the
+   user's in-drawer navigation?
+3. Can this make memory management feel broken when opened from a shortcut such
+   as rebuild or a specific table?
+
+Findings:
+
+- `resolvedActiveView` used `initialView ?? activeView` whenever the drawer was
+  open.
+- That made `initialView` continuously override user clicks in the drawer nav
+  while the prop stayed non-null.
+- The drawer already needs entity/view identity resets, so the clean model is
+  to remount the drawer content on open identity and let local navigation own
+  view changes after mount.
+
+## 2026-07-04 UI Cycle IQ - 执行
+
+Changes:
+
+- Split `MemoryDrawer` into an outer identity wrapper and inner
+  `MemoryDrawerContent`.
+- Keyed the drawer content by character id plus the open-time initial view.
+- Resolved active drawer view from local `activeView` only after mount.
+- Added regression coverage that opens on `tasks`, clicks `visibilityConfig`,
+  and verifies the visible content actually switches.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 15 tests.
+- `cd frontend && npm run lint -- src/components/memory-drawer.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-drawer.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 724 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IQ - 提升
+
+Direction:
+
+- Props named `initial*` should seed local state at identity boundaries; they
+  should not keep overriding user interaction while a surface is active.
+- Drawer identity and drawer navigation should be separate: identity decides
+  when state resets, navigation decides what the user is viewing now.
+
+Non-claims:
+
+- This does not change which initial views callers may request.
+- This does not change memory table, vector, or fill panel behavior beyond
+  allowing navigation to reach them correctly.
+- This does not remove the app-level drawer key; it makes the component safe on
+  its own as well.
