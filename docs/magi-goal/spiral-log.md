@@ -4571,6 +4571,78 @@ Non-claims preserved:
 - This does not change branch prefetch behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BK - 审视
+
+Questions:
+
+1. Does prompt template bound-character loading fail visibly, or does it present
+   an empty binding list as if it were server truth?
+2. Can the editor preserve known binding truth and retry the lookup without
+   blocking template editing?
+3. Can this remove a silent failure while staying inside the prompt-management
+   surface?
+
+Findings:
+
+- `TemplateEditor` called `fetchBoundCharacters(templateId)` and caught
+  failures by setting `boundCharacters` to `[]`.
+- That made a backend/network failure indistinguishable from a real template
+  with no bound characters.
+- The prompt management dialog already had retryable load-error patterns for
+  schemes and templates, so the same surface language fits bound-character
+  lookup.
+
+## 2026-07-04 UI Cycle BK - 执行
+
+Changes:
+
+- Added explicit bound-character load error state to `TemplateEditor`.
+- Bound-character lookup failures now show a retryable inline alert with the
+  concrete error instead of replacing binding state with an empty success list.
+- Successful load and retry update the bound-character list and clear the local
+  error.
+- Added English and Simplified Chinese copy for the bound-character load
+  failure.
+- Extended the prompt management dialog test mock to assert the editor header
+  receives bound characters only after a successful retry.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed: 1 file, 9 tests.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx`
+  returned `[]`.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  returned `messages json ok`.
+- `git diff --check -- frontend/src/components/prompt-management-dialog.tsx frontend/messages/en.json frontend/messages/zh-CN.json frontend/tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 106 files, 566 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BK - 提升
+
+Direction:
+
+- Empty lists in admin/editor surfaces must mean verified empty, not failed
+  lookup.
+- Continue scanning prompt and settings panels for catch blocks that convert
+  load failures into empty arrays or defaults.
+
+Non-claims preserved:
+
+- This does not change template update, duplicate, or canvas behavior.
+- This does not change prompt scheme selection semantics.
+- This does not add fallback success or automatic retry loops.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

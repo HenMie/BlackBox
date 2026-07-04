@@ -1335,6 +1335,7 @@
     "deleteSchemeFailed": "Failed to delete scheme. Please try again.",
     "retryLoad": "Reload",
     "templateLoadFailed": "Failed to load template. Please try again.",
+    "boundCharactersLoadFailed": "Failed to load bound characters. Current binding state was not replaced.",
     "templateUpdateFailed": "Failed to update template. Please try again.",
     "duplicateTemplateFailed": "Failed to duplicate template. Please try again.",
     "deleteSchemeConfirm": "Delete scheme \"{name}\"?"

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import userEvent from "@testing-library/user-event";
 import { PromptManagementDialog } from "@/components/prompt-management-dialog";
@@ -28,7 +28,17 @@ vi.mock("@/components/scheme-impact-warning", () => ({
 
 // Mock editor-header
 vi.mock("@/components/prompts/editor-header", () => ({
-  EditorHeader: () => <div data-testid="editor-header" />,
+  EditorHeader: ({
+    boundCharacters,
+  }: {
+    boundCharacters: Array<{ id: string; name: string; avatar_url: string | null }>;
+  }) => (
+    <div data-testid="editor-header" data-bound-count={boundCharacters.length}>
+      {boundCharacters.map((character) => (
+        <span key={character.id}>{character.name}</span>
+      ))}
+    </div>
+  ),
 }));
 
 // Mock prompt-canvas
@@ -45,6 +55,7 @@ const deletePromptSchemeMock = vi.hoisted(() => vi.fn());
 const createTemplateMock = vi.hoisted(() => vi.fn());
 const refreshTemplateMock = vi.hoisted(() => vi.fn());
 const useTemplateMock = vi.hoisted(() => vi.fn());
+const fetchBoundCharactersMock = vi.hoisted(() => vi.fn());
 
 const mockSchemes = [
   {
@@ -115,7 +126,7 @@ vi.mock("@/hooks/use-prompts", () => ({
   useTemplate: useTemplateMock,
   updateTemplate: vi.fn(),
   duplicateTemplate: vi.fn(),
-  fetchBoundCharacters: vi.fn().mockResolvedValue([]),
+  fetchBoundCharacters: fetchBoundCharactersMock,
   createTemplate: createTemplateMock,
 }));
 
@@ -140,6 +151,7 @@ describe("PromptManagementDialog", () => {
       refresh: mockRefresh,
     });
     createTemplateMock.mockResolvedValue({ id: "tpl-new", name: "New" });
+    fetchBoundCharactersMock.mockResolvedValue([]);
     refreshTemplateMock.mockReset().mockResolvedValue(undefined);
     useTemplateMock.mockReturnValue({
       template: mockTemplate,
@@ -284,6 +296,35 @@ describe("PromptManagementDialog", () => {
     await user.click(screen.getByRole("button", { name: "promptManagement.retryLoad" }));
 
     expect(refreshTemplateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a retryable bound-character load failure without replacing bindings with an empty success state", async () => {
+    const user = userEvent.setup();
+    fetchBoundCharactersMock
+      .mockRejectedValueOnce(new Error("binding lookup offline"))
+      .mockResolvedValueOnce([
+        { id: "char-1", name: "Mina", avatar_url: null },
+      ]);
+
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("binding lookup offline");
+    expect(alert).toHaveTextContent("promptManagement.boundCharactersLoadFailed");
+    expect(screen.getByTestId("editor-header")).toHaveAttribute("data-bound-count", "0");
+
+    await user.click(
+      within(alert).getByRole("button", { name: "promptManagement.retryLoad" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("editor-header")).toHaveAttribute("data-bound-count", "1");
+    });
+    expect(screen.getByText("Mina")).toBeInTheDocument();
   });
 
   it("keeps the create dialog open and shows concrete create failures", async () => {

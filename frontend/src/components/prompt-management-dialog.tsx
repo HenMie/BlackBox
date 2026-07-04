@@ -400,6 +400,7 @@ function TemplateEditor({
 }) {
   const tCommon = useTranslations("common");
   const t = useTranslations("promptManagement");
+  const boundCharactersLoadFailedText = t("boundCharactersLoadFailed");
   const {
     template,
     loading,
@@ -409,23 +410,40 @@ function TemplateEditor({
   const [boundCharacters, setBoundCharacters] = useState<
     Array<{ id: string; name: string; avatar_url: string | null }>
   >([]);
+  const [boundCharactersError, setBoundCharactersError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const canvasRef = useRef<PromptCanvasRef>(null);
+
+  const loadBoundCharacters = async () => {
+    if (!templateId) return;
+    setBoundCharactersError(null);
+    try {
+      const chars = await fetchBoundCharacters(templateId);
+      setBoundCharacters(chars);
+    } catch (error) {
+      setBoundCharactersError(resolvePromptManagementError(error, boundCharactersLoadFailedText));
+    }
+  };
 
   useEffect(() => {
     if (!templateId) return;
     let cancelled = false;
     fetchBoundCharacters(templateId)
       .then((chars) => {
-        if (!cancelled) setBoundCharacters(chars);
+        if (!cancelled) {
+          setBoundCharacters(chars);
+          setBoundCharactersError(null);
+        }
       })
-      .catch(() => {
-        if (!cancelled) setBoundCharacters([]);
+      .catch((error) => {
+        if (!cancelled) {
+          setBoundCharactersError(resolvePromptManagementError(error, boundCharactersLoadFailedText));
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [templateId]);
+  }, [templateId, boundCharactersLoadFailedText]);
 
   const handleNameChange = async (name: string) => {
     if (!templateId || template?.is_default) return;
@@ -523,6 +541,21 @@ function TemplateEditor({
           <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {actionError}
           </p>
+        ) : null}
+        {boundCharactersError ? (
+          <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <p>{boundCharactersError}</p>
+            <p className="text-xs text-muted-foreground">{boundCharactersLoadFailedText}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 rounded-lg bg-background/80 text-xs"
+              onClick={() => void loadBoundCharacters()}
+            >
+              {t("retryLoad")}
+            </Button>
+          </div>
         ) : null}
         {loading ? (
           <p role="status" className="text-xs text-muted-foreground">{tCommon("loading")}</p>

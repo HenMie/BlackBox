@@ -1335,6 +1335,7 @@
     "deleteSchemeFailed": "删除方案失败，请稍后重试。",
     "retryLoad": "重新加载",
     "templateLoadFailed": "加载模板失败，请稍后重试。",
+    "boundCharactersLoadFailed": "加载绑定角色失败，当前绑定状态未被替换。",
     "templateUpdateFailed": "更新模板失败，请稍后重试。",
     "duplicateTemplateFailed": "复制模板失败，请稍后重试。",
     "deleteSchemeConfirm": "删除方案 \"{name}\"？"
