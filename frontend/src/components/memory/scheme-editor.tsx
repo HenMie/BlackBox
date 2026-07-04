@@ -397,6 +397,7 @@ function SchemeDetail({
       <div className="space-y-1.5">
         <Label className="text-xs text-muted-foreground">{t("schemeName")}</Label>
         <Input
+          aria-label={t("schemeName")}
           value={name}
           onChange={(e) => { setName(e.target.value); setDirty(true); }}
           placeholder={t("schemeNamePlaceholder")}
@@ -412,6 +413,7 @@ function SchemeDetail({
           <p className="text-xs text-muted-foreground italic">{t("defaultSchemeReadonly")}</p>
         ) : (
           <Textarea
+            aria-label={t("fillPrompt")}
             value={promptText}
             onChange={(e) => { setPromptText(e.target.value); setDirty(true); }}
             placeholder={t("fillPromptPlaceholder")}
@@ -428,6 +430,7 @@ function SchemeDetail({
           <span className="text-xs font-mono text-muted-foreground">{temperature.toFixed(2)}</span>
         </div>
         <input
+          aria-label={t("temperature")}
           type="range"
           min={0}
           max={2}
@@ -754,6 +757,7 @@ function BlockForm({
         <div className="flex items-center gap-2 pt-4">
           <Label className="text-xs text-muted-foreground">{t("blockEnabled")}</Label>
           <Switch
+            aria-label={t("blockEnabled")}
             checked={enabled}
             onCheckedChange={(v) => { setEnabled(v); setDirty(true); }}
             className="scale-75 cursor-pointer"
@@ -766,6 +770,7 @@ function BlockForm({
       <div className="space-y-1">
         <Label className="text-xs text-muted-foreground">{t("blockTitle")}</Label>
         <Input
+          aria-label={t("blockTitle")}
           value={title}
           onChange={(e) => { setTitle(e.target.value); setDirty(true); }}
           placeholder={t("blockTitlePlaceholder")}
@@ -778,6 +783,7 @@ function BlockForm({
       <div className="space-y-1">
         <Label className="text-xs text-muted-foreground">{t("blockContent")}</Label>
         <Textarea
+          aria-label={t("blockContent")}
           value={content}
           onChange={(e) => { setContent(e.target.value); setDirty(true); }}
           placeholder={t("blockContentPlaceholder")}

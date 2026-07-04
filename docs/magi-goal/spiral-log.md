@@ -6646,6 +6646,64 @@ Non-claims preserved:
   payload shapes, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CT - 审视
+
+Questions:
+
+1. Can scheme detail fields be located by their user-facing field concepts?
+2. Do block editor fields expose names beyond the already-named role selector?
+3. Can tests stop finding editable fields by current display value and instead
+   assert the actual form semantics?
+
+Findings:
+
+- `SchemeDetail` showed labels for scheme name, prompt text, and temperature,
+  but the underlying input, textarea, and range control had no direct accessible
+  names.
+- `BlockForm` already named its role selector, while the enabled switch, title
+  input, and content textarea relied on nearby visual labels only.
+- Existing tests used `getByDisplayValue(...)`, which verifies current content
+  but not whether the controls are understandable or addressable by users.
+
+## 2026-07-04 UI Cycle CT - 执行
+
+Changes:
+
+- Added accessible names to scheme name, fill prompt, and temperature controls.
+- Added accessible names to block enabled, block title, and block content
+  controls.
+- Updated scheme editor tests to query detail and block fields by role and name,
+  and added coverage for the scheme detail field set.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  passed: 1 file, 10 tests.
+- `cd frontend && npm run lint -- src/components/memory/scheme-editor.tsx tests/components/memory/scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/scheme-editor.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm test -- --run` passed: 115 files, 608 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+
+## 2026-07-04 UI Cycle CT - 提升
+
+Direction:
+
+- Editor forms should make field semantics explicit on the actual controls, not
+  only through visual proximity.
+- Tests for editable settings should query the field contract first and assert
+  value as a secondary fact.
+
+Non-claims preserved:
+
+- This does not change scheme save semantics, default-scheme read-only behavior,
+  block create/delete/reorder behavior, role values, temperature bounds, API
+  payload shapes, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

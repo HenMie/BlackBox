@@ -179,7 +179,7 @@ describe("SchemeEditor", () => {
     render(<SchemeEditor />);
 
     await user.click(screen.getByText("Editable Fill Scheme"));
-    const nameInput = screen.getByDisplayValue("Editable Fill Scheme");
+    const nameInput = screen.getByRole("textbox", { name: "schemeName" });
     const refreshCallsBeforeSave = refresh.mock.calls.length;
     await user.clear(nameInput);
     await user.type(nameInput, "Edited Fill Scheme");
@@ -207,7 +207,24 @@ describe("SchemeEditor", () => {
     expect(screen.getByRole("button", { name: "backToList" })).toBeInTheDocument();
   });
 
-  it("names the block role selector", async () => {
+  it("names the scheme detail fields", async () => {
+    const user = userEvent.setup();
+    mockSchemesState({ schemes: [fillScheme] });
+
+    render(<SchemeEditor />);
+
+    await user.click(screen.getByText("Editable Fill Scheme"));
+
+    expect(screen.getByRole("textbox", { name: "schemeName" })).toHaveValue(
+      "Editable Fill Scheme"
+    );
+    expect(screen.getByRole("textbox", { name: "fillPrompt" })).toHaveValue(
+      "Fill relationship memory carefully."
+    );
+    expect(screen.getByRole("slider", { name: "temperature" })).toHaveValue("0.4");
+  });
+
+  it("names the block editor fields", async () => {
     const user = userEvent.setup();
     mockSchemesState({ schemes: [fillScheme] });
 
@@ -217,6 +234,13 @@ describe("SchemeEditor", () => {
     await user.click(screen.getByText("Greeting Block"));
 
     expect(screen.getByRole("combobox", { name: "blockRole" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "blockEnabled" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "blockTitle" })).toHaveValue(
+      "Greeting Block"
+    );
+    expect(screen.getByRole("textbox", { name: "blockContent" })).toHaveValue(
+      "Keep responses warm."
+    );
   });
 
   it("keeps the block delete confirmation open with the concrete failure", async () => {
@@ -254,7 +278,7 @@ describe("SchemeEditor", () => {
 
     await user.click(screen.getByText("Editable Fill Scheme"));
     await user.click(screen.getByText("Greeting Block"));
-    const titleInput = screen.getByDisplayValue("Greeting Block");
+    const titleInput = screen.getByRole("textbox", { name: "blockTitle" });
     const refreshCallsBeforeSave = refresh.mock.calls.length;
     await user.clear(titleInput);
     await user.type(titleInput, "Updated Greeting Block");
