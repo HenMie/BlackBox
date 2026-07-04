@@ -1,11 +1,17 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { useCharacters, invalidateCharacterCache } from "@/hooks/use-characters";
+import { server } from "../../mocks/server";
 
 describe("useCharacters", () => {
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem("blackbox_access_token", "test-token");
+    invalidateCharacterCache();
+  });
+
+  afterEach(() => {
     invalidateCharacterCache();
   });
 
@@ -66,5 +72,49 @@ describe("useCharacters", () => {
     });
 
     expect(result.current.characters).toHaveLength(1);
+  });
+
+  it("keeps the concrete API error when initial load fails", async () => {
+    server.use(
+      http.get("/api/v1/characters", () =>
+        HttpResponse.json(
+          { detail: "character index offline" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() => useCharacters());
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    expect(result.current.characters).toEqual([]);
+    expect(result.current.error).toBe("character index offline");
+  });
+
+  it("keeps existing characters visible when refresh fails", async () => {
+    const { result } = renderHook(() => useCharacters());
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    server.use(
+      http.get("/api/v1/characters", () =>
+        HttpResponse.json(
+          { detail: "character refresh unavailable" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    expect(result.current.characters[0]?.name).toBe("Test Character");
+    expect(result.current.error).toBe("character refresh unavailable");
   });
 });

@@ -1,10 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   filterPresetsByType,
   normalizePresetType,
+  useModelPresets,
   type ModelPreset,
 } from "@/hooks/use-model-presets";
+import { server } from "../../mocks/server";
 
 const basePreset: ModelPreset = {
   id: "preset-1",
@@ -14,6 +18,10 @@ const basePreset: ModelPreset = {
   key_hint: null,
   model_name: "gpt-4o-mini",
   preset_type: "text",
+  input_price_per_million: 1,
+  cache_write_input_price_per_million: 1,
+  cache_read_input_price_per_million: 0.1,
+  output_price_per_million: 4,
   is_valid: true,
   created_at: "2026-02-12T00:00:00Z",
   updated_at: "2026-02-12T00:00:00Z",
@@ -74,5 +82,59 @@ describe("filterPresetsByType", () => {
     expect(imagePresets.map((p) => p.id)).toEqual(["a"]);
     expect(embeddingPresets.map((p) => p.id)).toEqual(["b"]);
     expect(textPresets.map((p) => p.id)).toEqual(["c"]);
+  });
+});
+
+describe("useModelPresets", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("blackbox_access_token", "test-token");
+  });
+
+  it("keeps the concrete API error when initial loading fails", async () => {
+    server.use(
+      http.get("/api/v1/model-presets", () =>
+        HttpResponse.json(
+          { detail: "preset registry unavailable" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() => useModelPresets());
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    expect(result.current.presets).toEqual([]);
+    expect(result.current.error).toBe("preset registry unavailable");
+  });
+
+  it("keeps existing presets visible when refresh fails", async () => {
+    server.use(
+      http.get("/api/v1/model-presets", () => HttpResponse.json([basePreset])),
+    );
+    const { result } = renderHook(() => useModelPresets());
+
+    await waitFor(() => {
+      expect(result.current.presets).toHaveLength(1);
+    });
+
+    server.use(
+      http.get("/api/v1/model-presets", () =>
+        HttpResponse.json(
+          { detail: "preset refresh failed" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    expect(result.current.presets[0]?.id).toBe("preset-1");
+    expect(result.current.error).toBe("preset refresh failed");
   });
 });

@@ -74,7 +74,48 @@ describe("useCalendar", () => {
     });
 
     expect(result.current.loading).toBe(false);
-    expect(result.current.error).toBe("Failed to load calendar");
+    expect(result.current.error).toBe("calendar boom");
+  });
+
+  it("refreshMonth 失败时保留已经可见的日历事项", async () => {
+    server.use(
+      http.get("/api/v1/calendar/:characterId", ({ request }) => {
+        const url = new URL(request.url);
+        const month = Number(url.searchParams.get("month"));
+        if (month === 2) {
+          return HttpResponse.json(
+            { detail: "calendar refresh unavailable" },
+            { status: 503 },
+          );
+        }
+        return HttpResponse.json({
+          year: 2026,
+          month,
+          items: [
+            {
+              type: "anniversary",
+              code: "anniversary:evt-1",
+              title: "相识纪念",
+              date: "2026-01-03",
+              note: "第一次约会",
+            },
+          ],
+        });
+      }),
+    );
+
+    const { result } = renderHook(() => useCalendar(CHARACTER_ID));
+
+    await act(async () => {
+      await result.current.refreshMonth(2026, 1);
+    });
+
+    await act(async () => {
+      await result.current.refreshMonth(2026, 2);
+    });
+
+    expect(result.current.items[0]?.title).toBe("相识纪念");
+    expect(result.current.error).toBe("calendar refresh unavailable");
   });
 
   it("characterId 为空时的行为符合预期", async () => {

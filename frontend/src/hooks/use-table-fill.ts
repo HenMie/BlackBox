@@ -86,8 +86,8 @@ export function useTableFill(characterId: string | null) {
         body: JSON.stringify(payload),
       });
       setResponse(data);
-    } catch {
-      setError("Failed to generate table-fill suggestions");
+    } catch (error) {
+      setError(resolveTableFillErrorMessage(error, "Failed to generate table-fill suggestions"));
     } finally {
       setGenerating(false);
     }
@@ -103,8 +103,8 @@ export function useTableFill(characterId: string | null) {
         body: JSON.stringify({ character_id: characterId, instructions }),
       });
       setApplyResult(data);
-    } catch {
-      setError("Failed to apply table-fill suggestions");
+    } catch (error) {
+      setError(resolveTableFillErrorMessage(error, "Failed to apply table-fill suggestions"));
     } finally {
       setApplying(false);
     }
@@ -132,15 +132,24 @@ export function useTableFillSchemes(locale?: string) {
       const query = locale ? `?locale=${encodeURIComponent(locale)}` : "";
       const data = await api<TableFillScheme[]>(`/v1/memory/table-fill/schemes${query}`);
       setSchemes(data);
-    } catch {
-      setError("Failed to load table-fill schemes");
-      setSchemes([]);
+    } catch (error) {
+      setError(resolveTableFillErrorMessage(error, "Failed to load table-fill schemes"));
     } finally {
       setLoading(false);
     }
   }, [locale]);
 
   return { schemes, loading, error, refresh };
+}
+
+function resolveTableFillErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }
 
 // --- Scheme API ---

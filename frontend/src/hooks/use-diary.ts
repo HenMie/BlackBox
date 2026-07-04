@@ -13,6 +13,19 @@ export interface DiaryEntry {
   created_at: string;
 }
 
+function resolveDiaryErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function useDiaryEntry(characterId: string | null) {
   const [entry, setEntry] = useState<DiaryEntry | null>(null);
   const [loading, setLoading] = useState(false);
@@ -28,14 +41,12 @@ export function useDiaryEntry(characterId: string | null) {
           `/v1/diary?character_id=${characterId}&date=${date}`
         );
         setEntry(data);
-      } catch (err) {
-        setEntry(null);
-        if (err instanceof ApiError) {
-          if (err.status === 404) {
-            setError(null); // no entry for this date is not an error
-          } else {
-            setError("Failed to load diary entry");
-          }
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          setEntry(null);
+          setError(null); // no entry for this date is not an error
+        } else {
+          setError(resolveDiaryErrorMessage(error, "Failed to load diary entry"));
         }
       } finally {
         setLoading(false);
@@ -50,18 +61,20 @@ export function useDiaryEntry(characterId: string | null) {
 export function useDiaryDates(characterId: string | null) {
   const [dates, setDates] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchDates = useCallback(
     async (year: number, month: number) => {
       if (!characterId) return;
       try {
         setLoading(true);
+        setError(null);
         const data = await api<{ dates: string[] }>(
           `/v1/diary/dates?character_id=${characterId}&year=${year}&month=${month}`
         );
         setDates(data.dates);
-      } catch {
-        setDates([]);
+      } catch (error) {
+        setError(resolveDiaryErrorMessage(error, "Failed to load diary dates"));
       } finally {
         setLoading(false);
       }
@@ -69,7 +82,7 @@ export function useDiaryDates(characterId: string | null) {
     [characterId]
   );
 
-  return { dates, loading, fetchDates };
+  return { dates, loading, error, fetchDates };
 }
 
 export async function generateDiary(

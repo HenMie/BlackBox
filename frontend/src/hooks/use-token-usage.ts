@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 
 export interface TokenUsageEntry {
   id: string;
@@ -29,6 +29,19 @@ export interface TokenUsageSummary {
   estimated_cost: number;
 }
 
+function resolveTokenUsageErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function useTokenHistory() {
   const [entries, setEntries] = useState<TokenUsageEntry[]>([]);
   const [loading, setLoading] = useState(false);
@@ -51,8 +64,8 @@ export function useTokenHistory() {
       const qs = query.toString();
       const data = await api<TokenUsageEntry[]>(`/v1/usage/tokens/history${qs ? `?${qs}` : ""}`);
       setEntries(data);
-    } catch {
-      setError("Failed to load token usage history");
+    } catch (error) {
+      setError(resolveTokenUsageErrorMessage(error, "Failed to load token usage history"));
     } finally {
       setLoading(false);
     }
@@ -79,8 +92,8 @@ export function useTokenSummary() {
       const qs = query.toString();
       const data = await api<TokenUsageSummary[]>(`/v1/usage/tokens/summary${qs ? `?${qs}` : ""}`);
       setSummary(data);
-    } catch {
-      setError("Failed to load token usage summary");
+    } catch (error) {
+      setError(resolveTokenUsageErrorMessage(error, "Failed to load token usage summary"));
     } finally {
       setLoading(false);
     }

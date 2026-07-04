@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 
@@ -16,12 +16,29 @@ export interface MediaAsset {
   created_at: string;
 }
 
+export type MediaUploadResult =
+  | { readonly ok: true; readonly asset: MediaAsset }
+  | { readonly ok: false; readonly error: string };
+
+function resolveMediaErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function useMediaUpload() {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
-  const upload = useCallback(async (file: File): Promise<MediaAsset | null> => {
+  const uploadWithResult = useCallback(async (file: File): Promise<MediaUploadResult> => {
     setUploading(true);
     setProgress(0);
     setError(null);
@@ -39,16 +56,22 @@ export function useMediaUpload() {
       });
 
       setProgress(100);
-      return asset;
-    } catch {
-      setError("Failed to upload file");
-      return null;
+      return { ok: true, asset };
+    } catch (error) {
+      const message = resolveMediaErrorMessage(error, "Failed to upload file");
+      setError(message);
+      return { ok: false, error: message };
     } finally {
       setUploading(false);
     }
   }, []);
 
-  return { upload, uploading, progress, error };
+  const upload = useCallback(async (file: File): Promise<MediaAsset | null> => {
+    const result = await uploadWithResult(file);
+    return result.ok ? result.asset : null;
+  }, [uploadWithResult]);
+
+  return { upload, uploadWithResult, uploading, progress, error };
 }
 
 export function useMediaList() {
@@ -62,8 +85,8 @@ export function useMediaList() {
       const data = await api<MediaAsset[]>("/v1/media");
       setAssets(data);
       setError(null);
-    } catch {
-      setError("Failed to load media assets");
+    } catch (error) {
+      setError(resolveMediaErrorMessage(error, "Failed to load media assets"));
     } finally {
       setLoading(false);
     }

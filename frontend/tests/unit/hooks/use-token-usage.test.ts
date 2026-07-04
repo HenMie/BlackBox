@@ -7,6 +7,15 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/api", () => ({
+  ApiError: class ApiError extends Error {
+    constructor(
+      public status: number,
+      message: string,
+    ) {
+      super(message);
+      this.name = "ApiError";
+    }
+  },
   api: (...args: unknown[]) => mocks.api(...args),
 }));
 
@@ -94,6 +103,33 @@ describe("useTokenHistory", () => {
 
     expect(result.current.entries).toEqual([]);
   });
+
+  it("keeps concrete history errors and preserves existing entries", async () => {
+    const entry = {
+      id: "usage-1",
+      conversation_id: null,
+      provider: "openai",
+      model: "gpt-4o-mini",
+      task_type: "main_chat",
+      prompt_tokens: 10,
+      completion_tokens: 5,
+      total_tokens: 15,
+      estimated_cost: 0.001,
+      created_at: "2026-02-12T00:00:00Z",
+    };
+    mocks.api.mockResolvedValueOnce([entry]).mockRejectedValueOnce(new Error("history store offline"));
+    const { result } = renderHook(() => useTokenHistory());
+
+    await act(async () => {
+      await result.current.fetch();
+    });
+    await act(async () => {
+      await result.current.fetch();
+    });
+
+    expect(result.current.entries).toEqual([entry]);
+    expect(result.current.error).toBe("history store offline");
+  });
 });
 
 describe("useTokenSummary", () => {
@@ -141,5 +177,28 @@ describe("useTokenSummary", () => {
     });
 
     expect(result.current.summary).toEqual([]);
+  });
+
+  it("keeps concrete summary errors and preserves existing summary", async () => {
+    const row = {
+      date: "2026-02-12",
+      task_type: "main_chat",
+      prompt_tokens: 10,
+      completion_tokens: 5,
+      total_tokens: 15,
+      estimated_cost: 0.001,
+    };
+    mocks.api.mockResolvedValueOnce([row]).mockRejectedValueOnce(new Error("summary store offline"));
+    const { result } = renderHook(() => useTokenSummary());
+
+    await act(async () => {
+      await result.current.fetch();
+    });
+    await act(async () => {
+      await result.current.fetch();
+    });
+
+    expect(result.current.summary).toEqual([row]);
+    expect(result.current.error).toBe("summary store offline");
   });
 });

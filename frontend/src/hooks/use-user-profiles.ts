@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 
 export interface UserProfile {
   id: string;
@@ -27,6 +27,19 @@ function notifyListeners(profiles: UserProfile[]) {
 
 function hasFreshCache() {
   return _cache !== null && Date.now() - _cacheTime < STALE_MS;
+}
+
+function resolveUserProfileErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }
 
 async function fetchUserProfiles(force = false) {
@@ -72,9 +85,8 @@ export function useUserProfiles() {
       setProfiles(data);
       notifyListeners(data);
       setError(null);
-    } catch {
-      setProfiles([]);
-      setError("Failed to load user profiles");
+    } catch (error) {
+      setError(resolveUserProfileErrorMessage(error, "Failed to load user profiles"));
     } finally {
       setLoading(false);
     }

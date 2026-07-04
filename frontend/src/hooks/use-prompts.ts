@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 
 // Request dedup cache – not a data source. Call invalidateTemplateCache() after writes.
 let _cache: PromptTemplate[] | null = null;
@@ -71,14 +71,29 @@ export interface RenderPreviewResult {
   total_token_estimate: number;
 }
 
+function resolvePromptErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 // --- Hooks ---
 
 export function useTemplates(scope?: string) {
   const [templates, setTemplates] = useState<PromptTemplate[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       invalidateTemplateCache();
       const params = new URLSearchParams();
@@ -93,8 +108,8 @@ export function useTemplates(scope?: string) {
         _cacheScope = scope;
       }
       setTemplates(data);
-    } catch {
-      setTemplates([]);
+    } catch (error) {
+      setError(resolvePromptErrorMessage(error, "Failed to load templates"));
     } finally {
       setLoading(false);
     }
@@ -109,27 +124,33 @@ export function useTemplates(scope?: string) {
     refresh();
   }, [refresh, scope]);
 
-  return { templates, loading, refresh };
+  return { templates, loading, error, refresh };
 }
 
 export function useTemplate(templateId: string | null) {
   const [template, setTemplate] = useState<TemplateWithBlocks | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async (opts?: { silent?: boolean }) => {
     if (!templateId) {
       setTemplate(null);
+      setError(null);
       return;
     }
     const silent = opts?.silent === true;
     if (!silent) setLoading(true);
+    setError(null);
     try {
       const data = await api<TemplateWithBlocks>(
         `/v1/prompts/templates/${templateId}`
       );
       setTemplate(data);
-    } catch {
-      if (!silent) setTemplate(null);
+    } catch (error) {
+      setError(resolvePromptErrorMessage(error, "Failed to load template"));
+      if (!silent) {
+        setTemplate((current) => (current?.id === templateId ? current : null));
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -139,7 +160,7 @@ export function useTemplate(templateId: string | null) {
     refresh();
   }, [refresh]);
 
-  return { template, loading, refresh };
+  return { template, loading, error, refresh };
 }
 
 export async function createTemplate(body: {

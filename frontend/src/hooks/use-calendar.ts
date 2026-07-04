@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 
 export interface CalendarItem {
   type: "festival" | "anniversary";
@@ -31,6 +31,19 @@ interface AnniversaryMutationInput {
   title: string;
   date: string;
   note?: string;
+}
+
+function resolveCalendarErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }
 
 export function useCalendar(characterId: string | null) {
@@ -66,8 +79,8 @@ export function useCalendar(characterId: string | null) {
           `/v1/calendar/${characterId}?${query.toString()}`,
         );
         setItems(data.items);
-      } catch {
-        setError("Failed to load calendar");
+      } catch (error) {
+        setError(resolveCalendarErrorMessage(error, "Failed to load calendar"));
       } finally {
         setLoading(false);
       }

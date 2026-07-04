@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 
 // --- Types ---
 
@@ -32,12 +32,25 @@ interface VariableCatalog {
   namespaces: VariableNamespace[];
 }
 
+function resolvePromptVariableErrorMessage(error: unknown) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return "Failed to load variables";
+}
+
 // --- Hook ---
 
 export function usePromptVariables(scope?: string) {
   const [namespaces, setNamespaces] = useState<VariableNamespace[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -51,8 +64,7 @@ export function usePromptVariables(scope?: string) {
       );
       setNamespaces(data.namespaces);
     } catch (e) {
-      setError(e instanceof Error ? e : new Error("Failed to load variables"));
-      setNamespaces([]);
+      setError(resolvePromptVariableErrorMessage(e));
     } finally {
       setLoading(false);
     }

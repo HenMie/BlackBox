@@ -16,6 +16,16 @@ function deduped<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   return p;
 }
 
+function resolveMemoryErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export interface MemoryRecord {
   id: string;
   user_id: string;
@@ -70,6 +80,7 @@ export function useMemoryTable(
   const [records, setRecords] = useState<MemoryRecord[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const lastRefreshKey = useRef<number | undefined>(undefined);
 
   const refresh = useCallback(async () => {
@@ -95,9 +106,9 @@ export function useMemoryTable(
         setRecords(data.items);
         setTotal(data.total);
       }
-    } catch {
-      setRecords([]);
-      setTotal(0);
+      setError(null);
+    } catch (error) {
+      setError(resolveMemoryErrorMessage(error, "Failed to load memory records"));
     } finally {
       setLoading(false);
     }
@@ -134,16 +145,18 @@ export function useMemoryTable(
     await refresh();
   }, [tableName, refresh]);
 
-  return { records, total, loading, refresh, create, update, remove };
+  return { records, total, loading, error, refresh, create, update, remove };
 }
 
 export function useMemorySearch(tableName: string, characterId: string | null, keyword: string) {
   const [results, setResults] = useState<MemoryRecord[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const search = useCallback(async () => {
     if (!characterId || !keyword.trim()) {
       setResults([]);
+      setError(null);
       return;
     }
     setLoading(true);
@@ -152,8 +165,9 @@ export function useMemorySearch(tableName: string, characterId: string | null, k
         `/v1/memory/${tableName}/${characterId}/search?q=${encodeURIComponent(keyword.trim())}`
       );
       setResults(data);
-    } catch {
-      setResults([]);
+      setError(null);
+    } catch (error) {
+      setError(resolveMemoryErrorMessage(error, "Failed to search memory records"));
     } finally {
       setLoading(false);
     }
@@ -163,12 +177,13 @@ export function useMemorySearch(tableName: string, characterId: string | null, k
     search();
   }, [search]);
 
-  return { results, loading, search };
+  return { results, loading, error, search };
 }
 
 export function useMemoryAuditLog(characterId: string | null, tableName?: string) {
   const [logs, setLogs] = useState<AuditLogRecord[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!characterId) return;
@@ -178,8 +193,9 @@ export function useMemoryAuditLog(characterId: string | null, tableName?: string
       if (tableName) url += `?table_name=${tableName}`;
       const data = await api<AuditLogRecord[]>(url);
       setLogs(data);
-    } catch {
-      setLogs([]);
+      setError(null);
+    } catch (error) {
+      setError(resolveMemoryErrorMessage(error, "Failed to load memory audit log"));
     } finally {
       setLoading(false);
     }
@@ -189,7 +205,7 @@ export function useMemoryAuditLog(characterId: string | null, tableName?: string
     refresh();
   }, [refresh]);
 
-  return { logs, loading, refresh };
+  return { logs, loading, error, refresh };
 }
 
 export interface VectorRecord {
@@ -273,13 +289,9 @@ export function useMemoryVectors(
       setVectors((prev) => (append ? [...prev, ...data.items] : data.items));
       setTotal(data.total);
       setError(null);
-    } catch {
+    } catch (error) {
       if (requestSeqRef.current !== requestSeq) return;
-      if (!append) {
-        setVectors([]);
-        setTotal(0);
-      }
-      setError("load_failed");
+      setError(resolveMemoryErrorMessage(error, "Failed to load memory vectors"));
     } finally {
       if (requestSeqRef.current !== requestSeq) return;
       if (append) setLoadingMore(false);
@@ -339,6 +351,7 @@ export function useMemoryVectors(
 export function useMemoryVisibility(characterId: string | null) {
   const [configs, setConfigs] = useState<VisibilityConfig[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!characterId) return;
@@ -346,8 +359,9 @@ export function useMemoryVisibility(characterId: string | null) {
     try {
       const data = await api<VisibilityConfig[]>(`/v1/memory/visibility/${characterId}`);
       setConfigs(data);
-    } catch {
-      setConfigs([]);
+      setError(null);
+    } catch (error) {
+      setError(resolveMemoryErrorMessage(error, "Failed to load memory visibility config"));
     } finally {
       setLoading(false);
     }
@@ -369,5 +383,5 @@ export function useMemoryVisibility(characterId: string | null) {
     await refresh();
   }, [characterId, refresh]);
 
-  return { configs, loading, refresh, updateVisibility };
+  return { configs, loading, error, refresh, updateVisibility };
 }

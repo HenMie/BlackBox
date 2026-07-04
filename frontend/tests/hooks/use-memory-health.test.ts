@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { useMemoryHealth } from "@/hooks/use-memory-health";
 
 vi.mock("@/lib/api", () => ({
@@ -43,6 +43,31 @@ describe("useMemoryHealth", () => {
     });
 
     expect(result.current.health).toBeNull();
-    expect(result.current.error).toBe("Failed to fetch memory health");
+    expect(result.current.error).toBe("boom");
+  });
+
+  it("keeps previous health visible when refresh fails", async () => {
+    mockedApi
+      .mockResolvedValueOnce({
+        character_id: "char-1",
+        is_stale: false,
+        stale_tables: [],
+        tables: [],
+      })
+      .mockRejectedValueOnce(new Error("health endpoint unavailable"));
+
+    const { result } = renderHook(() => useMemoryHealth("char-1"));
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+    expect(result.current.health?.is_stale).toBe(false);
+
+    await act(async () => {
+      await result.current.fetchHealth();
+    });
+
+    expect(result.current.health?.is_stale).toBe(false);
+    expect(result.current.error).toBe("health endpoint unavailable");
   });
 });

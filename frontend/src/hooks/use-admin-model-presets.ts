@@ -36,6 +36,19 @@ export interface AdminModelPresetUpdate {
   output_price_per_million?: number;
 }
 
+function resolveAdminModelPresetErrorMessage(error: unknown) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return "Request failed";
+}
+
 export function useAdminModelPresets() {
   const [presets, setPresets] = useState<NormalizedModelPreset[]>([]);
   const [loading, setLoading] = useState(true);
@@ -49,12 +62,7 @@ export function useAdminModelPresets() {
       const data = await api<ModelPreset[]>(ADMIN_PRESETS_PATH);
       setPresets(data.map(normalizeModelPreset));
     } catch (err) {
-      setPresets([]);
-      if (err instanceof ApiError) {
-        setError(err.message || "Request failed");
-      } else {
-        setError("Request failed");
-      }
+      setError(resolveAdminModelPresetErrorMessage(err));
     } finally {
       setLoading(false);
     }

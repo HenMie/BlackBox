@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { useDiaryEntry, useDiaryDates } from "@/hooks/use-diary";
+import { server } from "../../mocks/server";
 
 describe("useDiaryEntry", () => {
   beforeEach(() => {
@@ -65,6 +67,27 @@ describe("useDiaryEntry", () => {
     expect(result.current.loading).toBe(false);
     expect(result.current.error).toBeNull();
   });
+
+  it("keeps the concrete API error when diary entry loading fails", async () => {
+    server.use(
+      http.get("/api/v1/diary", () =>
+        HttpResponse.json(
+          { detail: "diary entry store offline" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() =>
+      useDiaryEntry("00000000-0000-0000-0000-000000000002")
+    );
+
+    await act(async () => {
+      await result.current.fetchEntry("2026-01-15");
+    });
+
+    expect(result.current.error).toBe("diary entry store offline");
+  });
 });
 
 describe("useDiaryDates", () => {
@@ -107,5 +130,53 @@ describe("useDiaryDates", () => {
 
     expect(result.current.dates).toEqual([]);
     expect(result.current.loading).toBe(false);
+  });
+
+  it("keeps the concrete API error when diary date loading fails", async () => {
+    server.use(
+      http.get("/api/v1/diary/dates", () =>
+        HttpResponse.json(
+          { detail: "diary date index offline" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() =>
+      useDiaryDates("00000000-0000-0000-0000-000000000002")
+    );
+
+    await act(async () => {
+      await result.current.fetchDates(2026, 1);
+    });
+
+    expect(result.current.dates).toEqual([]);
+    expect(result.current.error).toBe("diary date index offline");
+  });
+
+  it("keeps existing diary dates visible when month refresh fails", async () => {
+    const { result } = renderHook(() =>
+      useDiaryDates("00000000-0000-0000-0000-000000000002")
+    );
+
+    await act(async () => {
+      await result.current.fetchDates(2026, 1);
+    });
+
+    server.use(
+      http.get("/api/v1/diary/dates", () =>
+        HttpResponse.json(
+          { detail: "diary dates temporarily unavailable" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await result.current.fetchDates(2026, 2);
+    });
+
+    expect(result.current.dates).toEqual(["2026-01-15", "2026-01-20"]);
+    expect(result.current.error).toBe("diary dates temporarily unavailable");
   });
 });

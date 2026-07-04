@@ -156,4 +156,176 @@ describe("useMemoryRebuild", () => {
     expect(result.current.estimate!.conversation_count).toBe(10);
     expect(result.current.estimate!.message_count).toBe(200);
   });
+
+  it("preserves the concrete estimate fetch failure", async () => {
+    server.use(
+      http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
+        HttpResponse.json(
+          { detail: "estimate index unavailable" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() => useMemoryRebuild(CHARACTER_ID));
+
+    await waitFor(() => {
+      expect(result.current.error).toBe("estimate index unavailable");
+    });
+    expect(result.current.estimate).toBeNull();
+  });
+
+  it("preserves the concrete active job fetch failure", async () => {
+    server.use(
+      http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
+        HttpResponse.json({
+          conversation_count: 5,
+          message_count: 100,
+          context_depth: 3,
+          update_frequency: 1,
+          table_fill_batches: 48,
+        }),
+      ),
+      http.get("/api/v1/memory/rebuild/:characterId/active", () =>
+        HttpResponse.json(
+          { detail: "active job lookup failed" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() => useMemoryRebuild(CHARACTER_ID));
+
+    await waitFor(() => {
+      expect(result.current.error).toBe("active job lookup failed");
+    });
+    expect(result.current.estimate).not.toBeNull();
+  });
+
+  it("preserves the concrete start rebuild failure", async () => {
+    server.use(
+      http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
+        HttpResponse.json({
+          conversation_count: 5,
+          message_count: 100,
+          context_depth: 3,
+          update_frequency: 1,
+          table_fill_batches: 48,
+        }),
+      ),
+      http.post("/api/v1/memory/rebuild/:characterId", () =>
+        HttpResponse.json(
+          { detail: "rebuild quota exceeded" },
+          { status: 429 },
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() => useMemoryRebuild(CHARACTER_ID));
+
+    await waitFor(() => {
+      expect(result.current.estimate).not.toBeNull();
+    });
+
+    await act(async () => {
+      await result.current.startRebuild("vectors");
+    });
+
+    expect(result.current.error).toBe("rebuild quota exceeded");
+    expect(result.current.isRebuilding).toBe(false);
+  });
+
+  it("preserves the concrete status polling failure", async () => {
+    server.use(
+      http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
+        HttpResponse.json({
+          conversation_count: 5,
+          message_count: 100,
+          context_depth: 3,
+          update_frequency: 1,
+          table_fill_batches: 48,
+        }),
+      ),
+      http.post("/api/v1/memory/rebuild/:characterId", () =>
+        HttpResponse.json(
+          { job_id: JOB_ID, status: "pending", mode: "vectors" },
+          { status: 201 },
+        ),
+      ),
+      http.get("/api/v1/memory/rebuild/:characterId/status/:jobId", () =>
+        HttpResponse.json(
+          { detail: "status route unavailable" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() => useMemoryRebuild(CHARACTER_ID));
+
+    await waitFor(() => {
+      expect(result.current.estimate).not.toBeNull();
+    });
+
+    await act(async () => {
+      await result.current.startRebuild("vectors");
+    });
+
+    await waitFor(() => {
+      expect(result.current.error).toBe("status route unavailable");
+    });
+    expect(result.current.isRebuilding).toBe(false);
+  });
+
+  it("preserves the concrete cancel failure", async () => {
+    server.use(
+      http.get("/api/v1/memory/rebuild/:characterId/estimate", () =>
+        HttpResponse.json({
+          conversation_count: 5,
+          message_count: 100,
+          context_depth: 3,
+          update_frequency: 1,
+          table_fill_batches: 48,
+        }),
+      ),
+      http.post("/api/v1/memory/rebuild/:characterId", () =>
+        HttpResponse.json(
+          { job_id: JOB_ID, status: "pending", mode: "vectors" },
+          { status: 201 },
+        ),
+      ),
+      http.get("/api/v1/memory/rebuild/:characterId/status/:jobId", () =>
+        HttpResponse.json({
+          job_id: JOB_ID,
+          status: "running",
+          mode: "vectors",
+          progress: { stage: "vectorizing", processed: 1, total: 5 },
+          result: null,
+          error: null,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        }),
+      ),
+      http.post("/api/v1/memory/rebuild/:characterId/cancel/:jobId", () =>
+        HttpResponse.json(
+          { detail: "cancel lock refused" },
+          { status: 409 },
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() => useMemoryRebuild(CHARACTER_ID));
+
+    await waitFor(() => {
+      expect(result.current.estimate).not.toBeNull();
+    });
+
+    await act(async () => {
+      await result.current.startRebuild("vectors");
+    });
+    await act(async () => {
+      await result.current.cancelRebuild(false);
+    });
+
+    expect(result.current.error).toBe("cancel lock refused");
+  });
 });

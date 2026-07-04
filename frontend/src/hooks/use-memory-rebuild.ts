@@ -84,11 +84,11 @@ export function useMemoryRebuild(characterId: string | null) {
           void pollStatus();
         });
       }
-    } catch {
+    } catch (error) {
       if (isStaleSession(session)) return;
       stopPolling();
       setIsRebuilding(false);
-      setError(ERROR_FETCH_STATUS);
+      setError(resolveMemoryRebuildErrorMessage(error, ERROR_FETCH_STATUS));
     } finally {
       pollingInFlightRef.current = false;
     }
@@ -109,10 +109,9 @@ export function useMemoryRebuild(characterId: string | null) {
       );
       if (isStaleSession(session)) return;
       setEstimate(data);
-    } catch {
+    } catch (error) {
       if (isStaleSession(session)) return;
-      setEstimate(null);
-      setError(ERROR_FETCH_ESTIMATE);
+      setError(resolveMemoryRebuildErrorMessage(error, ERROR_FETCH_ESTIMATE));
     }
   }, [characterId, getCurrentSession, isStaleSession]);
 
@@ -132,8 +131,9 @@ export function useMemoryRebuild(characterId: string | null) {
           startPolling();
         }
       }
-    } catch {
-      // No active job or endpoint error — proceed silently
+    } catch (error) {
+      if (isStaleSession(session)) return;
+      setError(resolveMemoryRebuildErrorMessage(error, ERROR_FETCH_STATUS));
     }
   }, [characterId, getCurrentSession, isStaleSession, startPolling]);
 
@@ -159,10 +159,10 @@ export function useMemoryRebuild(characterId: string | null) {
       jobIdRef.current = data.job_id;
       setActiveJob({ ...data, result: null, created_at: new Date().toISOString() });
       startPolling();
-    } catch {
+    } catch (error) {
       if (isStaleSession(session)) return;
       setIsRebuilding(false);
-      setError(ERROR_START_REBUILD);
+      setError(resolveMemoryRebuildErrorMessage(error, ERROR_START_REBUILD));
     }
   }, [characterId, getCurrentSession, isStaleSession, startPolling]);
 
@@ -177,8 +177,8 @@ export function useMemoryRebuild(characterId: string | null) {
         ? { ...prev, status: "cancelled", result: discard ? { discarded: true } : prev.result }
         : null
       );
-    } catch {
-      setError(ERROR_CANCEL_REBUILD);
+    } catch (error) {
+      setError(resolveMemoryRebuildErrorMessage(error, ERROR_CANCEL_REBUILD));
     }
   }, [characterId, stopPolling]);
 
@@ -212,4 +212,14 @@ export function useMemoryRebuild(characterId: string | null) {
     isRebuilding,
     error,
   };
+}
+
+function resolveMemoryRebuildErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }

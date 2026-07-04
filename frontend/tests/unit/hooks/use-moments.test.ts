@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { useMomentsFeed } from "@/hooks/use-moments";
+import { server } from "../../mocks/server";
 
 describe("useMomentsFeed", () => {
   beforeEach(() => {
@@ -32,6 +34,30 @@ describe("useMomentsFeed", () => {
       "Just had an interesting conversation!"
     );
     expect(result.current.moments[0].like_count).toBe(3);
+  });
+
+  it("keeps the concrete API error message when feed loading fails", async () => {
+    server.use(
+      http.get("/api/v1/moments/feed", () =>
+        HttpResponse.json(
+          { detail: "Moment storage is temporarily unavailable" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() => useMomentsFeed());
+
+    await act(async () => {
+      await result.current.loadMore();
+    });
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    expect(result.current.error).toBe("Moment storage is temporarily unavailable");
+    expect(result.current.moments).toEqual([]);
   });
 
   it("sets hasMore to false when next_cursor is null", async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 
 export interface MomentFixedTimeConfig {
   time: string;
@@ -84,6 +84,19 @@ export function invalidateCharacterCache() {
   _cacheTime = 0;
 }
 
+function resolveCharacterErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function useCharacters() {
   const [characters, setCharacters] = useState<Character[]>([]);
   const [loading, setLoading] = useState(true);
@@ -92,14 +105,13 @@ export function useCharacters() {
   const refresh = useCallback(async () => {
     try {
       setLoading(true);
-      invalidateCharacterCache();
       const data = await api<Character[]>("/v1/characters");
       _cache = data;
       _cacheTime = Date.now();
       setCharacters(data);
       setError(null);
-    } catch {
-      setError("Failed to load characters");
+    } catch (error) {
+      setError(resolveCharacterErrorMessage(error, "Failed to load characters"));
     } finally {
       setLoading(false);
     }

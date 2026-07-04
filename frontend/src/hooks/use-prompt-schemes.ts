@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 
 // Request dedup cache – not a data source. Call invalidatePromptSchemeCache() after writes.
 let _cache: PromptScheme[] | null = null;
@@ -57,14 +57,28 @@ export interface PromptSchemeUpdate {
   enable_thinking?: boolean;
 }
 
+function resolvePromptSchemeErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function usePromptSchemes(scope?: "chat" | "diary" | "moment") {
   const [schemes, setSchemes] = useState<PromptScheme[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
-      invalidatePromptSchemeCache();
       const params = new URLSearchParams();
       if (scope) {
         params.set("scope", scope);
@@ -73,14 +87,12 @@ export function usePromptSchemes(scope?: "chat" | "diary" | "moment") {
       const data = await api<PromptScheme[]>(
         `/v1/prompt-schemes${query ? `?${query}` : ""}`
       );
-      if (data.length > 0) {
-        _cache = data;
-        _cacheTime = Date.now();
-        _cacheScope = scope;
-      }
+      _cache = data;
+      _cacheTime = Date.now();
+      _cacheScope = scope;
       setSchemes(data);
-    } catch {
-      setSchemes([]);
+    } catch (error) {
+      setError(resolvePromptSchemeErrorMessage(error, "Failed to load prompt schemes"));
     } finally {
       setLoading(false);
     }
@@ -90,12 +102,13 @@ export function usePromptSchemes(scope?: "chat" | "diary" | "moment") {
     if (_cache && Date.now() - _cacheTime < STALE_MS && _cacheScope === scope) {
       setSchemes(_cache);
       setLoading(false);
+      setError(null);
       return;
     }
     refresh();
   }, [refresh, scope]);
 
-  return { schemes, loading, refresh };
+  return { schemes, loading, error, refresh };
 }
 
 export async function createPromptScheme(body: PromptSchemeCreate) {
@@ -126,4 +139,3 @@ export async function fetchSchemeBoundCharacters(
 ): Promise<Array<{ id: string; name: string; avatar_url: string | null }>> {
   return api(`/v1/prompt-schemes/${schemeId}/bound-characters`);
 }
-

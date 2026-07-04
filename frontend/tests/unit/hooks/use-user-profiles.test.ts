@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { useUserProfiles, invalidateUserProfileCache } from "@/hooks/use-user-profiles";
+import { server } from "../../mocks/server";
 
 describe("useUserProfiles", () => {
   beforeEach(() => {
@@ -136,5 +138,49 @@ describe("useUserProfiles", () => {
     await waitFor(() => {
       expect(second.result.current.profiles[0]?.username).toBe("UpdatedUser");
     });
+  });
+
+  it("keeps the concrete API error when initial load fails", async () => {
+    server.use(
+      http.get("/api/v1/user-profiles", () =>
+        HttpResponse.json(
+          { detail: "profile store offline" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() => useUserProfiles());
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    expect(result.current.profiles).toEqual([]);
+    expect(result.current.error).toBe("profile store offline");
+  });
+
+  it("keeps existing profiles visible when refresh fails", async () => {
+    const { result } = renderHook(() => useUserProfiles());
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    server.use(
+      http.get("/api/v1/user-profiles", () =>
+        HttpResponse.json(
+          { detail: "refresh unavailable" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await result.current.refresh({ force: true });
+    });
+
+    expect(result.current.profiles[0]?.username).toBe("TestUser");
+    expect(result.current.error).toBe("refresh unavailable");
   });
 });

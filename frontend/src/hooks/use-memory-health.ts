@@ -46,12 +46,11 @@ export function useMemoryHealth(characterId: string | null) {
       }
       setHealth(data);
       return data;
-    } catch {
+    } catch (error) {
       if (requestIdRef.current !== requestId) {
         return null;
       }
-      setHealth(null);
-      setError(ERROR_FETCH_HEALTH);
+      setError(resolveMemoryHealthErrorMessage(error, ERROR_FETCH_HEALTH));
       return null;
     } finally {
       if (requestIdRef.current === requestId) {
@@ -70,4 +69,14 @@ export function useMemoryHealth(characterId: string | null) {
     error,
     fetchHealth,
   };
+}
+
+function resolveMemoryHealthErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }

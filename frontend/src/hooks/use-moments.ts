@@ -44,6 +44,20 @@ interface FeedResponse {
   next_cursor: string | null;
 }
 
+const MOMENTS_FEED_ERROR = "Failed to load moments feed";
+
+function resolveMomentErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+
+  return MOMENTS_FEED_ERROR;
+}
+
 export function useMomentsFeed(characterId?: string | null) {
   const [moments, setMoments] = useState<Moment[]>([]);
   const [loading, setLoading] = useState(false);
@@ -66,8 +80,8 @@ export function useMomentsFeed(characterId?: string | null) {
       setMoments((prev) => [...prev, ...data.moments]);
       cursorRef.current = data.next_cursor;
       hasMoreRef.current = data.next_cursor !== null;
-    } catch {
-      setError("Failed to load moments feed");
+    } catch (error) {
+      setError(resolveMomentErrorMessage(error));
     } finally {
       setLoading(false);
     }
@@ -89,8 +103,8 @@ export function useMomentsFeed(characterId?: string | null) {
       setMoments(data.moments);
       cursorRef.current = data.next_cursor;
       hasMoreRef.current = data.next_cursor !== null;
-    } catch {
-      setError("Failed to load moments feed");
+    } catch (error) {
+      setError(resolveMomentErrorMessage(error));
     } finally {
       setLoading(false);
     }

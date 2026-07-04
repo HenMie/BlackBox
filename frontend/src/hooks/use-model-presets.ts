@@ -97,6 +97,19 @@ export function filterPresetsByType(
     .filter((preset) => preset.preset_type === targetType);
 }
 
+function resolveModelPresetErrorMessage(error: unknown) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return "Request failed";
+}
+
 // --- Hook ---
 
 export function useModelPresets() {
@@ -111,12 +124,7 @@ export function useModelPresets() {
       const data = await api<ModelPreset[]>("/v1/model-presets");
       setPresets(data.map(normalizeModelPreset));
     } catch (err) {
-      setPresets([]);
-      if (err instanceof ApiError) {
-        setError(err.message || "Request failed");
-      } else {
-        setError("Request failed");
-      }
+      setError(resolveModelPresetErrorMessage(err));
     } finally {
       setLoading(false);
     }

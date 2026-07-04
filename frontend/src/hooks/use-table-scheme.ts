@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 
 let _cache: TableScheme[] | null = null;
 let _cacheTime = 0;
@@ -87,6 +87,19 @@ export interface TableScheme {
   updated_at: string;
 }
 
+function resolveTableSchemeErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function useTableSchemes() {
   const [schemes, setSchemes] = useState<TableScheme[]>(() =>
     hasFreshCache() ? (_cache ?? []) : []
@@ -102,9 +115,8 @@ export function useTableSchemes() {
     try {
       const data = await fetchTableSchemes(force);
       setSchemes(data);
-    } catch {
-      setError("Failed to load table schemes");
-      setSchemes([]);
+    } catch (error) {
+      setError(resolveTableSchemeErrorMessage(error, "Failed to load table schemes"));
     } finally {
       setLoading(false);
     }
@@ -114,6 +126,7 @@ export function useTableSchemes() {
     if (hasFreshCache()) {
       setSchemes(_cache ?? []);
       setLoading(false);
+      setError(null);
       return;
     }
 

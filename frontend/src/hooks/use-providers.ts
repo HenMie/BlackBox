@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 
 // --- Types ---
 
@@ -38,19 +38,34 @@ export interface ValidateResult {
   message: string;
 }
 
+function resolveProviderErrorMessage(error: unknown) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return "Request failed";
+}
+
 // --- Provider Credentials ---
 
 export function useCredentials() {
   const [credentials, setCredentials] = useState<Credential[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setError("");
     try {
       const data = await api<Credential[]>("/v1/providers/credentials");
       setCredentials(data);
-    } catch {
-      setCredentials([]);
+    } catch (err) {
+      setError(resolveProviderErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -60,7 +75,7 @@ export function useCredentials() {
     refresh();
   }, [refresh]);
 
-  return { credentials, loading, refresh };
+  return { credentials, loading, error, refresh };
 }
 
 // --- Model Profiles ---
@@ -85,14 +100,16 @@ export const PROVIDERS = [
 export function useModelProfiles() {
   const [profiles, setProfiles] = useState<ModelProfile[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setError("");
     try {
       const data = await api<ModelProfile[]>("/v1/settings/models");
       setProfiles(data);
-    } catch {
-      setProfiles([]);
+    } catch (err) {
+      setError(resolveProviderErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -102,5 +119,5 @@ export function useModelProfiles() {
     refresh();
   }, [refresh]);
 
-  return { profiles, loading, refresh };
+  return { profiles, loading, error, refresh };
 }
