@@ -43,7 +43,7 @@ function PriceFieldLabel({ label, help }: { label: string; help?: string }) {
             <button
               type="button"
               className="text-muted-foreground"
-              aria-label={label}
+              aria-label={help}
             >
               <CircleHelp className="size-3.5" />
             </button>
@@ -96,6 +96,7 @@ export function ModelPresetPricingEditor({
               step="0.000001"
               value={values[field.key]}
               onChange={(e) => onChange(field.key, e.target.value)}
+              aria-label={t(field.key)}
             />
           </div>
         ))}

@@ -329,7 +329,11 @@ export function ModelPresetDialog({
         <div className="space-y-4">
           <div className="space-y-1">
             <Label className="text-xs">{t("name")}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              aria-label={t("name")}
+            />
           </div>
 
           <div className="space-y-1">
@@ -354,6 +358,7 @@ export function ModelPresetDialog({
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
               placeholder={defaultUrl || "https://..."}
+              aria-label={t("baseUrl")}
             />
           </div>
 
@@ -366,6 +371,7 @@ export function ModelPresetDialog({
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder={isEdit && !decrypted ? (preset?.key_hint ?? "") : "sk-..."}
                 className="flex-1"
+                aria-label={t("apiKey")}
               />
               <Button
                 type="button"
@@ -409,6 +415,7 @@ export function ModelPresetDialog({
                 value={modelName}
                 onChange={(e) => setModelName(e.target.value)}
                 placeholder={t("customModelPlaceholder")}
+                aria-label={t("modelName")}
               />
             )}
           </div>

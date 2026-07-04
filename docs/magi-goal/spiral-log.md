@@ -6356,6 +6356,65 @@ Non-claims preserved:
   visibility, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CO - 审视
+
+Questions:
+
+1. After naming model preset selects, do adjacent text, password, and numeric
+   fields expose the same level of accessible labeling?
+2. Are pricing helper icons distinguishable from the price inputs they explain?
+3. Can field naming improve without changing validation, pricing math, or
+   submit payloads?
+
+Findings:
+
+- `ModelPresetDialog` had visible labels for name, base URL, API key, and custom
+  model inputs, but the labels were not bound to the input elements.
+- `ModelPresetPricingEditor` rendered four numeric inputs with visible labels
+  but no direct accessible names.
+- Cache price helper buttons reused the same name as their field labels, which
+  made the help buttons indistinguishable from the associated input concept.
+
+## 2026-07-04 UI Cycle CO - 执行
+
+Changes:
+
+- Added explicit accessible names to model preset name, base URL, API key, and
+  custom model inputs.
+- Added explicit accessible names to all four model preset pricing inputs.
+- Changed cache pricing helper buttons to use their help text as the accessible
+  name instead of duplicating the field label.
+- Added dialog tests for text, password, pricing, and helper controls.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx`
+  passed: 1 file, 5 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-preset-dialog.tsx src/components/settings/model-preset-pricing-editor.tsx tests/components/admin/model-preset-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-dialog.tsx frontend/src/components/settings/model-preset-pricing-editor.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 114 files, 604 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CO - 提升
+
+Direction:
+
+- Form labeling should be consistent across custom selects, text inputs,
+  password inputs, numeric inputs, and adjacent help buttons.
+- Help triggers should describe the help action or text, not duplicate the
+  control name of the input beside them.
+
+Non-claims preserved:
+
+- This does not change model preset validation, provider/model defaults, custom
+  model selection, API key decrypt behavior, price parsing, price summaries,
+  submit payloads, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

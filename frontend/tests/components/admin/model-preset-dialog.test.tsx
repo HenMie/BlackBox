@@ -141,4 +141,38 @@ describe("ModelPresetDialog", () => {
     expect(screen.getByRole("combobox", { name: "modelName" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "type" })).toBeInTheDocument();
   });
+
+  it("names text password pricing and help controls", () => {
+    render(
+      <ModelPresetDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        preset={preset}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("textbox", { name: "name" })).toHaveValue("Primary");
+    expect(screen.getByRole("textbox", { name: "baseUrl" })).toHaveValue(
+      "https://api.openai.com/v1",
+    );
+    expect(screen.getByLabelText("apiKey")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "modelName" })).toHaveValue(
+      "gpt-4o-mini",
+    );
+    expect(screen.getByRole("spinbutton", { name: "inputPrice" })).toHaveValue(1.25);
+    expect(
+      screen.getByRole("spinbutton", { name: "cacheWriteInputPrice" }),
+    ).toHaveValue(0.15);
+    expect(
+      screen.getByRole("spinbutton", { name: "cacheReadInputPrice" }),
+    ).toHaveValue(0.05);
+    expect(screen.getByRole("spinbutton", { name: "outputPrice" })).toHaveValue(4.5);
+    expect(
+      screen.getByRole("button", { name: "cacheWriteInputPriceHelp" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "cacheReadInputPriceHelp" }),
+    ).toBeInTheDocument();
+  });
 });
