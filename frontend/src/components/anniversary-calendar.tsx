@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Trash2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -69,6 +69,22 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
     note: "",
   });
   const [actionError, setActionError] = useState<string | null>(null);
+  const characterIdRef = useRef(characterId);
+  const saveRequestSeqRef = useRef(0);
+  const deleteRequestSeqRef = useRef(0);
+
+  useEffect(() => {
+    characterIdRef.current = characterId;
+    saveRequestSeqRef.current += 1;
+    deleteRequestSeqRef.current += 1;
+    setSaving(false);
+    setDialogOpen(false);
+    setActionError(null);
+  }, [characterId]);
+
+  const isCurrentCalendarRequest = useCallback((requestSeq: number, requestCharacterId: string, seqRef: { current: number }) => (
+    seqRef.current === requestSeq && characterIdRef.current === requestCharacterId
+  ), []);
 
   useEffect(() => {
     if (!characterId) return;
@@ -114,45 +130,67 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
 
   const handleSave = useCallback(async () => {
     if (!characterId || !form.title.trim()) return;
+    const requestCharacterId = characterId;
+    const requestSeq = saveRequestSeqRef.current + 1;
+    const requestYear = year;
+    const requestMonth = month;
+    const requestForm = form;
+    saveRequestSeqRef.current = requestSeq;
     setSaving(true);
     setActionError(null);
     try {
-      if (form.id) {
-        await updateAnniversary(form.id, {
-          title: form.title,
-          date: form.date,
-          note: form.note,
+      if (requestForm.id) {
+        await updateAnniversary(requestForm.id, {
+          title: requestForm.title,
+          date: requestForm.date,
+          note: requestForm.note,
         });
       } else {
         await createAnniversary({
-          title: form.title,
-          date: form.date,
-          note: form.note,
+          title: requestForm.title,
+          date: requestForm.date,
+          note: requestForm.note,
         });
       }
-      await refreshMonth(year, month);
+      if (!isCurrentCalendarRequest(requestSeq, requestCharacterId, saveRequestSeqRef)) return;
+      await refreshMonth(requestYear, requestMonth);
+      if (!isCurrentCalendarRequest(requestSeq, requestCharacterId, saveRequestSeqRef)) return;
       setDialogOpen(false);
     } catch (error) {
+      if (!isCurrentCalendarRequest(requestSeq, requestCharacterId, saveRequestSeqRef)) return;
       setActionError(resolveCalendarActionError(error, tc("saveFailed")));
     } finally {
-      setSaving(false);
+      if (isCurrentCalendarRequest(requestSeq, requestCharacterId, saveRequestSeqRef)) {
+        setSaving(false);
+      }
     }
-  }, [characterId, createAnniversary, form, month, refreshMonth, tc, updateAnniversary, year]);
+  }, [characterId, createAnniversary, form, isCurrentCalendarRequest, month, refreshMonth, tc, updateAnniversary, year]);
 
   const handleDelete = useCallback(async () => {
-    if (!form.id) return;
+    if (!characterId || !form.id) return;
+    const requestCharacterId = characterId;
+    const requestSeq = deleteRequestSeqRef.current + 1;
+    const requestYear = year;
+    const requestMonth = month;
+    const requestAnniversaryId = form.id;
+    deleteRequestSeqRef.current = requestSeq;
     setSaving(true);
     setActionError(null);
     try {
-      await deleteAnniversary(form.id);
-      await refreshMonth(year, month);
+      await deleteAnniversary(requestAnniversaryId);
+      if (!isCurrentCalendarRequest(requestSeq, requestCharacterId, deleteRequestSeqRef)) return;
+      await refreshMonth(requestYear, requestMonth);
+      if (!isCurrentCalendarRequest(requestSeq, requestCharacterId, deleteRequestSeqRef)) return;
       setDialogOpen(false);
     } catch (error) {
+      if (!isCurrentCalendarRequest(requestSeq, requestCharacterId, deleteRequestSeqRef)) return;
       setActionError(resolveCalendarActionError(error, tc("deleteFailed")));
     } finally {
-      setSaving(false);
+      if (isCurrentCalendarRequest(requestSeq, requestCharacterId, deleteRequestSeqRef)) {
+        setSaving(false);
+      }
     }
-  }, [deleteAnniversary, form.id, month, refreshMonth, tc, year]);
+  }, [characterId, deleteAnniversary, form.id, isCurrentCalendarRequest, month, refreshMonth, tc, year]);
 
   const handleDialogOpenChange = useCallback((open: boolean) => {
     if (!open) {

@@ -21152,3 +21152,65 @@ Non-claims:
 - This does not change social feed pagination or backend interaction APIs.
 - This does not add optimistic like/comment updates inside `MomentCard`.
 - This does not change `MomentsFeed` enrichment or cache behavior.
+
+## 2026-07-04 UI Cycle HX - 审视
+
+Questions:
+
+1. What happens if an anniversary save/delete request is pending while the user
+   switches to another character calendar?
+2. Does an old anniversary failure stay attached to the old character context,
+   or can it appear in the new character's dialog?
+3. Is the new character's add-anniversary dialog immediately usable after the
+   switch?
+
+Findings:
+
+- `AnniversaryCalendar` already kept save/delete failures visible in the dialog
+  and left the dialog open on current-operation failure.
+- Save/delete state was not scoped to `characterId`, so a pending old-character
+  request could keep the new character dialog in a saving state or write an old
+  error into the current dialog.
+- The test helper used an implicit `festivalsEnabled` shorthand; making it
+  explicit improves test readability while touching the same surface.
+
+## 2026-07-04 UI Cycle HX - 执行
+
+Changes:
+
+- Added character-scoped request sequencing for anniversary save and delete
+  operations.
+- Clear dialog, saving state, and action error when `characterId` changes.
+- Guard `refreshMonth()`, dialog close, and error writes so stale save/delete
+  completions cannot rewrite the current calendar.
+- Added a regression test for pending save isolation across character changes.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/anniversary-calendar.test.tsx`
+  passed: 3 tests.
+- `cd frontend && npm run lint -- src/components/anniversary-calendar.tsx tests/components/anniversary-calendar.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json src/components/anniversary-calendar.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 703 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle HX - 提升
+
+Direction:
+
+- Calendar edit dialogs are entity-scoped state; switching character should
+  discard old in-flight dialog state rather than carrying it forward.
+- Current-operation failures stay visible, but stale failures are ignored once
+  the visible character context changes.
+
+Non-claims:
+
+- This does not change the calendar hook, API endpoints, or festival toggle
+  semantics.
+- This does not cancel backend anniversary mutations already sent.
+- This does not add background completion notifications for old characters.

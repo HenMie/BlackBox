@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AnniversaryCalendar } from "@/components/anniversary-calendar";
 
@@ -51,7 +51,7 @@ function renderCalendar(overrides: Partial<ReturnType<typeof baseCalendarState>>
   render(
     <AnniversaryCalendar
       characterId="char-1"
-      festivalsEnabled
+      festivalsEnabled={true}
       onFestivalsEnabledChange={vi.fn()}
     />,
   );
@@ -71,6 +71,16 @@ function baseCalendarState() {
     anniversaries: items,
     festivals: [],
   };
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve;
+    reject = promiseReject;
+  });
+  return { promise, resolve, reject };
 }
 
 describe("AnniversaryCalendar", () => {
@@ -128,5 +138,70 @@ describe("AnniversaryCalendar", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("title is locked");
     });
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("clears pending save state on character change and ignores the previous failure", async () => {
+    const user = userEvent.setup();
+    const pendingCreate = createDeferred<void>();
+    const createAnniversary = vi.fn().mockReturnValueOnce(pendingCreate.promise);
+    const nextCreateAnniversary = vi.fn();
+    const refreshMonth = vi.fn();
+
+    useCalendarMock.mockReturnValue({
+      ...baseCalendarState(),
+      items: [],
+      anniversaries: [],
+      createAnniversary,
+      refreshMonth,
+    });
+
+    const { rerender } = render(
+      <AnniversaryCalendar
+        characterId="char-1"
+        festivalsEnabled={true}
+        onFestivalsEnabledChange={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "addAnniversary" }));
+    await user.type(screen.getByRole("textbox", { name: "anniversaryTitle" }), "旧角色纪念日");
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "saving" })).toBeDisabled();
+    });
+
+    useCalendarMock.mockReturnValue({
+      ...baseCalendarState(),
+      items: [],
+      anniversaries: [],
+      createAnniversary: nextCreateAnniversary,
+      refreshMonth,
+    });
+
+    rerender(
+      <AnniversaryCalendar
+        characterId="char-2"
+        festivalsEnabled={true}
+        onFestivalsEnabledChange={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "addAnniversary" }));
+    await user.type(screen.getByRole("textbox", { name: "anniversaryTitle" }), "新角色纪念日");
+    expect(screen.getByRole("button", { name: "save" })).not.toBeDisabled();
+
+    await act(async () => {
+      pendingCreate.reject(new Error("old anniversary save failed"));
+      await expect(pendingCreate.promise).rejects.toThrow("old anniversary save failed");
+    });
+
+    expect(screen.queryByText("old anniversary save failed")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(nextCreateAnniversary).not.toHaveBeenCalled();
   });
 });
