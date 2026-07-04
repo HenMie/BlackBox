@@ -377,11 +377,20 @@ export default function AdminUsersPage() {
 
 function UserActions({ user, onToggleRole, onToggleStatus, onDelete }: { user: AdminUser; onToggleRole: (u: AdminUser) => void; onToggleStatus: (u: AdminUser) => void; onDelete: (u: AdminUser) => void; }) {
   const tUser = useTranslations("admin.userTable");
+  const actionLabel = tUser("actionsFor", { email: user.email });
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full" aria-label={tUser("actionsFor", { email: user.email })}><MoreHorizontal className="size-4" /></Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 rounded-full"
+          aria-label={actionLabel}
+          title={actionLabel}
+        >
+          <MoreHorizontal className="size-4" />
+        </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={() => onToggleRole(user)}>{user.role === "admin" ? tUser("demoteUser") : tUser("promoteAdmin")}</DropdownMenuItem>

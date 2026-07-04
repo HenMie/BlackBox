@@ -134,7 +134,11 @@ describe("AdminUsersPage", () => {
 
     render(<AdminUsersPage />);
 
-    await user.click(within(screen.getByRole("table")).getByRole("button", { name: "actionsFor" }));
+    const tableActions = within(screen.getByRole("table")).getByRole("button", {
+      name: "actionsFor",
+    });
+    expect(tableActions).toHaveAttribute("title", "actionsFor");
+    await user.click(tableActions);
     await user.click(await screen.findByRole("menuitem", { name: "delete" }));
     const dialog = await screen.findByRole("alertdialog");
 
@@ -174,7 +178,11 @@ describe("AdminUsersPage", () => {
     expect(screen.getByRole("combobox", { name: "allRoles" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "allStatuses" })).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "compactList" })).getByRole("listitem")).toBeInTheDocument();
-    expect(within(screen.getByRole("list", { name: "compactList" })).getByRole("button", { name: "actionsFor" })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: "compactList" })).getByRole("button", {
+        name: "actionsFor",
+      }),
+    ).toHaveAttribute("title", "actionsFor");
     expect(screen.getByRole("button", { name: "prev" })).toHaveAttribute(
       "title",
       "prev",

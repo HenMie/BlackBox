@@ -9647,6 +9647,62 @@ Non-claims preserved:
   fetching, permissions, cleanup/delete actions, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle ER - 审视
+
+Questions:
+
+1. Does the admin users row action menu expose a hover title matching its
+   accessible name?
+2. Are the desktop table and compact list layouts both covered?
+3. Can the dynamic label be shared without duplicating translation calls?
+
+Findings:
+
+- The admin users row action trigger had a dynamic `aria-label` but no matching
+  `title`.
+- The same action trigger appears in both the desktop table and compact list
+  surfaces, so a single button-level contract should protect both layouts.
+- The component was computing the dynamic label inline, which made it easy for
+  `aria-label` and `title` to drift if added separately.
+
+## 2026-07-04 UI Cycle ER - 执行
+
+Changes:
+
+- Extracted the admin user row action label once and reused it for both
+  `aria-label` and `title`.
+- Split the row action trigger JSX into a readable multi-line block.
+- Updated admin users tests to assert the action title in both table and compact
+  list contexts.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  passed: 1 file, 4 tests.
+- `cd frontend && npm run lint -- src/app/admin/users/page.tsx tests/components/admin/admin-users-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/users/page.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 619 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle ER - 提升
+
+Direction:
+
+- Dynamic action labels should be assigned once and reused across accessibility
+  and pointer affordances to avoid drift.
+- Responsive duplicate surfaces need the same role/name/title contract because
+  users hit the same admin action from different layouts.
+
+Non-claims preserved:
+
+- This does not change user role/status/delete behavior, menu items, table/list
+  visibility, permissions, data loading, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
