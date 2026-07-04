@@ -10452,6 +10452,57 @@ Next questions:
 2. Are there profile or character pickers where long display names need native titles?
 3. Can the next change keep the same narrow component-test surface plus full frontend verification cadence?
 
+## 2026-07-04 UI Cycle FF - 审视
+
+Questions:
+
+1. Does the conversation profile selector expose the current profile together with the change-profile action?
+2. Do long profile names remain inspectable when compact trigger and option layouts truncate text?
+3. Can this be improved without changing profile switching, edit routing, failure display, or persistence?
+
+Findings:
+
+- Profile options already used `aria-pressed` for the current profile.
+- The compact trigger title only exposed the generic change action, not the current value being changed.
+- Profile option buttons did not provide native titles for long profile names.
+
+## 2026-07-04 UI Cycle FF - 执行
+
+Change:
+
+- Added a resolved `changeProfile: {profileLabel}` label to the selector trigger `aria-label` and `title`.
+- Added `title={p.username}` to each profile option button.
+- Extended component tests for the current trigger title, unbound fallback title, long option title, and current option title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-profile-selector.test.tsx` passed: 8 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-profile-selector.tsx tests/components/chat/conversation-profile-selector.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-profile-selector.tsx frontend/tests/components/chat/conversation-profile-selector.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 625 tests.
+
+## 2026-07-04 UI Cycle FF - 提升
+
+Direction:
+
+- For compact identity controls, the control label should communicate both the action and the current bound value.
+- Long names in consumer chat surfaces should remain inspectable through native titles even when visual layout truncates them.
+
+Non-claims preserved:
+
+- This does not change profile switching, profile editing, profile creation links, persistence, backend APIs, or failure handling.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which remaining identity or character controls truncate names without a native title?
+2. Are there high-frequency profile selectors outside chat that should share the same action-plus-current-value pattern?
+3. Can the next block continue to stay small enough for targeted and full frontend verification before commit?
+
 ## Cycle 67 - 审视
 
 Questions:

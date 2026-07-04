@@ -46,6 +46,7 @@ describe("ConversationProfileSelector", () => {
 
     const trigger = screen.getByRole("button", { name: /工作模式/i });
     expect(trigger).toBeInTheDocument();
+    expect(trigger).toHaveAttribute("title", "changeProfile: 工作模式");
     expect(trigger.className).toContain("max-w-[7.5rem]");
     expect(trigger.className).toContain("rounded-full");
   });
@@ -59,7 +60,10 @@ describe("ConversationProfileSelector", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "noProfileBound" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "changeProfile: noProfileBound" })).toHaveAttribute(
+      "title",
+      "changeProfile: noProfileBound",
+    );
   });
 
   it("opens the popover and updates the conversation when selecting a different profile", async () => {
@@ -75,6 +79,7 @@ describe("ConversationProfileSelector", () => {
 
     await user.click(screen.getByRole("button", { name: /工作模式/i }));
     const option = await screen.findByRole("button", { name: /长期关系记录档案（超长名称测试）/i });
+    expect(option).toHaveAttribute("title", "长期关系记录档案（超长名称测试）");
     await user.click(option);
 
     expect(mockUpdateConversation).toHaveBeenCalledWith("conv-1", {
@@ -165,7 +170,7 @@ describe("ConversationProfileSelector", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "noProfileBound" }));
+    await user.click(screen.getByRole("button", { name: "changeProfile: noProfileBound" }));
     const noProfileDialog = await screen.findByRole("dialog");
     expect(within(noProfileDialog).queryByRole("button", { name: "editCurrentProfile" })).not.toBeInTheDocument();
   });
@@ -206,6 +211,7 @@ describe("ConversationProfileSelector", () => {
     const dialog = await screen.findByRole("dialog");
     const currentOption = within(dialog).getByRole("button", { name: /工作模式/i });
     expect(currentOption).toHaveAttribute("aria-pressed", "true");
+    expect(currentOption).toHaveAttribute("title", "工作模式");
     expect(currentOption.className).toContain("box-border");
   });
 });

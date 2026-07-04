@@ -54,6 +54,7 @@ export function ConversationProfileSelector({
     : undefined;
   const hasProfile = Boolean(currentProfileId || currentProfileName);
   const profileLabel = currentProfile?.username ?? currentProfileName ?? t("noProfileBound");
+  const changeProfileLabel = `${t("changeProfile")}: ${profileLabel}`;
 
   const handleSelect = async (profileId: string) => {
     if (profileId === currentProfileId || saving) return;
@@ -90,8 +91,9 @@ export function ConversationProfileSelector({
           type="button"
           disabled={saving}
           aria-busy={saving}
+          aria-label={changeProfileLabel}
           className="group inline-flex h-8 max-w-[7.5rem] items-center gap-1.5 rounded-full border border-transparent bg-background/28 pl-1 pr-1.5 text-left text-foreground/82 backdrop-blur-xl transition-[border-color,background-color,color] duration-200 hover:border-white/8 hover:bg-background/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-wait disabled:opacity-80 sm:max-w-[8.5rem] md:max-w-[10rem]"
-          title={t("changeProfile")}
+          title={changeProfileLabel}
         >
           <Avatar className="h-6 w-6 shrink-0 border border-white/8 bg-background/32">
             <AvatarImage src={currentProfile?.avatar_url ?? undefined} />
@@ -129,6 +131,7 @@ export function ConversationProfileSelector({
               <button
                 key={p.id}
                 type="button"
+                title={p.username}
                 disabled={saving}
                 aria-busy={saving}
                 aria-pressed={isSelected}
