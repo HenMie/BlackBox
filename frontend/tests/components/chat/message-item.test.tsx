@@ -193,11 +193,11 @@ describe("MessageItem", () => {
       />,
     );
 
-    let actions = screen.getByRole("group", { name: "Message actions" });
-    expect(within(actions).getByRole("button", { name: "copy" })).toBeInTheDocument();
-    expect(within(actions).getByRole("button", { name: "edit" })).toBeInTheDocument();
-    expect(within(actions).getByRole("button", { name: "delete" })).toBeInTheDocument();
-    expect(within(actions).getByRole("button", { name: "deleteFromHere" })).toBeInTheDocument();
+    let actions = screen.getByRole("group", { name: "messageActionsFor" });
+    expect(within(actions).getByRole("button", { name: "copyMessage" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "editMessage" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "deleteMessage" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "deleteFromHereMessage" })).toBeInTheDocument();
 
     unmount();
 
@@ -210,15 +210,28 @@ describe("MessageItem", () => {
         onRegenerate={onRegenerate}
         onDelete={onDelete}
         onDeleteFromHere={onDeleteFromHere}
+        promptInspectData={{
+          model_info: {
+            provider: "openai",
+            model: "gpt-4.1",
+            temperature: 0.7,
+            max_tokens: 1000,
+            top_p: 1,
+          },
+          sections: [],
+          messages: [],
+          total_token_estimate: 0,
+        }}
       />,
     );
 
-    actions = screen.getByRole("group", { name: "Message actions" });
-    expect(within(actions).getByRole("button", { name: "copy" })).toBeInTheDocument();
-    expect(within(actions).getByRole("button", { name: "edit" })).toBeInTheDocument();
-    expect(within(actions).getByRole("button", { name: "regenerate" })).toBeInTheDocument();
-    expect(within(actions).getByRole("button", { name: "delete" })).toBeInTheDocument();
-    expect(within(actions).getByRole("button", { name: "deleteFromHere" })).toBeInTheDocument();
+    actions = screen.getByRole("group", { name: "messageActionsFor" });
+    expect(within(actions).getByRole("button", { name: "copyMessage" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "viewPromptForMessage" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "editMessage" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "regenerateMessage" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "deleteMessage" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "deleteFromHereMessage" })).toBeInTheDocument();
   });
 
   it("edit mode shows textarea", async () => {
@@ -234,7 +247,7 @@ describe("MessageItem", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "edit" }));
+    await user.click(screen.getByRole("button", { name: "editMessage" }));
 
     const textarea = screen.getByRole("textbox");
     expect(textarea).toBeInTheDocument();
@@ -378,12 +391,12 @@ describe("MessageItem", () => {
       />,
     );
 
-    const actions = screen.getByRole("group", { name: "Message actions" });
-    await user.click(within(actions).getByRole("button", { name: "delete" }));
+    const actions = screen.getByRole("group", { name: "messageActionsFor" });
+    await user.click(within(actions).getByRole("button", { name: "deleteMessage" }));
     expect(onDelete).toHaveBeenCalledWith("msg-1");
     expect(onDeleteFromHere).not.toHaveBeenCalled();
 
-    await user.click(within(actions).getByRole("button", { name: "deleteFromHere" }));
+    await user.click(within(actions).getByRole("button", { name: "deleteFromHereMessage" }));
     expect(onDeleteFromHere).toHaveBeenCalledWith("msg-1");
   });
 
@@ -397,7 +410,7 @@ describe("MessageItem", () => {
 
     render(<MessageItem message={makeMessage({ role: "assistant", content: "copy me" })} conversationId="conv-1" />);
 
-    await user.click(screen.getByRole("button", { name: "copy" }));
+    await user.click(screen.getByRole("button", { name: "copyMessage" }));
 
     expect(writeText).toHaveBeenCalledWith("copy me");
     expect(mockToastError).toHaveBeenCalledWith("clipboard denied");

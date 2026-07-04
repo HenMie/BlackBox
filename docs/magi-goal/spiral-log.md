@@ -8431,6 +8431,73 @@ Non-claims preserved:
   APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DX - 审视
+
+Questions:
+
+1. Do repeated chat message controls remain distinguishable in long
+   conversations?
+2. Can copy, prompt inspection, edit, regenerate, single delete, and range
+   delete controls expose the specific message target without changing their
+   behavior?
+3. Can the target wording reuse the existing role and timestamp context so
+   visual tooltips and accessible names stay aligned?
+
+Findings:
+
+- `MessageItem` rendered the action group as the hardcoded label
+  `Message actions`.
+- Icon buttons used generic labels such as `copy`, `edit`, `delete`, and
+  `deleteFromHere`, which are ambiguous when the same action chrome appears on
+  every message.
+- The existing message item test already covered action visibility and delete
+  behavior, so it could be tightened around target-aware action names.
+
+## 2026-07-04 UI Cycle DX - 执行
+
+Changes:
+
+- Added a shared localized message action target derived from message role and
+  timestamp when available.
+- Replaced the generic action group and icon labels with target-aware copy,
+  prompt inspection, edit, regenerate, single-delete, and delete-from-here
+  labels.
+- Added English and Chinese translations for the target-aware message action
+  names.
+- Updated message item tests to assert the new action group label and the
+  distinct single-delete vs range-delete controls.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/message-item.test.tsx`
+  passed: 1 file, 18 tests.
+- `cd frontend && npm run lint -- src/components/chat/message-item.tsx tests/components/chat/message-item.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/message-item.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 614 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DX - 提升
+
+Direction:
+
+- High-frequency chat controls should include their message target in both
+  tooltip and accessible name, especially when the same destructive actions
+  repeat across a conversation.
+- Keep labels derived from the same localized target so future action additions
+  do not drift between visual and screen-reader wording.
+
+Non-claims preserved:
+
+- This does not change copy, prompt inspector, edit, regenerate, delete, or
+  delete-from-here behavior, payloads, confirmation flows, virtualization, or
+  backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

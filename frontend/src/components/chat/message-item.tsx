@@ -150,6 +150,16 @@ export const MessageItem = memo(function MessageItem({
   const avatarFallback = getAvatarFallback(avatarName, isUser ? "U" : "AI");
   const avatarAlt = isUser ? t("promptInspector.user") : t("promptInspector.assistant");
   const messageRoleLabel = isUser ? t("promptInspector.user") : t("promptInspector.assistant");
+  const messageActionTarget = timestampLabel
+    ? t("messageActionTargetWithTime", { role: messageRoleLabel, time: timestampLabel })
+    : t("messageActionTarget", { role: messageRoleLabel });
+  const messageActionsLabel = t("messageActionsFor", { target: messageActionTarget });
+  const copyMessageLabel = t("copyMessage", { target: messageActionTarget });
+  const viewPromptMessageLabel = t("viewPromptForMessage", { target: messageActionTarget });
+  const editMessageLabel = t("editMessage", { target: messageActionTarget });
+  const regenerateMessageLabel = t("regenerateMessage", { target: messageActionTarget });
+  const deleteMessageLabel = t("deleteMessage", { target: messageActionTarget });
+  const deleteFromHereMessageLabel = t("deleteFromHereMessage", { target: messageActionTarget });
 
   function handleCopy() {
     if (!displayContent) return;
@@ -318,7 +328,7 @@ export const MessageItem = memo(function MessageItem({
         {!editing && !isStreaming && !selectMode && (
           <div
             role="group"
-            aria-label="Message actions"
+            aria-label={messageActionsLabel}
             data-testid={`message-actions-${message.id}`}
             className="flex gap-0.5 rounded-full bg-background/58 px-1 py-0.5 opacity-80 backdrop-blur-sm transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
           >
@@ -326,8 +336,8 @@ export const MessageItem = memo(function MessageItem({
               size="icon-xs"
               variant="ghost"
               onClick={handleCopy}
-              title={t("copy")}
-              aria-label={t("copy")}
+              title={copyMessageLabel}
+              aria-label={copyMessageLabel}
               className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
             >
               {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
@@ -337,8 +347,8 @@ export const MessageItem = memo(function MessageItem({
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => setShowPromptInspector(true)}
-                title={t("viewPrompt")}
-                aria-label={t("viewPrompt")}
+                title={viewPromptMessageLabel}
+                aria-label={viewPromptMessageLabel}
                 className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
               >
                 <FileText className="h-3 w-3" />
@@ -349,8 +359,8 @@ export const MessageItem = memo(function MessageItem({
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => setEditing(true)}
-                title={t("edit")}
-                aria-label={t("edit")}
+                title={editMessageLabel}
+                aria-label={editMessageLabel}
                 className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
               >
                 <Pencil className="h-3 w-3" />
@@ -361,8 +371,8 @@ export const MessageItem = memo(function MessageItem({
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => onRegenerate(message.id)}
-                title={t("regenerate")}
-                aria-label={t("regenerate")}
+                title={regenerateMessageLabel}
+                aria-label={regenerateMessageLabel}
                 className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
               >
                 <RefreshCw className="h-3 w-3" />
@@ -373,8 +383,8 @@ export const MessageItem = memo(function MessageItem({
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => onDelete(message.id)}
-                title={tc("delete")}
-                aria-label={tc("delete")}
+                title={deleteMessageLabel}
+                aria-label={deleteMessageLabel}
                 className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
               >
                 <Trash2 className="h-3 w-3" />
@@ -385,8 +395,8 @@ export const MessageItem = memo(function MessageItem({
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => onDeleteFromHere(message.id)}
-                title={t("deleteFromHere")}
-                aria-label={t("deleteFromHere")}
+                title={deleteFromHereMessageLabel}
+                aria-label={deleteFromHereMessageLabel}
                 className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
               >
                 <ScissorsLineDashed className="h-3 w-3" />
