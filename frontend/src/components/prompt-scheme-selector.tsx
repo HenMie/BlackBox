@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,22 @@ interface PromptSchemeSelectorProps {
 }
 
 const NONE_VALUE = "__none__";
+type PromptScope = PromptSchemeSelectorProps["scope"];
+
+interface ScopedNameState {
+  scope: PromptScope;
+  value: string;
+}
+
+interface ScopedCreateError {
+  scope: PromptScope;
+  message: string;
+}
+
+interface CreateRequestState {
+  scope: PromptScope;
+  requestSeq: number;
+}
 
 function resolveSchemeSelectorError(error: unknown, fallback: string) {
   if (error instanceof ApiError && error.message.trim()) {
@@ -63,10 +79,23 @@ export function PromptSchemeSelector({
   const selectLabelId = useId();
   const createSchemeNameId = useId();
   const { schemes, loading, error, refresh } = usePromptSchemes(scope);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
+  const scopeRef = useRef(scope);
+  const createRequestSeqRef = useRef(0);
+  const activeCreateRequestRef = useRef<CreateRequestState | null>(null);
+  const [createOpenScope, setCreateOpenScope] = useState<PromptScope | null>(null);
+  const [newNameState, setNewNameState] = useState<ScopedNameState>({
+    scope,
+    value: "",
+  });
+  const [creatingState, setCreatingState] = useState<CreateRequestState | null>(null);
+  const [createErrorState, setCreateErrorState] = useState<ScopedCreateError | null>(null);
+  scopeRef.current = scope;
+
+  const createOpen = createOpenScope === scope;
+  const newName = newNameState.scope === scope ? newNameState.value : "";
+  const creating = creatingState?.scope === scope;
+  const createError =
+    createErrorState?.scope === scope ? createErrorState.message : null;
 
   // Auto-select default scheme when required and no value selected
   useEffect(() => {
@@ -88,35 +117,74 @@ export function PromptSchemeSelector({
   };
 
   const handleCreate = async () => {
-    if (!newName.trim()) return;
-    setCreating(true);
-    setCreateError(null);
+    const requestName = newName.trim();
+    if (!requestName || activeCreateRequestRef.current?.scope === scope) return;
+
+    const requestScope = scope;
+    const requestSeq = createRequestSeqRef.current + 1;
+    const requestState = { scope: requestScope, requestSeq };
+    createRequestSeqRef.current = requestSeq;
+    activeCreateRequestRef.current = requestState;
+    setCreatingState(requestState);
+    setCreateErrorState((current) =>
+      current?.scope === requestScope ? null : current,
+    );
+
+    const isCurrentRequest = () =>
+      activeCreateRequestRef.current?.requestSeq === requestSeq &&
+      activeCreateRequestRef.current.scope === requestScope &&
+      scopeRef.current === requestScope;
+
     try {
       const template = await createTemplate({
-        name: newName.trim(),
-        scope,
+        name: requestName,
+        scope: requestScope,
       });
+      if (!isCurrentRequest()) return;
+
       const scheme = await createPromptScheme({
-        name: newName.trim(),
-        scope,
+        name: requestName,
+        scope: requestScope,
         template_id: template.id,
       });
+      if (!isCurrentRequest()) return;
+
       await refresh();
+      if (!isCurrentRequest()) return;
+
       onChange(scheme.id);
-      setCreateOpen(false);
-      setNewName("");
+      setCreateOpenScope((current) =>
+        current === requestScope ? null : current,
+      );
+      setNewNameState((current) =>
+        current.scope === requestScope ? { scope: requestScope, value: "" } : current,
+      );
     } catch (error) {
-      setCreateError(resolveSchemeSelectorError(error, t("createSchemeFailed")));
+      if (!isCurrentRequest()) return;
+      setCreateErrorState({
+        scope: requestScope,
+        message: resolveSchemeSelectorError(error, t("createSchemeFailed")),
+      });
     } finally {
-      setCreating(false);
+      setCreatingState((current) =>
+        current?.requestSeq === requestSeq && current.scope === requestScope
+          ? null
+          : current,
+      );
+      if (
+        activeCreateRequestRef.current?.requestSeq === requestSeq &&
+        activeCreateRequestRef.current.scope === requestScope
+      ) {
+        activeCreateRequestRef.current = null;
+      }
     }
   };
 
   const handleCreateOpenChange = (open: boolean) => {
-    if (!open) {
-      setCreateError(null);
-    }
-    setCreateOpen(open);
+    setCreateErrorState((current) =>
+      current?.scope === scope ? null : current,
+    );
+    setCreateOpenScope(open ? scope : null);
   };
 
   return (
@@ -196,10 +264,15 @@ export function PromptSchemeSelector({
               <Input
                 id={createSchemeNameId}
                 value={newName}
-                onChange={(e) => setNewName(e.target.value)}
+                onChange={(e) =>
+                  setNewNameState({ scope, value: e.target.value })
+                }
                 placeholder={t("schemeNamePlaceholder")}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") handleCreate();
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleCreate();
+                  }
                 }}
               />
             </div>

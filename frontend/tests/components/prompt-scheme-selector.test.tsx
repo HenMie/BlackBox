@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -79,5 +79,51 @@ describe("PromptSchemeSelector", () => {
       expect(within(dialog).getByRole("alert")).toHaveTextContent("template service offline");
     });
     expect(mocks.createPromptScheme).not.toHaveBeenCalled();
+  });
+
+  it("ignores stale create completions after the selector scope changes", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const createRequest = createDeferred<{ id: string }>();
+    mocks.createTemplate.mockReturnValueOnce(createRequest.promise);
+
+    const { rerender } = render(
+      <PromptSchemeSelector
+        scope="chat"
+        value={null}
+        onChange={onChange}
+        label="Prompt scheme"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "character.createScheme" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "character.schemeName" }),
+      "Focused Chat",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "character.createScheme" }));
+
+    expect(await within(dialog).findByRole("button", { name: "common.creating" })).toBeInTheDocument();
+
+    rerender(
+      <PromptSchemeSelector
+        scope="diary"
+        value={null}
+        onChange={onChange}
+        label="Prompt scheme"
+      />,
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await act(async () => {
+      createRequest.resolve({ id: "tpl-stale" });
+      await createRequest.promise;
+    });
+
+    expect(mocks.createPromptScheme).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

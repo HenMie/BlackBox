@@ -21275,3 +21275,65 @@ Non-claims:
 - This does not disable the festival switch while a save is pending.
 - This does not change character PATCH API semantics or festival defaults.
 - This does not cancel already-sent festival preference requests.
+
+## 2026-07-04 UI Cycle HZ - 审视
+
+Questions:
+
+1. What happens if a prompt scheme create request is pending while the selector
+   changes from chat to diary or moment scope?
+2. Can an old create completion select a scheme for the newly visible scope?
+3. Does a stale create failure stay out of the current dialog state?
+
+Findings:
+
+- `PromptSchemeSelector` already exposed loading text and concrete create
+  failures for the current dialog.
+- The create chain was not scoped to the initiating `scope`, so a delayed
+  template or scheme completion could call `onChange()` after the selector had
+  moved to a different scope.
+- The dialog open state, typed name, pending state, and create error were all
+  unowned state; they needed current-scope ownership rather than effect-driven
+  cleanup.
+
+## 2026-07-04 UI Cycle HZ - 执行
+
+Changes:
+
+- Scoped the create dialog, name input, create error, and pending state to the
+  active prompt scope.
+- Added request sequencing plus current-scope checks between template creation,
+  scheme creation, refresh, and final selection.
+- Prevented duplicate submissions while the same scope already has a create
+  request in flight.
+- Added a regression test that resolves an old create request after switching
+  the selector from chat to diary.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-scheme-selector.test.tsx`
+  passed: 2 tests.
+- `cd frontend && npm run lint -- src/components/prompt-scheme-selector.tsx tests/components/prompt-scheme-selector.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-scheme-selector.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 705 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle HZ - 提升
+
+Direction:
+
+- Prompt scheme creation is scope-owned state; async completions should only
+  update the UI if the visible selector still matches the initiating scope.
+- Multi-step create flows need freshness checks after each awaited side effect,
+  not only at the final `onChange()`.
+
+Non-claims:
+
+- This does not cancel a template creation request that has already reached the
+  backend.
+- This does not change prompt template or prompt scheme API semantics.
+- This does not add cross-scope create notifications.
