@@ -6704,6 +6704,64 @@ Non-claims preserved:
   payload shapes, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CU - 审视
+
+Questions:
+
+1. Can table-scheme detail fields be queried by their actual field semantics?
+2. Can table metadata fields remain distinguishable once a table is expanded?
+3. Can this be fixed without touching column/rule editing behavior in the same
+   change?
+
+Findings:
+
+- Table-scheme detail name and description fields relied on nearby labels but
+  had no direct accessible names.
+- Expanded table metadata fields reused generic labels such as description and
+  display name, which become ambiguous in a dense editor.
+- Existing save-failure tests found the scheme name by display value, while
+  field naming coverage focused on icon buttons and the column UI-type selector.
+
+## 2026-07-04 UI Cycle CU - 执行
+
+Changes:
+
+- Added contextual accessible names to table-scheme detail name and description
+  controls.
+- Passed the table key into `TableDefEditor` and added table-context names for
+  display name, single-row, and table description controls.
+- Updated table-scheme tests to query scheme and table metadata fields by role
+  and name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-scheme-editor.tsx tests/components/memory/table-scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-scheme-editor.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm test -- --run` passed: 115 files, 608 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+
+## 2026-07-04 UI Cycle CU - 提升
+
+Direction:
+
+- Dense schema editors should include the edited object context in each control
+  name before users enter deeper repeated sections.
+- Split column field naming and rule/check naming into separate commits so each
+  payload path stays easy to review.
+
+Non-claims preserved:
+
+- This does not change table-scheme save semantics, system-scheme read-only
+  behavior, table add/remove behavior, column editing, rule/check editing, API
+  payload shapes, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

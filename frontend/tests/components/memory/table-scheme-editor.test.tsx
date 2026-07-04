@@ -175,7 +175,9 @@ describe("TableSchemeEditor", () => {
     render(<TableSchemeEditor />);
 
     await user.click(screen.getByText("Editable Table Scheme"));
-    const nameInput = screen.getByDisplayValue("Editable Table Scheme");
+    const nameInput = screen.getByRole("textbox", {
+      name: "tsEditScheme - schemeName",
+    });
     const refreshCallsBeforeSave = refresh.mock.calls.length;
     await user.clear(nameInput);
     await user.type(nameInput, "Edited Table Scheme");
@@ -207,10 +209,23 @@ describe("TableSchemeEditor", () => {
 
     expect(screen.getByRole("button", { name: "backToList" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "tsRemoveTable" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "tsEditScheme - schemeName" }),
+    ).toHaveValue("Editable Table Scheme");
+    expect(
+      screen.getByRole("textbox", { name: "tsEditScheme - description" }),
+    ).toHaveValue("");
 
     await user.click(screen.getByText("World"));
 
     expect(screen.getByRole("button", { name: "tsRemoveColumn" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "World - tsDisplayName" }),
+    ).toHaveValue("World");
+    expect(screen.getByRole("checkbox", { name: "World - tsSingleRow" })).toBeChecked();
+    expect(
+      screen.getByRole("textbox", { name: "World - description" }),
+    ).toHaveValue("World state");
   });
 
   it("names column input type selectors with column context", async () => {

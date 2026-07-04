@@ -422,6 +422,7 @@ function TableSchemeDetail({
       <div className="space-y-1.5">
         <Label className="text-xs text-muted-foreground">{t("schemeName")}</Label>
         <Input
+          aria-label={`${t("tsEditScheme")} - ${t("schemeName")}`}
           value={name}
           onChange={(e) => { setName(e.target.value); setDirty(true); }}
           className="h-8 text-sm"
@@ -433,6 +434,7 @@ function TableSchemeDetail({
       <div className="space-y-1.5">
         <Label className="text-xs text-muted-foreground">{t("description")}</Label>
         <Input
+          aria-label={`${t("tsEditScheme")} - ${t("description")}`}
           value={description}
           onChange={(e) => { setDescription(e.target.value); setDirty(true); }}
           className="h-8 text-sm"
@@ -499,6 +501,7 @@ function TableSchemeDetail({
                   {isExpanded && (
                     <div className="border-t p-3">
                       <TableDefEditor
+                        tableKey={key}
                         tableDef={tableDef}
                         onUpdate={(updated) => handleTableUpdate(key, updated)}
                         readOnly={isSystem}
@@ -543,16 +546,19 @@ function TableSchemeDetail({
 /* ── Table Definition Editor ───────────────────────────── */
 
 function TableDefEditor({
+  tableKey,
   tableDef,
   onUpdate,
   readOnly = false,
 }: {
+  tableKey: string;
   tableDef: TableSchemeTableDef;
   onUpdate: (updated: TableSchemeTableDef) => void;
   readOnly?: boolean;
 }) {
   const t = useTranslations("memory");
   const [expandedColIdx, setExpandedColIdx] = useState<number | null>(null);
+  const tableLabel = tableDef.display_name || tableKey;
 
   function update(partial: Partial<TableSchemeTableDef>) {
     onUpdate({ ...tableDef, ...partial });
@@ -600,6 +606,7 @@ function TableDefEditor({
         <div className="space-y-1">
           <Label className="text-xs text-muted-foreground">{t("tsDisplayName")}</Label>
           <Input
+            aria-label={`${tableLabel} - ${t("tsDisplayName")}`}
             value={tableDef.display_name}
             onChange={(e) => update({ display_name: e.target.value })}
             className="h-8 text-sm"
@@ -609,6 +616,7 @@ function TableDefEditor({
         <div className="flex items-end gap-3">
           <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
             <input
+              aria-label={`${tableLabel} - ${t("tsSingleRow")}`}
               type="checkbox"
               checked={tableDef.single_row}
               onChange={(e) => update({ single_row: e.target.checked })}
@@ -623,6 +631,7 @@ function TableDefEditor({
       <div className="space-y-1">
         <Label className="text-xs text-muted-foreground">{t("description")}</Label>
         <Textarea
+          aria-label={`${tableLabel} - ${t("description")}`}
           value={tableDef.description}
           onChange={(e) => update({ description: e.target.value })}
           rows={2}
