@@ -249,9 +249,9 @@ export default function AdminUsersPage() {
                 </table>
               </div>
 
-              <div className="divide-y divide-paper-border/45 md:hidden">
+              <div className="divide-y divide-paper-border/45 md:hidden" role="list" aria-label={tUser("compactList")}>
                 {data.items.map((user) => (
-                  <div key={user.id} className="space-y-3 px-4 py-4">
+                  <div key={user.id} className="space-y-3 px-4 py-4" role="listitem">
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <p className="text-sm font-medium">{user.email}</p>
@@ -361,7 +361,7 @@ function UserActions({ user, onToggleRole, onToggleStatus, onDelete }: { user: A
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full" aria-label={tUser("actions")}><MoreHorizontal className="size-4" /></Button>
+        <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full" aria-label={tUser("actionsFor", { email: user.email })}><MoreHorizontal className="size-4" /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={() => onToggleRole(user)}>{user.role === "admin" ? tUser("demoteUser") : tUser("promoteAdmin")}</DropdownMenuItem>

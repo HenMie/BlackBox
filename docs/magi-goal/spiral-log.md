@@ -8311,6 +8311,65 @@ Non-claims preserved:
   source data, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DV - 审视
+
+Questions:
+
+1. Does the admin users mobile list expose the same structural clarity as the
+   desktop table?
+2. Are per-user action menu buttons distinguishable when multiple users and
+   both desktop/mobile layouts are present?
+3. Can the fix avoid changing role/status/delete behavior or backend payloads?
+
+Findings:
+
+- The desktop users table had table semantics, but the mobile user cards were
+  plain `div` stacks.
+- Every row action trigger used the same accessible name, `actions`, which made
+  user-specific management menus harder to identify.
+- The existing admin users test already covered delete flow and pagination
+  controls, so it could be extended to lock mobile list semantics and scoped
+  action menu names.
+
+## 2026-07-04 UI Cycle DV - 执行
+
+Changes:
+
+- Added a localized compact user list label with `role="list"` and per-card
+  `role="listitem"` semantics.
+- Added localized `actionsFor` copy and used it for each row action trigger.
+- Updated the admin users test to open desktop actions within the table and to
+  assert the compact list item plus mobile action trigger by role.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  passed: 1 file, 4 tests.
+- `cd frontend && npm run lint -- src/app/admin/users/page.tsx tests/components/admin/admin-users-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/users/page.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 614 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DV - 提升
+
+Direction:
+
+- Admin row actions should include the target identity in their accessible
+  names; generic action menus are too vague in dense management tables.
+- Mobile card lists with destructive actions should be navigable as structured
+  lists even when the visual design is card-like.
+
+Non-claims preserved:
+
+- This does not change user search/filter behavior, role/status update
+  payloads, delete confirmation behavior, pagination, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
