@@ -5447,6 +5447,61 @@ Non-claims preserved:
 - This does not redesign other memory forms.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BY - 审视
+
+Questions:
+
+1. Are JSON field editor key and value inputs named by role, not only
+   placeholders?
+2. Is the remove icon decorative now that the button has its own label?
+3. Can this improve editor accessibility without changing field behavior?
+
+Findings:
+
+- `JsonFieldEditor` key/value inputs relied on placeholders as their only
+  visible text.
+- The remove button already had an accessible label, but its icon was not
+  marked decorative.
+- The existing focused editor tests can shift from placeholder queries to
+  role/name queries.
+
+## 2026-07-04 UI Cycle BY - 执行
+
+Changes:
+
+- Added translated `aria-label` values for JSON field key and value inputs.
+- Marked the remove icon as decorative.
+- Updated editor tests to query key/value inputs by role and name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/json-field-editor.test.tsx`
+  passed: 1 file, 2 tests.
+- `cd frontend && npm run lint -- src/components/memory/json-field-editor.tsx tests/components/memory/json-field-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/json-field-editor.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 110 files, 581 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BY - 提升
+
+Direction:
+
+- Repeated compact editor controls should be discoverable by semantic name,
+  not by visual placeholder text.
+- Keep icon-only destructive actions labeled at the button level and hide their
+  icons from assistive technology.
+
+Non-claims preserved:
+
+- This does not change JSON field add, remove, rename, or value editing
+  behavior.
+- This does not change memory form save payloads.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

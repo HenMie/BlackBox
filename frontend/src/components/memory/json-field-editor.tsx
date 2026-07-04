@@ -69,6 +69,7 @@ export function JsonFieldEditor({ value, onChange, disabled }: JsonFieldEditorPr
           <Input
             value={key}
             onChange={(e) => handleKeyChange(key, e.target.value)}
+            aria-label={t("key")}
             placeholder={t("key")}
             className="flex-1 font-mono text-xs"
             disabled={disabled}
@@ -76,6 +77,7 @@ export function JsonFieldEditor({ value, onChange, disabled }: JsonFieldEditorPr
           <Input
             value={val}
             onChange={(e) => handleValueChange(key, e.target.value)}
+            aria-label={t("value")}
             placeholder={t("value")}
             className="flex-1 font-mono text-xs"
             disabled={disabled}
@@ -88,7 +90,7 @@ export function JsonFieldEditor({ value, onChange, disabled }: JsonFieldEditorPr
             disabled={disabled}
             aria-label={t("removeProperty")}
           >
-            <Trash2 className="h-3 w-3 text-destructive" />
+            <Trash2 className="h-3 w-3 text-destructive" aria-hidden="true" />
           </Button>
         </div>
       ))}

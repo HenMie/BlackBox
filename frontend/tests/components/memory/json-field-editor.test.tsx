@@ -13,7 +13,10 @@ describe("JsonFieldEditor", () => {
       />,
     );
 
-    fireEvent.change(screen.getAllByPlaceholderText("key")[0], {
+    expect(screen.getAllByRole("textbox", { name: "key" })).toHaveLength(2);
+    expect(screen.getAllByRole("textbox", { name: "value" })).toHaveLength(2);
+
+    fireEvent.change(screen.getAllByRole("textbox", { name: "key" })[0], {
       target: { value: "renamed" },
     });
 
@@ -31,7 +34,7 @@ describe("JsonFieldEditor", () => {
       />,
     );
 
-    fireEvent.change(screen.getAllByPlaceholderText("key")[0], {
+    fireEvent.change(screen.getAllByRole("textbox", { name: "key" })[0], {
       target: { value: "second" },
     });
 
