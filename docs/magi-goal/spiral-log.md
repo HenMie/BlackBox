@@ -6072,6 +6072,59 @@ Non-claims preserved:
   sort behavior, clear-all behavior, pagination, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CJ - 审视
+
+Questions:
+
+1. Does the audit log table filter expose a stable accessible name?
+2. Can the filter be named without changing audit log filtering or layout?
+3. Are diagnostic controls as scannable for keyboard and assistive-technology
+   users as they are visually?
+
+Findings:
+
+- `MemoryAuditLog` rendered the action filter through an unlabeled
+  `SelectTrigger`.
+- The visible `auditLog` option text was not a stable control name for the
+  trigger itself.
+- Existing tests covered audit log errors and visibility, but not filter
+  naming.
+
+## 2026-07-04 UI Cycle CJ - 执行
+
+Changes:
+
+- Added `aria-label={t("auditLog")}` to the audit log table filter trigger.
+- Added a focused component test that queries the filter by its combobox name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 1 file, 10 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-audit-log.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-audit-log.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 113 files, 598 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CJ - 提升
+
+Direction:
+
+- Diagnostic filters need explicit names on their actual interactive triggers,
+  not only visible option text or nearby headings.
+- For table-level filters, the name should live on the trigger so tests and
+  assistive technologies target the same element the user operates.
+
+Non-claims preserved:
+
+- This does not change audit log filtering, hook calls, visible copy, layout,
+  pagination, or log rendering.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

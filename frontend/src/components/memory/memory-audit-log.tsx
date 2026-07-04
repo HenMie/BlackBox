@@ -106,7 +106,7 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
     <div className="space-y-3">
       <div className="flex items-center gap-3">
         <Select value={tableFilter} onValueChange={setTableFilter}>
-          <SelectTrigger className="w-[180px]">
+          <SelectTrigger className="w-[180px]" aria-label={t("auditLog")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

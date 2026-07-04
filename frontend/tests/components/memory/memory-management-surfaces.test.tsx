@@ -231,6 +231,14 @@ describe("memory management surfaces", () => {
     expect(screen.getByText("Tasks")).toBeInTheDocument();
   });
 
+  it("names the audit log table filter", () => {
+    render(<MemoryAuditLog characterId="char-1" />);
+
+    expect(
+      screen.getByRole("combobox", { name: "auditLog" }),
+    ).toBeInTheDocument();
+  });
+
   it("shows the concrete visibility save failure without reverting the local row", async () => {
     const user = userEvent.setup();
     updateVisibilityMock.mockRejectedValueOnce(new Error("visibility write denied"));
