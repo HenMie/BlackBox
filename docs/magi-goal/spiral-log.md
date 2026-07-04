@@ -11325,6 +11325,73 @@ Next questions:
 3. Which remaining propagation stops are only modal/lightbox containment and can
    be left alone?
 
+## 2026-07-04 UI Cycle FT - 审视
+
+Questions:
+
+1. Do settings user profile cards still use propagation stops on sibling
+   actions?
+2. Can edit, set-default, and delete remain plain named buttons without
+   parent-card event choreography?
+3. Can tests assert title/name alignment for disabled destructive states as well
+   as enabled actions?
+
+Findings:
+
+- `ProfileCard` has no parent click handler, but edit/set-default/delete
+  buttons still stopped propagation.
+- The disabled delete state already exposed a specific `cannotDeleteBoundFor`
+  label.
+- Existing tests covered the disabled delete state and visible profile metadata,
+  but did not assert action titles.
+
+## 2026-07-04 UI Cycle FT - 执行
+
+Change:
+
+- Removed obsolete propagation stops from profile edit, set-default, and delete
+  buttons.
+- Left disabled delete gating, default-profile rules, and profile dialogs
+  unchanged.
+- Strengthened tests to assert edit, set-default, and disabled delete titles
+  match accessible names.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/user-profiles-panel.test.tsx` passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/settings/user-profiles-panel.tsx tests/components/settings/user-profiles-panel.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/user-profiles-panel.tsx frontend/tests/components/settings/user-profiles-panel.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 630 tests.
+
+## 2026-07-04 UI Cycle FT - 提升
+
+Direction:
+
+- Settings profile cards now follow the same sibling-action rule as
+  conversations and sidebars: no propagation choreography without parent
+  activation.
+- Disabled destructive actions should still carry precise action/constraint
+  labels and titles.
+
+Non-claims preserved:
+
+- This does not change profile create/update/delete payloads, default-profile
+  persistence, delete eligibility, conversation binding logic, or profile editor
+  fields.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Are sticker-grid and moment-card remaining stops true nested-card action
+   issues?
+2. Should overlay containment in image-lightbox and variable-picker remain
+   unchanged?
+3. Which hover-only controls remain after sidebar/profile cleanup?
+
 ## Cycle 67 - 审视
 
 Questions:

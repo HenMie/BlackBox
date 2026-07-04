@@ -223,14 +223,15 @@ describe("UserProfilesPanel", () => {
     expect(screen.getAllByText("2024-02-03")).toHaveLength(1);
     expect(
       screen.getByRole("button", { name: "userProfile.editProfileFor.Avery" }),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("title", "userProfile.editProfileFor.Avery");
     expect(
       screen.getByRole("button", { name: "userProfile.setDefaultFor.Avery" }),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("title", "userProfile.setDefaultFor.Avery");
 
     const deleteButton = screen.getByRole("button", {
       name: "userProfile.cannotDeleteBoundFor.Avery.1",
     });
+    expect(deleteButton).toHaveAttribute("title", "userProfile.cannotDeleteBoundFor.Avery.1");
     expect(deleteButton).toBeDisabled();
   });
 });

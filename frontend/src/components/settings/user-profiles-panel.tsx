@@ -392,8 +392,7 @@ function ProfileCard({
                 variant="ghost"
                 size="icon"
                 className="h-8 w-8 rounded-full"
-                onClick={(event) => {
-                  event.stopPropagation();
+                onClick={() => {
                   onEdit();
                 }}
                 title={editTitle}
@@ -406,8 +405,7 @@ function ProfileCard({
                   variant="ghost"
                   size="icon"
                   className="h-8 w-8 rounded-full"
-                  onClick={(event) => {
-                    event.stopPropagation();
+                  onClick={() => {
                     onSetDefault();
                   }}
                   title={setDefaultTitle}
@@ -421,8 +419,7 @@ function ProfileCard({
                   variant="ghost"
                   size="icon"
                   className="h-8 w-8 rounded-full text-destructive hover:text-destructive"
-                  onClick={(event) => {
-                    event.stopPropagation();
+                  onClick={() => {
                     if (canDelete) onDelete();
                   }}
                   disabled={!canDelete}
