@@ -8131,6 +8131,64 @@ Non-claims preserved:
   preview behavior, editor persistence, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DS - 审视
+
+Questions:
+
+1. Do admin error-log bulk selection controls expose names when navigated by
+   role instead of by visible table position?
+2. Can row selection become testable by purpose rather than by checkbox index?
+3. Can this be fixed without changing delete, cleanup, pagination, or detail
+   loading behavior?
+
+Findings:
+
+- The error-log table header checkbox selected every visible row, but it had no
+  accessible name.
+- Each row checkbox also lacked a programmatic name, so tests and assistive
+  technology could only reach it as an anonymous checkbox.
+- The existing admin observability test already covered delete and cleanup
+  actions, making it the right place to assert selection controls by name.
+
+## 2026-07-04 UI Cycle DS - 执行
+
+Changes:
+
+- Added localized accessible labels for selecting all error logs on the current
+  page and selecting an individual error log row.
+- Updated the admin observability test to query those checkboxes by role and
+  name instead of using `getAllByRole("checkbox")[1]`.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-observability-pages.test.tsx`
+  passed: 1 file, 5 tests.
+- `cd frontend && npm run lint -- src/app/admin/errors/page.tsx tests/components/admin/admin-observability-pages.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/errors/page.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 614 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DS - 提升
+
+Direction:
+
+- Bulk admin controls should describe their operation, not just their table
+  position; this keeps destructive workflows explicit before the delete action
+  appears.
+- Tests for selection flows should prefer role/name queries so future layout
+  changes do not silently preserve inaccessible controls.
+
+Non-claims preserved:
+
+- This does not change error-log fetch filters, delete payloads, cleanup
+  semantics, detail dialogs, pagination, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

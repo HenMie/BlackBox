@@ -181,9 +181,11 @@ describe("Admin observability pages", () => {
     expect(screen.getByRole("combobox", { name: "admin.errorTable.allLevels" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "admin.errorTable.allSources" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "admin.errorTable.path" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "admin.errorTable.selectAll" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "admin.errorTable.selectRow" })).toBeInTheDocument();
     expect(screen.getAllByText("任务失败").length).toBeGreaterThanOrEqual(1);
 
-    await user.click(screen.getAllByRole("checkbox")[1]);
+    await user.click(screen.getByRole("checkbox", { name: "admin.errorTable.selectRow" }));
     await user.click(screen.getByRole("button", { name: /admin.errorTable.deleteSelected/i }));
 
     await waitFor(() => {
@@ -244,7 +246,7 @@ describe("Admin observability pages", () => {
 
     render(<AdminErrorLogsPage />);
 
-    await user.click(screen.getAllByRole("checkbox")[1]);
+    await user.click(screen.getByRole("checkbox", { name: "admin.errorTable.selectRow" }));
     await user.click(screen.getByRole("button", { name: /admin.errorTable.deleteSelected/i }));
 
     await waitFor(() => {

@@ -177,7 +177,15 @@ export default function AdminErrorLogsPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-paper-border/60 text-left text-muted-foreground">
-                      <th className="w-8 px-4 py-3"><input type="checkbox" checked={selectedIds.size === data.items.length && data.items.length > 0} onChange={(e) => e.target.checked ? setSelectedIds(new Set(data.items.map((l: ErrorLog) => l.id))) : setSelectedIds(new Set())} className="rounded" /></th>
+                      <th className="w-8 px-4 py-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.size === data.items.length && data.items.length > 0}
+                          onChange={(e) => e.target.checked ? setSelectedIds(new Set(data.items.map((l: ErrorLog) => l.id))) : setSelectedIds(new Set())}
+                          className="rounded"
+                          aria-label={tErr("selectAll")}
+                        />
+                      </th>
                       <th className="px-4 py-3 font-medium">{tErr("time")}</th>
                       <th className="px-4 py-3 font-medium">{tErr("level")}</th>
                       <th className="px-4 py-3 font-medium">{tErr("source")}</th>
@@ -189,7 +197,15 @@ export default function AdminErrorLogsPage() {
                   <tbody>
                     {data.items.map((log: ErrorLog) => (
                       <tr key={log.id} className="border-b border-paper-border/45 transition-colors hover:bg-paper-muted/35 cursor-pointer" onClick={() => setSelectedId(log.id)}>
-                        <td className="px-4 py-4" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selectedIds.has(log.id)} onChange={() => toggleSelect(log.id)} className="rounded" /></td>
+                        <td className="px-4 py-4" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(log.id)}
+                            onChange={() => toggleSelect(log.id)}
+                            className="rounded"
+                            aria-label={tErr("selectRow", { message: log.message })}
+                          />
+                        </td>
                         <td className="px-4 py-4 text-xs text-muted-foreground whitespace-nowrap">{new Date(log.created_at).toLocaleString()}</td>
                         <td className="px-4 py-4"><Badge variant="outline" className={LEVEL_COLORS[log.level] || ""}>{log.level}</Badge></td>
                         <td className="px-4 py-4 text-xs text-muted-foreground">{log.source}</td>

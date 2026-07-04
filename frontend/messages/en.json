@@ -157,6 +157,8 @@
       "cleanupSuccess": "Cleanup task submitted",
       "cleanupRetention": "Retention days",
       "deleteSelected": "Delete Selected",
+      "selectAll": "Select all error logs on this page",
+      "selectRow": "Select error log: {message}",
       "last24h": "Errors (24h)",
       "sourceBackend": "Backend",
       "sourceFrontend": "Frontend",

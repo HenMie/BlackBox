@@ -157,6 +157,8 @@
       "cleanupSuccess": "清理任务已提交",
       "cleanupRetention": "保留天数",
       "deleteSelected": "删除选中",
+      "selectAll": "选择本页全部错误日志",
+      "selectRow": "选择错误日志：{message}",
       "last24h": "近 24 小时错误",
       "sourceBackend": "后端",
       "sourceFrontend": "前端",
