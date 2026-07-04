@@ -13,6 +13,13 @@ interface ImageLightboxProps {
   onIndexChange?: (index: number) => void;
 }
 
+const LIGHTBOX_LABELS = {
+  close: "Close image preview",
+  dialog: "Image preview",
+  next: "Next image",
+  previous: "Previous image",
+} as const;
+
 export function ImageLightbox({
   images,
   index,
@@ -51,13 +58,21 @@ export function ImageLightbox({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80"
+      role="dialog"
+      aria-modal="true"
+      aria-label={LIGHTBOX_LABELS.dialog}
       onClick={onClose}
     >
       <Button
         variant="ghost"
         size="icon"
         className="absolute top-4 right-4 text-white hover:bg-white/10"
-        onClick={onClose}
+        aria-label={LIGHTBOX_LABELS.close}
+        title={LIGHTBOX_LABELS.close}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose();
+        }}
       >
         <XIcon />
       </Button>
@@ -68,6 +83,8 @@ export function ImageLightbox({
             variant="ghost"
             size="icon"
             disabled={!hasPrev}
+            aria-label={LIGHTBOX_LABELS.previous}
+            title={LIGHTBOX_LABELS.previous}
             className={cn(
               "absolute left-4 text-white hover:bg-white/10",
               !hasPrev && "invisible"
@@ -83,6 +100,8 @@ export function ImageLightbox({
             variant="ghost"
             size="icon"
             disabled={!hasNext}
+            aria-label={LIGHTBOX_LABELS.next}
+            title={LIGHTBOX_LABELS.next}
             className={cn(
               "absolute right-4 text-white hover:bg-white/10",
               !hasNext && "invisible"

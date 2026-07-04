@@ -138,6 +138,17 @@ describe("MemoryHUD", () => {
     expect(screen.getByText("Mental")).toBeInTheDocument();
   });
 
+  it("names the pinned-table settings control", () => {
+    mockTableData = {
+      world_anchor: { records: [], loading: false },
+      mental_state: { records: [], loading: false },
+    };
+
+    render(<MemoryHUD characterId="char-1" />);
+
+    expect(screen.getByRole("button", { name: "hudPinnedTables" })).toBeInTheDocument();
+  });
+
   it("shows loading indicator when loading", () => {
     mockTableData = {
       world_anchor: { records: [], loading: true },

@@ -128,6 +128,8 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
             <Button
               variant="ghost"
               size="icon"
+              aria-label={t("hudPinnedTables")}
+              title={t("hudPinnedTables")}
               className={cn(
                 "shrink-0 border border-white/8 bg-background/28 p-0 text-muted-foreground/70 shadow-none backdrop-blur-sm hover:bg-background/44 hover:text-foreground/78",
                 compact ? "size-5 rounded-full" : "size-6 rounded-md",

@@ -4085,6 +4085,74 @@ Non-claims preserved:
 - This does not add retry, fallback, or mock success behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BD - 审视
+
+Questions:
+
+1. Do image preview and memory HUD icon controls expose stable accessible
+   names?
+2. Does the lightbox close button fire only the intended close action instead
+   of bubbling through the overlay?
+3. Can the fix improve semantics without changing media loading, HUD data, or
+   storage behavior?
+
+Findings:
+
+- The image lightbox used unnamed icon-only controls for close, previous image,
+  and next image.
+- The lightbox overlay did not expose modal dialog semantics.
+- The close button reused the overlay's click path through event bubbling, so a
+  click on the close icon could invoke `onClose` twice.
+- The memory HUD pinned-table settings trigger was icon-only and unnamed.
+
+## 2026-07-04 UI Cycle BD - 执行
+
+Changes:
+
+- Added `role="dialog"`, `aria-modal`, and an explicit label to the image
+  lightbox overlay.
+- Named the lightbox close, previous, and next controls and stopped close-button
+  click propagation before calling `onClose`.
+- Named the memory HUD pinned-table settings trigger with the existing
+  `hudPinnedTables` copy.
+- Added tests for lightbox control names, distinct navigation/close actions,
+  and HUD settings control naming.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/image-lightbox.test.tsx tests/components/memory-hud.test.tsx`
+  passed: 2 files, 7 tests.
+- `cd frontend && npm run lint -- src/components/image-lightbox.tsx src/components/memory-hud.tsx tests/components/image-lightbox.test.tsx tests/components/memory-hud.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/image-lightbox.tsx frontend/src/components/memory-hud.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/components/image-lightbox.tsx frontend/src/components/memory-hud.tsx frontend/tests/components/image-lightbox.test.tsx frontend/tests/components/memory-hud.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 104 files, 555 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BD - 提升
+
+Direction:
+
+- Modal media preview should behave like a real dialog, not just a visual
+  overlay.
+- Icon-only controls must expose a role/name contract, and tests should cover
+  the action boundary when bubbling could duplicate side effects.
+
+Non-claims preserved:
+
+- This does not alter image loading, upload, or storage behavior.
+- This does not alter memory HUD data fetch or pinned-table persistence.
+- This does not add retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
