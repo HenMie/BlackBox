@@ -182,17 +182,26 @@ function DesktopTableView({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const handleChange = (taskType: string, presetId: string) => {
-    setChanges((prev) => new Map(prev).set(taskType, presetId));
+  const handleChange = (taskType: string, presetId: string, currentValue: string) => {
+    setChanges((prev) => {
+      const next = new Map(prev);
+      if (presetId === currentValue) {
+        next.delete(taskType);
+        return next;
+      }
+      next.set(taskType, presetId);
+      return next;
+    });
   };
 
   const handleSaveAll = async () => {
     if (changes.size === 0) return;
+    const submittedChanges = new Map(changes);
     setSaving(true);
     setError("");
     try {
       await Promise.all(
-        Array.from(changes.entries()).map(([taskType, presetId]) => {
+        Array.from(submittedChanges.entries()).map(([taskType, presetId]) => {
           const body = presetId === FOLLOW_ADMIN_VALUE
             ? { assignment_mode: "follow_admin" }
             : { assignment_mode: "custom", model_preset_id: presetId };
@@ -202,7 +211,15 @@ function DesktopTableView({
           });
         }),
       );
-      setChanges(new Map());
+      setChanges((prev) => {
+        const next = new Map(prev);
+        submittedChanges.forEach((presetId, taskType) => {
+          if (next.get(taskType) === presetId) {
+            next.delete(taskType);
+          }
+        });
+        return next;
+      });
       onSaved();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : tc("saveFailed"));
@@ -260,7 +277,7 @@ function DesktopTableView({
                 </span>
               </div>
 
-              <Select value={selectedValue} onValueChange={(value) => handleChange(task.key, value)}>
+              <Select value={selectedValue} onValueChange={(value) => handleChange(task.key, value, currentValue)}>
                 <SelectTrigger
                   className={cn("w-full min-w-[240px]", isDirty && "ring-2 ring-primary/40")}
                   aria-label={`${t(`taskTypes.${task.translationKey}`)} - ${t("selectPreset")}`}
@@ -281,7 +298,7 @@ function DesktopTableView({
         })}
       </div>
 
-      {error ? <p className="px-4 py-2 text-xs text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="px-4 py-2 text-xs text-destructive">{error}</p> : null}
     </div>
   );
 }

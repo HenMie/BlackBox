@@ -14154,6 +14154,82 @@ Next questions:
 3. Should long-running secret reveal controls expose a clearer spinner icon
    state in addition to `aria-busy`?
 
+## 2026-07-04 UI Cycle HI - 审视
+
+Questions:
+
+1. What happens if a user adjusts another model task while a desktop bulk save
+   request is still in flight?
+2. Does bulk-save success clear only the values that were actually submitted,
+   or can it erase newer local edits?
+3. Can the assignment table preserve clear dirty-state semantics without
+   changing the model-profile API?
+
+Findings:
+
+- `DesktopTableView.handleSaveAll()` saved the current `changes` map, then
+  called `setChanges(new Map())` on success.
+- Because the task selectors remain interactive while saving, a user could make
+  a second edit during the in-flight save; the old success would then clear
+  that newer, unsubmitted edit.
+- `handleChange()` always marked a row dirty, even when the user selected the
+  row's current value again.
+
+## 2026-07-04 UI Cycle HI - 执行
+
+Change:
+
+- Captured a submitted-change snapshot at the start of desktop bulk save.
+- On success, removed only entries whose current local value still matches the
+  submitted snapshot, preserving edits made while the request was in flight.
+- Updated `handleChange()` to remove a row from the dirty map when the selected
+  value returns to that row's current value.
+- Marked bulk-save errors with `role="alert"` for clearer assistive
+  technology feedback.
+- Added a regression test proving that an embedding edit made while a
+  `main_chat` bulk save is pending remains available after the old save
+  completes.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-task-assignment-section-v2.tsx tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-task-assignment-section-v2.tsx frontend/tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 687 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle HI - 提升
+
+Direction:
+
+- Bulk-save flows should clear submitted work precisely, not reset the entire
+  local edit buffer.
+- Dirty-state maps should behave like a review queue: rows leave the queue when
+  they match current server state again, and unrelated new edits stay queued.
+- This pattern is useful for any settings surface that allows continuing local
+  edits while an older save is in flight.
+
+Non-claims preserved:
+
+- This does not change model-profile API semantics, task type coverage,
+  provider routing, admin defaults, or mobile per-row save behavior.
+- This does not add request cancellation; stale bulk-save requests may still
+  finish, but their success cannot clear newer desktop bulk edits.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Does the mobile per-task save need a similar submitted-value snapshot when
+   users change a selection while saving?
+2. Do admin default task assignments have the same whole-buffer clear pattern?
+3. Should desktop assignment selects show an inline pending marker per submitted
+   row if bulk saves become slower?
+
 ## Cycle 67 - 审视
 
 Questions:

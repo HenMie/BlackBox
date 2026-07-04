@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -158,6 +158,50 @@ describe("ModelTaskAssignmentSectionV2", () => {
         method: "PATCH",
         body: JSON.stringify({ assignment_mode: "custom", model_preset_id: "preset-text" }),
       });
+    });
+  });
+
+  it("preserves bulk edits made while an earlier save is in flight", async () => {
+    const user = userEvent.setup();
+    const saveRequest = createDeferred<unknown>();
+    mocks.api.mockReturnValueOnce(saveRequest.promise);
+
+    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+
+    const desktopRegion = screen.getByRole("region", { name: "bulkReviewTitle" });
+    await user.click(
+      within(desktopRegion).getByRole("combobox", {
+        name: "taskTypes.main_chat - selectPreset",
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: /Chat Default/ }));
+    await user.click(within(desktopRegion).getByRole("button", { name: "save (1)" }));
+
+    expect(await within(desktopRegion).findByRole("button", { name: "saving" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+
+    await user.click(
+      within(desktopRegion).getByRole("combobox", {
+        name: "taskTypes.embedding - selectPreset",
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: /Embed Default/ }));
+
+    await act(async () => {
+      saveRequest.resolve(undefined);
+      await saveRequest.promise;
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(within(desktopRegion).getByRole("button", { name: "save (1)" })).toBeEnabled();
+    });
+    expect(mocks.api).toHaveBeenCalledTimes(1);
+    expect(mocks.api).toHaveBeenCalledWith("/v1/settings/models/main_chat", {
+      method: "PATCH",
+      body: JSON.stringify({ assignment_mode: "custom", model_preset_id: "preset-text" }),
     });
   });
 
