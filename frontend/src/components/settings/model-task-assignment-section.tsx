@@ -61,6 +61,19 @@ function getCurrentSelectionValue(
   return LEGACY_CUSTOM_VALUE;
 }
 
+function resolveModelAssignmentSaveError(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 interface ModelTaskAssignmentSectionProps {
   presetsVersion: number;
 }
@@ -222,11 +235,7 @@ function ModelTaskAssignmentRow({
       });
       onSaved();
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message || tc("saveFailed"));
-      } else {
-        setError(tc("saveFailed"));
-      }
+      setError(resolveModelAssignmentSaveError(err, tc("saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -306,7 +315,7 @@ function ModelTaskAssignmentRow({
         {rowDisabledReason ? (
           <p className="mt-2 text-xs text-muted-foreground">{rowDisabledReason}</p>
         ) : null}
-        {error ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
+        {error ? <p role="alert" className="mt-2 text-xs text-destructive">{error}</p> : null}
       </CardContent>
     </Card>
   );

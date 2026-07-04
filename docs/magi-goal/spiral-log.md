@@ -22584,3 +22584,59 @@ Non-claims:
 - This does not change the model assignment PATCH payloads.
 - This does not add retries or fallback model routing.
 - This does not change preset filtering or task grouping.
+
+## 2026-07-04 UI Cycle IV - 审视
+
+Questions:
+
+1. Is the older model task assignment component still part of the tested
+   surface even if the current settings workspace uses V2?
+2. Does its save failure path preserve useful diagnostics?
+3. Are row-level save failures exposed as alerts?
+
+Findings:
+
+- The current settings workspace imports `ModelTaskAssignmentSectionV2`, but
+  the older component still has its own tests and remains in the source tree.
+- The old row save handler only preserved `ApiError` and collapsed ordinary
+  `Error` messages to a generic fallback.
+- Its row save error was visual-only red text without alert semantics.
+
+## 2026-07-04 UI Cycle IV - 执行
+
+Changes:
+
+- Added the same concrete save-error resolution to the older assignment
+  component.
+- Marked row save failures with `role="alert"`.
+- Completed the test mock for `ApiError`.
+- Added regression coverage for a concrete non-`ApiError` save failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/model-task-assignment-section.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-task-assignment-section.tsx tests/components/settings/model-task-assignment-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-task-assignment-section.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 731 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IV - 提升
+
+Direction:
+
+- Retained components should either be removed deliberately or kept to the same
+  basic failure-visibility standard as active components.
+- Tests for retained paths should cover failure behavior, not just happy-path
+  saving and disabled states.
+
+Non-claims:
+
+- This does not rewire the settings workspace back to the older component.
+- This does not change model assignment payloads or preset selection rules.
+- This does not remove the older component.

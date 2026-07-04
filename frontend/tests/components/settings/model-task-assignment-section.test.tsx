@@ -36,6 +36,12 @@ vi.mock("@/hooks/use-model-presets", () => ({
 }));
 
 vi.mock("@/lib/api", () => ({
+  ApiError: class ApiError extends Error {
+    constructor(message: string) {
+      super(message);
+      this.name = "ApiError";
+    }
+  },
   api: (...args: unknown[]) => mocks.api(...args),
 }));
 
@@ -191,5 +197,42 @@ describe("ModelTaskAssignmentSection", () => {
 
     const option = await screen.findByRole("option", { name: "followAdmin" });
     expect(option).toHaveAttribute("data-disabled");
+  });
+
+  it("shows concrete save failures as alerts", async () => {
+    const user = userEvent.setup();
+    mocks.profiles = [
+      {
+        id: "profile-embed",
+        task_type: "embedding",
+        assignment_mode: "custom",
+        provider: "openai",
+        model: "text-embedding-3-large",
+        config: { model_preset_id: "preset-embed" },
+        effective_preset_id: "preset-embed",
+        effective_preset_name: "Embed Default",
+        admin_preset_id: "preset-embed",
+        admin_preset_name: "Embed Default",
+        is_admin_default_configured: true,
+        is_legacy_custom_config: false,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+    mocks.api.mockRejectedValueOnce(new Error("legacy assignment denied"));
+
+    render(<ModelTaskAssignmentSection presetsVersion={0} />);
+
+    const card = getTaskCard("taskTypes.embedding");
+    const combo = within(card).getByRole("combobox", {
+      name: "taskTypes.embedding - selectPreset",
+    });
+    await user.click(combo);
+    await user.click(await screen.findByRole("option", { name: "followAdmin" }));
+    await user.click(within(card).getByRole("button", { name: "save" }));
+
+    expect(await within(card).findByRole("alert")).toHaveTextContent(
+      "legacy assignment denied",
+    );
   });
 });
