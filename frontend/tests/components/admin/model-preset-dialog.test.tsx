@@ -126,4 +126,19 @@ describe("ModelPresetDialog", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("key vault unavailable");
     });
   });
+
+  it("names provider model and type selectors", () => {
+    render(
+      <ModelPresetDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        preset={preset}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "provider" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "modelName" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "type" })).toBeInTheDocument();
+  });
 });

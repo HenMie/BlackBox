@@ -6243,6 +6243,61 @@ Non-claims preserved:
   semantics, read-only rules, table expansion state, save behavior, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CM - 审视
+
+Questions:
+
+1. Do model preset dialog selects expose names that match their visible field
+   labels?
+2. Can provider, model, and preset type naming improve without changing preset
+   validation or save behavior?
+3. Does the existing dialog test suite cover enough of this surface to hold the
+   accessibility contract?
+
+Findings:
+
+- `ModelPresetDialog` had visible labels for provider, model name, and type,
+  but the three `SelectTrigger` elements had no explicit accessible names.
+- Existing dialog tests already exercised edit, update failure, and decrypt
+  failure paths, so the naming check could live in the same focused suite.
+
+## 2026-07-04 UI Cycle CM - 执行
+
+Changes:
+
+- Added `aria-label={t("provider")}` to the provider select trigger.
+- Added `aria-label={t("modelName")}` to the model select trigger.
+- Added `aria-label={t("type")}` to the preset type select trigger.
+- Added a focused dialog test that queries all three selects by combobox name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx`
+  passed: 1 file, 4 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-preset-dialog.tsx tests/components/admin/model-preset-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-dialog.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 114 files, 602 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CM - 提升
+
+Direction:
+
+- Dialog field labels need to reach custom trigger controls directly; visual
+  proximity alone is not enough for select-based forms.
+- Provider/model/type configuration is a trust surface, so keyboard navigation
+  and assistive-technology names should stay exact and testable.
+
+Non-claims preserved:
+
+- This does not change provider defaults, custom model handling, pricing fields,
+  key decrypt behavior, validation semantics, submit payloads, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

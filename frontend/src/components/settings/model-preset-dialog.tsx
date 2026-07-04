@@ -335,7 +335,7 @@ export function ModelPresetDialog({
           <div className="space-y-1">
             <Label className="text-xs">{t("provider")}</Label>
             <Select value={provider} onValueChange={handleProviderChange}>
-              <SelectTrigger>
+              <SelectTrigger aria-label={t("provider")}>
                 <SelectValue placeholder={tc("select")} />
               </SelectTrigger>
               <SelectContent>
@@ -391,7 +391,7 @@ export function ModelPresetDialog({
                 value={isCustomModel ? CUSTOM_MODEL_VALUE : modelName}
                 onValueChange={handleModelSelect}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label={t("modelName")}>
                   <SelectValue placeholder={tc("select")} />
                 </SelectTrigger>
                 <SelectContent>
@@ -416,7 +416,7 @@ export function ModelPresetDialog({
           <div className="space-y-1">
             <Label className="text-xs">{t("type")}</Label>
             <Select value={presetType} onValueChange={setPresetType}>
-              <SelectTrigger>
+              <SelectTrigger aria-label={t("type")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
