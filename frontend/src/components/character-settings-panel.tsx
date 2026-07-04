@@ -439,6 +439,7 @@ export function CharacterSettingsPanel({
               />
             </div>
             <Input
+              aria-label={tCommon("name")}
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={100}

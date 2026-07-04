@@ -6991,6 +6991,61 @@ Non-claims preserved:
   behavior, API payload shapes, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CZ - 审视
+
+Questions:
+
+1. Can the character profile name input be found by field meaning instead of
+   its current value?
+2. Does the profile input need a stable name beyond a placeholder?
+3. Can the tests reuse one semantic loaded-state helper?
+
+Findings:
+
+- Character settings tests still used `getByDisplayValue("Test Character")`
+  for loaded-state checks.
+- The profile name input only had a placeholder, so it lacked a direct
+  accessible name once populated.
+- Several tests repeated the same display-value wait, making the field contract
+  weaker and noisier to maintain.
+
+## 2026-07-04 UI Cycle CZ - 执行
+
+Changes:
+
+- Added an accessible name to the character profile name input.
+- Added a `findLoadedNameInput()` test helper that queries the field by
+  `common.name` and asserts its value.
+- Removed display-value field lookups from the character settings test file.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/character-settings-panel.tsx tests/components/character-settings-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-settings-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm test -- --run` passed: 116 files, 609 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+
+## 2026-07-04 UI Cycle CZ - 提升
+
+Direction:
+
+- Profile editors should expose editable identity fields by stable field names,
+  not by current content.
+- Repeated loaded-state waits should assert the semantic control contract once
+  through a helper.
+
+Non-claims preserved:
+
+- This does not change character fetch/save semantics, avatar behavior,
+  autosave debounce, name validation, API payload shapes, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

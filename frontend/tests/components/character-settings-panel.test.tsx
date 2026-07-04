@@ -114,6 +114,12 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
+async function findLoadedNameInput() {
+  const input = await screen.findByRole("textbox", { name: "common.name" });
+  expect(input).toHaveValue("Test Character");
+  return input;
+}
+
 // ── Tests ───────────────────────────────────────────────────
 
 describe("CharacterSettingsPanel", () => {
@@ -146,9 +152,7 @@ describe("CharacterSettingsPanel", () => {
     expect(mockApi).toHaveBeenCalledWith("/v1/characters/char-test-1");
 
     // After fetch resolves, name appears
-    await waitFor(() => {
-      expect(screen.getByDisplayValue("Test Character")).toBeInTheDocument();
-    });
+    await findLoadedNameInput();
   });
 
   it("shows a concrete load failure and lets the user retry", async () => {
@@ -171,7 +175,7 @@ describe("CharacterSettingsPanel", () => {
 
     await user.click(screen.getByRole("button", { name: "character.retryLoad" }));
 
-    expect(await screen.findByDisplayValue("Test Character")).toBeInTheDocument();
+    await findLoadedNameInput();
   });
 
   it("calls onClose when close button is clicked", async () => {
@@ -183,9 +187,7 @@ describe("CharacterSettingsPanel", () => {
       />
     );
 
-    await waitFor(() => {
-      expect(screen.getByDisplayValue("Test Character")).toBeInTheDocument();
-    });
+    await findLoadedNameInput();
 
     const closeBtn = screen.getByLabelText("chat.closeSettings");
     await userEvent.click(closeBtn);
@@ -201,9 +203,7 @@ describe("CharacterSettingsPanel", () => {
       />
     );
 
-    await waitFor(() => {
-      expect(screen.getByDisplayValue("Test Character")).toBeInTheDocument();
-    });
+    await findLoadedNameInput();
 
     await userEvent.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -223,9 +223,7 @@ describe("CharacterSettingsPanel", () => {
     );
 
     // Wait for initial fetch
-    await waitFor(() => {
-      expect(screen.getByDisplayValue("Test Character")).toBeInTheDocument();
-    });
+    await findLoadedNameInput();
 
     // Count PATCH calls before toggle
     const patchCallsBefore = mockApi.mock.calls.filter(
@@ -264,9 +262,7 @@ describe("CharacterSettingsPanel", () => {
       />
     );
 
-    await waitFor(() => {
-      expect(screen.getByDisplayValue("Test Character")).toBeInTheDocument();
-    });
+    await findLoadedNameInput();
 
     await user.click(screen.getByRole("switch", { name: "character.memoryRecall" }));
     act(() => {
@@ -288,9 +284,7 @@ describe("CharacterSettingsPanel", () => {
       />
     );
 
-    await waitFor(() => {
-      expect(screen.getByDisplayValue("Test Character")).toBeInTheDocument();
-    });
+    await findLoadedNameInput();
 
     expect(screen.getByText("character.memorySettings")).toBeInTheDocument();
     expect(screen.getByText("character.featureSettings")).toBeInTheDocument();
