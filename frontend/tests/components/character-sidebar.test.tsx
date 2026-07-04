@@ -94,7 +94,9 @@ describe("CharacterSidebar", () => {
       "title",
       "newCharacter",
     );
-    expect(screen.getByText("Test Character")).toBeInTheDocument();
+    const selectButton = screen.getByRole("button", { name: "Test Character" });
+    expect(selectButton).toHaveAttribute("title", "Test Character");
+    expect(selectButton).toHaveAttribute("aria-current", "true");
     expect(
       screen.getByRole("button", { name: "editCharacterFor:Test Character" }),
     ).toBeInTheDocument();
@@ -102,6 +104,27 @@ describe("CharacterSidebar", () => {
       screen.getByRole("button", { name: "deleteCharacterFor:Test Character" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("character refresh unavailable");
+  });
+
+  it("selects characters through a real button", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    useCharactersMock.mockReturnValue({
+      characters: [character],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(<CharacterSidebar selectedId={null} onSelect={onSelect} />);
+
+    const selectButton = screen.getByRole("button", { name: "Test Character" });
+    expect(selectButton).toHaveAttribute("title", "Test Character");
+    expect(selectButton).not.toHaveAttribute("aria-current");
+
+    await user.click(selectButton);
+
+    expect(onSelect).toHaveBeenCalledWith(character);
   });
 
   it("shows the concrete delete error instead of swallowing it", async () => {

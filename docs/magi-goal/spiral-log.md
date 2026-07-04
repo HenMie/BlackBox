@@ -10503,6 +10503,60 @@ Next questions:
 2. Are there high-frequency profile selectors outside chat that should share the same action-plus-current-value pattern?
 3. Can the next block continue to stay small enough for targeted and full frontend verification before commit?
 
+## 2026-07-04 UI Cycle FG - 审视
+
+Questions:
+
+1. Is character selection in the sidebar reachable as a real keyboard-accessible control?
+2. Does the selected character expose state semantically rather than only through background color?
+3. Can selection be improved without nesting buttons or changing edit/delete/delete-confirmation behavior?
+
+Findings:
+
+- Character rows were clickable `div` elements, while edit/delete were real buttons.
+- Selected state was visual only.
+- Character names could truncate without a native title on the selection target.
+
+## 2026-07-04 UI Cycle FG - 执行
+
+Change:
+
+- Split each character row into a non-interactive layout wrapper plus a real selection `button`.
+- Added `title={char.name}` and `aria-current="true"` to the selected character button.
+- Kept edit/delete as independent icon buttons, preserving their existing labels and click behavior.
+- Marked the avatar inside the selection button as decorative with `aria-hidden="true"` after the first targeted test exposed the fallback initial leaking into the accessible name as `TTest Character`.
+- Added tests for selected-row title/current state and selecting a character through the real button.
+
+Verification:
+
+- Initial `cd frontend && npm test -- --run tests/components/character-sidebar.test.tsx` failed because the avatar fallback initial contributed to the selection button name.
+- After marking the avatar decorative, `cd frontend && npm test -- --run tests/components/character-sidebar.test.tsx` passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/character-sidebar.tsx tests/components/character-sidebar.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-sidebar.tsx frontend/tests/components/character-sidebar.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 626 tests.
+
+## 2026-07-04 UI Cycle FG - 提升
+
+Direction:
+
+- Prefer real controls over clickable layout containers, especially in repeated navigation lists.
+- When a row contains both a primary selection target and secondary actions, keep them as sibling controls rather than nesting interactive elements.
+
+Non-claims preserved:
+
+- This does not change character creation, editing, deletion, confirmation, refresh, persistence, backend APIs, or sidebar data loading.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which remaining repeated lists use clickable layout containers instead of real buttons or links?
+2. Are any avatar fallbacks still leaking into accessible names for compact controls?
+3. Can the next block preserve this pattern of exposing one concrete issue, fixing it, and committing immediately?
+
 ## Cycle 67 - 审视
 
 Questions:

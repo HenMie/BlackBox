@@ -116,51 +116,61 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
                 {error}
               </p>
             ) : null}
-            {characters.map((char) => (
-              <div
-                key={char.id}
-                className={`group flex items-center gap-2 rounded-md px-2 py-1.5 cursor-pointer hover:bg-accent ${
-                  selectedId === char.id ? "bg-accent" : ""
-                }`}
-                onClick={() => onSelect(char)}
-              >
-                <Avatar className="h-7 w-7">
-                  <AvatarImage src={char.avatar_url ?? undefined} />
-                  <AvatarFallback className="text-xs">
-                    {char.name[0]?.toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="flex-1 truncate text-sm">{char.name}</span>
-                <div className="flex gap-0.5 md:hidden md:group-hover:flex">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6"
-                    aria-label={t("editCharacterFor", { name: char.name })}
-                    title={t("editCharacterFor", { name: char.name })}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleEdit(char);
-                    }}
+            {characters.map((char) => {
+              const isSelected = selectedId === char.id;
+              return (
+                <div
+                  key={char.id}
+                  className={`group flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-accent ${
+                    isSelected ? "bg-accent" : ""
+                  }`}
+                >
+                  <button
+                    type="button"
+                    title={char.name}
+                    aria-current={isSelected ? "true" : undefined}
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    onClick={() => onSelect(char)}
                   >
-                    <Pencil className="h-3 w-3" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6 text-destructive"
-                    aria-label={t("deleteCharacterFor", { name: char.name })}
-                    title={t("deleteCharacterFor", { name: char.name })}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDeletingCharacter(char);
-                    }}
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </Button>
+                    <Avatar className="h-7 w-7" aria-hidden="true">
+                      <AvatarImage src={char.avatar_url ?? undefined} />
+                      <AvatarFallback className="text-xs">
+                        {char.name[0]?.toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span className="flex-1 truncate text-sm">{char.name}</span>
+                  </button>
+                  <div className="flex gap-0.5 md:hidden md:group-hover:flex">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6"
+                      aria-label={t("editCharacterFor", { name: char.name })}
+                      title={t("editCharacterFor", { name: char.name })}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleEdit(char);
+                      }}
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6 text-destructive"
+                      aria-label={t("deleteCharacterFor", { name: char.name })}
+                      title={t("deleteCharacterFor", { name: char.name })}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeletingCharacter(char);
+                      }}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </ScrollArea>
