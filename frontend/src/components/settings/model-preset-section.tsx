@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { CheckCircle, XCircle } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -25,20 +25,29 @@ export function ModelPresetSection({ onPresetsChanged }: ModelPresetSectionProps
   const { presets, loading, error, refresh } = useModelPresets();
   const [validatingId, setValidatingId] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<{ id: string; message: string } | null>(null);
+  const validationSeqRef = useRef(0);
 
   async function handleValidate(id: string) {
+    const validationSeq = validationSeqRef.current + 1;
+    validationSeqRef.current = validationSeq;
     setValidatingId(id);
     setValidationError(null);
     try {
       await validatePreset(id);
+      if (validationSeqRef.current !== validationSeq) return;
+
       await refresh();
       onPresetsChanged?.();
     } catch (error) {
+      if (validationSeqRef.current !== validationSeq) return;
+
       setValidationError({
         id,
         message: resolvePresetActionError(error, t("validateFailed")),
       });
     } finally {
+      if (validationSeqRef.current !== validationSeq) return;
+
       setValidatingId(null);
     }
   }

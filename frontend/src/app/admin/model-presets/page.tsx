@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { CheckCircle, Pencil, Plus, Trash2, XCircle } from "lucide-react";
@@ -43,6 +43,7 @@ export default function AdminModelPresetsPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ModelPreset | null>(null);
   const [deleteError, setDeleteError] = useState("");
+  const validationSeqRef = useRef(0);
 
   async function refreshPresets() {
     await refresh();
@@ -60,9 +61,13 @@ export default function AdminModelPresetsPage() {
   }
 
   async function handleValidate(preset: ModelPreset) {
+    const validationSeq = validationSeqRef.current + 1;
+    validationSeqRef.current = validationSeq;
     setValidatingId(preset.id);
     try {
       const result = await validateAdminPreset(preset.id);
+      if (validationSeqRef.current !== validationSeq) return;
+
       await refresh();
       if (result.is_valid) {
         toast.success(result.message || t("validateSuccess"));
@@ -70,8 +75,12 @@ export default function AdminModelPresetsPage() {
         toast.error(result.message || t("invalid"));
       }
     } catch (error) {
+      if (validationSeqRef.current !== validationSeq) return;
+
       toast.error(resolveModelPresetActionError(error, t("validateFailed")));
     } finally {
+      if (validationSeqRef.current !== validationSeq) return;
+
       setValidatingId(null);
     }
   }

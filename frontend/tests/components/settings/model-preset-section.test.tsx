@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -22,6 +22,21 @@ const preset: ModelPreset = {
   created_at: "2026-02-12T00:00:00Z",
   updated_at: "2026-02-12T00:00:00Z",
 };
+
+const backupPreset: ModelPreset = {
+  ...preset,
+  id: "preset-2",
+  name: "Backup Chat",
+  model_name: "gpt-4.1-mini",
+};
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 
 describe("ModelPresetSection", () => {
   beforeEach(() => {
@@ -103,5 +118,59 @@ describe("ModelPresetSection", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("provider rejected this key");
     });
     expect(screen.getByText("Warm Chat")).toBeInTheDocument();
+  });
+
+  it("ignores a delayed validation failure after a newer validation starts", async () => {
+    const user = userEvent.setup();
+    const firstValidation = createDeferred<void>();
+    const secondValidation = createDeferred<void>();
+    server.use(
+      http.get("/api/v1/model-presets", () => HttpResponse.json([preset, backupPreset])),
+      http.post("/api/v1/model-presets/:id/validate", ({ params }) => {
+        if (params.id === "preset-1") {
+          return firstValidation.promise.then(() =>
+            HttpResponse.json(
+              { detail: "first provider validation failed" },
+              { status: 503 },
+            ),
+          );
+        }
+        return secondValidation.promise.then(() =>
+          HttpResponse.json({
+            id: "preset-2",
+            is_valid: true,
+            message: "second ok",
+          }),
+        );
+      }),
+    );
+
+    render(<ModelPresetSection />);
+
+    expect(await screen.findByText("Warm Chat")).toBeInTheDocument();
+    const validateButtons = screen.getAllByRole("button", { name: "validate" });
+
+    await user.click(validateButtons[0]);
+    await user.click(validateButtons[1]);
+
+    await act(async () => {
+      secondValidation.resolve();
+      await secondValidation.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("validating")).not.toBeInTheDocument();
+    });
+
+    await act(async () => {
+      firstValidation.resolve();
+      await firstValidation.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText("first provider validation failed")).not.toBeInTheDocument();
   });
 });

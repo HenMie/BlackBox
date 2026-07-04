@@ -13997,6 +13997,85 @@ Next questions:
 3. Should media upload expose per-file operation ids if future UI supports true
    multi-file uploads?
 
+## 2026-07-04 UI Cycle HG - 审视
+
+Questions:
+
+1. Can an older model preset validation failure clear or overwrite the visible
+   state after the user starts validating another preset?
+2. Can the settings and admin preset pages keep validation feedback scoped to
+   the latest user intent without changing provider validation semantics?
+3. Can stale validation completions be ignored while still exposing real
+   validation failures for the active preset?
+
+Findings:
+
+- `ModelPresetSection` used one shared `validatingId` and `validationError`, so
+  a delayed validation response from an older preset could clear the busy state
+  or surface an error after the user had already started validating a newer
+  preset.
+- `AdminModelPresetsPage` had the same shared validation state plus global
+  toast feedback, so a stale failure could show an irrelevant admin error after
+  a newer validation succeeded.
+- The API helpers already expose concrete errors; the missing boundary was UI
+  request freshness, not a provider-validation fallback or backend behavior
+  change.
+
+## 2026-07-04 UI Cycle HG - 执行
+
+Change:
+
+- Added validation sequence refs to the user settings model preset section and
+  the admin model presets page.
+- Guarded `refresh()`, `onPresetsChanged`, toast feedback, validation errors,
+  and busy-state cleanup so only the latest validation request may update the
+  active UI.
+- Added a settings test where preset A's delayed validation failure arrives
+  after preset B's validation succeeds and must not surface a stale error.
+- Added an admin test where preset A's delayed validation failure arrives after
+  preset B's validation succeeds and must not emit the stale toast error.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/model-preset-section.test.tsx tests/components/admin/model-presets-page.test.tsx`
+  passed: 2 files, 9 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-preset-section.tsx src/app/admin/model-presets/page.tsx tests/components/settings/model-preset-section.test.tsx tests/components/admin/model-presets-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-section.tsx frontend/src/app/admin/model-presets/page.tsx frontend/tests/components/settings/model-preset-section.test.tsx frontend/tests/components/admin/model-presets-page.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 684 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle HG - 提升
+
+Direction:
+
+- Provider validation is a trust-sensitive action; stale failures are confusing
+  because users may read them as the result of the preset they just selected.
+- Shared validation state should be guarded at the interaction boundary when a
+  page allows starting a second validation before the first request completes.
+- Keep provider failures explicit for the active request while discarding stale
+  completions that no longer match the latest user intent.
+
+Non-claims preserved:
+
+- This does not change model preset API semantics, provider credential
+  validation, custom `base_url` probing, accepted HTTP success codes, or backend
+  routing behavior.
+- This does not add cancellation; stale validation requests may still finish,
+  but stale completions cannot mutate the active validation UI.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do model preset create/edit dialogs have stale save or delete result risks
+   when users quickly switch targets?
+2. Are provider/model assignment bulk saves guarded against older completions?
+3. Should validation controls show per-row pending history if concurrent
+   validation becomes a supported workflow?
+
 ## Cycle 67 - 审视
 
 Questions:

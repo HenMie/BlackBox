@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,6 +15,14 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   validatePreset: vi.fn(),
 }));
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 
 vi.mock("sonner", () => ({
   toast: {
@@ -140,6 +148,59 @@ describe("AdminModelPresetsPage", () => {
     });
     expect(mocks.refresh).not.toHaveBeenCalled();
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it("ignores a delayed validation failure after a newer preset validation starts", async () => {
+    const user = userEvent.setup();
+    const firstValidation = createDeferred<void>();
+    const secondValidation = createDeferred<void>();
+
+    mocks.presets = [
+      mocks.presets[0],
+      {
+        ...mocks.presets[0],
+        id: "preset-2",
+        name: "Secondary",
+        model_name: "gpt-4.1-mini",
+      },
+    ];
+    mocks.validatePreset.mockImplementation((id: string) => {
+      if (id === "preset-1") {
+        return firstValidation.promise.then(() => {
+          throw new ApiError(503, "Primary validation timed out");
+        });
+      }
+      return secondValidation.promise.then(() => ({
+        id: "preset-2",
+        is_valid: true,
+        message: "Secondary is valid",
+      }));
+    });
+
+    render(<AdminModelPresetsPage />);
+
+    await user.click(screen.getByRole("button", { name: "validateFor.Primary" }));
+    await user.click(screen.getByRole("button", { name: "validateFor.Secondary" }));
+
+    await act(async () => {
+      secondValidation.resolve();
+      await secondValidation.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(mocks.toastSuccess).toHaveBeenCalledWith("Secondary is valid");
+    });
+
+    await act(async () => {
+      firstValidation.resolve();
+      await firstValidation.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mocks.toastError).not.toHaveBeenCalledWith("Primary validation timed out");
   });
 
   it("shows a retryable load error instead of an empty preset state", async () => {
