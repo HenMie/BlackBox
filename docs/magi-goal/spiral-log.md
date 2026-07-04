@@ -7046,6 +7046,69 @@ Non-claims preserved:
   autosave debounce, name validation, API payload shapes, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DA - 审视
+
+Questions:
+
+1. Can the diary and moment auto-rule fields be reached by semantic field names
+   after their feature switches expose the controls?
+2. Do fixed-time, probability, and random-window modes preserve accessible names
+   when the moment rule mode changes?
+3. Can schedule field naming improve without changing autosave or rule
+   normalization behavior?
+
+Findings:
+
+- The diary fixed-time input and moment auto-rule fields were visually labeled
+  but lacked `htmlFor`/`id` bindings.
+- The moment mode selector, daily max, fixed-time, probability, and
+  random-window fields were harder to test or operate by meaning because tests
+  could not query them through user-facing field names.
+- The issue was a form semantics gap in expanded feature settings, not an API
+  or autosave behavior bug.
+
+## 2026-07-04 UI Cycle DA - 执行
+
+Changes:
+
+- Added stable React-generated field ids for diary and moment auto-rule
+  controls.
+- Bound the schedule/rule labels to their controls, including the native
+  moment rule selector and the conditional fixed-time, probability, and
+  random-window fields.
+- Linked the diary fixed-time helper copy through `aria-describedby`.
+- Added a character settings test that enables diary/moment automation and
+  verifies each visible rule field by semantic name across all moment modes.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx`
+  passed: 1 file, 8 tests.
+- `cd frontend && npm run lint -- src/components/character-settings-panel.tsx tests/components/character-settings-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-settings-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 116 files, 610 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle DA - 提升
+
+Direction:
+
+- Feature settings that appear only after switches or mode changes should still
+  be fully named as form controls, not just visually labeled.
+- Conditional rule editors need tests that traverse the same mode switching a
+  user performs, so future refactors preserve every revealed field contract.
+
+Non-claims preserved:
+
+- This does not change character fetch/save semantics, autosave debounce,
+  diary/moment rule normalization, API payload shapes, scheduler behavior, or
+  layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

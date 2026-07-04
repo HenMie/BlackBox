@@ -120,6 +120,14 @@ async function findLoadedNameInput() {
   return input;
 }
 
+function characterWithAutoFeatures(): Character {
+  return {
+    ...mockCharacter,
+    diary_enabled: true,
+    moment_enabled: true,
+  };
+}
+
 // ── Tests ───────────────────────────────────────────────────
 
 describe("CharacterSettingsPanel", () => {
@@ -299,5 +307,47 @@ describe("CharacterSettingsPanel", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "character.diaryEnabled" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "character.momentEnabled" })).toBeInTheDocument();
+  });
+
+  it("names diary and moment auto-rule controls across modes", async () => {
+    const user = userEvent.setup({
+      advanceTimers: vi.advanceTimersByTime,
+    });
+    mockApi.mockResolvedValueOnce(characterWithAutoFeatures());
+
+    render(
+      <CharacterSettingsPanel
+        characterId="char-test-1"
+        onClose={onClose}
+      />
+    );
+
+    await findLoadedNameInput();
+
+    expect(screen.getByLabelText("character.diaryFixedTime")).toHaveValue("23:00");
+
+    const modeSelect = screen.getByRole("combobox", {
+      name: "character.momentAutoRuleMode",
+    });
+    expect(modeSelect).toHaveValue("fixed_time");
+    expect(
+      screen.getByRole("spinbutton", { name: "character.momentDailyMaxPosts" }),
+    ).toHaveValue(1);
+    expect(screen.getByLabelText("character.momentFixedTime")).toHaveValue("20:00");
+
+    await user.selectOptions(modeSelect, "probability");
+    expect(
+      screen.getByRole("spinbutton", { name: "character.momentProbabilityInterval" }),
+    ).toHaveValue(60);
+    expect(
+      screen.getByRole("spinbutton", { name: "character.momentProbabilityValue" }),
+    ).toHaveValue(0.3);
+
+    await user.selectOptions(modeSelect, "random_window");
+    expect(screen.getByLabelText("character.momentRandomStart")).toHaveValue("09:00");
+    expect(screen.getByLabelText("character.momentRandomEnd")).toHaveValue("22:00");
+    expect(
+      screen.getByRole("spinbutton", { name: "character.momentRandomPostsPerDay" }),
+    ).toHaveValue(1);
   });
 });

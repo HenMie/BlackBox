@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { X, Settings2, MessageSquare, Upload, Brain, Eye, Sparkles, ChevronRight } from "lucide-react";
 import { ApiError, api } from "@/lib/api";
@@ -61,6 +61,17 @@ export function CharacterSettingsPanel({
   const notFoundText = tc("notFound");
   const saveFailedText = tc("saveFailed");
   const saveSuccessText = tc("saveSuccess");
+  const fieldIdPrefix = useId();
+  const diaryFixedTimeId = `${fieldIdPrefix}-diary-fixed-time`;
+  const diaryFixedTimeDescriptionId = `${diaryFixedTimeId}-description`;
+  const momentAutoRuleModeId = `${fieldIdPrefix}-moment-auto-rule-mode`;
+  const momentDailyMaxPostsId = `${fieldIdPrefix}-moment-daily-max-posts`;
+  const momentFixedTimeId = `${fieldIdPrefix}-moment-fixed-time`;
+  const momentProbabilityIntervalId = `${fieldIdPrefix}-moment-probability-interval`;
+  const momentProbabilityValueId = `${fieldIdPrefix}-moment-probability-value`;
+  const momentRandomStartId = `${fieldIdPrefix}-moment-random-start`;
+  const momentRandomEndId = `${fieldIdPrefix}-moment-random-end`;
+  const momentRandomPostsPerDayId = `${fieldIdPrefix}-moment-random-posts-per-day`;
 
   const [character, setCharacter] = useState<Character | null>(null);
   const [loading, setLoading] = useState(true);
@@ -523,14 +534,18 @@ export function CharacterSettingsPanel({
             {diaryEnabled && (
               <div className="ml-1 space-y-2 rounded-md border border-paper-border/10 bg-paper-muted/16 p-3">
                 <div className="space-y-1">
-                  <Label className="text-xs">{tc("diaryFixedTime")}</Label>
+                  <Label htmlFor={diaryFixedTimeId} className="text-xs">
+                    {tc("diaryFixedTime")}
+                  </Label>
                   <Input
+                    id={diaryFixedTimeId}
                     type="time"
                     value={diaryAutoRule.time}
+                    aria-describedby={diaryFixedTimeDescriptionId}
                     onChange={(e) => setDiaryAutoRule({ time: e.target.value })}
                     className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
                   />
-                  <p className="text-xs text-muted-foreground">
+                  <p id={diaryFixedTimeDescriptionId} className="text-xs text-muted-foreground">
                     {tc("diaryFixedTimeDesc")}
                   </p>
                 </div>
@@ -545,8 +560,11 @@ export function CharacterSettingsPanel({
             {momentEnabled && (
               <div className="ml-1 space-y-3 rounded-md border border-paper-border/10 bg-paper-muted/16 p-3">
                 <div className="space-y-1">
-                  <Label className="text-xs">{tc("momentAutoRuleMode")}</Label>
+                  <Label htmlFor={momentAutoRuleModeId} className="text-xs">
+                    {tc("momentAutoRuleMode")}
+                  </Label>
                   <select
+                    id={momentAutoRuleModeId}
                     value={momentAutoRule.mode}
                     onChange={(e) => updateMomentRuleMode(e.target.value as MomentAutoRule["mode"])}
                     className="h-8 w-full rounded-md border border-paper-border/18 bg-transparent px-2 text-xs"
@@ -558,8 +576,11 @@ export function CharacterSettingsPanel({
                 </div>
 
                 <div className="space-y-1">
-                  <Label className="text-xs">{tc("momentDailyMaxPosts")}</Label>
+                  <Label htmlFor={momentDailyMaxPostsId} className="text-xs">
+                    {tc("momentDailyMaxPosts")}
+                  </Label>
                   <Input
+                    id={momentDailyMaxPostsId}
                     type="number"
                     min={1}
                     max={5}
@@ -571,8 +592,11 @@ export function CharacterSettingsPanel({
 
                 {momentAutoRule.mode === "fixed_time" && (
                   <div className="space-y-1">
-                    <Label className="text-xs">{tc("momentFixedTime")}</Label>
+                    <Label htmlFor={momentFixedTimeId} className="text-xs">
+                      {tc("momentFixedTime")}
+                    </Label>
                     <Input
+                      id={momentFixedTimeId}
                       type="time"
                       value={momentAutoRule.fixed_time.time}
                       onChange={(e) =>
@@ -589,8 +613,11 @@ export function CharacterSettingsPanel({
                 {momentAutoRule.mode === "probability" && (
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
-                      <Label className="text-xs">{tc("momentProbabilityInterval")}</Label>
+                      <Label htmlFor={momentProbabilityIntervalId} className="text-xs">
+                        {tc("momentProbabilityInterval")}
+                      </Label>
                       <Input
+                        id={momentProbabilityIntervalId}
                         type="number"
                         min={1}
                         max={1440}
@@ -600,8 +627,11 @@ export function CharacterSettingsPanel({
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">{tc("momentProbabilityValue")}</Label>
+                      <Label htmlFor={momentProbabilityValueId} className="text-xs">
+                        {tc("momentProbabilityValue")}
+                      </Label>
                       <Input
+                        id={momentProbabilityValueId}
                         type="number"
                         min={0}
                         max={1}
@@ -618,8 +648,11 @@ export function CharacterSettingsPanel({
                   <div className="space-y-2">
                     <div className="grid grid-cols-2 gap-2">
                       <div className="space-y-1">
-                        <Label className="text-xs">{tc("momentRandomStart")}</Label>
+                        <Label htmlFor={momentRandomStartId} className="text-xs">
+                          {tc("momentRandomStart")}
+                        </Label>
                         <Input
+                          id={momentRandomStartId}
                           type="time"
                           value={momentAutoRule.random_window.start_time}
                           onChange={(e) =>
@@ -635,8 +668,11 @@ export function CharacterSettingsPanel({
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-xs">{tc("momentRandomEnd")}</Label>
+                        <Label htmlFor={momentRandomEndId} className="text-xs">
+                          {tc("momentRandomEnd")}
+                        </Label>
                         <Input
+                          id={momentRandomEndId}
                           type="time"
                           value={momentAutoRule.random_window.end_time}
                           onChange={(e) =>
@@ -653,8 +689,11 @@ export function CharacterSettingsPanel({
                       </div>
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">{tc("momentRandomPostsPerDay")}</Label>
+                      <Label htmlFor={momentRandomPostsPerDayId} className="text-xs">
+                        {tc("momentRandomPostsPerDay")}
+                      </Label>
                       <Input
+                        id={momentRandomPostsPerDayId}
                         type="number"
                         min={1}
                         max={5}
