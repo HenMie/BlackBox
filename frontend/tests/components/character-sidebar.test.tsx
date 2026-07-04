@@ -99,10 +99,10 @@ describe("CharacterSidebar", () => {
     expect(selectButton).toHaveAttribute("aria-current", "true");
     expect(
       screen.getByRole("button", { name: "editCharacterFor:Test Character" }),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("title", "editCharacterFor:Test Character");
     expect(
       screen.getByRole("button", { name: "deleteCharacterFor:Test Character" }),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("title", "deleteCharacterFor:Test Character");
     expect(screen.getByRole("alert")).toHaveTextContent("character refresh unavailable");
   });
 

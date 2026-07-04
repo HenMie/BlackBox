@@ -140,15 +140,14 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
                     </Avatar>
                     <span className="flex-1 truncate text-sm">{char.name}</span>
                   </button>
-                  <div className="flex gap-0.5 md:hidden md:group-hover:flex">
+                  <div className="flex gap-0.5 opacity-100 md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:focus-within:opacity-100">
                     <Button
                       variant="ghost"
                       size="icon"
                       className="h-6 w-6"
                       aria-label={t("editCharacterFor", { name: char.name })}
                       title={t("editCharacterFor", { name: char.name })}
-                      onClick={(e) => {
-                        e.stopPropagation();
+                      onClick={() => {
                         handleEdit(char);
                       }}
                     >
@@ -160,8 +159,7 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
                       className="h-6 w-6 text-destructive"
                       aria-label={t("deleteCharacterFor", { name: char.name })}
                       title={t("deleteCharacterFor", { name: char.name })}
-                      onClick={(e) => {
-                        e.stopPropagation();
+                      onClick={() => {
                         setDeletingCharacter(char);
                       }}
                     >

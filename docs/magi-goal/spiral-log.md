@@ -11198,6 +11198,68 @@ Next questions:
    sidebar cleanup?
 3. Are any hover-only controls still invisible during keyboard traversal?
 
+## 2026-07-04 UI Cycle FR - 审视
+
+Questions:
+
+1. Does the character sidebar still contain row-action propagation coupling?
+2. Are character edit/delete buttons keyboard-discoverable on desktop, or only
+   shown through pointer hover?
+3. Can this be improved without changing character selection, edit dialog, or
+   delete confirmation behavior?
+
+Findings:
+
+- Character selection already used a real button with `aria-current`.
+- Edit/delete were sibling controls but still carried propagation stops left
+  over from earlier row-click patterns.
+- Desktop action buttons used `md:hidden md:group-hover:flex`, making them
+  pointer-hover-first and unstable in row layout.
+
+## 2026-07-04 UI Cycle FR - 执行
+
+Change:
+
+- Removed obsolete propagation stops from character edit/delete buttons.
+- Kept action buttons in a stable flex slot and switched desktop hiding to
+  opacity, revealing on hover and focus-within.
+- Strengthened the sidebar test to assert edit/delete `title` values, matching
+  the accessible labels.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-sidebar.test.tsx` passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/character-sidebar.tsx tests/components/character-sidebar.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-sidebar.tsx frontend/tests/components/character-sidebar.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 630 tests.
+
+## 2026-07-04 UI Cycle FR - 提升
+
+Direction:
+
+- Prefer stable action slots with hover/focus opacity over `display: none`
+  hover-only actions in dense sidebars.
+- Keep propagation stops only where there is still an actual parent click or
+  overlay boundary; sibling buttons should not need them.
+
+Non-claims preserved:
+
+- This does not change character CRUD API calls, dialog fields, delete
+  confirmation copy, character loading, or profile/conversation behavior.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Can conversation management action buttons drop obsolete propagation stops now
+   that navigation is already a separate title button?
+2. Are profile rows in settings using parent click patterns that need the same
+   treatment?
+3. Which remaining stops are legitimate modal/lightbox containment?
+
 ## Cycle 67 - 审视
 
 Questions:
