@@ -150,12 +150,26 @@ export function DiaryCalendar({
             </div>
           </div>
           <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon" onClick={prevMonth} aria-label="Previous month" className="h-9 w-9 rounded-full">
-            <ChevronLeft className="size-4" />
-          </Button>
-          <Button variant="ghost" size="icon" onClick={nextMonth} aria-label="Next month" className="h-9 w-9 rounded-full">
-            <ChevronRight className="size-4" />
-          </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={prevMonth}
+              aria-label={t("previousMonth")}
+              title={t("previousMonth")}
+              className="h-9 w-9 rounded-full"
+            >
+              <ChevronLeft className="size-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={nextMonth}
+              aria-label={t("nextMonth")}
+              title={t("nextMonth")}
+              className="h-9 w-9 rounded-full"
+            >
+              <ChevronRight className="size-4" />
+            </Button>
           </div>
         </div>
         <div className="paper-note flex items-center justify-between rounded-[1.15rem] px-3 py-2 text-xs text-muted-foreground">

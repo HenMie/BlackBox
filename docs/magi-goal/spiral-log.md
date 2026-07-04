@@ -9175,6 +9175,67 @@ Non-claims preserved:
   confirmation copy, provider probing, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EJ - 审视
+
+Questions:
+
+1. Are diary calendar month navigation controls localized like the adjacent
+   social calendar controls?
+2. Do icon-only month controls expose the same understandable label to screen
+   readers and hover users?
+3. Can this be fixed without changing date selection, month-loading, or diary
+   entry behavior?
+
+Findings:
+
+- `DiaryCalendar` used hard-coded English `Previous month` and `Next month`
+  labels inside a component that otherwise reads from the `diary` translation
+  namespace.
+- The buttons did not provide localized hover titles, so mouse users also saw
+  generic English text regardless of locale.
+- The existing diary component test did not assert the month navigation labels,
+  so this localization drift was not protected.
+
+## 2026-07-04 UI Cycle EJ - 执行
+
+Changes:
+
+- Added `previousMonth` and `nextMonth` diary messages in English and Chinese.
+- Changed diary calendar previous/next month buttons to use localized
+  `aria-label` and `title` values.
+- Updated the diary component test to assert both navigation buttons and their
+  titles through the translation-key mock.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/diary.test.tsx` passed: 1
+  file, 9 tests.
+- `cd frontend && npm run lint -- src/components/diary.tsx tests/components/diary.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/diary.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 617 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EJ - 提升
+
+Direction:
+
+- Social surfaces should avoid hard-coded UI language inside localized
+  components; compact icon controls need the same translation discipline as
+  visible text.
+- Icon-only navigation should provide both accessible names and hover titles
+  from the same source string to avoid modality drift.
+
+Non-claims preserved:
+
+- This does not change diary date selection, month fetching, retry behavior,
+  diary entry rendering, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

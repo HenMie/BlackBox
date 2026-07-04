@@ -874,6 +874,8 @@
       "六"
     ],
     "yearMonth": "{year}年{month}月",
+    "previousMonth": "上个月",
+    "nextMonth": "下个月",
     "selectDate": "选择一个日期查看日记",
     "noEntry": "{date} 没有日记",
     "loadingDates": "正在加载日记日期...",

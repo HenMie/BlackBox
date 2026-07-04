@@ -874,6 +874,8 @@
       "Sat"
     ],
     "yearMonth": "{month}/{year}",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
     "selectDate": "Select a date to view diary",
     "noEntry": "No diary entry for {date}",
     "loadingDates": "Loading diary dates...",

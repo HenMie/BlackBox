@@ -62,6 +62,14 @@ describe("DiaryCalendar", () => {
 
     // useTranslations mock returns the key, so t("yearMonth", { year, month }) => "yearMonth"
     expect(screen.getByText("yearMonth")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "previousMonth" })).toHaveAttribute(
+      "title",
+      "previousMonth",
+    );
+    expect(screen.getByRole("button", { name: "nextMonth" })).toHaveAttribute(
+      "title",
+      "nextMonth",
+    );
   });
 
   it("highlights dates with diary entries", () => {
