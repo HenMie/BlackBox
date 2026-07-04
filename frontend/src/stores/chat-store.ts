@@ -293,8 +293,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       qs.set("status_filter", statusFilter);
       const data = await api<Conversation[]>(`/v1/conversations?${qs.toString()}`);
       set({ conversations: data });
-    } catch {
-      set({ error: ERROR_LOAD_CONVERSATIONS });
+    } catch (error) {
+      set({ error: resolveStoreErrorMessage(error, ERROR_LOAD_CONVERSATIONS) });
     } finally {
       set({ loading: false });
     }
@@ -357,8 +357,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       Promise.all(
         uniqueParentIds.map(parentId => get().getBranches(conversationId, parentId))
       ).catch(() => {}); // prefetch failure is non-blocking
-    } catch {
-      set({ error: ERROR_LOAD_MESSAGES });
+    } catch (error) {
+      set({ error: resolveStoreErrorMessage(error, ERROR_LOAD_MESSAGES) });
     } finally {
       set({ loading: false });
     }

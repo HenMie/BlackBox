@@ -4543,6 +4543,14 @@ Verification:
   passed.
 - `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/stores/chat-store.ts`
   returned `[]`.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 107 files, 572 tests.
+- `cd frontend && npm run build`
+  passed; Next generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
 - `git diff --check -- frontend/src/stores/chat-store.ts frontend/tests/unit/stores/chat-store.test.ts`
   passed.
 - `cd frontend && npm run lint`
@@ -4905,6 +4913,62 @@ Non-claims preserved:
 - This does not add fallback storage or migrate pinned-table preferences.
 - This does not change initial pinned-table read fallback behavior.
 - This does not change memory table scheme or memory record APIs.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle BP - 审视
+
+Questions:
+
+1. Do primary chat loading failures expose the concrete backend/client error
+   instead of only a generic message?
+2. Can conversation and message loading reuse the store's existing error
+   resolver instead of adding a parallel path?
+3. Does a message-load failure preserve already visible messages while surfacing
+   the error?
+
+Findings:
+
+- `loadOlderMessages` and `reloadLatestMessages` already used
+  `resolveStoreErrorMessage`.
+- `loadConversations` and `loadMessages` still collapsed all failures to fixed
+  generic strings.
+- `loadMessages` did not clear messages on failure, so a focused regression
+  test can preserve that visible-state behavior.
+
+## 2026-07-04 UI Cycle BP - 执行
+
+Changes:
+
+- Updated `loadConversations` to preserve concrete error text through
+  `resolveStoreErrorMessage`.
+- Updated `loadMessages` to use the same concrete error resolver.
+- Updated the conversation-load failure test.
+- Added a message-load failure test proving existing messages remain visible and
+  the concrete failure is stored.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/stores/chat-store.test.ts`
+  passed: 1 file, 23 tests.
+- `cd frontend && npm run lint -- src/stores/chat-store.ts tests/unit/stores/chat-store.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/stores/chat-store.ts`
+  returned `[]`.
+
+## 2026-07-04 UI Cycle BP - 提升
+
+Direction:
+
+- Keep chat-loading errors concrete across first load, older-page load, and
+  latest-message refresh so users see root-cause detail consistently.
+- Preserve already visible chat content on refresh/load failures unless the
+  user explicitly switched contexts.
+
+Non-claims preserved:
+
+- This does not change API status handling or retry behavior.
+- This does not alter branch prefetch failure handling.
+- This does not change SSE send/stream error behavior.
 - This does not run Playwright E2E or remote CI.
 
 ## Cycle 67 - 审视

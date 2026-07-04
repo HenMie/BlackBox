@@ -93,7 +93,7 @@ describe("useChatStore", () => {
 
     const state = useChatStore.getState();
     expect(state.conversations).toEqual([]);
-    expect(state.error).toBe("Failed to load conversations");
+    expect(state.error).toBe("Network error");
     expect(state.loading).toBe(false);
   });
 
@@ -393,6 +393,35 @@ describe("useChatStore", () => {
     expect(state.messages).toHaveLength(1);
     expect(state.hasOlderMessages).toBe(true);
     expect(state.olderCursor).toBe("2026-01-01T00:00:00Z");
+  });
+
+  it("loadMessages exposes concrete failures without clearing current messages", async () => {
+    useChatStore.setState({
+      messages: [
+        {
+          id: "msg-existing",
+          conversation_id: "conv-1",
+          parent_id: null,
+          regen_group_id: null,
+          role: "assistant" as const,
+          content: "Existing message",
+          is_active: true,
+          is_deleted: false,
+          metadata: null,
+          media: [],
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    });
+    mockedApi.mockRejectedValueOnce(new Error("conversation unavailable"));
+
+    await useChatStore.getState().loadMessages("conv-1");
+
+    const state = useChatStore.getState();
+    expect(state.messages).toHaveLength(1);
+    expect(state.messages[0].id).toBe("msg-existing");
+    expect(state.error).toBe("conversation unavailable");
+    expect(state.loading).toBe(false);
   });
 
   it("loadOlderMessages prepends messages and updates cursor", async () => {
