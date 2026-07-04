@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
-import { Settings2, CircleDot, Circle } from "lucide-react";
+import { AlertCircle, Circle, CircleDot, RefreshCw, Settings2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -26,6 +26,17 @@ import {
 
 const HUD_STORAGE_KEY = "memory-hud-pinned";
 const DEFAULT_PINNED = ["world_anchor", "mental_state"];
+const HUD_CONTAINER_BASE =
+  "flex flex-wrap items-center gap-1.5";
+
+function hudContainerClass(compact: boolean) {
+  return cn(
+    HUD_CONTAINER_BASE,
+    compact
+      ? "justify-start"
+      : "mx-3 mt-2 justify-end border-t border-paper-border/12 px-1 pt-2",
+  );
+}
 
 function getHudPinned(characterId: string): string[] | null {
   try {
@@ -65,7 +76,7 @@ export function MemoryHUD({ characterId, compact = false }: MemoryHUDProps) {
 
 function MemoryHUDContent({ characterId, compact }: { characterId: string; compact: boolean }) {
   const t = useTranslations("memory");
-  const { schemes, refresh } = useTableSchemes();
+  const { schemes, loading: schemesLoading, error: schemesError, refresh } = useTableSchemes();
   const [pinned, setPinned] = useState<string[]>(() => getHudPinned(characterId) ?? [...DEFAULT_PINNED]);
 
   useEffect(() => {
@@ -105,13 +116,25 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
     [characterId],
   );
 
-  if (schemes.length === 0) return null;
+  if (schemes.length === 0) {
+    if (schemesError) {
+      return (
+        <MemoryHUDStatus
+          compact={compact}
+          kind="error"
+          detail={schemesError}
+          onRetry={() => void refresh({ force: true })}
+        />
+      );
+    }
+    if (schemesLoading) {
+      return <MemoryHUDStatus compact={compact} kind="loading" />;
+    }
+    return null;
+  }
 
   return (
-    <div className={cn(
-      "flex flex-wrap items-center gap-1.5",
-      compact ? "justify-start" : "mx-3 mt-2 justify-end border-t border-paper-border/12 px-1 pt-2",
-    )}>
+    <div className={hudContainerClass(compact)}>
       {pinnedTables.map((table) => (
         <HUDItem
           key={table.key}
@@ -158,6 +181,55 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
           </PopoverContent>
         </Popover>
       ) : null}
+    </div>
+  );
+}
+
+function MemoryHUDStatus({
+  compact,
+  kind,
+  detail,
+  onRetry,
+}: {
+  compact: boolean;
+  kind: "loading" | "error";
+  detail?: string;
+  onRetry?: () => void;
+}) {
+  const t = useTranslations("memory");
+
+  if (kind === "loading") {
+    return (
+      <div className={hudContainerClass(compact)} role="status" aria-label={t("hudLoading")}>
+        <Badge variant="outline" className="gap-1 shrink-0 border-white/8 bg-background/24 py-0.5 pl-1.5 pr-2 text-[10px] font-medium text-muted-foreground/72 shadow-none backdrop-blur-sm">
+          <Skeleton className="size-2 rounded-full" />
+          {t("hudLoading")}
+        </Badge>
+      </div>
+    );
+  }
+
+  const retryLabel = detail
+    ? `${t("hudRetryLoadSchemes")}: ${detail}`
+    : t("hudRetryLoadSchemes");
+
+  return (
+    <div className={hudContainerClass(compact)} role="alert">
+      <Button
+        type="button"
+        variant="ghost"
+        aria-label={retryLabel}
+        title={retryLabel}
+        onClick={onRetry}
+        className={cn(
+          "h-auto shrink-0 gap-1 border border-destructive/20 bg-destructive/8 px-2 py-1 text-[11px] font-medium text-destructive shadow-none hover:bg-destructive/12 hover:text-destructive",
+          compact ? "rounded-full" : "rounded-md",
+        )}
+      >
+        <AlertCircle className="size-3" />
+        <span className="max-w-[8.5rem] truncate">{t("hudLoadFailed")}</span>
+        <RefreshCw className="size-3 opacity-70" />
+      </Button>
     </div>
   );
 }

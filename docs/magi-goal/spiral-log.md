@@ -4774,6 +4774,74 @@ Non-claims preserved:
 - This does not add fallback success or automatic retry loops.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BN - 审视
+
+Questions:
+
+1. Does the memory HUD remain visible when memory table schemes are still
+   loading?
+2. If table scheme loading fails, does the chat surface show a recoverable
+   state instead of silently removing the HUD?
+3. Can this use the existing `useTableSchemes().error` and `refresh` contract
+   without adding fallback table definitions?
+
+Findings:
+
+- `useTableSchemes` already exposes `loading`, `error`, and `refresh`.
+- `MemoryHUD` only consumed `schemes` and returned `null` when the scheme list
+  was empty, so loading and failure both looked like the HUD did not exist.
+- A compact status badge can preserve the chat layout while making the memory
+  configuration state explicit and retryable.
+
+## 2026-07-04 UI Cycle BN - 执行
+
+Changes:
+
+- Added shared HUD container styling so normal, loading, and error states keep
+  the same placement.
+- Added a loading badge for empty scheme lists while `useTableSchemes` is
+  loading.
+- Added a visible error/retry button when scheme loading fails, with the
+  concrete error included in the accessible label.
+- Added English and Simplified Chinese copy for the HUD loading/error/retry
+  states.
+- Updated `memory-hud` tests to cover scheme loading, scheme failure, and retry.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory-hud.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/memory-hud.tsx tests/components/memory-hud.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  printed `messages json ok`.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-hud.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 107 files, 570 tests.
+- `cd frontend && npm run build`
+  passed; Next generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BN - 提升
+
+Direction:
+
+- Chat-adjacent trust surfaces should show the system state even when the
+  supporting configuration endpoint fails.
+- Empty lists should only remove UI when empty is the true product state; for
+  loading or errors, show an explicit status and recovery action.
+
+Non-claims preserved:
+
+- This does not add default/fallback memory table schemes.
+- This does not change memory table scheme API behavior or caching.
+- This does not prove memory record fetching behavior for each table.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

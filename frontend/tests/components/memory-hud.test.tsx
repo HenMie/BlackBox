@@ -1,10 +1,13 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, it, expect, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryHUD } from "@/components/memory-hud";
 import type { MemoryRecord } from "@/hooks/use-memory";
 
 // Track what tables are being requested
 let mockTableData: Record<string, { records: MemoryRecord[]; loading: boolean }> = {};
+let mockSchemeLoading = false;
+let mockSchemeError: string | null = null;
+const mockRefreshSchemes = vi.fn();
 
 vi.mock("@/hooks/use-memory", () => ({
   useMemoryTable: (tableName: string) => {
@@ -13,7 +16,7 @@ vi.mock("@/hooks/use-memory", () => ({
 }));
 
 // Mock useTableSchemes – the component now dynamically loads table definitions
-const mockSchemes = [
+const defaultMockSchemes = [
   {
     id: "scheme-1",
     user_id: "user-1",
@@ -49,13 +52,14 @@ const mockSchemes = [
     updated_at: "2026-01-01T00:00:00Z",
   },
 ];
+let mockSchemes = defaultMockSchemes;
 
 vi.mock("@/hooks/use-table-scheme", () => ({
   useTableSchemes: () => ({
     schemes: mockSchemes,
-    loading: false,
-    error: null,
-    refresh: vi.fn(),
+    loading: mockSchemeLoading,
+    error: mockSchemeError,
+    refresh: mockRefreshSchemes,
   }),
 }));
 
@@ -65,6 +69,14 @@ vi.mock("@/stores/chat-store", () => ({
 }));
 
 describe("MemoryHUD", () => {
+  beforeEach(() => {
+    mockTableData = {};
+    mockSchemes = defaultMockSchemes;
+    mockSchemeLoading = false;
+    mockSchemeError = null;
+    mockRefreshSchemes.mockClear();
+  });
+
   it("returns null when characterId is null", () => {
     const { container } = render(<MemoryHUD characterId={null} />);
     expect(container.innerHTML).toBe("");
@@ -160,5 +172,33 @@ describe("MemoryHUD", () => {
     // When loading, HUDItem renders Badge with a Skeleton element + displayName
     const skeletons = document.querySelectorAll("[data-slot='skeleton']");
     expect(skeletons.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps a visible loading state while table schemes load", () => {
+    mockSchemes = [];
+    mockSchemeLoading = true;
+
+    render(<MemoryHUD characterId="char-1" compact />);
+
+    expect(screen.getByRole("status", { name: "hudLoading" })).toHaveTextContent(
+      "hudLoading",
+    );
+  });
+
+  it("keeps a visible retry state when table schemes fail to load", () => {
+    mockSchemeError = "backend unavailable";
+    mockSchemes = [];
+
+    render(<MemoryHUD characterId="char-1" compact />);
+
+    const retryButton = screen.getByRole("button", {
+      name: "hudRetryLoadSchemes: backend unavailable",
+    });
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(retryButton).toHaveTextContent("hudLoadFailed");
+
+    fireEvent.click(retryButton);
+
+    expect(mockRefreshSchemes).toHaveBeenCalledWith({ force: true });
   });
 });
