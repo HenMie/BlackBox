@@ -14750,6 +14750,80 @@ Next questions:
 3. Are delete and switch dialogs closed/reset consistently when character scope
    changes?
 
+## 2026-07-04 UI Cycle HQ - 审视
+
+Questions:
+
+1. Can a delayed archive/unarchive request from Alice still update state or
+   show a toast after the management card has switched to Bob?
+2. Does `archivingId` leave Bob's row actions looking clickable while the
+   handler silently refuses them because an Alice archive is still pending?
+3. Can archive completion be scoped without hiding concrete archive failures
+   for the current character?
+
+Findings:
+
+- `handleArchiveToggle()` already blocked duplicate archive requests while
+  `archivingId` was set.
+- The pending state was not invalidated on character scope changes, so a new
+  character view could inherit the old archive lock.
+- Archive success also showed a toast after completion; without scope checks, a
+  stale old-character success could announce itself in the new character view.
+
+## 2026-07-04 UI Cycle HQ - 执行
+
+Change:
+
+- Added an archive request sequence to `ConversationManagementCard`.
+- Bound archive success, archive failure, success toast, and final busy-state
+  writes to the initiating character and request sequence.
+- Reset archive busy state when the card's character scope changes.
+- Added a regression test proving an Alice archive that completes after
+  switching to Bob does not disable Bob's archive action or show the old
+  success toast.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  passed: 1 file, 8 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx frontend/tests/components/conversation-management-card.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 694 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle HQ - 提升
+
+Direction:
+
+- Toast-producing mutations need stale-completion guards, otherwise a resolved
+  old request can contradict the current visible context.
+- Row actions should not appear available while a hidden old lock still blocks
+  their handler; scope changes must release old row-level pending state.
+- Rename, delete, and switch remain to be checked with the same scope-change
+  lens.
+
+Non-claims preserved:
+
+- This does not change archive API semantics, row ordering, badge rendering,
+  create/load/rename/delete/switch behavior, or router navigation.
+- This does not add request cancellation; it ignores stale archive completions
+  by character and request sequence.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Can delayed rename completions or rename failures leak into a new character
+   card after scope change?
+2. Should an in-progress rename be cancelled visibly when character scope
+   changes?
+3. Can delete and switch dialogs persist stale old-character targets after the
+   card switches character?
+
 ## Cycle 67 - 审视
 
 Questions:

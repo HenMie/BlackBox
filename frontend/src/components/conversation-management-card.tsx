@@ -88,6 +88,7 @@ export function ConversationManagementCard({
   const characterIdRef = useRef(characterId);
   const loadRequestSeqRef = useRef(0);
   const createRequestSeqRef = useRef(0);
+  const archiveRequestSeqRef = useRef(0);
   const loadFailedText = t("loadFailed");
   const pendingDeleteConversation = conversations.find((conv) => conv.id === deleteId);
   const pendingDeleteTitle = getConversationDisplayTitle(pendingDeleteConversation, t);
@@ -132,7 +133,9 @@ export function ConversationManagementCard({
 
   useEffect(() => {
     createRequestSeqRef.current += 1;
+    archiveRequestSeqRef.current += 1;
     setCreatingConversation(false);
+    setArchivingId(null);
   }, [characterId]);
 
   const handleCreate = async () => {
@@ -221,6 +224,13 @@ export function ConversationManagementCard({
   const handleArchiveToggle = async (conv: Conversation) => {
     if (archivingId) return;
 
+    const requestCharacterId = characterId;
+    const requestSeq = archiveRequestSeqRef.current + 1;
+    const isCurrentArchiveRequest = () => (
+      characterIdRef.current === requestCharacterId
+      && archiveRequestSeqRef.current === requestSeq
+    );
+    archiveRequestSeqRef.current = requestSeq;
     const newStatus = conv.status === "archived" ? "active" : "archived";
     setActionError(null);
     setArchivingId(conv.id);
@@ -229,6 +239,8 @@ export function ConversationManagementCard({
         method: "PATCH",
         body: JSON.stringify({ status: newStatus }),
       });
+      if (!isCurrentArchiveRequest()) return;
+
       setConversations((prev) =>
         prev.map((c) => (c.id === conv.id ? { ...c, ...updated } : c)),
       );
@@ -236,6 +248,8 @@ export function ConversationManagementCard({
         newStatus === "archived" ? t("archiveSuccess") : t("unarchiveSuccess"),
       );
     } catch (error) {
+      if (!isCurrentArchiveRequest()) return;
+
       setActionError(
         resolveConversationManagementErrorMessage(
           error,
@@ -243,6 +257,8 @@ export function ConversationManagementCard({
         ),
       );
     } finally {
+      if (!isCurrentArchiveRequest()) return;
+
       setArchivingId(null);
     }
   };
