@@ -203,7 +203,7 @@ describe("StickerGrid", () => {
 
     render(<StickerGrid />);
 
-    await user.type(screen.getByPlaceholderText("packNamePlaceholder"), "新分组");
+    await user.type(screen.getByRole("textbox", { name: "packName" }), "新分组");
     await user.click(screen.getByRole("button", { name: "createPack" }));
 
     const createButton = screen.getByRole("button", { name: "createPack" });

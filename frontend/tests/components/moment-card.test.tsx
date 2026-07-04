@@ -125,7 +125,7 @@ describe("MomentCard", () => {
     await user.click(toggleButton);
 
     // After expanding, the comment input should be visible
-    const commentInput = screen.getByPlaceholderText("addComment");
+    const commentInput = screen.getByRole("textbox", { name: "addComment" });
     expect(commentInput).toBeInTheDocument();
 
     // The existing comment should also be visible
@@ -139,7 +139,7 @@ describe("MomentCard", () => {
     render(<MomentCard moment={makeMoment()} onLike={defaultProps.onLike} onComment={onComment} />);
 
     await user.click(screen.getByRole("button", { name: "viewAllComments" }));
-    const commentInput = screen.getByPlaceholderText("addComment");
+    const commentInput = screen.getByRole("textbox", { name: "addComment" });
     await user.type(commentInput, "Please keep this comment");
     await user.click(screen.getByRole("button", { name: "post" }));
 

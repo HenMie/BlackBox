@@ -7708,6 +7708,67 @@ Non-claims preserved:
   APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DL - 审视
+
+Questions:
+
+1. Which remaining social or sticker inputs are only discoverable through
+   placeholder text?
+2. Are those placeholder-only inputs real runtime controls or test-only
+   artifacts?
+3. Can the accessible names be added without changing form submission,
+   validation, upload, or comment behavior?
+
+Findings:
+
+- The sticker pack creation field had a placeholder but no explicit accessible
+  name, unlike the rename dialog field which already uses a visible label.
+- The moment comment field also used `addComment` as placeholder text without a
+  nameable textbox surface.
+- The related tests mirrored the weakness by using `getByPlaceholderText`
+  instead of the user-facing textbox role/name contract.
+
+## 2026-07-04 UI Cycle DL - 执行
+
+Changes:
+
+- Added `aria-label={t("packName")}` to the sticker pack creation input.
+- Added `aria-label={t("addComment")}` to the moment comment input.
+- Updated sticker and moment tests to query those fields by
+  `role="textbox"` and accessible name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx tests/components/moment-card.test.tsx`
+  passed: 2 files, 12 tests.
+- `cd frontend && npm run lint -- src/components/sticker-grid.tsx src/components/moment-card.tsx tests/components/sticker-grid.test.tsx tests/components/moment-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx frontend/src/components/moment-card.tsx`
+  returned `[]`.
+- `cd frontend && rg -n "getByPlaceholderText|getAllByPlaceholderText|queryByPlaceholderText|findByPlaceholderText" tests/components/sticker-grid.test.tsx tests/components/moment-card.test.tsx`
+  returned no matches.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 117 files, 612 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DL - 提升
+
+Direction:
+
+- Placeholder copy can stay as hint text, but form controls still need an
+  explicit accessible name so keyboard, voice, and assistive workflows can
+  identify the field consistently.
+- Prefer reusing existing field nouns such as `packName` before adding new
+  translation keys.
+
+Non-claims preserved:
+
+- This does not change sticker pack creation behavior, upload behavior,
+  comment submission behavior, moderation/error handling, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

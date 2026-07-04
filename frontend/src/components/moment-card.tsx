@@ -278,6 +278,7 @@ export function MomentCard({
 
                   <div className="flex items-center gap-2 pt-1">
                     <Input
+                      aria-label={t("addComment")}
                       value={commentText}
                       onChange={(e) => {
                         setCommentText(e.target.value);

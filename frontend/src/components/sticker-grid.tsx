@@ -170,6 +170,7 @@ export function StickerGrid() {
           </div>
           <div className="flex gap-2">
             <Input
+              aria-label={t("packName")}
               placeholder={t("packNamePlaceholder")}
               value={newPackName}
               onChange={(e) => setNewPackName(e.target.value)}
