@@ -809,28 +809,35 @@ function ManualFillTab({
             const Icon = KNOWN_TABLE_ICONS[table.key] ?? FileText;
             const checked = selectedTables.includes(table.key);
             return (
-              <div
+              <button
                 key={table.key}
-                role="button"
-                tabIndex={0}
+                type="button"
+                role="checkbox"
+                aria-checked={checked}
+                aria-label={table.displayName}
+                title={table.displayName}
                 onClick={() => toggleTable(table.key)}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleTable(table.key); } }}
                 className={cn(
-                  "flex items-center gap-2 rounded-md border px-2.5 py-2 text-xs transition-colors cursor-pointer",
+                  "flex items-center gap-2 rounded-md border px-2.5 py-2 text-left text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                   checked
                     ? "border-primary bg-primary/5 text-foreground"
                     : "border-border text-muted-foreground hover:border-muted-foreground/30",
                 )}
               >
-                <Checkbox
-                  checked={checked}
-                  onCheckedChange={() => toggleTable(table.key)}
-                  onClick={(e) => e.stopPropagation()}
-                  className="cursor-pointer h-3.5 w-3.5"
-                />
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[4px] border",
+                    checked
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-input bg-background",
+                  )}
+                >
+                  {checked && <span className="h-1.5 w-1.5 rounded-[2px] bg-current" />}
+                </span>
                 <Icon className="h-3.5 w-3.5" />
-                {table.displayName}
-              </div>
+                <span className="min-w-0 truncate">{table.displayName}</span>
+              </button>
             );
           })}
         </div>

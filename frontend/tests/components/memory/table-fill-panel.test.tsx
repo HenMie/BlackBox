@@ -319,6 +319,23 @@ describe("TableFillPanel", () => {
     });
   });
 
+  it("names manual fill table selectors as checkboxes", async () => {
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "manualFill" }));
+
+    const tasksSelector = screen.getByRole("checkbox", { name: "Tasks" });
+    expect(tasksSelector).toHaveAttribute("title", "Tasks");
+    expect(tasksSelector).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(tasksSelector);
+
+    expect(screen.getByRole("checkbox", { name: "Tasks" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+  });
+
   it("shows a concrete manual fill apply failure while keeping suggestions visible", async () => {
     mockTableFillState = {
       ...mockTableFillState,

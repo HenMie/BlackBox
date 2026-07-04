@@ -11063,6 +11063,76 @@ Next questions:
 3. Are prompt/sidebar group rows the next highest-impact keyboard semantics
    target after memory surfaces?
 
+## 2026-07-04 UI Cycle FP - 审视
+
+Questions:
+
+1. Does the manual table-fill table picker still express table selection through
+   a faux button row plus an inner checkbox?
+2. Can selection state, keyboard behavior, visible label, and accessible name
+   live on one control?
+3. Can the test suite guard this as checkbox semantics instead of only checking
+   generation payloads?
+
+Findings:
+
+- Manual fill table selection used `div role="button"` with custom keyboard
+  handling.
+- The visual checkbox inside the row toggled the same state and needed
+  `stopPropagation` to avoid double toggles.
+- Existing manual fill tests covered generation payloads but not the table
+  selector roles, names, or `aria-checked` state.
+
+## 2026-07-04 UI Cycle FP - 执行
+
+Change:
+
+- Replaced the faux row button plus inner checkbox with one `button` using
+  `role="checkbox"`.
+- Moved `aria-checked`, accessible name, and `title` onto that single table
+  selector control.
+- Recreated the small check indicator as presentational markup so the visible
+  affordance remains compact.
+- Removed custom keydown and propagation handling.
+- Added a manual fill test asserting the table selector role, title, checked
+  state, and click toggle behavior.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx` passed: 10 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 629 tests.
+
+## 2026-07-04 UI Cycle FP - 提升
+
+Direction:
+
+- Selection surfaces should expose selection as selection, not as row activation
+  plus a nested checkbox.
+- Prefer a single semantic control when the whole tile toggles one boolean
+  state; this removes custom keyboard code and propagation traps at the same
+  time.
+
+Non-claims preserved:
+
+- This does not change manual fill generation/apply payloads, scheme selection,
+  suggestion selection, auto-fill settings, or backend table-fill behavior.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which remaining `stopPropagation` cases are true overlays and which are still
+   nested-row action coupling?
+2. Should prompt/sidebar group rows be split into named open/edit/delete actions
+   next?
+3. Are social feed cards still relying on text-only or card-level primary
+   actions?
+
 ## Cycle 67 - 审视
 
 Questions:
