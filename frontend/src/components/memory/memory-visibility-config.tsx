@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMemoryVisibility } from "@/hooks/use-memory";
 import { useTableSchemes } from "@/hooks/use-table-scheme";
@@ -42,10 +42,19 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
   const [localState, setLocalState] = useState<Record<string, RowState>>({});
   const [savingTable, setSavingTable] = useState<string | null>(null);
   const [actionError, setActionError] = useState<MemoryActionError | null>(null);
+  const characterIdRef = useRef(characterId);
+  const saveRequestSeqRef = useRef(0);
+  characterIdRef.current = characterId;
 
   useEffect(() => {
     refreshSchemes();
   }, [refreshSchemes]);
+
+  useEffect(() => {
+    saveRequestSeqRef.current += 1;
+    setSavingTable(null);
+    setActionError(null);
+  }, [characterId]);
 
   const activeScheme = useMemo(() => {
     if (autoFillConfig?.table_scheme_id) {
@@ -87,6 +96,14 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
   async function handleSave(tableName: string) {
     const row = localState[tableName];
     if (!row) return;
+    const requestCharacterId = characterId;
+    const requestSeq = saveRequestSeqRef.current + 1;
+    saveRequestSeqRef.current = requestSeq;
+    const isCurrentSaveRequest = () => (
+      saveRequestSeqRef.current === requestSeq &&
+      characterIdRef.current === requestCharacterId
+    );
+
     setSavingTable(tableName);
     setActionError(null);
     try {
@@ -94,12 +111,15 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
         visible: row.visible,
       });
     } catch (error) {
+      if (!isCurrentSaveRequest()) return;
       setActionError({
         title: t("memorySaveFailed"),
         detail: resolveMemoryActionError(error, t("memorySaveFailed")),
       });
     } finally {
-      setSavingTable(null);
+      if (isCurrentSaveRequest()) {
+        setSavingTable(null);
+      }
     }
   }
 

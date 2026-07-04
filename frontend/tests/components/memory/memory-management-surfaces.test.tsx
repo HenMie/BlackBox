@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryDrawer } from "@/components/memory-drawer";
 import { MemoryAuditLog } from "@/components/memory/memory-audit-log";
@@ -76,6 +76,16 @@ const mockTableSchemes = [
     updated_at: "2026-01-01T00:00:00Z",
   },
 ];
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 vi.mock("@/hooks/use-memory", () => ({
   useMemoryTable: () => memoryTableState,
@@ -293,6 +303,37 @@ describe("memory management surfaces", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("visibility write denied");
     expect(screen.getByText("Tasks")).toBeInTheDocument();
+  });
+
+  it("ignores stale visibility save failures after switching characters", async () => {
+    const user = userEvent.setup();
+    const pendingSave = createDeferred<void>();
+    updateVisibilityMock.mockReturnValueOnce(pendingSave.promise);
+
+    const { rerender } = render(<MemoryVisibilityConfig characterId="char-1" />);
+
+    const oldTaskVisibilityRow = screen.getByText("Tasks").closest("div");
+    if (!oldTaskVisibilityRow) throw new Error("Tasks visibility row missing");
+    await user.click(within(oldTaskVisibilityRow).getByRole("button", { name: "save" }));
+    expect(within(oldTaskVisibilityRow).getByRole("button", { name: "saving" })).toBeDisabled();
+
+    rerender(<MemoryVisibilityConfig characterId="char-2" />);
+
+    const newTaskVisibilityRow = screen.getByText("Tasks").closest("div");
+    if (!newTaskVisibilityRow) throw new Error("Tasks visibility row missing");
+    expect(within(newTaskVisibilityRow).getByRole("button", { name: "save" })).toBeEnabled();
+
+    await act(async () => {
+      pendingSave.reject(new Error("old visibility save failed"));
+      try {
+        await pendingSave.promise;
+      } catch {
+        // Expected rejection; the stale save must not own the visible error.
+      }
+    });
+
+    expect(screen.queryByText("old visibility save failed")).not.toBeInTheDocument();
+    expect(within(newTaskVisibilityRow).getByRole("button", { name: "save" })).toBeEnabled();
   });
 
   it("keeps the drawer delete confirmation open with the concrete remove failure", async () => {

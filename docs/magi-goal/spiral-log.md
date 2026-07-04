@@ -22044,3 +22044,62 @@ Non-claims:
 - This does not cancel already-sent recall config save requests.
 - This does not change recall config validation rules.
 - This does not add retry or merge semantics.
+
+## 2026-07-04 UI Cycle IM - 审视
+
+Questions:
+
+1. What happens if a memory visibility save fails after switching characters?
+2. Can a stale visibility save failure show in the new character's panel?
+3. Does switching character clear the old row's saving state without hiding the
+   current table list?
+
+Findings:
+
+- `useMemoryVisibility` already guards visibility reads by request context, but
+  `MemoryVisibilityConfig` owned its own save button and action error state.
+- A stale save failure could still display an old-character error after the
+  drawer switched to another character.
+- `MemoryDrawer` does not key-remount the visibility config on character
+  switch, so the component needs explicit save ownership invalidation.
+
+## 2026-07-04 UI Cycle IM - 执行
+
+Changes:
+
+- Added current-character tracking and save request sequencing to
+  `MemoryVisibilityConfig`.
+- Invalidated pending visibility save ownership when `characterId` changes.
+- Cleared saving and action error state on character switch.
+- Guarded stale visibility save failure and final saving cleanup paths.
+- Added regression coverage for stale visibility save failure after switching
+  characters.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 12 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-visibility-config.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-visibility-config.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 720 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IM - 提升
+
+Direction:
+
+- Hook-level request guards do not cover component-local action state; any
+  button-specific save/error state still needs ownership checks.
+- Drawer panels that survive entity switches should invalidate pending actions
+  on the entity key, even when their data hooks are already guarded.
+
+Non-claims:
+
+- This does not cancel already-sent visibility save requests.
+- This does not change visibility read behavior.
+- This does not add retry, optimistic rollback, or merge semantics.
