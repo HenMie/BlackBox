@@ -12109,6 +12109,65 @@ Next questions:
    manual audit step?
 3. Are modal confirmation inputs consistently labelled after this pass?
 
+## 2026-07-04 UI Cycle GF - 审视
+
+Questions:
+
+1. After the direct-input scan reached zero unnamed controls, which inline edit
+   input still lacks the title/tooltip parity used by recent controls?
+2. Does the conversation rename input keep a stable accessible name while
+   editing and saving?
+3. Can the improvement stay limited to interaction affordance without changing
+   rename submission semantics?
+
+Findings:
+
+- The read-only JSX scan reported `unnamed direct inputs: 0`.
+- `ConversationManagementCard` already named the rename input with
+  `renameTitle`, but did not expose a matching `title` attribute.
+- The rename flow already had tests for duplicate PATCH blocking and concrete
+  failure visibility, so the test could cheaply lock the title parity.
+
+## 2026-07-04 UI Cycle GF - 执行
+
+Change:
+
+- Added `title={t("renameTitle")}` to the conversation rename input.
+- Extended the rename test to assert the input keeps the `renameTitle` title
+  while editing.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx` passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx frontend/tests/components/conversation-management-card.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 639 tests.
+
+## 2026-07-04 UI Cycle GF - 提升
+
+Direction:
+
+- Existing accessible names should usually have matching titles on compact
+  inline edit controls, so hover and assistive affordances tell the same story.
+- Small parity fixes are worthwhile when they attach to an already-tested
+  critical workflow such as conversation rename.
+
+Non-claims preserved:
+
+- This does not change rename debounce/blur/Enter/Escape behavior, PATCH
+  payloads, archive/delete actions, navigation, or error handling.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which compact icon buttons still have aria labels but no matching title?
+2. Should title/aria parity be checked for chat and social primary controls?
+3. Are any accessible names still overly generic after the recent passes?
+
 ## Cycle 67 - 审视
 
 Questions:

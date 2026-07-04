@@ -500,6 +500,7 @@ function ConversationItem({
             disabled={isRenameSaving}
             aria-busy={isRenameSaving}
             aria-label={t("renameTitle")}
+            title={t("renameTitle")}
             autoFocus
           />
         ) : (

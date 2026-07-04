@@ -223,6 +223,7 @@ describe("ConversationManagementCard", () => {
     await user.click(renameButton);
     const input = screen.getByRole("textbox", { name: "renameTitle" });
     expect(input).toHaveValue("Thread One");
+    expect(input).toHaveAttribute("title", "renameTitle");
     await user.clear(input);
     await user.type(input, "Better thread{Enter}");
     await user.keyboard("{Enter}");
