@@ -7109,6 +7109,66 @@ Non-claims preserved:
   layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DB - 审视
+
+Questions:
+
+1. Can the inline conversation rename field be located by purpose rather than
+   the title currently inside it?
+2. Is the rename editor meaningful after the existing value changes or the save
+   fails?
+3. Can this be improved without changing conversation PATCH behavior?
+
+Findings:
+
+- `conversation-management-card` exposed the rename button with a name, but the
+  input that appears after clicking it had no stable accessible name.
+- The existing test had to use `getByDisplayValue("Thread One")` and then
+  `getByDisplayValue("Better thread")`, which tied the field contract to its
+  current contents instead of its purpose.
+- The gap affects a relationship-first workflow: correcting a conversation
+  title after a failed save should remain clear and reachable.
+
+## 2026-07-04 UI Cycle DB - 执行
+
+Changes:
+
+- Added localized `renameTitle` copy for the conversation title edit field in
+  English and Chinese.
+- Added `aria-label={t("renameTitle")}` to the inline rename input.
+- Updated the rename failure test to query the input by `textbox` role and
+  `renameTitle`, while still asserting the current value before and after the
+  failed save.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  passed: 1 file, 5 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 116 files, 610 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle DB - 提升
+
+Direction:
+
+- Inline editors should be named by the field being edited, not by the current
+  value or the action that opened them.
+- Failure-retention tests should keep checking both semantics and preserved
+  user input, because that is the path users hit when backend validation rejects
+  a change.
+
+Non-claims preserved:
+
+- This does not change conversation creation, navigation, archive/delete
+  behavior, PATCH payloads, retry behavior, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

@@ -485,6 +485,7 @@ function ConversationItem({
             className="h-7 text-sm flex-1 min-w-0"
             disabled={isRenameSaving}
             aria-busy={isRenameSaving}
+            aria-label={t("renameTitle")}
             autoFocus
           />
         ) : (

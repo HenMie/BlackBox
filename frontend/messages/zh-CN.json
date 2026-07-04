@@ -972,6 +972,7 @@
       "retryLoad": "重新加载",
       "createFailed": "创建对话失败，请稍后重试。",
       "rename": "重命名",
+      "renameTitle": "对话标题",
       "archive": "归档",
       "unarchive": "取消归档",
       "delete": "删除对话",

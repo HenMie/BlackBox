@@ -972,6 +972,7 @@
       "retryLoad": "Reload",
       "createFailed": "Failed to create conversation. Please try again.",
       "rename": "Rename",
+      "renameTitle": "Conversation title",
       "archive": "Archive",
       "unarchive": "Unarchive",
       "delete": "Delete Conversation",

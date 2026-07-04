@@ -203,7 +203,8 @@ describe("ConversationManagementCard", () => {
     await screen.findByText("Thread One");
 
     await user.click(screen.getByRole("button", { name: "rename" }));
-    const input = screen.getByDisplayValue("Thread One");
+    const input = screen.getByRole("textbox", { name: "renameTitle" });
+    expect(input).toHaveValue("Thread One");
     await user.clear(input);
     await user.type(input, "Better thread{Enter}");
     await user.keyboard("{Enter}");
@@ -221,7 +222,7 @@ describe("ConversationManagementCard", () => {
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent("title is locked");
     });
-    expect(screen.getByDisplayValue("Better thread")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "renameTitle" })).toHaveValue("Better thread");
   });
 
   it("keeps the delete confirmation open when deletion fails", async () => {
