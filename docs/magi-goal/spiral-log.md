@@ -5502,6 +5502,62 @@ Non-claims preserved:
 - This does not change memory form save payloads.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BZ - 审视
+
+Questions:
+
+1. Does role parsing distinguish "no role" from "invalid token payload"?
+2. Can invalid token parsing become observable without logging token contents?
+3. Can admin/navigation behavior stay unchanged while improving debug evidence?
+
+Findings:
+
+- `getUserRole()` returned `null` for both missing roles and malformed access
+  tokens.
+- Clearing tokens from this render-adjacent helper would introduce a side
+  effect in callers such as layout/admin guards, so the narrow safe change is
+  explicit error reporting without token disclosure.
+- Auth unit tests did not cover valid role extraction or invalid token parsing.
+
+## 2026-07-04 UI Cycle BZ - 执行
+
+Changes:
+
+- Added contextual `console.error` reporting when access-token role parsing
+  fails.
+- Kept the returned role semantics unchanged: invalid or missing role still
+  returns `null`.
+- Added unit tests for valid role parsing and invalid-token reporting.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/lib/auth.test.ts` passed: 1
+  file, 12 tests.
+- `cd frontend && npm run lint -- src/lib/auth.ts tests/unit/lib/auth.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/lib/auth.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 110 files, 583 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BZ - 提升
+
+Direction:
+
+- Auth helpers should avoid silent parsing collapse for security-adjacent state,
+  but should not leak token contents or mutate auth state from render callers.
+- A future stronger auth boundary should live in the guard/session layer, not
+  in `getUserRole()`.
+
+Non-claims preserved:
+
+- This does not change token storage, auth redirects, admin guard behavior, or
+  refresh semantics.
+- This does not clear invalid tokens automatically.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

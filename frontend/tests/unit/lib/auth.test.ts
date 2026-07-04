@@ -3,6 +3,7 @@ import {
   AUTH_STATE_CHANGED_EVENT,
   getAccessToken,
   getRefreshToken,
+  getUserRole,
   setTokens,
   clearTokens,
   isAuthenticated,
@@ -53,6 +54,31 @@ describe("auth utilities", () => {
 
   it("isAuthenticated returns false when access token does not exist", () => {
     expect(isAuthenticated()).toBe(false);
+  });
+
+  it("getUserRole returns the role from a valid token payload", () => {
+    localStorage.setItem(
+      "blackbox_access_token",
+      `header.${btoa(JSON.stringify({ role: "admin" }))}.signature`,
+    );
+
+    expect(getUserRole()).toBe("admin");
+  });
+
+  it("getUserRole logs invalid token payloads instead of failing silently", () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      localStorage.setItem("blackbox_access_token", "not-a-jwt");
+
+      expect(getUserRole()).toBeNull();
+      expect(consoleError).toHaveBeenCalledWith(
+        "Failed to parse access token role",
+        expect.anything(),
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   it("setTokens dispatches auth state change event", () => {

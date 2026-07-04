@@ -35,13 +35,18 @@ export function isAuthenticated(): boolean {
   return !!getAccessToken();
 }
 
+function reportUserRoleParseError(error: unknown) {
+  console.error("Failed to parse access token role", error);
+}
+
 export function getUserRole(): string | null {
   const token = getAccessToken();
   if (!token) return null;
   try {
     const payload = JSON.parse(atob(token.split(".")[1]));
     return payload.role || null;
-  } catch {
+  } catch (error) {
+    reportUserRoleParseError(error);
     return null;
   }
 }
