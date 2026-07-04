@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion } from "framer-motion";
 import { FileText, Plus, Trash2 } from "lucide-react";
@@ -155,6 +155,8 @@ function ScopeTabContent({
   const t = useTranslations("promptManagement");
   const tc = useTranslations("character");
   const common = useTranslations("common");
+  const schemeSelectLabelId = useId();
+  const createSchemeNameId = useId();
 
   const {
     schemes,
@@ -263,13 +265,13 @@ function ScopeTabContent({
       {/* Scheme selector row */}
       <div className="flex items-end gap-2 flex-wrap">
         <div className="flex-1 min-w-48 space-y-1.5">
-          <Label className="text-sm">{t("selectScheme")}</Label>
+          <Label id={schemeSelectLabelId} className="text-sm">{t("selectScheme")}</Label>
           <Select
             value={activeSchemeId ?? NONE_VALUE}
             onValueChange={(v) => handleSchemeChange(v === NONE_VALUE ? null : v)}
             disabled={schemesLoading}
           >
-            <SelectTrigger>
+            <SelectTrigger aria-labelledby={schemeSelectLabelId}>
               <SelectValue placeholder={tc("selectScheme")} />
             </SelectTrigger>
             <SelectContent>
@@ -364,8 +366,9 @@ function ScopeTabContent({
                 </p>
               ) : null}
               <div className="space-y-1">
-                <Label>{tc("schemeName")}</Label>
+                <Label htmlFor={createSchemeNameId}>{tc("schemeName")}</Label>
                 <Input
+                  id={createSchemeNameId}
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder={tc("schemeNamePlaceholder")}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -60,6 +60,8 @@ export function PromptSchemeSelector({
 }: PromptSchemeSelectorProps) {
   const t = useTranslations("character");
   const tc = useTranslations("common");
+  const selectLabelId = useId();
+  const createSchemeNameId = useId();
   const { schemes, loading, error, refresh } = usePromptSchemes(scope);
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -119,14 +121,14 @@ export function PromptSchemeSelector({
 
   return (
     <div className="space-y-2">
-      <Label className="text-sm font-medium">{label}</Label>
+      <Label id={selectLabelId} className="text-sm font-medium">{label}</Label>
       <div className="flex items-center gap-2">
         <Select
           value={value ?? NONE_VALUE}
           onValueChange={handleValueChange}
           disabled={loading}
         >
-          <SelectTrigger className="flex-1">
+          <SelectTrigger className="flex-1" aria-labelledby={selectLabelId}>
             <SelectValue placeholder={t("selectScheme")} />
           </SelectTrigger>
           <SelectContent>
@@ -189,8 +191,9 @@ export function PromptSchemeSelector({
               </p>
             ) : null}
             <div className="space-y-1">
-              <Label>{t("schemeName")}</Label>
+              <Label htmlFor={createSchemeNameId}>{t("schemeName")}</Label>
               <Input
+                id={createSchemeNameId}
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder={t("schemeNamePlaceholder")}

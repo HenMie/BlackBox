@@ -259,6 +259,7 @@ describe("PromptManagementDialog", () => {
       characterId: "char-1",
     });
 
+    expect(screen.getByRole("combobox", { name: "promptManagement.selectScheme" })).toBeInTheDocument();
     expect(screen.getByText("promptManagement.createScheme")).toBeInTheDocument();
   });
 
@@ -350,7 +351,7 @@ describe("PromptManagementDialog", () => {
 
     await user.click(screen.getByRole("button", { name: "promptManagement.createScheme" }));
     await user.type(
-      screen.getByPlaceholderText("character.schemeNamePlaceholder"),
+      screen.getByRole("textbox", { name: "character.schemeName" }),
       "Focused Chat",
     );
     await user.click(screen.getByRole("button", { name: "character.createScheme" }));

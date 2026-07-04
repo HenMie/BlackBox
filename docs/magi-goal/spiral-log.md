@@ -7529,6 +7529,66 @@ Non-claims preserved:
   import/restore flow, or backup file handling.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DI - 审视
+
+Questions:
+
+1. Do prompt scheme select/create controls have stable accessible names beyond
+   adjacent text or placeholder text?
+2. Can the prompt management dialog and standalone prompt scheme selector share
+   the same labeling quality without changing prompt creation behavior?
+3. Can tests query by the actual labels users and assistive technology receive?
+
+Findings:
+
+- The prompt scheme selectors rendered visible labels next to Radix select
+  triggers, but the triggers did not consume those labels as accessible names.
+- Create-scheme text inputs had visible labels, but tests still queried by
+  placeholder text and the label was not wired through `htmlFor`/`id`.
+- This was limited to form semantics; API calls, dialog flow, scheme selection,
+  and creation payloads did not need changes.
+
+## 2026-07-04 UI Cycle DI - 执行
+
+Changes:
+
+- Added generated IDs with `useId` for prompt scheme selector labels and create
+  scheme name fields.
+- Connected Radix select triggers to their visible labels with
+  `aria-labelledby`.
+- Connected create-scheme labels and text inputs with `htmlFor`/`id`.
+- Updated tests to query the combobox and textbox by accessible name instead of
+  placeholder text.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx tests/components/prompt-scheme-selector.test.tsx`
+  passed: 2 files, 10 tests.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx src/components/prompt-scheme-selector.tsx tests/components/prompt-management-dialog.test.tsx tests/components/prompt-scheme-selector.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/src/components/prompt-scheme-selector.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 117 files, 612 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DI - 提升
+
+Direction:
+
+- Prefer querying and wiring real accessible names over placeholders; placeholders
+  are hints, not durable labels.
+- For Radix select controls, explicitly connect the visible label to the trigger
+  when there is no native `label`/`for` relationship.
+
+Non-claims preserved:
+
+- This does not change prompt scheme creation payloads, selected scheme state,
+  dialog timing, template loading, or prompt editor behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
