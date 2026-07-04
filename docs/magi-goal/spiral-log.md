@@ -22971,3 +22971,55 @@ Non-claims:
 - This does not change backup, import, restore, download, or polling APIs.
 - This does not change confirmation flow or archive file handling.
 - This does not add retry or fallback behavior.
+
+## 2026-07-04 UI Cycle JC - 审视
+
+Questions:
+
+1. Does the legacy model-task assignment panel announce preset load failures?
+2. Is the older assignment surface consistent with the newer v2 assignment UI?
+3. Can the legacy test fixture control the preset error path directly?
+
+Findings:
+
+- The legacy assignment row save error already used `role="alert"`.
+- The preset library load error was still plain destructive text.
+- The existing test mock always returned an empty preset error, so the load
+  failure semantics could drift.
+
+## 2026-07-04 UI Cycle JC - 执行
+
+Changes:
+
+- Marked legacy model-assignment preset load errors with `role="alert"`.
+- Added a controllable `presetsError` field to the test hook mock.
+- Added regression coverage for announced preset load failures.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/model-task-assignment-section.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-task-assignment-section.tsx tests/components/settings/model-task-assignment-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-task-assignment-section.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 737 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JC - 提升
+
+Direction:
+
+- Legacy settings surfaces should preserve the same failure semantics as their
+  newer replacements while they remain in the codebase.
+- Hook mocks should keep load-error state controllable even when a component is
+  not the primary current UI.
+
+Non-claims:
+
+- This does not change model assignment API calls or payloads.
+- This does not change preset filtering or follow-admin behavior.
+- This does not change which assignment component is mounted by the workspace.

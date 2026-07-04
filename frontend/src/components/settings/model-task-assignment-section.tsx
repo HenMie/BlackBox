@@ -139,7 +139,7 @@ export function ModelTaskAssignmentSection({
           <p className="text-sm text-muted-foreground">{t("addPresetFirst")}</p>
         ) : null}
         {presetsError ? (
-          <p className="text-xs text-destructive">{presetsError}</p>
+          <p role="alert" className="text-xs text-destructive">{presetsError}</p>
         ) : null}
         <div className="space-y-3">
           {TASK_TYPES.map((task) => (

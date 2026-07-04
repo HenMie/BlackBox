@@ -7,6 +7,7 @@ import { ModelTaskAssignmentSection } from "@/components/settings/model-task-ass
 const mocks = vi.hoisted(() => ({
   profiles: [] as Array<Record<string, unknown>>,
   presets: [] as Array<Record<string, unknown>>,
+  presetsError: "",
   refreshProfiles: vi.fn(),
   refreshPresets: vi.fn(),
   api: vi.fn(),
@@ -30,7 +31,7 @@ vi.mock("@/hooks/use-model-presets", () => ({
   useModelPresets: () => ({
     presets: mocks.presets,
     loading: false,
-    error: "",
+    error: mocks.presetsError,
     refresh: mocks.refreshPresets,
   }),
 }));
@@ -83,6 +84,7 @@ describe("ModelTaskAssignmentSection", () => {
         preset_type: "text",
       },
     ];
+    mocks.presetsError = "";
     mocks.refreshProfiles.mockReset();
     mocks.refreshPresets.mockReset();
     mocks.api.mockReset().mockResolvedValue(undefined);
@@ -117,6 +119,16 @@ describe("ModelTaskAssignmentSection", () => {
         name: "taskTypes.embedding - selectPreset",
       }),
     ).toHaveTextContent("followAdmin");
+  });
+
+  it("announces preset load failures", () => {
+    mocks.presetsError = "preset library unavailable";
+
+    render(<ModelTaskAssignmentSection presetsVersion={0} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "preset library unavailable",
+    );
   });
 
   it("saves follow-admin mode explicitly", async () => {
