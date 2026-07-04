@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Sparkles, Loader2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslations } from "next-intl";
@@ -27,24 +27,47 @@ function resolveGenerationErrorMessage(error: unknown, fallback: string): string
 export function GenerateMomentButton({ characterId, onGenerated }: GenerateMomentButtonProps) {
   const t = useTranslations("social");
   const [generating, setGenerating] = useState(false);
+  const characterIdRef = useRef(characterId);
+  const generationRequestSeqRef = useRef(0);
+  const generationInFlightRef = useRef(false);
+
+  useEffect(() => {
+    characterIdRef.current = characterId;
+    generationRequestSeqRef.current += 1;
+    generationInFlightRef.current = false;
+    setGenerating(false);
+  }, [characterId]);
+
+  const isCurrentGenerationRequest = useCallback((requestSeq: number, requestCharacterId: string) => (
+    generationRequestSeqRef.current === requestSeq &&
+    characterIdRef.current === requestCharacterId
+  ), []);
 
   const handleGenerate = useCallback(async () => {
-    if (!characterId || generating) return;
+    if (!characterId || generationInFlightRef.current) return;
     const generationCharacterId = characterId;
+    const requestSeq = generationRequestSeqRef.current + 1;
+    generationRequestSeqRef.current = requestSeq;
+    generationInFlightRef.current = true;
     setGenerating(true);
     try {
       await api("/v1/moments/generate", {
         method: "POST",
         body: JSON.stringify({ character_id: generationCharacterId }),
       });
+      if (!isCurrentGenerationRequest(requestSeq, generationCharacterId)) return;
       toast.success(t("generateSuccess"));
       onGenerated(generationCharacterId);
     } catch (error) {
+      if (!isCurrentGenerationRequest(requestSeq, generationCharacterId)) return;
       toast.error(resolveGenerationErrorMessage(error, t("generateFailed")));
     } finally {
-      setGenerating(false);
+      if (isCurrentGenerationRequest(requestSeq, generationCharacterId)) {
+        generationInFlightRef.current = false;
+        setGenerating(false);
+      }
     }
-  }, [characterId, generating, onGenerated, t]);
+  }, [characterId, isCurrentGenerationRequest, onGenerated, t]);
 
   return (
     <AnimatePresence>

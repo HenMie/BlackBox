@@ -165,7 +165,7 @@ describe("SocialPage", () => {
     expect(pushMock).toHaveBeenNthCalledWith(2, "/social/calendar");
   });
 
-  it("does not refresh the current feed when a previous character generation finishes", async () => {
+  it("does not toast or refresh when a previous character generation finishes", async () => {
     const user = userEvent.setup();
     const pendingGenerate = createDeferred<unknown>();
     apiMock.mockReturnValueOnce(pendingGenerate.promise);
@@ -196,7 +196,8 @@ describe("SocialPage", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "social.generateMoment" })).not.toBeDisabled();
     });
-    expect(toastSuccessMock).toHaveBeenCalledWith("social.generateSuccess");
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(toastErrorMock).not.toHaveBeenCalled();
     expect(momentsFeedMountMock).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("moments-feed")).toHaveAttribute("data-character-id", "char-2");
   });

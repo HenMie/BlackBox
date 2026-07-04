@@ -21026,3 +21026,66 @@ Non-claims:
 - This does not change backend branch APIs or branch cache behavior.
 - This does not add automatic retry or optimistic branch switching.
 - This does not change message rendering outside the inline branch navigator.
+
+## 2026-07-04 UI Cycle HV - 审视
+
+Questions:
+
+1. What happens when a moment generation request is still pending and the user
+   switches to another character timeline?
+2. Does the floating generate button keep the new timeline usable while the old
+   request is still in flight?
+3. Can an old generation completion show a generic success/error toast in the
+   wrong character context?
+
+Findings:
+
+- `GenerateMomentButton` already blocked duplicate clicks for the same visible
+  button state.
+- The pending state was not scoped to `characterId`, so selecting another
+  character could keep the new timeline's generate action disabled until the
+  old request finished.
+- Old generation completions still emitted generic toast feedback and invoked
+  `onGenerated()` even after the page moved to a different character context.
+
+## 2026-07-04 UI Cycle HV - 执行
+
+Changes:
+
+- Added generation request sequencing and a current-character reference to the
+  floating social generate button.
+- Clear the pending state when `characterId` changes so the newly selected
+  timeline is immediately actionable.
+- Ignore stale generation success/error completions after the visible character
+  changes, while keeping current-character failures exposed.
+- Updated component and social page tests for stale completion isolation.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/social/generate-moment-button.test.tsx tests/app/social-page.test.tsx`
+  passed: 8 tests.
+- `cd frontend && npm run lint -- src/components/social/generate-moment-button.tsx tests/components/social/generate-moment-button.test.tsx tests/app/social-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json src/components/social/generate-moment-button.tsx ../frontend/src/app/social/page.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 700 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle HV - 提升
+
+Direction:
+
+- Floating actions tied to a selected entity should release the current UI as
+  soon as that entity changes.
+- Generic success/error toast feedback should only describe the currently
+  visible context unless the message names the old context explicitly.
+
+Non-claims:
+
+- This does not cancel the backend moment generation request.
+- This does not change moment feed loading, pagination, or moment generation
+  API semantics.
+- This does not add cross-character background completion notifications.

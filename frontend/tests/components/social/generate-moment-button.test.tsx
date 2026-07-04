@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { GenerateMomentButton } from "@/components/social/generate-moment-button";
 import { ApiError } from "@/lib/api";
@@ -114,10 +114,45 @@ describe("GenerateMomentButton", () => {
     await user.click(generatingButton);
     expect(apiMock).toHaveBeenCalledTimes(1);
 
-    pendingGenerate.resolve({});
+    await act(async () => {
+      pendingGenerate.resolve({});
+      await pendingGenerate.promise;
+    });
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "generateMoment" })).not.toBeDisabled();
     });
+  });
+
+  it("clears pending state on character change and ignores the previous completion", async () => {
+    const user = userEvent.setup();
+    const onGenerated = vi.fn();
+    const pendingGenerate = createDeferred<unknown>();
+    apiMock.mockReturnValueOnce(pendingGenerate.promise);
+
+    const { rerender } = render(
+      <GenerateMomentButton characterId="character-1" onGenerated={onGenerated} />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "generateMoment" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "generating" })).toBeDisabled();
+    });
+
+    rerender(<GenerateMomentButton characterId="character-2" onGenerated={onGenerated} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "generateMoment" })).not.toBeDisabled();
+    });
+
+    await act(async () => {
+      pendingGenerate.resolve({});
+      await pendingGenerate.promise;
+    });
+
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+    expect(onGenerated).not.toHaveBeenCalled();
   });
 
   it("surfaces the concrete API failure message", async () => {
