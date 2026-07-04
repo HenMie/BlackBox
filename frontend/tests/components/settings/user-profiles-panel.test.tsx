@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UserProfilesPanel } from "@/components/settings/user-profiles-panel";
@@ -189,6 +189,65 @@ describe("UserProfilesPanel", () => {
     );
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(mocks.remove).toHaveBeenCalledWith("profile-1");
+  });
+
+  it("marks set-default actions busy and blocks concurrent default changes", async () => {
+    const user = userEvent.setup();
+    const defaultRequest = createDeferred<unknown>();
+    mocks.profiles = [
+      {
+        id: "profile-1",
+        username: "Avery",
+        avatar_url: null,
+        persona: null,
+        signature: null,
+        birthday: null,
+        is_default: false,
+      },
+      {
+        id: "profile-2",
+        username: "Riley",
+        avatar_url: null,
+        persona: null,
+        signature: null,
+        birthday: null,
+        is_default: false,
+      },
+      {
+        id: "profile-3",
+        username: "Morgan",
+        avatar_url: null,
+        persona: null,
+        signature: null,
+        birthday: null,
+        is_default: true,
+      },
+    ];
+    mocks.setDefault.mockReturnValueOnce(defaultRequest.promise);
+
+    render(<UserProfilesPanel />);
+
+    const averyDefaultButton = screen.getByRole("button", {
+      name: "userProfile.setDefaultFor.Avery",
+    });
+    const rileyDefaultButton = screen.getByRole("button", {
+      name: "userProfile.setDefaultFor.Riley",
+    });
+
+    await user.click(averyDefaultButton);
+
+    expect(averyDefaultButton).toHaveAttribute("aria-busy", "true");
+    expect(rileyDefaultButton).toBeDisabled();
+
+    await user.click(rileyDefaultButton);
+    expect(mocks.setDefault).toHaveBeenCalledTimes(1);
+    expect(mocks.setDefault).toHaveBeenCalledWith("profile-1");
+
+    await act(async () => {
+      defaultRequest.resolve(undefined);
+      await defaultRequest.promise;
+      await Promise.resolve();
+    });
   });
 
   it("keeps birthday in the detail section and disables delete for bound profiles", () => {

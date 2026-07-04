@@ -41,6 +41,7 @@ export function UserProfilesPanel() {
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<UserProfile | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [defaultingId, setDefaultingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
@@ -143,6 +144,9 @@ export function UserProfilesPanel() {
   }
 
   async function handleSetDefault(profileId: string) {
+    if (defaultingId) return;
+    setDefaultingId(profileId);
+    setMessage(null);
     try {
       await setDefault(profileId);
     } catch (error) {
@@ -150,6 +154,8 @@ export function UserProfilesPanel() {
         type: "error",
         text: resolveUserProfilesPanelErrorMessage(error, t("saveFailed")),
       });
+    } finally {
+      setDefaultingId(null);
     }
   }
 
@@ -224,6 +230,7 @@ export function UserProfilesPanel() {
               <ProfileCard
                 key={profile.id}
                 bindCount={getBindCount(profile.id)}
+                defaultingId={defaultingId}
                 isSelected={profile.id === selectedProfile?.id}
                 profile={profile}
                 profilesCount={profiles.length}
@@ -238,6 +245,7 @@ export function UserProfilesPanel() {
           {selectedProfile ? (
             <SelectedProfileWorkbench
               bindCount={getBindCount(selectedProfile.id)}
+              defaultingId={defaultingId}
               profile={selectedProfile}
               profilesCount={profiles.length}
               onDelete={() => openDelete(selectedProfile)}
@@ -304,6 +312,7 @@ function ProfileCard({
   profile,
   profilesCount,
   bindCount,
+  defaultingId,
   isSelected,
   onEdit,
   onSelect,
@@ -313,6 +322,7 @@ function ProfileCard({
   profile: UserProfile;
   profilesCount: number;
   bindCount: number;
+  defaultingId: string | null;
   isSelected: boolean;
   onEdit: () => void;
   onSelect: () => void;
@@ -408,6 +418,8 @@ function ProfileCard({
                   onClick={() => {
                     onSetDefault();
                   }}
+                  disabled={defaultingId !== null}
+                  aria-busy={defaultingId === profile.id}
                   title={setDefaultTitle}
                   aria-label={setDefaultTitle}
                 >
@@ -441,6 +453,7 @@ function SelectedProfileWorkbench({
   profile,
   profilesCount,
   bindCount,
+  defaultingId,
   onEdit,
   onSetDefault,
   onDelete,
@@ -448,6 +461,7 @@ function SelectedProfileWorkbench({
   profile: UserProfile;
   profilesCount: number;
   bindCount: number;
+  defaultingId: string | null;
   onEdit: () => void;
   onSetDefault: () => void;
   onDelete: () => void;
@@ -511,7 +525,13 @@ function SelectedProfileWorkbench({
             {t("editProfile")}
           </Button>
           {!profile.is_default ? (
-            <Button variant="outline" onClick={onSetDefault} className="rounded-lg px-4">
+            <Button
+              variant="outline"
+              onClick={onSetDefault}
+              disabled={defaultingId !== null}
+              aria-busy={defaultingId === profile.id}
+              className="rounded-lg px-4"
+            >
               <Star className="size-4" />
               {t("setDefault")}
             </Button>

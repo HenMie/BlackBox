@@ -14380,6 +14380,80 @@ Next questions:
    profile refreshes?
 3. Are destructive confirmation targets guarded against stale target mutation?
 
+## 2026-07-04 UI Cycle HL - 审视
+
+Questions:
+
+1. Can multiple user-profile "set default" requests run concurrently?
+2. If two default changes are submitted before the first completes, can the
+   final server state diverge from the user's last visible intent?
+3. Can the UI expose default-change progress without adding silent fallback
+   behavior?
+
+Findings:
+
+- `handleSetDefault()` fired `setDefault(profileId)` without any busy state or
+  single-flight guard.
+- The profile list can show several non-default profiles at once, so users can
+  click another default-star button while the first default mutation is still
+  in flight.
+- Because setting a default is a server mutation, concurrent requests can
+  complete in a different order from user clicks.
+
+## 2026-07-04 UI Cycle HL - 执行
+
+Change:
+
+- Added `defaultingId` state to `UserProfilesPanel`.
+- Made `handleSetDefault()` a single-flight action while a default mutation is
+  active.
+- Disabled all set-default controls during the active mutation and marked the
+  active profile's control with `aria-busy`.
+- Preserved existing explicit error reporting through the panel status message.
+- Added a regression test that clicks Avery set-default, verifies Riley's
+  set-default action is disabled, and confirms no second request is sent.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/user-profiles-panel.test.tsx`
+  passed: 1 file, 6 tests.
+- `cd frontend && npm run lint -- src/components/settings/user-profiles-panel.tsx tests/components/settings/user-profiles-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/user-profiles-panel.tsx frontend/tests/components/settings/user-profiles-panel.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 690 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle HL - 提升
+
+Direction:
+
+- Default profile selection is a global preference; it should behave like a
+  single committed decision, not a set of concurrent fire-and-forget toggles.
+- Busy and disabled states make the mutation boundary visible, reducing the
+  chance that request completion order contradicts the user's expectation.
+- This is a UI-level concurrency guard, not a backend fallback or simulated
+  success path.
+
+Non-claims preserved:
+
+- This does not change user-profile API semantics, profile caching,
+  create/update/delete behavior, conversation binding, or default profile
+  server rules.
+- This does not add request cancellation; it prevents starting a second default
+  mutation while one is active.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do conversation/profile selectors have any remaining multi-submit paths that
+   should be single-flight?
+2. Should set-default success show an explicit status message, or is the badge
+   update sufficient?
+3. Are similar global preference toggles missing `aria-busy` states?
+
 ## Cycle 67 - 审视
 
 Questions:
