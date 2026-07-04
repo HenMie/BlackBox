@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ApiError } from "@/lib/api";
 import { ChatImportSection } from "@/components/chat-import-section";
@@ -29,8 +29,8 @@ vi.mock("@/hooks/use-user-profiles", () => ({
   }),
 }));
 
-function renderSection() {
-  return render(<ChatImportSection characterId="char-1" />);
+function renderSection(characterId = "char-1") {
+  return render(<ChatImportSection characterId={characterId} />);
 }
 
 function getFileInput(container: HTMLElement) {
@@ -47,6 +47,16 @@ function uploadChatFile(container: HTMLElement) {
       files: [new File(["{}"], "chat.jsonl", { type: "application/json" })],
     },
   });
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 describe("ChatImportSection", () => {
@@ -82,6 +92,85 @@ describe("ChatImportSection", () => {
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "importTarget" })).toBeInTheDocument();
+  });
+
+  it("ignores stale conversation loads after switching characters", async () => {
+    const user = userEvent.setup();
+    const oldLoad = createDeferred<Array<{ id: string; title: string }>>();
+    const newLoad = createDeferred<Array<{ id: string; title: string }>>();
+    apiMock
+      .mockReturnValueOnce(oldLoad.promise)
+      .mockReturnValueOnce(newLoad.promise);
+
+    const { rerender } = renderSection("char-old");
+
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith("/v1/conversations?character_id=char-old");
+    });
+
+    rerender(<ChatImportSection characterId="char-new" />);
+
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith("/v1/conversations?character_id=char-new");
+    });
+
+    await act(async () => {
+      newLoad.resolve([{ id: "conv-new", title: "New Thread" }]);
+      await newLoad.promise;
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "importTarget" }));
+    expect(await screen.findByText("New Thread")).toBeInTheDocument();
+
+    await act(async () => {
+      oldLoad.resolve([{ id: "conv-old", title: "Old Thread" }]);
+      await oldLoad.promise;
+    });
+
+    expect(screen.queryByText("Old Thread")).not.toBeInTheDocument();
+  });
+
+  it("does not reuse the previous character target conversation after switching", async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path === "/v1/conversations?character_id=char-old") {
+        return Promise.resolve([{ id: "conv-old", title: "Old Thread" }]);
+      }
+      if (path === "/v1/conversations?character_id=char-new") {
+        return Promise.resolve([]);
+      }
+      if (path === "/v1/conversations" && options?.method === "POST") {
+        return Promise.resolve({ id: "conv-new" });
+      }
+      if (path === "/v1/conversations/conv-new/import?format=sillytavern") {
+        return Promise.resolve({ imported_count: 1, skipped_count: 0 });
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    const { container, rerender } = renderSection("char-old");
+
+    await user.click(await screen.findByRole("combobox", { name: "importTarget" }));
+    await user.click(await screen.findByText("Old Thread"));
+
+    rerender(<ChatImportSection characterId="char-new" />);
+
+    await screen.findByText("importNoConversations");
+
+    uploadChatFile(container);
+
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith("/v1/conversations", {
+        method: "POST",
+        body: JSON.stringify({
+          character_id: "char-new",
+          user_profile_id: "profile-1",
+        }),
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByText("importSuccess")).toHaveAttribute("role", "status");
+    });
   });
 
   it("blocks new-conversation import when no user profile is available", async () => {

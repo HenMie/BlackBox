@@ -21803,3 +21803,64 @@ Non-claims:
 - This does not cancel already-sent save requests.
 - This does not change save debounce timing.
 - This does not merge concurrent saves or add retry behavior.
+
+## 2026-07-04 UI Cycle II - 审视
+
+Questions:
+
+1. What happens to chat import conversation choices when the character changes?
+2. Can a slow old conversation-list load replace the new character's import
+   target list?
+3. Can an old selected conversation id be reused for a new character upload?
+
+Findings:
+
+- `ChatImportSection` loaded conversations by `characterId`, but load
+  completion did not verify that the response still belonged to the visible
+  character.
+- The selected target conversation was a raw id, so switching characters could
+  leave an old conversation id active for the new character.
+- Import success feedback must survive the post-import list refresh; clearing it
+  on every conversation refresh would hide useful confirmation.
+
+## 2026-07-04 UI Cycle II - 执行
+
+Changes:
+
+- Added conversation-list request sequencing and current-character ownership
+  checks.
+- Scoped the selected import target by character id and derived a safe
+  new-conversation default after character switches.
+- Cleared old import result messages only when the character changes, not when
+  refreshing the conversation list after a successful import.
+- Added regression coverage for stale conversation loads and for preventing a
+  previous character's selected conversation from being reused during upload.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 716 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle II - 提升
+
+Direction:
+
+- Selection state that references backend entities should carry the scope that
+  makes the id valid; raw ids are too easy to reuse across context switches.
+- Post-success refreshes should preserve confirmation feedback unless the user
+  changes the entity context.
+
+Non-claims:
+
+- This does not cancel already-sent conversation-list requests.
+- This does not change import file parsing or upload API behavior.
+- This does not add stale import completion guards for already-started uploads.

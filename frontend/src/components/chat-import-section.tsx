@@ -47,32 +47,55 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [loadingConversations, setLoadingConversations] = useState(false);
   const [conversationLoadError, setConversationLoadError] = useState<string | null>(null);
-  const [targetId, setTargetId] = useState(NEW_CONVERSATION);
+  const [targetState, setTargetState] = useState({
+    characterId,
+    targetId: NEW_CONVERSATION,
+  });
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const characterIdRef = useRef(characterId);
+  const conversationsRequestSeqRef = useRef(0);
+  characterIdRef.current = characterId;
+  const targetId = targetState.characterId === characterId ? targetState.targetId : NEW_CONVERSATION;
 
   const fetchConversations = useCallback(async () => {
+    const requestCharacterId = characterId;
+    const requestSeq = conversationsRequestSeqRef.current + 1;
+    conversationsRequestSeqRef.current = requestSeq;
+    const isCurrentConversationsRequest = () => (
+      conversationsRequestSeqRef.current === requestSeq &&
+      characterIdRef.current === requestCharacterId
+    );
+
     setLoadingConversations(true);
     setConversationLoadError(null);
     try {
       const data = await api<ConversationItem[]>(
-        `/v1/conversations?character_id=${characterId}`
+        `/v1/conversations?character_id=${requestCharacterId}`
       );
+      if (!isCurrentConversationsRequest()) return;
       setConversations(data);
     } catch (error) {
+      if (!isCurrentConversationsRequest()) return;
       setConversations([]);
       setConversationLoadError(
         resolveChatImportErrorMessage(error, loadConversationsFailedText),
       );
     } finally {
-      setLoadingConversations(false);
+      if (isCurrentConversationsRequest()) {
+        setLoadingConversations(false);
+      }
     }
   }, [characterId, loadConversationsFailedText]);
 
   useEffect(() => {
     fetchConversations();
   }, [fetchConversations]);
+
+  useEffect(() => {
+    setResult(null);
+  }, [characterId]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -179,7 +202,10 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
           ) : conversations.length === 0 ? (
             <p className="text-xs text-muted-foreground">{t("importNoConversations")}</p>
           ) : (
-            <Select value={targetId} onValueChange={setTargetId}>
+            <Select
+              value={targetId}
+              onValueChange={(value) => setTargetState({ characterId, targetId: value })}
+            >
               <SelectTrigger aria-label={t("importTarget")}>
                 <SelectValue />
               </SelectTrigger>
