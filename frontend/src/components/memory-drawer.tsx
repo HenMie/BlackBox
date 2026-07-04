@@ -917,7 +917,9 @@ function MultiRowEditor({
         {records.map((record) => {
           const isEditing = editingId === record.id;
           const recordName = getMemoryRecordDisplayName(record, tableName, t);
+          const editRecordLabel = t("editMemoryRecordFor", { name: recordName });
           const deleteRecordLabel = t("deleteMemoryRecordFor", { name: recordName });
+          const editorPanelId = `memory-drawer-record-${record.id}-panel`;
 
           return (
             <div
@@ -927,25 +929,34 @@ function MultiRowEditor({
                 isEditing && "ring-1 ring-ring/40"
               )}
             >
-              <div
-                className="flex items-center gap-2 rounded-xl p-3 cursor-pointer transition-colors hover:bg-gold-soft/35"
-                onClick={() => {
-                  setSaveError("");
-                  setEditingId(isEditing ? null : record.id);
-                }}
-              >
-                {isEditing ? (
-                  <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
-                ) : (
-                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                )}
-                <div className="flex-1 min-w-0">
-                  <RecordCardSummary
-                    record={record}
-                    tableName={tableName}
+              <div className="flex items-center gap-2 rounded-xl p-3 transition-colors hover:bg-gold-soft/35">
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  onClick={() => {
+                    setSaveError("");
+                    setEditingId(isEditing ? null : record.id);
+                  }}
+                  aria-expanded={isEditing}
+                  aria-controls={editorPanelId}
+                  aria-label={editRecordLabel}
+                  title={editRecordLabel}
+                >
+                  {isEditing ? (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <RecordCardSummary record={record} tableName={tableName} />
+                  </div>
+                </button>
+                {tableName === "tasks" && record.status && (
+                  <StatusBadge
+                    status={record.status}
                     onStatusChange={(newStatus) => void handleStatusChange(record.id, newStatus)}
                   />
-                </div>
+                )}
                 <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0">
                   v{record.version}
                 </Badge>
@@ -956,8 +967,7 @@ function MultiRowEditor({
                   aria-label={deleteRecordLabel}
                   title={deleteRecordLabel}
                   disabled={deletingId !== null}
-                  onClick={(e) => {
-                    e.stopPropagation();
+                  onClick={() => {
                     setSaveError("");
                     setDeleteError("");
                     setPendingDeleteId(record.id);
@@ -968,7 +978,7 @@ function MultiRowEditor({
               </div>
 
               {isEditing && (
-                <div className="px-3 pb-3 pt-1">
+                <div id={editorPanelId} className="px-3 pb-3 pt-1">
                   {renderForm({
                     record,
                     onSave: (data) => handleUpdate(record.id, data),
@@ -978,8 +988,8 @@ function MultiRowEditor({
                 </div>
               )}
             </div>
-          );
-        })}
+            );
+          })}
 
         {creating ? (
           <div className="paper-note rounded-xl p-3">
@@ -1089,11 +1099,9 @@ function getMemoryRecordDisplayName(
 function RecordCardSummary({
   record,
   tableName,
-  onStatusChange,
 }: {
   record: MemoryRecord;
   tableName: string;
-  onStatusChange?: (status: string) => void;
 }) {
   const t = useTranslations("memory");
 
@@ -1114,7 +1122,6 @@ function RecordCardSummary({
       return (
         <div className="flex items-center gap-2 text-sm">
           <span className="font-medium truncate">{getMemoryRecordDisplayName(record, tableName, t)}</span>
-          {record.status && <StatusBadge status={record.status} onStatusChange={onStatusChange} />}
         </div>
       );
 
@@ -1178,7 +1185,7 @@ function StatusBadge({ status, onStatusChange }: { status: string; onStatusChang
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
+      <DropdownMenuTrigger asChild>
         <button
           type="button"
           aria-label={changeStatusLabel}
@@ -1193,7 +1200,7 @@ function StatusBadge({ status, onStatusChange }: { status: string; onStatusChang
           </Badge>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" onClick={(e) => e.stopPropagation()}>
+      <DropdownMenuContent align="start">
         {STATUS_OPTIONS.map((opt) => (
           <DropdownMenuItem
             key={opt}

@@ -10996,6 +10996,73 @@ Next questions:
 3. Are there social/chat cards with non-button primary actions that should be
    normalized after memory surfaces?
 
+## 2026-07-04 UI Cycle FO - 审视
+
+Questions:
+
+1. Does the memory drawer multi-row editor still use whole-card clicks for
+   opening record editors?
+2. Can editing, status change, version display, and delete remain separate
+   controls without nested button markup?
+3. Can the existing drawer update-failure test assert the accessible edit
+   contract instead of clicking visible text?
+
+Findings:
+
+- `MultiRowEditor` still put the edit toggle on a layout `div`.
+- The same row also contained the task status dropdown and delete button, so
+  child controls depended on propagation stops.
+- The task status badge is itself an interactive dropdown, so the edit target
+  needed to exclude it rather than wrapping the entire record summary.
+
+## 2026-07-04 UI Cycle FO - 执行
+
+Change:
+
+- Converted the drawer record edit target into a real button with
+  `editMemoryRecordFor` label, `title`, `aria-expanded`, and `aria-controls`.
+- Kept task status as a sibling dropdown and moved it out of the record summary.
+- Kept version and delete as sibling controls; removed the delete propagation
+  stop.
+- Removed obsolete propagation stops from the drawer status dropdown.
+- Updated the drawer multi-row save-failure test to open the editor through the
+  named edit button and assert its expanded-state wiring.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx` passed: 11 tests.
+- `cd frontend && npm run lint -- src/components/memory-drawer.tsx tests/components/memory/memory-management-surfaces.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-drawer.tsx frontend/tests/components/memory/memory-management-surfaces.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 628 tests.
+
+## 2026-07-04 UI Cycle FO - 提升
+
+Direction:
+
+- Memory drawer record rows now use the same control split as the memory table:
+  edit is explicit, status is explicit, delete is explicit.
+- When a summary contains an interactive child, keep it out of the primary
+  button instead of widening the button boundary.
+
+Non-claims preserved:
+
+- This does not change memory create/update/delete payloads, pagination, single
+  row editor behavior, table visibility settings, or backend memory APIs.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Does the table-fill table selector still combine table-row disclosure with
+   checkbox selection?
+2. Which remaining `stopPropagation` instances are modal/lightbox-specific and
+   which are still row-action coupling?
+3. Are prompt/sidebar group rows the next highest-impact keyboard semantics
+   target after memory surfaces?
+
 ## Cycle 67 - 审视
 
 Questions:

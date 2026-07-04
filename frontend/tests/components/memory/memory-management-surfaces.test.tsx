@@ -316,7 +316,16 @@ describe("memory management surfaces", () => {
 
     render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
 
-    await user.click(screen.getByText("Existing Task"));
+    const editButton = screen.getByRole("button", { name: "editMemoryRecordFor:Existing Task" });
+    expect(editButton).toHaveAttribute("title", "editMemoryRecordFor:Existing Task");
+    expect(editButton).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(editButton);
+
+    const expandedEditButton = screen.getByRole("button", { name: "editMemoryRecordFor:Existing Task" });
+    expect(expandedEditButton).toHaveAttribute("aria-expanded", "true");
+    expect(expandedEditButton).toHaveAttribute("aria-controls", "memory-drawer-record-task-1-panel");
+
     await user.click(screen.getByRole("button", { name: "mockSave" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("drawer table write locked");
