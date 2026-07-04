@@ -1590,6 +1590,7 @@
     "uploadFailed": "Upload failed. Please try again later.",
     "tooLarge": "File is larger than {size}MB. Choose a smaller file.",
     "avatarUpload": "Upload avatar",
-    "removeFile": "Remove file"
+    "removeFile": "Remove file",
+    "removeFileFor": "Remove file {name}"
   }
 }

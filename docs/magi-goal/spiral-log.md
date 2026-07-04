@@ -8867,6 +8867,64 @@ Non-claims preserved:
 - This does not change fill-scheme editor behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EE - 审视
+
+Questions:
+
+1. Does the file preview remove button identify the specific file it removes?
+2. Can a shared uploader card improve destructive action clarity without
+   changing upload or removal execution behavior?
+3. Does the test expose filename interpolation instead of accepting the generic
+   raw translation key?
+
+Findings:
+
+- `FilePreviewCard` displayed the filename visually, but the remove icon used
+  the generic `removeFile` accessible name.
+- The component is reused around uploaded media, so a generic remove label can
+  become ambiguous when several files are present.
+- The test already covered that `onRemove` fires, but it did not verify the
+  button target.
+
+## 2026-07-04 UI Cycle EE - 执行
+
+Changes:
+
+- Added target-aware `removeFileFor` upload messages in English and Chinese.
+- Changed `FilePreviewCard` remove button accessible name and title to include
+  the concrete filename.
+- Updated the file uploader test translation mock to expose `{name}` and assert
+  the exact file-targeted remove button.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/file-uploader.test.tsx`
+  passed: 1 file, 5 tests.
+- `cd frontend && npm run lint -- src/components/file-uploader.tsx tests/components/file-uploader.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/file-uploader.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 616 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EE - 提升
+
+Direction:
+
+- Shared preview components should name destructive controls by the visible item
+  they affect, because they often appear as repeated chips.
+- Test doubles for translations should expose the same interpolation surface the
+  component depends on.
+
+Non-claims preserved:
+
+- This does not change media upload, avatar upload, backend upload errors,
+  file-size validation, or remove execution behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

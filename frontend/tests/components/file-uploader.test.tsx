@@ -7,8 +7,12 @@ import { AvatarUploader } from "@/components/avatar-uploader";
 import { server } from "../mocks/server";
 
 vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string, values?: { size?: number }) =>
-    values?.size ? `${key}:${values.size}` : key,
+  useTranslations: () => (key: string, values?: { name?: string; size?: number }) => {
+    if (values?.name) {
+      return `${key}:${values.name}`;
+    }
+    return values?.size ? `${key}:${values.size}` : key;
+  },
 }));
 
 describe("FileUploader", () => {
@@ -72,7 +76,7 @@ describe("FileUploader", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "removeFile" }));
+    await user.click(screen.getByRole("button", { name: "removeFileFor:note.txt" }));
 
     expect(onRemove).toHaveBeenCalledTimes(1);
   });

@@ -1590,6 +1590,7 @@
     "uploadFailed": "上传失败，请稍后重试",
     "tooLarge": "文件超过 {size}MB，请选择更小的文件。",
     "avatarUpload": "上传头像",
-    "removeFile": "移除文件"
+    "removeFile": "移除文件",
+    "removeFileFor": "移除文件 {name}"
   }
 }

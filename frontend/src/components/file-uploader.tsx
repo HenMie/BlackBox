@@ -165,7 +165,8 @@ export function FilePreviewCard({ asset, onRemove }: FilePreviewCardProps) {
           variant="ghost"
           size="icon-xs"
           onClick={onRemove}
-          aria-label={t("removeFile")}
+          aria-label={t("removeFileFor", { name: asset.filename })}
+          title={t("removeFileFor", { name: asset.filename })}
           className="md:opacity-0 md:group-hover:opacity-100"
         >
           <X className="size-3" />
