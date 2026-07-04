@@ -44,6 +44,7 @@ function PriceFieldLabel({ label, help }: { label: string; help?: string }) {
               type="button"
               className="text-muted-foreground"
               aria-label={help}
+              title={help}
             >
               <CircleHelp className="size-3.5" />
             </button>

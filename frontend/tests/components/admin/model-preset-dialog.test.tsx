@@ -170,11 +170,14 @@ describe("ModelPresetDialog", () => {
       screen.getByRole("spinbutton", { name: "cacheReadInputPrice" }),
     ).toHaveValue(0.05);
     expect(screen.getByRole("spinbutton", { name: "outputPrice" })).toHaveValue(4.5);
-    expect(
-      screen.getByRole("button", { name: "cacheWriteInputPriceHelp" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "cacheReadInputPriceHelp" }),
-    ).toBeInTheDocument();
+
+    const cacheWriteHelpButton = screen.getByRole("button", {
+      name: "cacheWriteInputPriceHelp",
+    });
+    const cacheReadHelpButton = screen.getByRole("button", {
+      name: "cacheReadInputPriceHelp",
+    });
+    expect(cacheWriteHelpButton).toHaveAttribute("title", "cacheWriteInputPriceHelp");
+    expect(cacheReadHelpButton).toHaveAttribute("title", "cacheReadInputPriceHelp");
   });
 });

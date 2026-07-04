@@ -12295,6 +12295,70 @@ Next questions:
    text labels?
 3. Which compact setting control still has user-impacting hover ambiguity?
 
+## 2026-07-04 UI Cycle GI - 审视
+
+Questions:
+
+1. Do model preset pricing help icons expose the same help copy through native
+   title as they do through tooltip and accessible name?
+2. Is there already a dialog test covering these help controls?
+3. Can the fix avoid changing pricing calculations or model preset save flows?
+
+Findings:
+
+- `PriceFieldLabel` renders cache pricing help icons as tooltip triggers with
+  `aria-label={help}` but without a matching native title.
+- The model preset dialog test already checks both cache write/read help
+  buttons by accessible name.
+- The pricing editor can add `title={help}` at the button boundary without
+  touching field values, preview pricing, or submit payloads.
+
+## 2026-07-04 UI Cycle GI - 执行
+
+Change:
+
+- Added `title={help}` to model preset pricing help icon buttons.
+- Strengthened the model preset dialog test to assert title parity for cache
+  write/read pricing help controls.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-preset-pricing-editor.tsx tests/components/admin/model-preset-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-pricing-editor.tsx frontend/tests/components/admin/model-preset-dialog.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 639 tests.
+
+## 2026-07-04 UI Cycle GI - 提升
+
+Direction:
+
+- Tooltip-backed help buttons should keep aria, title, and tooltip copy aligned
+  when the button has no visible text.
+- Setting panels with dense numeric fields benefit from small affordance parity
+  because users often hover before deciding whether a field matters.
+
+Non-claims preserved:
+
+- This does not change model preset pricing parsing, preview summary math,
+  provider validation, dialog submit payloads, or persistence.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Should the remaining labelled admin validation button be left alone because
+   it already has visible text?
+2. Are diary/calendar date buttons better handled by grid semantics instead of
+   title duplication?
+3. Which next improvement should shift from title parity to broader workflow
+   clarity?
+
 ## Cycle 67 - 审视
 
 Questions:
