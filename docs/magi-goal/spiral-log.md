@@ -5218,6 +5218,64 @@ Non-claims preserved:
 - This does not alter compact HUD rendering.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BU - 审视
+
+Questions:
+
+1. Do service worker registration and cleanup failures remain observable?
+2. Can startup cache cleanup stay non-blocking without swallowing the reason it
+   failed?
+3. Can this be verified without changing service worker policy?
+
+Findings:
+
+- `ServiceWorkerRegistrar` swallowed production registration errors with a
+  comment and ignored non-production unregister/cache cleanup rejections.
+- These paths affect stale frontend resource recovery and should leave a
+  developer-visible trace when they fail.
+- The current component has no visible UI surface, so explicit contextual
+  logging is the narrowest non-silent failure channel.
+
+## 2026-07-04 UI Cycle BU - 执行
+
+Changes:
+
+- Added contextual `console.error` reporting for service worker registration,
+  unregister, and shell cache cleanup failures.
+- Kept registration, unregister, and cache cleanup non-blocking.
+- Added component tests for non-production cleanup failure logging and
+  production registration failure logging.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sw-registrar.test.tsx`
+  passed: 1 file, 2 tests.
+- `cd frontend && npm run lint -- src/components/sw-registrar.tsx tests/components/sw-registrar.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sw-registrar.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 108 files, 578 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BU - 提升
+
+Direction:
+
+- Startup maintenance tasks may remain non-blocking, but they should emit
+  specific failure evidence so stale-cache and registration issues can be
+  debugged from real browser logs.
+- Keep this boundary out of user-facing chat UI unless a real recovery action
+  is introduced.
+
+Non-claims preserved:
+
+- This does not change the service worker registration path, cache prefix, or
+  unregister policy.
+- This does not add offline/PWA behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
