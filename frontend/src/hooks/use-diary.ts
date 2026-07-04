@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { api, ApiError } from "@/lib/api";
 
 export interface DiaryEntry {
@@ -30,6 +30,12 @@ export function useDiaryEntry(characterId: string | null) {
   const [entry, setEntry] = useState<DiaryEntry | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEntry(null);
+    setError(null);
+    setLoading(false);
+  }, [characterId]);
 
   const fetchEntry = useCallback(
     async (date: string) => {
@@ -62,6 +68,12 @@ export function useDiaryDates(characterId: string | null) {
   const [dates, setDates] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDates([]);
+    setError(null);
+    setLoading(false);
+  }, [characterId]);
 
   const fetchDates = useCallback(
     async (year: number, month: number) => {

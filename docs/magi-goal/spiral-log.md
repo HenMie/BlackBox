@@ -12554,6 +12554,73 @@ Next questions:
 3. Are chat configuration recovery banners context-aware enough when users
    change conversations or profiles?
 
+## 2026-07-04 UI Cycle GM - 审视
+
+Questions:
+
+1. Do diary entry and date-index hooks clear local data/errors when
+   `characterId` changes?
+2. Can existing refresh-failure behavior still preserve current visible data
+   within the same character?
+3. What tests prove context changes do not leak previous character state?
+
+Findings:
+
+- `useDiaryEntry` and `useDiaryDates` clear errors at the start of new fetches,
+  but they did not reset local state when `characterId` changed.
+- That allows old entry/date data or load errors to remain visible briefly under
+  a new character context.
+- Existing tests already prove same-context date refresh failures keep visible
+  dates; new tests can focus only on cross-character reset behavior.
+
+## 2026-07-04 UI Cycle GM - 执行
+
+Change:
+
+- Added `useEffect` resets keyed by `characterId` in `useDiaryEntry` and
+  `useDiaryDates`.
+- Reset entry/dates, error, and loading state when the diary context changes.
+- Added hook tests for clearing entry data/errors and date index data/errors on
+  character changes.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-diary.test.ts` passed:
+  12 tests.
+- `cd frontend && npm run lint -- src/hooks/use-diary.ts tests/unit/hooks/use-diary.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-diary.ts frontend/tests/unit/hooks/use-diary.test.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 641 tests.
+
+## 2026-07-04 UI Cycle GM - 提升
+
+Direction:
+
+- Hook-local data should reset when its owner context changes; stale data
+  preservation is useful for same-context refresh failures, not cross-object
+  navigation.
+- Context reset tests should cover both data and error state so future
+  regressions are visible.
+
+Non-claims preserved:
+
+- This does not change diary API endpoints, request query params, 404-as-empty
+  behavior, same-character refresh failure preservation, or diary generation.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do calendar item hooks need the same context reset audit?
+2. Should social feed filters clear generation errors when selected character
+   changes?
+3. Are chat/profile-related hooks leaking stale errors across conversation or
+   profile switches?
+
 ## Cycle 67 - 审视
 
 Questions:

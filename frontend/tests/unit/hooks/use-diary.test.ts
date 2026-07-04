@@ -88,6 +88,43 @@ describe("useDiaryEntry", () => {
 
     expect(result.current.error).toBe("diary entry store offline");
   });
+
+  it("clears entry data and errors when characterId changes", async () => {
+    const { result, rerender } = renderHook(
+      ({ characterId }: { characterId: string | null }) => useDiaryEntry(characterId),
+      { initialProps: { characterId: "00000000-0000-0000-0000-000000000002" } },
+    );
+
+    await act(async () => {
+      await result.current.fetchEntry("2026-01-15");
+    });
+
+    expect(result.current.entry).not.toBeNull();
+
+    server.use(
+      http.get("/api/v1/diary", () =>
+        HttpResponse.json(
+          { detail: "diary entry store offline" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await result.current.fetchEntry("2026-01-16");
+    });
+
+    expect(result.current.entry).not.toBeNull();
+    expect(result.current.error).toBe("diary entry store offline");
+
+    rerender({ characterId: "00000000-0000-0000-0000-000000000003" });
+
+    await waitFor(() => {
+      expect(result.current.entry).toBeNull();
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
 });
 
 describe("useDiaryDates", () => {
@@ -178,5 +215,40 @@ describe("useDiaryDates", () => {
 
     expect(result.current.dates).toEqual(["2026-01-15", "2026-01-20"]);
     expect(result.current.error).toBe("diary dates temporarily unavailable");
+  });
+
+  it("clears date index data and errors when characterId changes", async () => {
+    const { result, rerender } = renderHook(
+      ({ characterId }: { characterId: string | null }) => useDiaryDates(characterId),
+      { initialProps: { characterId: "00000000-0000-0000-0000-000000000002" } },
+    );
+
+    await act(async () => {
+      await result.current.fetchDates(2026, 1);
+    });
+
+    server.use(
+      http.get("/api/v1/diary/dates", () =>
+        HttpResponse.json(
+          { detail: "diary dates temporarily unavailable" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    await act(async () => {
+      await result.current.fetchDates(2026, 2);
+    });
+
+    expect(result.current.dates).toEqual(["2026-01-15", "2026-01-20"]);
+    expect(result.current.error).toBe("diary dates temporarily unavailable");
+
+    rerender({ characterId: "00000000-0000-0000-0000-000000000003" });
+
+    await waitFor(() => {
+      expect(result.current.dates).toEqual([]);
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
   });
 });
