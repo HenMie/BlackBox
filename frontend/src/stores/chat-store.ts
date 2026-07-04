@@ -195,6 +195,10 @@ function resolveStoreErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+function reportBranchPreloadFailure(scope: "loadMessages" | "reloadLatestMessages", error: unknown) {
+  console.warn(`[chat-store] Branch preload failed during ${scope}:`, error);
+}
+
 interface ChatState {
   // 会话列表
   conversations: Conversation[];
@@ -354,9 +358,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // Prefetch branches for all messages with a parent
       const messagesWithParent = data.messages.filter(m => m.parent_id);
       const uniqueParentIds = [...new Set(messagesWithParent.map(m => m.parent_id!))];
-      Promise.all(
+      void Promise.all(
         uniqueParentIds.map(parentId => get().getBranches(conversationId, parentId))
-      ).catch(() => {}); // prefetch failure is non-blocking
+      ).catch((error) => {
+        reportBranchPreloadFailure("loadMessages", error);
+      });
     } catch (error) {
       set({ error: resolveStoreErrorMessage(error, ERROR_LOAD_MESSAGES) });
     } finally {
@@ -421,9 +427,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const allMessages = get().messages;
       const messagesWithParent = allMessages.filter(m => m.parent_id);
       const uniqueParentIds = [...new Set(messagesWithParent.map(m => m.parent_id!))];
-      Promise.all(
+      void Promise.all(
         uniqueParentIds.map(parentId => get().getBranches(conversationId, parentId))
-      ).catch(() => {});
+      ).catch((error) => {
+        reportBranchPreloadFailure("reloadLatestMessages", error);
+      });
     } catch (error) {
       set({ error: resolveStoreErrorMessage(error, ERROR_REFRESH_MESSAGES) });
     }

@@ -5794,6 +5794,64 @@ Non-claims preserved:
   fallback UI, or backend report schema.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CE - 审视
+
+Questions:
+
+1. Are there remaining silent branch preload failures after message load or
+   latest-message refresh?
+2. Can non-blocking branch prefetch remain non-blocking while still leaving a
+   diagnostic trail?
+3. Does the branch preload failure path preserve the primary message load and
+   refresh states?
+
+Findings:
+
+- `loadMessages()` and `reloadLatestMessages()` both prefetched branch lists in
+  the background.
+- Both paths used empty `.catch(() => {})`, so failed branch preloads produced
+  no user-visible state and no developer diagnostic.
+- BranchNavigator still handles interactive branch loading errors, so this fix
+  should not promote prefetch failures into the main chat error surface.
+
+## 2026-07-04 UI Cycle CE - 执行
+
+Changes:
+
+- Added a shared branch preload diagnostic helper in the chat store.
+- Replaced silent branch prefetch catches with explicit `console.warn`
+  diagnostics for load and refresh scopes.
+- Added focused tests proving prefetch failures do not block message load or
+  refresh while still reporting the diagnostic.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/stores/chat-store.test.ts`
+  passed: 1 file, 27 tests.
+- `cd frontend && npm run lint -- src/stores/chat-store.ts tests/unit/stores/chat-store.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/stores/chat-store.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 111 files, 592 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CE - 提升
+
+Direction:
+
+- Non-blocking prefetch may stay out of the main user flow, but it should not be
+  silent; diagnostics help distinguish empty branch UI from preload failure.
+- Interactive branch loading remains the user-facing recovery path, while
+  background preload reports are scoped to developer diagnostics.
+
+Non-claims preserved:
+
+- This does not change branch API calls, cache keys, BranchNavigator retry UI,
+  message pagination, or reload merge behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

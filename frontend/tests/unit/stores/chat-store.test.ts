@@ -411,6 +411,45 @@ describe("useChatStore", () => {
     expect(state.olderCursor).toBe("2026-01-01T00:00:00Z");
   });
 
+  it("loadMessages reports branch preload failures without blocking message load", async () => {
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const preloadFailure = new Error("branch preload unavailable");
+    const pageResponse = {
+      messages: [
+        {
+          id: "msg-1",
+          conversation_id: "conv-1",
+          parent_id: "parent-1",
+          regen_group_id: null,
+          role: "assistant" as const,
+          content: "Hello",
+          is_active: true,
+          is_deleted: false,
+          metadata: null,
+          media: [],
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+      next_cursor: null,
+      has_more: false,
+    };
+    mockedApi.mockResolvedValueOnce(pageResponse).mockRejectedValueOnce(preloadFailure);
+
+    await useChatStore.getState().loadMessages("conv-1");
+
+    const state = useChatStore.getState();
+    expect(state.messages).toHaveLength(1);
+    expect(state.error).toBeNull();
+    await vi.waitFor(() => {
+      expect(consoleWarn).toHaveBeenCalledWith(
+        "[chat-store] Branch preload failed during loadMessages:",
+        preloadFailure,
+      );
+    });
+
+    consoleWarn.mockRestore();
+  });
+
   it("loadMessages exposes concrete failures without clearing current messages", async () => {
     useChatStore.setState({
       messages: [
@@ -626,6 +665,45 @@ describe("useChatStore", () => {
     expect(state.messages[1].id).toBe("msg-recent");
     expect(state.messages[2].id).toBe("msg-new");
     expect(state.error).toBeNull();
+  });
+
+  it("reloadLatestMessages reports branch preload failures without blocking refresh", async () => {
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const preloadFailure = new Error("latest branch preload unavailable");
+    const latestPage = {
+      messages: [
+        {
+          id: "msg-new",
+          conversation_id: "conv-1",
+          parent_id: "parent-1",
+          regen_group_id: null,
+          role: "assistant" as const,
+          content: "New reply",
+          is_active: true,
+          is_deleted: false,
+          metadata: null,
+          media: [],
+          created_at: "2026-01-02T00:00:00Z",
+        },
+      ],
+      next_cursor: null,
+      has_more: false,
+    };
+    mockedApi.mockResolvedValueOnce(latestPage).mockRejectedValueOnce(preloadFailure);
+
+    await useChatStore.getState().reloadLatestMessages("conv-1");
+
+    const state = useChatStore.getState();
+    expect(state.messages).toHaveLength(1);
+    expect(state.error).toBeNull();
+    await vi.waitFor(() => {
+      expect(consoleWarn).toHaveBeenCalledWith(
+        "[chat-store] Branch preload failed during reloadLatestMessages:",
+        preloadFailure,
+      );
+    });
+
+    consoleWarn.mockRestore();
   });
 
   it("reloadLatestMessages exposes concrete failures without clearing current messages", async () => {
