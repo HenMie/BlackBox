@@ -123,11 +123,17 @@ function createDeferred<T>() {
   return { promise, resolve, reject };
 }
 
-function renderCard() {
-  render(
+function renderCard({
+  characterId = "char-1",
+  characterName = "Alice",
+}: {
+  characterId?: string;
+  characterName?: string;
+} = {}) {
+  return render(
     <ConversationManagementCard
-      characterId="char-1"
-      characterName="Alice"
+      characterId={characterId}
+      characterName={characterName}
     />,
   );
 }
@@ -160,6 +166,62 @@ describe("ConversationManagementCard", () => {
     await user.click(screen.getByRole("button", { name: "retryLoad" }));
 
     expect(await screen.findByText("Thread One")).toBeInTheDocument();
+  });
+
+  it("ignores delayed loads from a previous character", async () => {
+    const firstLoad = createDeferred<Conversation[]>();
+    const secondLoad = createDeferred<Conversation[]>();
+    apiMock.mockImplementation((path: string) => {
+      if (path === "/v1/conversations?character_id=char-1&status_filter=all") {
+        return firstLoad.promise;
+      }
+      if (path === "/v1/conversations?character_id=char-2&status_filter=all") {
+        return secondLoad.promise;
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    const { rerender } = renderCard();
+
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith(
+        "/v1/conversations?character_id=char-1&status_filter=all",
+      );
+    });
+
+    rerender(
+      <ConversationManagementCard
+        characterId="char-2"
+        characterName="Bob"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith(
+        "/v1/conversations?character_id=char-2&status_filter=all",
+      );
+    });
+
+    secondLoad.resolve([
+      cloneConversation({
+        id: "conv-2",
+        character_id: "char-2",
+        title: "Bob thread",
+      }),
+    ]);
+
+    expect(await screen.findByText("Bob thread")).toBeInTheDocument();
+
+    firstLoad.resolve([
+      cloneConversation({
+        title: "Alice stale thread",
+      }),
+    ]);
+
+    await waitFor(() => {
+      expect(screen.getByText("Bob thread")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Alice stale thread")).not.toBeInTheDocument();
   });
 
   it("marks creation busy, blocks duplicate creates, and surfaces the concrete failure", async () => {

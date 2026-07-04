@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -85,25 +85,42 @@ export function ConversationManagementCard({
   const [navigateId, setNavigateId] = useState<string | null>(null);
   const [switchingConversation, setSwitchingConversation] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
+  const characterIdRef = useRef(characterId);
+  const loadRequestSeqRef = useRef(0);
   const loadFailedText = t("loadFailed");
   const pendingDeleteConversation = conversations.find((conv) => conv.id === deleteId);
   const pendingDeleteTitle = getConversationDisplayTitle(pendingDeleteConversation, t);
 
+  characterIdRef.current = characterId;
+
   const loadConversations = useCallback(async () => {
+    const requestCharacterId = characterId;
+    const requestSeq = loadRequestSeqRef.current + 1;
+    const isCurrentLoadRequest = () => (
+      characterIdRef.current === requestCharacterId
+      && loadRequestSeqRef.current === requestSeq
+    );
+    loadRequestSeqRef.current = requestSeq;
     setLoading(true);
     setLoadError(null);
     setActionError(null);
     try {
       const data = await api<Conversation[]>(
-        `/v1/conversations?character_id=${characterId}&status_filter=all`,
+        `/v1/conversations?character_id=${requestCharacterId}&status_filter=all`,
       );
+      if (!isCurrentLoadRequest()) return;
+
       setConversations(data);
     } catch (error) {
+      if (!isCurrentLoadRequest()) return;
+
       setConversations([]);
       setLoadError(
         resolveConversationManagementErrorMessage(error, loadFailedText),
       );
     } finally {
+      if (!isCurrentLoadRequest()) return;
+
       setLoading(false);
     }
   }, [characterId, loadFailedText]);

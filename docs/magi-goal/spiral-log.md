@@ -14601,6 +14601,79 @@ Next questions:
 3. Should successful new-conversation selection be announced in a status region,
    or is route/chat content transition sufficient?
 
+## 2026-07-04 UI Cycle HO - 审视
+
+Questions:
+
+1. Can `ConversationManagementCard` display stale conversation rows when the
+   selected character changes while the previous load is still pending?
+2. Does the card bind async load completion to the character that started it?
+3. Can stale loads be ignored while preserving visible load failures for the
+   current character?
+
+Findings:
+
+- `loadConversations()` closed over `characterId` but did not check that the
+  returned payload still belonged to the current character.
+- A slower load for Alice could resolve after a faster Bob load and replace the
+  card contents with Alice's conversations.
+- Existing tests covered load failure/retry but not out-of-order character
+  loads.
+
+## 2026-07-04 UI Cycle HO - 执行
+
+Change:
+
+- Added a current-character ref and load request sequence to
+  `ConversationManagementCard`.
+- Guarded load success, load failure, and final loading-state writes so only
+  the latest request for the currently rendered character can update the card.
+- Extended the card render helper to support rerendering with another
+  character.
+- Added a regression test where Bob's load resolves before Alice's delayed
+  load, proving the stale Alice rows never replace Bob's view.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  passed: 1 file, 6 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx frontend/tests/components/conversation-management-card.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 692 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle HO - 提升
+
+Direction:
+
+- Any character-scoped surface that loads or mutates conversations should bind
+  completion to the initiating character, not merely to the component instance.
+- Retryable errors remain useful only when they belong to the current scope;
+  stale errors should not replace the current character's list state.
+- Continue checking card-level mutations next, especially create/select flows
+  that can complete after a character switch.
+
+Non-claims preserved:
+
+- This does not change conversation API semantics, card layout, row actions,
+  create/archive/delete/rename/switch behavior, or router navigation.
+- This does not add request cancellation; it ignores stale completions by
+  character and request sequence.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Can a delayed new-conversation create in `ConversationManagementCard`
+   prepend an old character's conversation after the card switches character?
+2. Should card-level create pending state reset when character scope changes,
+   or remain tied to the old in-flight request?
+3. Do delete/archive/rename completions need the same character/request guard?
+
 ## Cycle 67 - 审视
 
 Questions:
