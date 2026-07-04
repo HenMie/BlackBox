@@ -655,9 +655,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     const query = parentId ? `?parent_id=${parentId}` : "";
     const res = await api<Message[]>(`/v1/conversations/${conversationId}/branches${query}`);
-    set((s) => ({
-      branchCache: { ...s.branchCache, [cacheKey]: res },
-    }));
+    const currentConversationId = get().currentConversationId;
+    if (currentConversationId === null || currentConversationId === conversationId) {
+      set((s) => ({
+        branchCache: { ...s.branchCache, [cacheKey]: res },
+      }));
+    }
     return res;
   },
 

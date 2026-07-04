@@ -13028,6 +13028,77 @@ Next questions:
    completion?
 3. Are there memory/profile data hooks with the same owner-transition issue?
 
+## 2026-07-04 UI Cycle GT - 审视
+
+Questions:
+
+1. Can branch prefetch from an old conversation write into `branchCache` after a
+   conversation switch cleared the cache?
+2. Does `BranchNavigator` itself already protect component-local state from
+   stale branch responses?
+3. Can the store cache stay clean without hiding real branch API results or
+   errors?
+
+Findings:
+
+- `BranchNavigator` already uses a local cancellation flag, so unmounted or
+  replaced components do not set stale local state.
+- `getBranches` still wrote every successful response into the shared
+  `branchCache`, even if `currentConversationId` had changed while the request
+  was pending.
+- Because cache keys include `conversationId`, this was state pollution rather
+  than a direct current-message overwrite, but it could repopulate old cache
+  entries immediately after a switch cleared them.
+
+## 2026-07-04 UI Cycle GT - 执行
+
+Change:
+
+- Updated `getBranches` so successful branch responses are cached only when no
+  conversation is selected or the selected conversation still matches the
+  response's conversation.
+- Kept the API result returned to callers unchanged.
+- Added a delayed-response store test proving old-conversation branch results
+  do not repopulate `branchCache` after switching conversations.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/stores/chat-store.test.ts`
+  passed: 31 tests.
+- `cd frontend && npm run lint -- src/stores/chat-store.ts tests/unit/stores/chat-store.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/stores/chat-store.ts frontend/tests/unit/stores/chat-store.test.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 652 tests.
+
+## 2026-07-04 UI Cycle GT - 提升
+
+Direction:
+
+- Chat branch cache now follows the same owner-context hygiene as message list
+  reads: stale old-conversation completions can return data but cannot dirty
+  current shared state.
+- Keep branch switch errors and branch load errors visible; this change only
+  limits stale cache writes.
+
+Non-claims preserved:
+
+- This does not change branch API routes, branch switch behavior, branch
+  navigator local rendering, or message reload semantics.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do profile editor/save paths update the wrong visible card after async
+   completion?
+2. Are memory/profile data hooks protected from stale owner transitions?
+3. Are pending media uploads clearly bound to the message draft that started
+   them?
+
 ## Cycle 67 - 审视
 
 Questions:

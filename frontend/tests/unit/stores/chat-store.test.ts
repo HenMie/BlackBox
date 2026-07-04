@@ -894,6 +894,33 @@ describe("useChatStore", () => {
     expect(state.error).toBe("latest refresh unavailable");
   });
 
+  it("getBranches does not cache delayed branch responses after switching conversations", async () => {
+    const branches = createDeferred<Message[]>();
+    mockedApi.mockReturnValueOnce(branches.promise);
+
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      branchCache: {},
+    });
+
+    const branchLoad = useChatStore.getState().getBranches("conv-1", "parent-1");
+
+    useChatStore.setState({
+      currentConversationId: "conv-2",
+      branchCache: {},
+    });
+
+    branches.resolve([
+      createMessage("branch-1", "conv-1", "Stale branch"),
+      createMessage("branch-2", "conv-1", "Stale sibling"),
+    ]);
+
+    const result = await branchLoad;
+
+    expect(result).toHaveLength(2);
+    expect(useChatStore.getState().branchCache).toEqual({});
+  });
+
   it("regenerateMessage exposes concrete stream failures", async () => {
     const controller = new AbortController();
     mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
