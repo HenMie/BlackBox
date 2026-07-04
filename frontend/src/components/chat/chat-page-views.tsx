@@ -101,6 +101,7 @@ export function DesktopChatView({
                 onClick={onToggleLeftPanel}
                 disabled={!canToggleLeftPanel}
                 aria-label={leftPanelCollapsed ? t("expandPanel") : t("collapsePanel")}
+                title={leftPanelCollapsed ? t("expandPanel") : t("collapsePanel")}
                 className="h-9 w-9 shrink-0 rounded-full bg-background/42 text-muted-foreground hover:bg-background/58 hover:text-foreground"
               >
                 {leftPanelCollapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}

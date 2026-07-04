@@ -460,6 +460,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                   type="button"
                   onClick={() => onMemoryOpen?.()}
                   aria-label={t("promptInspector.memory")}
+                  title={t("promptInspector.memory")}
                   className="flex size-9 items-center justify-center rounded-full bg-background/58 text-muted-foreground transition-[background-color,color,transform] duration-200 hover:bg-background/78 hover:text-foreground active:scale-95"
                 >
                   <Brain className="size-4" />
@@ -487,6 +488,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
               onClick={handleSend}
               disabled={disabled || isUploadingFiles || !hasContent}
               aria-label={t("send")}
+              title={t("send")}
               aria-describedby={isUploadingFiles ? uploadStatusId : undefined}
               animate={
                 shouldReduceMotion

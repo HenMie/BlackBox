@@ -360,6 +360,10 @@ describe("Chat page views", () => {
       }),
     );
     expect(screen.queryByText("Work Mode")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "collapsePanel" })).toHaveAttribute(
+      "title",
+      "collapsePanel",
+    );
     expect(screen.getByTestId("desktop-chat-header")).toHaveClass("theme-chat-header-surface");
     expect(screen.getByTestId("desktop-chat-header-shell").className).toContain("bg-transparent");
     const statusRow = screen.getByTestId("desktop-archive-status");
@@ -370,6 +374,15 @@ describe("Chat page views", () => {
     expect(within(statusRow).getByTestId("memory-hud")).toBeInTheDocument();
     expect(within(statusRow).getByTestId("memory-status-strip")).toBeInTheDocument();
     expect(screen.queryByText("online")).not.toBeInTheDocument();
+  });
+
+  it("titles the desktop panel expand control", () => {
+    render(<DesktopChatView {...buildDesktopProps({ leftPanelCollapsed: true })} />);
+
+    expect(screen.getByRole("button", { name: "expandPanel" })).toHaveAttribute(
+      "title",
+      "expandPanel",
+    );
   });
 
   it("prefers refreshed currentProfileName for selector and message list", () => {

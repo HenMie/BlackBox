@@ -9816,6 +9816,64 @@ Non-claims preserved:
   drag behavior, delete behavior, prompt saving, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EU - 审视
+
+Questions:
+
+1. Do primary chat input controls expose hover titles matching their accessible
+   names?
+2. Does the desktop left-panel toggle keep its dynamic expand/collapse title in
+   sync with the accessible name?
+3. Can the chat tests cover these title contracts without touching message send
+   semantics?
+
+Findings:
+
+- The attachment trigger already had a title, but the memory drawer trigger and
+  send button did not.
+- The desktop left-panel toggle had a dynamic accessible name but no matching
+  dynamic title.
+- Existing chat input and chat page view tests already render these controls,
+  including the collapsed panel variant.
+
+## 2026-07-04 UI Cycle EU - 执行
+
+Changes:
+
+- Added localized titles to the chat input memory trigger and send button.
+- Added a dynamic title to the desktop left-panel toggle for both expand and
+  collapse states.
+- Updated chat input and chat page view tests to assert memory, send, collapse,
+  and expand titles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/chat-input.test.tsx tests/components/chat/chat-page-views.test.tsx`
+  passed: 2 files, 27 tests.
+- `cd frontend && npm run lint -- src/components/chat/chat-input.tsx src/components/chat/chat-page-views.tsx tests/components/chat/chat-input.test.tsx tests/components/chat/chat-page-views.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/chat-input.tsx frontend/src/components/chat/chat-page-views.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 621 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle EU - 提升
+
+Direction:
+
+- Primary chat controls should keep visible text, accessible names, and hover
+  titles aligned because the same controls change density across viewport sizes.
+- Dynamic controls should assert both states in tests when the user-facing label
+  changes with state.
+
+Non-claims preserved:
+
+- This does not change message sending, attachment upload, memory drawer open
+  behavior, panel layout state, streaming, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

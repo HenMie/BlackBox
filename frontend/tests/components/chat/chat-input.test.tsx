@@ -184,8 +184,22 @@ describe("ChatInput", () => {
     const onSend = vi.fn();
     render(<ChatInput onSend={onSend} />);
 
-    const buttons = screen.getAllByRole("button");
-    expect(buttons.length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole("button", { name: "send" })).toHaveAttribute(
+      "title",
+      "send",
+    );
+    expect(screen.getAllByRole("button").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("names the memory drawer trigger", () => {
+    render(
+      <ChatInput onSend={vi.fn()} characterId="char-1" onMemoryOpen={vi.fn()} />,
+    );
+
+    expect(screen.getByRole("button", { name: "promptInspector.memory" })).toHaveAttribute(
+      "title",
+      "promptInspector.memory",
+    );
   });
 
   it("shows the upload button and hidden file input", () => {
