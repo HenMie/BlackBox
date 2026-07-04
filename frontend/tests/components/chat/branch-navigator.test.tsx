@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, it, expect, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BranchNavigator } from "@/components/chat/branch-navigator";
 import type { Message } from "@/stores/chat-store";
 
@@ -32,6 +32,11 @@ function makeMessage(id: string): Message {
 }
 
 describe("BranchNavigator", () => {
+  beforeEach(() => {
+    mockGetBranches.mockReset();
+    mockSwitchBranch.mockReset();
+  });
+
   it("renders nothing when only 1 sibling", async () => {
     mockGetBranches.mockResolvedValue([makeMessage("msg-1")]);
 
@@ -70,8 +75,57 @@ describe("BranchNavigator", () => {
       expect(screen.getByText("2/3")).toBeInTheDocument();
     });
 
-    // Should have prev and next buttons
-    const buttons = screen.getAllByRole("button");
-    expect(buttons.length).toBe(2); // prev and next
+    expect(screen.getByRole("button", { name: "previousBranch" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "nextBranch" })).toBeInTheDocument();
+  });
+
+  it("shows a retryable error when branches fail to load", async () => {
+    mockGetBranches
+      .mockRejectedValueOnce(new Error("branches unavailable"))
+      .mockResolvedValue([makeMessage("msg-1"), makeMessage("msg-2")]);
+
+    render(
+      <BranchNavigator
+        conversationId="conv-1"
+        parentId="parent-1"
+        currentMessageId="msg-1"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("branches unavailable");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "retryBranchLoad" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("1/2")).toBeInTheDocument();
+    });
+    expect(mockGetBranches).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a concrete error when branch switching fails", async () => {
+    const siblings = [makeMessage("msg-1"), makeMessage("msg-2")];
+    mockGetBranches.mockResolvedValue(siblings);
+    mockSwitchBranch.mockRejectedValueOnce(new Error("switch blocked"));
+
+    render(
+      <BranchNavigator
+        conversationId="conv-1"
+        parentId="parent-1"
+        currentMessageId="msg-1"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("1/2")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "nextBranch" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("switch blocked");
+    });
+    expect(mockSwitchBranch).toHaveBeenCalledWith("conv-1", "msg-2");
   });
 });

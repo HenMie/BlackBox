@@ -4971,6 +4971,72 @@ Non-claims preserved:
 - This does not change SSE send/stream error behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BQ - 审视
+
+Questions:
+
+1. What happens when branch metadata loading fails in the inline branch
+   navigator?
+2. Does branch switching failure become visible near the control the user used?
+3. Are the previous/next branch icon buttons named for assistive technology?
+
+Findings:
+
+- `BranchNavigator` called `getBranches(...).then(...)` without a catch, so a
+  load failure became an unhandled promise and the UI disappeared.
+- `handlePrev` / `handleNext` awaited `switchBranch` without a catch, so switch
+  failure also had no local recovery signal.
+- The two icon-only navigation buttons lacked accessible labels.
+
+## 2026-07-04 UI Cycle BQ - 执行
+
+Changes:
+
+- Added concrete error resolution for branch-load and branch-switch failures.
+- Added a compact retryable branch-load alert.
+- Added an inline branch-switch error message near the navigator.
+- Added `aria-label` values and explicit `type="button"` on previous/next
+  branch controls.
+- Added English and Simplified Chinese copy for branch load, retry, switch, and
+  button labels.
+- Expanded `branch-navigator` tests for button names, retryable load failure,
+  and concrete switch failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/branch-navigator.test.tsx`
+  passed: 1 file, 4 tests.
+- `cd frontend && npm run lint -- src/components/chat/branch-navigator.tsx tests/components/chat/branch-navigator.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  printed `messages json ok`.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/branch-navigator.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 107 files, 574 tests.
+- `cd frontend && npm run build`
+  passed; Next generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BQ - 提升
+
+Direction:
+
+- Small inline controls still need full recovery semantics; disappearing chrome
+  is not an acceptable branch-state failure.
+- Icon-only branch controls should stay compact while naming their action and
+  exposing failure locally.
+
+Non-claims preserved:
+
+- This does not change branch API contracts or cache invalidation.
+- This does not change branch prefetch behavior in `chat-store`.
+- This does not add automatic branch-switch retries.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

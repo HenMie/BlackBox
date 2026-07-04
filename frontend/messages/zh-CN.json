@@ -304,6 +304,11 @@
     "loadingOlderMessages": "加载中...",
     "loadOlderMessagesFailed": "加载更早消息失败",
     "retryLoadOlderMessages": "重试加载更早消息",
+    "branchLoadFailed": "加载分支失败",
+    "retryBranchLoad": "重试加载分支",
+    "branchSwitchFailed": "切换分支失败",
+    "previousBranch": "上一个分支",
+    "nextBranch": "下一个分支",
     "viewPrompt": "查看提示词",
     "promptInspector": {
       "title": "提示词拆分",

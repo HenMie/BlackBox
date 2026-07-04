@@ -304,6 +304,11 @@
     "loadingOlderMessages": "Loading...",
     "loadOlderMessagesFailed": "Failed to load earlier messages",
     "retryLoadOlderMessages": "Retry loading earlier messages",
+    "branchLoadFailed": "Failed to load branches",
+    "retryBranchLoad": "Retry loading branches",
+    "branchSwitchFailed": "Failed to switch branch",
+    "previousBranch": "Previous branch",
+    "nextBranch": "Next branch",
     "viewPrompt": "View Prompt",
     "promptInspector": {
       "title": "Prompt Inspector",
