@@ -11917,6 +11917,73 @@ Next questions:
 3. Should required-field asterisks be hidden from accessible names in a later
    copy/a11y polish pass?
 
+## 2026-07-04 UI Cycle GC - 审视
+
+Questions:
+
+1. Can chat message edit mode be navigated by stable control names rather than
+   a bare textbox query?
+2. Should save/cancel edit buttons expose the message context while keeping the
+   compact visual labels?
+3. Can this be fixed without changing edit submission, cancellation, or message
+   action visibility?
+
+Findings:
+
+- `MessageItem` edit mode rendered a `Textarea` without an accessible name.
+- The edit save and cancel buttons had visible labels, but their accessible
+  names did not include message context while the surrounding action buttons did.
+- Existing tests asserted only a generic textbox plus visible `save`/`cancel`
+  text, so they did not protect the editing flow's accessibility contract.
+
+## 2026-07-04 UI Cycle GC - 执行
+
+Change:
+
+- Added `chat.editMessageContent`, `chat.saveEditedMessage`, and
+  `chat.cancelEditMessage` translations in English and Chinese.
+- Named the edit `Textarea` and added contextual aria labels/titles to the edit
+  save and cancel buttons.
+- Strengthened `message-item.test.tsx` to locate edit mode controls by those
+  stable accessible names.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/message-item.test.tsx` passed: 18 tests.
+- `cd frontend && npm run lint -- src/components/chat/message-item.tsx tests/components/chat/message-item.test.tsx messages/en.json messages/zh-CN.json` exited 0; JSON files are outside ESLint config and were reported as ignored warnings.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/message-item.tsx frontend/tests/components/chat/message-item.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json` returned `[]`.
+- `node -e 'for (const f of ["frontend/messages/en.json","frontend/messages/zh-CN.json"]) { JSON.parse(require("fs").readFileSync(f,"utf8")); console.log(f + " ok"); }'` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 638 tests.
+
+## 2026-07-04 UI Cycle GC - 提升
+
+Direction:
+
+- Inline edit states should name the field and actions by the item being edited,
+  especially when multiple rows/messages can be present.
+- Compact visual labels can remain short while aria labels carry contextual
+  specificity.
+
+Non-claims preserved:
+
+- This does not change message edit payloads, edit submission/cancel behavior,
+  action availability, timestamps, prompt inspector behavior, or markdown/media
+  rendering.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which remaining inline edit states still rely on generic `save`/`cancel`
+   accessible names?
+2. Do repeated memory table row actions consistently include row context in
+   title and aria label?
+3. Should the test setup eventually interpolate translation values for stronger
+   context assertions?
+
 ## Cycle 67 - 审视
 
 Questions:

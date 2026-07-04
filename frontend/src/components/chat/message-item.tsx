@@ -157,6 +157,9 @@ export const MessageItem = memo(function MessageItem({
   const copyMessageLabel = t("copyMessage", { target: messageActionTarget });
   const viewPromptMessageLabel = t("viewPromptForMessage", { target: messageActionTarget });
   const editMessageLabel = t("editMessage", { target: messageActionTarget });
+  const editMessageContentLabel = t("editMessageContent", { target: messageActionTarget });
+  const saveEditedMessageLabel = t("saveEditedMessage", { target: messageActionTarget });
+  const cancelEditMessageLabel = t("cancelEditMessage", { target: messageActionTarget });
   const regenerateMessageLabel = t("regenerateMessage", { target: messageActionTarget });
   const deleteMessageLabel = t("deleteMessage", { target: messageActionTarget });
   const deleteFromHereMessageLabel = t("deleteFromHereMessage", { target: messageActionTarget });
@@ -291,14 +294,26 @@ export const MessageItem = memo(function MessageItem({
               <Textarea
                 value={editContent}
                 onChange={(e) => setEditContent(e.target.value)}
+                aria-label={editMessageContentLabel}
                 className="min-h-[60px] bg-background text-foreground"
                 autoFocus
               />
               <div className="flex gap-2">
-                <Button size="xs" onClick={handleEditSubmit}>
+                <Button
+                  size="xs"
+                  onClick={handleEditSubmit}
+                  aria-label={saveEditedMessageLabel}
+                  title={saveEditedMessageLabel}
+                >
                   {t("save")}
                 </Button>
-                <Button size="xs" variant="ghost" onClick={handleEditCancel}>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={handleEditCancel}
+                  aria-label={cancelEditMessageLabel}
+                  title={cancelEditMessageLabel}
+                >
                   {tc("cancel")}
                 </Button>
               </div>

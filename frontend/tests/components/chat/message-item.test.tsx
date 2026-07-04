@@ -249,12 +249,16 @@ describe("MessageItem", () => {
 
     await user.click(screen.getByRole("button", { name: "editMessage" }));
 
-    const textarea = screen.getByRole("textbox");
+    const textarea = screen.getByRole("textbox", { name: "editMessageContent" });
     expect(textarea).toBeInTheDocument();
     expect(textarea).toHaveValue("original text");
 
-    expect(screen.getByText("save")).toBeInTheDocument();
-    expect(screen.getByText("cancel")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "saveEditedMessage" }),
+    ).toHaveAttribute("title", "saveEditedMessage");
+    expect(
+      screen.getByRole("button", { name: "cancelEditMessage" }),
+    ).toHaveAttribute("title", "cancelEditMessage");
   });
 
   it("renders ThinkingBlock when assistant message has thinking", () => {
