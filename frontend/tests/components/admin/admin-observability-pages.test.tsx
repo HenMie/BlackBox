@@ -137,6 +137,7 @@ describe("Admin observability pages", () => {
     render(<AdminLogsPage />);
 
     expect(screen.getByRole("heading", { name: "admin.auditLogs" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "admin.logTable.allActions" })).toBeInTheDocument();
     expect(screen.getAllByText("创建用户").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("用户 Alice").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("角色变更").length).toBeGreaterThanOrEqual(1);

@@ -7769,6 +7769,67 @@ Non-claims preserved:
   comment submission behavior, moderation/error handling, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DM - 审视
+
+Questions:
+
+1. Did the admin observability surfaces still have unnamed filter triggers after
+   the error-log and user-filter fixes?
+2. Can the audit-log action filter be addressed without changing pagination,
+   query parameters, or log rendering?
+3. Will the existing admin observability tests catch the accessible name
+   contract?
+
+Findings:
+
+- The admin error-log and user filters had already been named, but the audit-log
+  action filter in `/admin/logs` still relied on its placeholder/current value.
+- Existing admin observability tests covered the log list, so the filter name
+  could be asserted in the same focused test file.
+- The first test assertion used the wrong translation namespace and failed
+  loudly; the rendered accessible name is `admin.logTable.allActions`.
+
+## 2026-07-04 UI Cycle DM - 执行
+
+Changes:
+
+- Added `aria-label={tLog("allActions")}` to the audit-log action
+  `SelectTrigger`.
+- Added a role/name assertion for the action filter combobox in
+  `admin-observability-pages.test.tsx`.
+- Corrected the test expectation to the actual rendered namespace,
+  `admin.logTable.allActions`.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-observability-pages.test.tsx`
+  first failed on the wrong expected name and then passed: 1 file, 5 tests.
+- `cd frontend && npm run lint -- src/app/admin/logs/page.tsx tests/components/admin/admin-observability-pages.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/logs/page.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 117 files, 612 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DM - 提升
+
+Direction:
+
+- Admin filters should expose explicit role/name contracts just like primary
+  user-facing controls; operational users still need predictable keyboard and
+  assistive navigation.
+- Keep tests grounded in rendered translation namespaces to avoid inventing
+  labels that are not actually present.
+
+Non-claims preserved:
+
+- This does not change audit-log fetching, pagination, filtering semantics,
+  table rendering, admin permissions, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

@@ -99,7 +99,7 @@ export default function AdminLogsPage() {
             </p>
           </div>
           <Select value={actionFilter} onValueChange={(v) => { setActionFilter(v === "all" ? "" : v); setPage(1); }}>
-            <SelectTrigger className="w-[220px]"><SelectValue placeholder={tLog("allActions")} /></SelectTrigger>
+            <SelectTrigger className="w-[220px]" aria-label={tLog("allActions")}><SelectValue placeholder={tLog("allActions")} /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{tLog("allActions")}</SelectItem>
               {ACTION_TYPES.map((action) => <SelectItem key={action} value={action}>{formatAuditActionLabel(action, actionMessages)}</SelectItem>)}
