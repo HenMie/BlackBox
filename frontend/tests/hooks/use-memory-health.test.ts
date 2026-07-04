@@ -10,6 +10,14 @@ import { api } from "@/lib/api";
 
 const mockedApi = api as ReturnType<typeof vi.fn>;
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 describe("useMemoryHealth", () => {
   beforeEach(() => {
     mockedApi.mockReset();
@@ -69,5 +77,109 @@ describe("useMemoryHealth", () => {
 
     expect(result.current.health?.is_stale).toBe(false);
     expect(result.current.error).toBe("health endpoint unavailable");
+  });
+
+  it("ignores delayed health from a previous character", async () => {
+    const charOneResponse = createDeferred<{
+      character_id: string;
+      is_stale: boolean;
+      stale_tables: string[];
+      tables: [];
+    }>();
+    const charTwoResponse = createDeferred<{
+      character_id: string;
+      is_stale: boolean;
+      stale_tables: string[];
+      tables: [];
+    }>();
+    mockedApi.mockImplementation((path: string) =>
+      path.endsWith("/char-1") ? charOneResponse.promise : charTwoResponse.promise,
+    );
+
+    const { result, rerender } = renderHook(
+      ({ characterId }: { characterId: string | null }) =>
+        useMemoryHealth(characterId),
+      { initialProps: { characterId: "char-1" } },
+    );
+
+    await waitFor(() => {
+      expect(mockedApi).toHaveBeenCalledWith("/v1/memory/health/char-1");
+    });
+
+    rerender({ characterId: "char-2" });
+
+    await waitFor(() => {
+      expect(mockedApi).toHaveBeenCalledWith("/v1/memory/health/char-2");
+    });
+
+    charTwoResponse.resolve({
+      character_id: "char-2",
+      is_stale: false,
+      stale_tables: [],
+      tables: [],
+    });
+
+    await waitFor(() => {
+      expect(result.current.health?.character_id).toBe("char-2");
+    });
+
+    charOneResponse.resolve({
+      character_id: "char-1",
+      is_stale: true,
+      stale_tables: ["world_anchor"],
+      tables: [],
+    });
+
+    await act(async () => {
+      await charOneResponse.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.health?.character_id).toBe("char-2");
+    expect(result.current.health?.is_stale).toBe(false);
+  });
+
+  it("invalidates delayed health when characterId becomes null", async () => {
+    const charOneResponse = createDeferred<{
+      character_id: string;
+      is_stale: boolean;
+      stale_tables: string[];
+      tables: [];
+    }>();
+    mockedApi.mockReturnValue(charOneResponse.promise);
+
+    const { result, rerender } = renderHook(
+      ({ characterId }: { characterId: string | null }) =>
+        useMemoryHealth(characterId),
+      { initialProps: { characterId: "char-1" } },
+    );
+
+    await waitFor(() => {
+      expect(mockedApi).toHaveBeenCalledWith("/v1/memory/health/char-1");
+    });
+
+    rerender({ characterId: null });
+
+    expect(result.current.health).toBeNull();
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+
+    charOneResponse.resolve({
+      character_id: "char-1",
+      is_stale: true,
+      stale_tables: ["world_anchor"],
+      tables: [],
+    });
+
+    await act(async () => {
+      await charOneResponse.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.health).toBeNull();
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
   });
 });

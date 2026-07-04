@@ -23,10 +23,17 @@ const ERROR_FETCH_HEALTH = "Failed to fetch memory health";
 export function useMemoryHealth(characterId: string | null) {
   const [health, setHealth] = useState<MemoryHealthSummary | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ characterKey: string; message: string } | null>(null);
   const requestIdRef = useRef(0);
+  const characterKey = characterId ?? "none";
+  const latestCharacterKeyRef = useRef(characterKey);
+  latestCharacterKeyRef.current = characterKey;
 
   const fetchHealth = useCallback(async () => {
+    const requestCharacterKey = characterKey;
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+
     if (!characterId) {
       setHealth(null);
       setError(null);
@@ -34,39 +41,52 @@ export function useMemoryHealth(characterId: string | null) {
       return null;
     }
 
-    const requestId = requestIdRef.current + 1;
-    requestIdRef.current = requestId;
     setLoading(true);
     setError(null);
 
     try {
       const data = await api<MemoryHealthSummary>(`/v1/memory/health/${characterId}`);
-      if (requestIdRef.current !== requestId) {
+      if (
+        latestCharacterKeyRef.current !== requestCharacterKey ||
+        requestIdRef.current !== requestId
+      ) {
         return null;
       }
       setHealth(data);
       return data;
     } catch (error) {
-      if (requestIdRef.current !== requestId) {
+      if (
+        latestCharacterKeyRef.current !== requestCharacterKey ||
+        requestIdRef.current !== requestId
+      ) {
         return null;
       }
-      setError(resolveMemoryHealthErrorMessage(error, ERROR_FETCH_HEALTH));
+      setError({
+        characterKey: requestCharacterKey,
+        message: resolveMemoryHealthErrorMessage(error, ERROR_FETCH_HEALTH),
+      });
       return null;
     } finally {
-      if (requestIdRef.current === requestId) {
+      if (
+        latestCharacterKeyRef.current === requestCharacterKey &&
+        requestIdRef.current === requestId
+      ) {
         setLoading(false);
       }
     }
-  }, [characterId]);
+  }, [characterId, characterKey]);
 
   useEffect(() => {
     void fetchHealth();
   }, [fetchHealth]);
 
+  const currentHealth = health?.character_id === characterId ? health : null;
+  const currentError = error?.characterKey === characterKey ? error.message : null;
+
   return {
-    health,
+    health: currentHealth,
     loading,
-    error,
+    error: currentError,
     fetchHealth,
   };
 }

@@ -13846,6 +13846,81 @@ Next questions:
 3. Are there remaining shared caches where stale completions can write the cache
    after a fast context switch?
 
+## 2026-07-04 UI Cycle HE - 审视
+
+Questions:
+
+1. Can a delayed memory-health response for an old character show a stale
+   rebuild notice in the current chat?
+2. Does switching to `null` character invalidate an in-flight memory-health
+   request?
+3. Does the hook return old health/error state between a character switch and
+   the next fetch effect?
+
+Findings:
+
+- `useMemoryHealth(characterId)` had a request id guard for normal refreshes,
+  but the `null` character branch returned before incrementing the request id,
+  so an old in-flight request could still complete and write health state.
+- The hook returned raw `health`, so old health could remain visible until the
+  next fetch effect cleared it.
+- Errors were not tied to the character context, so old-context errors could be
+  returned after a fast switch until the next effect cleared them.
+
+## 2026-07-04 UI Cycle HE - 执行
+
+Change:
+
+- Added a `characterKey` and latest-character ref to `useMemoryHealth`.
+- Incremented the request id for every fetch attempt, including the `null`
+  character branch that clears state.
+- Guarded success, error, and loading writes by both character key and request
+  id.
+- Stored fetch errors with their character key and returned only errors for the
+  current character.
+- Filtered returned health so only a matching `health.character_id` is visible
+  for the current character.
+- Added tests for delayed old-character responses and delayed responses after
+  switching to `null`.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/hooks/use-memory-health.test.ts tests/components/chat/memory-health-notice.test.tsx`
+  passed: 2 files, 8 tests.
+- `cd frontend && npm run lint -- src/hooks/use-memory-health.ts tests/hooks/use-memory-health.test.ts tests/components/chat/memory-health-notice.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-memory-health.ts frontend/tests/hooks/use-memory-health.test.ts frontend/tests/components/chat/memory-health-notice.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 680 tests.
+
+## 2026-07-04 UI Cycle HE - 提升
+
+Direction:
+
+- Chat trust indicators must be scoped to the active character immediately, not
+  only after the next fetch effect completes.
+- `null` context transitions need to invalidate in-flight requests just like
+  switching between two concrete ids.
+
+Non-claims preserved:
+
+- This does not change memory-health API semantics, rebuild behavior, memory
+  table state, or memory writeback progress.
+- This does not add cancellation; stale health requests may still finish, but
+  stale completions cannot mutate or surface active memory-health state.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do media/upload hooks need the same active-query or active-owner guard?
+2. Are there remaining hooks with a `null` early return before request
+   invalidation?
+3. Should chat trust indicators display a more explicit healthy state when no
+   stale memory exists?
+
 ## Cycle 67 - 审视
 
 Questions:
