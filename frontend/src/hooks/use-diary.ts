@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { api, ApiError } from "@/lib/api";
 
 export interface DiaryEntry {
@@ -30,8 +30,10 @@ export function useDiaryEntry(characterId: string | null) {
   const [entry, setEntry] = useState<DiaryEntry | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestVersionRef = useRef(0);
 
   useEffect(() => {
+    requestVersionRef.current += 1;
     setEntry(null);
     setError(null);
     setLoading(false);
@@ -40,14 +42,18 @@ export function useDiaryEntry(characterId: string | null) {
   const fetchEntry = useCallback(
     async (date: string) => {
       if (!characterId) return;
+      const requestVersion = requestVersionRef.current + 1;
+      requestVersionRef.current = requestVersion;
       try {
         setLoading(true);
         setError(null);
         const data = await api<DiaryEntry>(
           `/v1/diary?character_id=${characterId}&date=${date}`
         );
+        if (requestVersion !== requestVersionRef.current) return;
         setEntry(data);
       } catch (error) {
+        if (requestVersion !== requestVersionRef.current) return;
         if (error instanceof ApiError && error.status === 404) {
           setEntry(null);
           setError(null); // no entry for this date is not an error
@@ -55,7 +61,9 @@ export function useDiaryEntry(characterId: string | null) {
           setError(resolveDiaryErrorMessage(error, "Failed to load diary entry"));
         }
       } finally {
-        setLoading(false);
+        if (requestVersion === requestVersionRef.current) {
+          setLoading(false);
+        }
       }
     },
     [characterId]
@@ -68,8 +76,10 @@ export function useDiaryDates(characterId: string | null) {
   const [dates, setDates] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestVersionRef = useRef(0);
 
   useEffect(() => {
+    requestVersionRef.current += 1;
     setDates([]);
     setError(null);
     setLoading(false);
@@ -78,17 +88,23 @@ export function useDiaryDates(characterId: string | null) {
   const fetchDates = useCallback(
     async (year: number, month: number) => {
       if (!characterId) return;
+      const requestVersion = requestVersionRef.current + 1;
+      requestVersionRef.current = requestVersion;
       try {
         setLoading(true);
         setError(null);
         const data = await api<{ dates: string[] }>(
           `/v1/diary/dates?character_id=${characterId}&year=${year}&month=${month}`
         );
+        if (requestVersion !== requestVersionRef.current) return;
         setDates(data.dates);
       } catch (error) {
+        if (requestVersion !== requestVersionRef.current) return;
         setError(resolveDiaryErrorMessage(error, "Failed to load diary dates"));
       } finally {
-        setLoading(false);
+        if (requestVersion === requestVersionRef.current) {
+          setLoading(false);
+        }
       }
     },
     [characterId]

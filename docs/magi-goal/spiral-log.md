@@ -12684,6 +12684,71 @@ Next questions:
 3. Are any hook resets racing with in-flight requests in a way that needs
    request identity guards?
 
+## 2026-07-04 UI Cycle GO - 审视
+
+Questions:
+
+1. Can an older diary request return after `characterId` changes and write stale
+   data into the new context?
+2. Can the guard be explicit and local without hiding real request failures for
+   the current context?
+3. What focused tests prove late responses are ignored?
+
+Findings:
+
+- The previous context reset clears state immediately, but a late response from
+  an already-started request could still call `setEntry`, `setDates`, or
+  `setError` afterward.
+- The risk exists for both diary entry loads and diary date-index loads.
+- A monotonic request version tied to `characterId` changes and each new fetch
+  can reject stale writes while still surfacing current-context errors.
+
+## 2026-07-04 UI Cycle GO - 执行
+
+Change:
+
+- Added request-version refs to `useDiaryEntry` and `useDiaryDates`.
+- Incremented the version on context changes and each new fetch.
+- Guarded success, failure, and loading-finalization writes so stale requests do
+  not mutate the current hook state.
+- Added controlled async tests proving late entry/date responses from a previous
+  character are ignored after rerendering to a new character.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-diary.test.ts` passed:
+  14 tests.
+- `cd frontend && npm run lint -- src/hooks/use-diary.ts tests/unit/hooks/use-diary.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-diary.ts frontend/tests/unit/hooks/use-diary.test.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 644 tests.
+
+## 2026-07-04 UI Cycle GO - 提升
+
+Direction:
+
+- Context reset and request identity guard should travel together for hook-owned
+  async state.
+- Ignoring stale responses is not a fallback path; it preserves the current
+  object context while current-context failures still surface normally.
+
+Non-claims preserved:
+
+- This does not change diary API endpoints, query params, current-context error
+  reporting, 404-as-empty behavior, or same-context refresh failure handling.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Should `useCalendar` receive the same late-response guard?
+2. Do social feed generation requests have a similar selected-character race?
+3. Are chat conversation/profile hooks protected from stale async writes?
+
 ## Cycle 67 - 审视
 
 Questions:

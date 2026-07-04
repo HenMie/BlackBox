@@ -125,6 +125,57 @@ describe("useDiaryEntry", () => {
     expect(result.current.error).toBeNull();
     expect(result.current.loading).toBe(false);
   });
+
+  it("ignores late diary entry responses from a previous character", async () => {
+    let releaseResponse!: () => void;
+    let markRequestStarted!: () => void;
+    const requestStarted = new Promise<void>((resolve) => {
+      markRequestStarted = resolve;
+    });
+
+    server.use(
+      http.get("/api/v1/diary", async ({ request }) => {
+        markRequestStarted();
+        await new Promise<void>((resolve) => {
+          releaseResponse = resolve;
+        });
+        const url = new URL(request.url);
+        return HttpResponse.json({
+          id: "late-entry",
+          user_id: "user-1",
+          character_id: url.searchParams.get("character_id"),
+          entry_date: url.searchParams.get("date"),
+          content: "late response",
+          scope: "private",
+          created_at: "2026-01-15T00:00:00Z",
+        });
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ characterId }: { characterId: string | null }) => useDiaryEntry(characterId),
+      { initialProps: { characterId: "00000000-0000-0000-0000-000000000002" } },
+    );
+
+    let fetchPromise!: Promise<void>;
+    await act(async () => {
+      fetchPromise = result.current.fetchEntry("2026-01-15");
+      await requestStarted;
+    });
+
+    act(() => {
+      rerender({ characterId: "00000000-0000-0000-0000-000000000003" });
+    });
+
+    await act(async () => {
+      releaseResponse();
+      await fetchPromise;
+    });
+
+    expect(result.current.entry).toBeNull();
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
 });
 
 describe("useDiaryDates", () => {
@@ -248,6 +299,48 @@ describe("useDiaryDates", () => {
     await waitFor(() => {
       expect(result.current.dates).toEqual([]);
     });
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("ignores late diary date responses from a previous character", async () => {
+    let releaseResponse!: () => void;
+    let markRequestStarted!: () => void;
+    const requestStarted = new Promise<void>((resolve) => {
+      markRequestStarted = resolve;
+    });
+
+    server.use(
+      http.get("/api/v1/diary/dates", async () => {
+        markRequestStarted();
+        await new Promise<void>((resolve) => {
+          releaseResponse = resolve;
+        });
+        return HttpResponse.json({ dates: ["2026-01-15"] });
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ characterId }: { characterId: string | null }) => useDiaryDates(characterId),
+      { initialProps: { characterId: "00000000-0000-0000-0000-000000000002" } },
+    );
+
+    let fetchPromise!: Promise<void>;
+    await act(async () => {
+      fetchPromise = result.current.fetchDates(2026, 1);
+      await requestStarted;
+    });
+
+    act(() => {
+      rerender({ characterId: "00000000-0000-0000-0000-000000000003" });
+    });
+
+    await act(async () => {
+      releaseResponse();
+      await fetchPromise;
+    });
+
+    expect(result.current.dates).toEqual([]);
     expect(result.current.error).toBeNull();
     expect(result.current.loading).toBe(false);
   });
