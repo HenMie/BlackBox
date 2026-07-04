@@ -5,6 +5,14 @@ import { ConversationProfileEditor } from "@/components/chat/conversation-profil
 
 const mockUpdate = vi.fn();
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((promiseResolve) => {
+    resolve = promiseResolve;
+  });
+  return { promise, resolve };
+}
+
 let mockProfiles = [
   {
     id: "profile-1",
@@ -72,6 +80,17 @@ describe("ConversationProfileEditor", () => {
         birthday: null,
         is_default: true,
       },
+      {
+        id: "profile-2",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+        username: "Second profile",
+        avatar_url: null,
+        persona: "Second persona",
+        signature: null,
+        birthday: null,
+        is_default: false,
+      },
     ];
   });
 
@@ -94,5 +113,46 @@ describe("ConversationProfileEditor", () => {
       expect(screen.getByText("profile update failed")).toBeInTheDocument();
     });
     expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("does not close the current editor when a previous profile save finishes", async () => {
+    const user = userEvent.setup();
+    const updateRequest = createDeferred<void>();
+    const onOpenChange = vi.fn();
+    const onSaved = vi.fn();
+    mockUpdate.mockReturnValueOnce(updateRequest.promise);
+
+    const { rerender } = render(
+      <ConversationProfileEditor
+        profileId="profile-1"
+        open
+        onOpenChange={onOpenChange}
+        onSaved={onSaved}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    rerender(
+      <ConversationProfileEditor
+        profileId="profile-2"
+        open
+        onOpenChange={onOpenChange}
+        onSaved={onSaved}
+      />,
+    );
+
+    updateRequest.resolve(undefined);
+    await updateRequest.promise;
+
+    await waitFor(() => {
+      expect(mockUpdate).toHaveBeenCalledWith(
+        "profile-1",
+        expect.objectContaining({ username: "Archive profile" }),
+      );
+    });
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(screen.getByRole("button", { name: "save" })).toBeInTheDocument();
   });
 });

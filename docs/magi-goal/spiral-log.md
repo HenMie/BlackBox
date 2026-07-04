@@ -13170,6 +13170,74 @@ Next questions:
 3. Are pending media uploads clearly bound to the message draft that started
    them?
 
+## 2026-07-04 UI Cycle GV - 审视
+
+Questions:
+
+1. Can a profile save started for one profile close or update the editor after
+   the visible `profileId` changes?
+2. Can stale save failures appear in a newly opened profile editor?
+3. Can the guard avoid changing current-profile save failure behavior?
+
+Findings:
+
+- `ConversationProfileEditor` captured `profileId` for the API call, but after
+  `update()` completed it always called `onSaved` and `onOpenChange(false)`.
+- If the user switched from profile A to profile B while save A was pending,
+  save A completion could close or refresh the profile B editor context.
+- Current-profile failures already surface as explicit status messages; only
+  stale old-profile completions needed gating.
+
+## 2026-07-04 UI Cycle GV - 执行
+
+Change:
+
+- Added profile id and request sequence refs to `ConversationProfileEditor`.
+- Reset stale saving/status state when the editor's open/profile context
+  changes.
+- Guarded update success, `onSaved`, close, failure status, and saving
+  finalization so they only apply to the still-visible profile.
+- Added a delayed-save test proving a profile-1 save completion does not call
+  `onSaved` or close the current profile-2 editor.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-profile-editor.test.tsx`
+  passed: 2 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-profile-editor.tsx tests/components/chat/conversation-profile-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-profile-editor.tsx frontend/tests/components/chat/conversation-profile-editor.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 654 tests.
+
+## 2026-07-04 UI Cycle GV - 提升
+
+Direction:
+
+- Profile editing now follows the same context rule as profile switching:
+  async completion must still match the initiating visible entity before
+  affecting UI state.
+- Preserve explicit current-profile save failures; stale old-profile
+  completions are no longer projected into the active editor.
+
+Non-claims preserved:
+
+- This does not change user profile API semantics, settings profile editing,
+  profile list cache behavior, or form field validation.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Are memory/profile data hooks protected from stale owner transitions?
+2. Are pending media uploads clearly bound to the message draft that started
+   them?
+3. Are there remaining shared loading states that span unrelated visible
+   contexts?
+
 ## Cycle 67 - 审视
 
 Questions:

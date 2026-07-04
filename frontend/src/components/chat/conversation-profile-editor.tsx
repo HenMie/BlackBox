@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   EMPTY_USER_PROFILE_FORM,
@@ -41,11 +41,20 @@ export function ConversationProfileEditor({
     type: "success" | "error";
     text: string;
   } | null>(null);
+  const profileIdRef = useRef(profileId);
+  const saveRequestSeqRef = useRef(0);
 
   const currentProfile = useMemo(
     () => (profileId ? profiles.find((profile) => profile.id === profileId) ?? null : null),
     [profileId, profiles],
   );
+
+  useEffect(() => {
+    profileIdRef.current = profileId;
+    saveRequestSeqRef.current += 1;
+    setSaving(false);
+    setStatusMessage(null);
+  }, [open, profileId]);
 
   useEffect(() => {
     if (!open) {
@@ -64,6 +73,9 @@ export function ConversationProfileEditor({
 
   const handleSave = useCallback(async () => {
     if (!profileId) return;
+    const requestProfileId = profileId;
+    const requestSeq = saveRequestSeqRef.current + 1;
+    saveRequestSeqRef.current = requestSeq;
 
     const body: Partial<UserProfile> = {
       username: form.username,
@@ -76,17 +88,34 @@ export function ConversationProfileEditor({
     setSaving(true);
     setStatusMessage(null);
     try {
-      await update(profileId, body);
+      await update(requestProfileId, body);
+      if (
+        saveRequestSeqRef.current !== requestSeq ||
+        profileIdRef.current !== requestProfileId
+      ) return;
       await onSaved?.();
+      if (
+        saveRequestSeqRef.current !== requestSeq ||
+        profileIdRef.current !== requestProfileId
+      ) return;
       onOpenChange(false);
     } catch (error) {
+      if (
+        saveRequestSeqRef.current !== requestSeq ||
+        profileIdRef.current !== requestProfileId
+      ) return;
       const text =
         error instanceof Error && error.message.trim()
           ? error.message
           : t("saveFailed");
       setStatusMessage({ type: "error", text });
     } finally {
-      setSaving(false);
+      if (
+        saveRequestSeqRef.current === requestSeq &&
+        profileIdRef.current === requestProfileId
+      ) {
+        setSaving(false);
+      }
     }
   }, [form, onOpenChange, onSaved, profileId, t, update]);
 
