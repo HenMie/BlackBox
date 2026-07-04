@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { CalendarDays, MessageSquareQuote, Pencil, Plus, Star, Trash2, UserRound } from "lucide-react";
 import { useChatStore } from "@/stores/chat-store";
@@ -45,10 +45,27 @@ export function UserProfilesPanel() {
   const [deleteError, setDeleteError] = useState("");
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
+  const saveRequestSeqRef = useRef(0);
+  const deleteRequestSeqRef = useRef(0);
+  const defaultRequestSeqRef = useRef(0);
+  const savingRef = useRef(false);
+  const deletingRef = useRef(false);
+  const defaultingRef = useRef<string | null>(null);
 
   useEffect(() => {
     void loadConversations("all");
   }, [loadConversations]);
+
+  useEffect(() => {
+    return () => {
+      saveRequestSeqRef.current += 1;
+      deleteRequestSeqRef.current += 1;
+      defaultRequestSeqRef.current += 1;
+      savingRef.current = false;
+      deletingRef.current = false;
+      defaultingRef.current = null;
+    };
+  }, []);
 
   const bindCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -77,7 +94,14 @@ export function UserProfilesPanel() {
     return bindCounts.get(profileId) ?? 0;
   }
 
+  function invalidateSaveRequest() {
+    saveRequestSeqRef.current += 1;
+    savingRef.current = false;
+    setSaving(false);
+  }
+
   function openCreate() {
+    invalidateSaveRequest();
     setEditingId(null);
     setForm(EMPTY_USER_PROFILE_FORM);
     setMessage(null);
@@ -85,6 +109,7 @@ export function UserProfilesPanel() {
   }
 
   function openEdit(profile: UserProfile) {
+    invalidateSaveRequest();
     setEditingId(profile.id);
     setForm({
       username: profile.username,
@@ -97,70 +122,110 @@ export function UserProfilesPanel() {
     setDialogOpen(true);
   }
 
+  function handleDialogOpenChange(open: boolean) {
+    if (!open) {
+      invalidateSaveRequest();
+    }
+    setDialogOpen(open);
+  }
+
   async function handleSave() {
+    if (savingRef.current) return;
+    const requestSeq = saveRequestSeqRef.current + 1;
+    saveRequestSeqRef.current = requestSeq;
+    savingRef.current = true;
+    const requestEditingId = editingId;
+    const requestForm = form;
     setSaving(true);
     setMessage(null);
     const body: Record<string, unknown> = {
-      username: form.username,
-      avatar_url: form.avatar_url || null,
-      persona: form.persona || null,
-      signature: form.signature || null,
-      birthday: form.birthday || null,
+      username: requestForm.username,
+      avatar_url: requestForm.avatar_url || null,
+      persona: requestForm.persona || null,
+      signature: requestForm.signature || null,
+      birthday: requestForm.birthday || null,
     };
     try {
-      if (editingId) {
-        await update(editingId, body as Partial<UserProfile>);
+      if (requestEditingId) {
+        await update(requestEditingId, body as Partial<UserProfile>);
+        if (saveRequestSeqRef.current !== requestSeq) return;
         setMessage({ type: "success", text: t("saveSuccess") });
       } else {
         await create(body as Partial<UserProfile>);
+        if (saveRequestSeqRef.current !== requestSeq) return;
         setMessage({ type: "success", text: t("createSuccess") });
       }
       setDialogOpen(false);
     } catch (error) {
+      if (saveRequestSeqRef.current !== requestSeq) return;
       setMessage({
         type: "error",
         text: resolveUserProfilesPanelErrorMessage(error, t("saveFailed")),
       });
     } finally {
-      setSaving(false);
+      if (saveRequestSeqRef.current === requestSeq) {
+        savingRef.current = false;
+        setSaving(false);
+      }
     }
   }
 
   async function handleDelete() {
     if (!deleteTarget) return;
+    if (deletingRef.current) return;
+    const requestSeq = deleteRequestSeqRef.current + 1;
+    deleteRequestSeqRef.current = requestSeq;
+    deletingRef.current = true;
+    const requestTargetId = deleteTarget.id;
     setDeleting(true);
     setDeleteError("");
     try {
-      await remove(deleteTarget.id);
+      await remove(requestTargetId);
+      if (deleteRequestSeqRef.current !== requestSeq) return;
       setMessage({ type: "success", text: t("deleteSuccess") });
       setDeleteTarget(null);
     } catch (error) {
+      if (deleteRequestSeqRef.current !== requestSeq) return;
       setDeleteError(
         resolveUserProfilesPanelErrorMessage(error, t("deleteFailed")),
       );
     } finally {
-      setDeleting(false);
+      if (deleteRequestSeqRef.current === requestSeq) {
+        deletingRef.current = false;
+        setDeleting(false);
+      }
     }
   }
 
   async function handleSetDefault(profileId: string) {
-    if (defaultingId) return;
+    if (defaultingRef.current) return;
+    const requestSeq = defaultRequestSeqRef.current + 1;
+    defaultRequestSeqRef.current = requestSeq;
+    defaultingRef.current = profileId;
     setDefaultingId(profileId);
     setMessage(null);
     try {
       await setDefault(profileId);
+      if (defaultRequestSeqRef.current !== requestSeq) return;
       setMessage({ type: "success", text: t("saveSuccess") });
     } catch (error) {
+      if (defaultRequestSeqRef.current !== requestSeq) return;
       setMessage({
         type: "error",
         text: resolveUserProfilesPanelErrorMessage(error, t("saveFailed")),
       });
     } finally {
-      setDefaultingId(null);
+      if (defaultRequestSeqRef.current === requestSeq) {
+        defaultingRef.current = null;
+        setDefaultingId(null);
+      }
     }
   }
 
   function openDelete(profile: UserProfile) {
+    deleteRequestSeqRef.current += 1;
+    deletingRef.current = false;
+    setDeleting(false);
     setDeleteError("");
     setDeleteTarget(profile);
   }
@@ -263,7 +328,7 @@ export function UserProfilesPanel() {
         form={form}
         saving={saving}
         statusMessage={dialogOpen ? message : null}
-        onOpenChange={setDialogOpen}
+        onOpenChange={handleDialogOpenChange}
         onSave={handleSave}
         setForm={setForm}
       />
@@ -271,7 +336,10 @@ export function UserProfilesPanel() {
       <AlertDialog
         open={!!deleteTarget}
         onOpenChange={(open) => {
-          if (!open && !deleting) {
+          if (!open && !deletingRef.current) {
+            deleteRequestSeqRef.current += 1;
+            deletingRef.current = false;
+            setDeleting(false);
             setDeleteTarget(null);
             setDeleteError("");
           }

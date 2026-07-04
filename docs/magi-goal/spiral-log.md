@@ -22403,3 +22403,66 @@ Non-claims:
 - This does not cancel already-sent scheme impact requests.
 - This does not change the impact API or which characters are considered bound.
 - This does not add loading spinners or retry throttling.
+
+## 2026-07-04 UI Cycle IS - 审视
+
+Questions:
+
+1. Can user profile save/delete/default actions write stale status after the
+   user has moved to another target or left the panel?
+2. Does the UI rely only on button disabled state, or is there synchronous
+   ownership protection for rapid repeated actions?
+3. Are concrete errors preserved for current requests without letting old
+   failures pollute the next editor state?
+
+Findings:
+
+- The profile panel already surfaced concrete CRUD failures, but save/delete
+  and set-default handlers had no request ownership guard after `await`.
+- Save requests could still update the visible dialog after another editor was
+  opened.
+- The existing button disabled state communicated pending work, but the handler
+  itself did not synchronously block repeated save/default/delete submissions.
+
+## 2026-07-04 UI Cycle IS - 执行
+
+Changes:
+
+- Added independent request sequence refs for save, delete, and set-default
+  actions.
+- Added synchronous in-flight refs so duplicate submissions are blocked before
+  React state has to re-render the buttons.
+- Invalidated pending profile saves when the editor target changes or closes.
+- Invalidated pending profile actions on unmount so old responses cannot write
+  panel state.
+- Added regression coverage for duplicate save clicks and stale save failures
+  after another profile editor opens.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/user-profiles-panel.test.tsx`
+  passed: 8 tests.
+- `cd frontend && npm run lint -- src/components/settings/user-profiles-panel.tsx tests/components/settings/user-profiles-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/user-profiles-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 727 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IS - 提升
+
+Direction:
+
+- Settings actions that expose concrete errors should also own the response
+  lifecycle; otherwise good error visibility can become misleading.
+- Button disabled states should be treated as user feedback, not as the only
+  correctness boundary for mutation handlers.
+
+Non-claims:
+
+- This does not change user profile API behavior or cache invalidation.
+- This does not cancel already-sent profile mutation requests.
+- This does not broaden profile validation or add new profile constraints.

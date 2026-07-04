@@ -148,6 +148,61 @@ describe("UserProfilesPanel", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
+  it("does not submit the profile editor again while a save is pending", async () => {
+    const user = userEvent.setup();
+    const saveRequest = createDeferred<unknown>();
+    mocks.create.mockReturnValue(saveRequest.promise);
+
+    render(<UserProfilesPanel />);
+
+    await user.click(screen.getAllByRole("button", { name: "userProfile.addProfile" })[0]);
+    const dialog = screen.getByRole("dialog");
+    const saveButton = within(dialog).getByRole("button", { name: "dialog-save" });
+
+    await user.click(saveButton);
+    await user.click(saveButton);
+
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      saveRequest.resolve(undefined);
+      await saveRequest.promise;
+      await Promise.resolve();
+    });
+  });
+
+  it("ignores a stale save failure after another profile editor is opened", async () => {
+    const user = userEvent.setup();
+    const saveRequest = createDeferred<unknown>();
+    mocks.profiles = [
+      {
+        id: "profile-1",
+        username: "Avery",
+        avatar_url: null,
+        persona: null,
+        signature: null,
+        birthday: null,
+        is_default: false,
+      },
+    ];
+    mocks.create.mockReturnValueOnce(saveRequest.promise);
+
+    render(<UserProfilesPanel />);
+
+    await user.click(screen.getByRole("button", { name: "userProfile.addProfile" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "dialog-save" }));
+    await user.click(screen.getByRole("button", { name: "userProfile.editProfileFor.Avery" }));
+
+    await act(async () => {
+      saveRequest.reject(new Error("stale save failed"));
+      await saveRequest.promise.catch(() => undefined);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByText("stale save failed")).not.toBeInTheDocument();
+  });
+
   it("keeps the delete confirmation open and shows the concrete delete failure", async () => {
     const user = userEvent.setup();
     const deleteRequest = createDeferred<unknown>();
