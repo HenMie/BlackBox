@@ -580,6 +580,7 @@ function GenericForm({
             value={values[col.key] ?? ""}
             onChange={(next) => setValues((prev) => ({ ...prev, [col.key]: next }))}
             disabled={saving}
+            ariaLabel={col.name}
           />
         </div>
       ))}

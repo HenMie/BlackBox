@@ -124,6 +124,7 @@ interface TypedFieldInputProps {
   value: string;
   onChange: (next: string) => void;
   disabled?: boolean;
+  ariaLabel?: string;
 }
 
 export function TypedFieldInput({
@@ -131,15 +132,18 @@ export function TypedFieldInput({
   value,
   onChange,
   disabled,
+  ariaLabel,
 }: TypedFieldInputProps) {
   const t = useTranslations("memory");
   const uiType = resolveColumnUiType(column);
   const options = resolveSelectOptions(column);
   const placeholder = column.ui_placeholder || column.description || column.name;
+  const controlLabel = ariaLabel || column.name || placeholder || column.key;
 
   if (uiType === "textarea") {
     return (
       <Textarea
+        aria-label={controlLabel}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
@@ -153,6 +157,7 @@ export function TypedFieldInput({
     const inputType = uiType === "datetime" ? "datetime-local" : uiType;
     return (
       <Input
+        aria-label={controlLabel}
         type={inputType}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -169,7 +174,7 @@ export function TypedFieldInput({
         onValueChange={(next) => onChange(next === EMPTY_BOOL_TOKEN ? "" : next)}
         disabled={disabled}
       >
-        <SelectTrigger className="w-full">
+        <SelectTrigger className="w-full" aria-label={controlLabel}>
           <SelectValue placeholder={placeholder || t("customValuePlaceholder")} />
         </SelectTrigger>
         <SelectContent>
@@ -192,7 +197,7 @@ export function TypedFieldInput({
             }}
             disabled={disabled}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger className="w-full" aria-label={controlLabel}>
               <SelectValue placeholder={placeholder || t("customValuePlaceholder")} />
             </SelectTrigger>
             <SelectContent>
@@ -206,6 +211,7 @@ export function TypedFieldInput({
           </Select>
         )}
         <Input
+          aria-label={`${controlLabel} ${t("customValue")}`}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={t("customValuePlaceholder")}
@@ -217,6 +223,7 @@ export function TypedFieldInput({
 
   return (
     <Input
+      aria-label={controlLabel}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}

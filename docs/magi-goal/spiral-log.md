@@ -5959,6 +5959,64 @@ Non-claims preserved:
   labels, layout, disabled behavior, or error copy.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CH - 审视
+
+Questions:
+
+1. Do generic memory field controls expose the visible field name to assistive
+   technology?
+2. Are select-style typed fields, such as boolean and enum fields, named as
+   clearly as text fields?
+3. Can this be fixed inside the shared typed-field input instead of duplicating
+   labels across every memory table surface?
+
+Findings:
+
+- `MemoryRecordForm` showed a visual `Label` for each table column, but the
+  reusable `TypedFieldInput` did not receive that label.
+- Text, textarea, date/time/number, boolean select, and enum select controls
+  therefore depended on placeholders or unnamed triggers.
+- The memory drawer is the main caller, so passing `col.name` into the shared
+  input gives every generated field a stable accessible name.
+
+## 2026-07-04 UI Cycle CH - 执行
+
+Changes:
+
+- Added an `ariaLabel` prop to `TypedFieldInput`.
+- Applied the label to text, textarea, date/time/number, boolean select, enum
+  select, and custom enum inputs.
+- Passed each memory column name from the memory drawer into the typed input.
+- Added focused tests for text and boolean controls.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/typed-field-input.test.tsx`
+  passed: 1 file, 2 tests.
+- `cd frontend && npm run lint -- src/components/memory/typed-field-input.tsx src/components/memory-drawer.tsx tests/components/memory/typed-field-input.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/typed-field-input.tsx frontend/src/components/memory-drawer.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 113 files, 596 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CH - 提升
+
+Direction:
+
+- Generated data-entry controls should carry the schema's human field name into
+  the actual interactive element, not only nearby visual text.
+- Schema-driven UI needs one naming path for all field types so accessibility
+  does not drift when new table columns are added.
+
+Non-claims preserved:
+
+- This does not change memory field coercion, typed-field normalization, table
+  payloads, save behavior, select options, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
