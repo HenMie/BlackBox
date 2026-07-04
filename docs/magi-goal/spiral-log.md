@@ -5615,6 +5615,66 @@ Non-claims preserved:
 - This does not broaden success semantics.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CB - 审视
+
+Questions:
+
+1. Do SSE connection and subscription failures preserve upstream plain text
+   error bodies, or do they collapse into generic stream errors?
+2. Is the JSON `detail` path still preferred when the backend sends structured
+   errors?
+3. Can the transport hardening stay scoped to failed HTTP responses without
+   changing SSE success parsing, retry semantics, auth refresh, or event
+   decoding?
+
+Findings:
+
+- `connectSSE()` and `subscribeSSE()` only attempted `res.json()` on non-OK
+  responses.
+- Plain text upstream failures, such as gateway or stream proxy errors, were
+  reduced to generic fallback text.
+- The API request layer had just been fixed to preserve non-JSON error bodies,
+  so SSE transport needed the same user-visible error fidelity.
+
+## 2026-07-04 UI Cycle CB - 执行
+
+Changes:
+
+- Added shared SSE non-OK response detail parsing that reads structured
+  `detail` from JSON when available.
+- Preserved plain text error bodies for both stream connection and subscribe
+  failures.
+- Added focused tests for plain text connect and subscribe error responses.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/lib/sse.test.ts` passed: 1 file,
+  9 tests.
+- `cd frontend && npm run lint -- src/lib/sse.ts tests/unit/lib/sse.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/lib/sse.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 110 files, 586 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CB - 提升
+
+Direction:
+
+- Streaming transports should surface the most concrete upstream failure text
+  available, because generic stream errors slow down user recovery and operator
+  debugging.
+- Keep structured JSON `detail` preferred, but never let a failed JSON parse
+  erase a valid plain text error body.
+
+Non-claims preserved:
+
+- This does not change SSE success parsing, retry behavior, auth refresh, or
+  event decoding.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

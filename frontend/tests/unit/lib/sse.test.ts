@@ -36,7 +36,7 @@ vi.mock("eventsource-parser", () => ({
   }),
 }));
 
-import { connectSSE } from "@/lib/sse";
+import { connectSSE, subscribeSSE } from "@/lib/sse";
 
 /**
  * Helper: build a ReadableStream from raw SSE text.
@@ -177,6 +177,36 @@ describe("connectSSE", () => {
 
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError.mock.calls[0][0].message).toBe("Internal Server Error");
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("preserves plain text stream error responses", async () => {
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      new Response("stream upstream offline", { status: 503 }),
+    );
+
+    const onError = vi.fn();
+    const onClose = vi.fn();
+
+    await connectSSE("/v1/stream", {}, { onEvent: vi.fn(), onError, onClose });
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0][0].message).toBe("stream upstream offline");
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("preserves plain text subscribe error responses", async () => {
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      new Response("subscribe upstream offline", { status: 503 }),
+    );
+
+    const onError = vi.fn();
+    const onClose = vi.fn();
+
+    await subscribeSSE("/v1/progress", { onEvent: vi.fn(), onError, onClose });
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0][0].message).toBe("subscribe upstream offline");
     expect(onClose).toHaveBeenCalled();
   });
 

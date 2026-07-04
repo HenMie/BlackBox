@@ -18,6 +18,25 @@ export interface SSEClientOptions {
   lastEventId?: string;
 }
 
+async function getSSEErrorDetail(res: Response, fallback: string) {
+  try {
+    const jsonSource = typeof res.clone === "function" ? res.clone() : res;
+    const data = await jsonSource.json();
+    if (data && typeof data === "object" && "detail" in data) {
+      const detail = (data as { detail?: unknown }).detail;
+      if (typeof detail === "string" && detail.trim()) {
+        return detail;
+      }
+    }
+  } catch {
+    const text = await res.text().catch(() => "");
+    if (text.trim()) {
+      return text.trim();
+    }
+  }
+  return fallback;
+}
+
 /**
  * 向后端 POST 并消费 SSE 流。
  * 不使用浏览器 EventSource（它只支持 GET），而是用 fetch + ReadableStream + eventsource-parser 解析。
@@ -64,8 +83,8 @@ export async function connectSSE(
     }
 
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: "Stream request failed" }));
-      throw new Error(err.detail || `HTTP ${res.status}`);
+      const detail = await getSSEErrorDetail(res, "Stream request failed");
+      throw new Error(detail || `HTTP ${res.status}`);
     }
 
     const reader = res.body?.getReader();
@@ -159,8 +178,8 @@ export async function subscribeSSE(
     }
 
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ detail: "SSE subscribe failed" }));
-      throw new Error(err.detail || `HTTP ${res.status}`);
+      const detail = await getSSEErrorDetail(res, "SSE subscribe failed");
+      throw new Error(detail || `HTTP ${res.status}`);
     }
 
     const reader = res.body?.getReader();
