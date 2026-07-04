@@ -6529,6 +6529,61 @@ Non-claims preserved:
   behavior, disabled behavior, placeholders, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CR - 审视
+
+Questions:
+
+1. Do memory recall numeric controls expose names matching their visible labels?
+2. Can the shared numeric field component be fixed once without changing recall
+   constraints?
+3. Can tests query the edited parameter directly instead of relying on control
+   order?
+
+Findings:
+
+- `NumberField` rendered a visible label and description, but the number input
+  itself had no direct accessible name.
+- The issue affected every recall tuning number because all of them share
+  `NumberField`.
+- Existing save-failure test edited the first spinbutton by position, which was
+  weaker than querying the intended recall parameter.
+
+## 2026-07-04 UI Cycle CR - 执行
+
+Changes:
+
+- Added `aria-label={label}` to the shared recall config number input.
+- Updated the save-failure test to edit `recallCharactersRecall` by spinbutton
+  name instead of first input order.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-recall-config.test.tsx`
+  passed: 1 file, 2 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-recall-config.tsx tests/components/memory/memory-recall-config.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-recall-config.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 115 files, 605 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CR - 提升
+
+Direction:
+
+- Shared control primitives should carry visible labels into the actual input so
+  every consuming setting inherits the accessibility contract.
+- Tests for tuning panels should query the intended parameter by name, not by
+  visual or DOM order.
+
+Non-claims preserved:
+
+- This does not change recall config constraints, numeric parsing, validation
+  relationships, save/reset behavior, API payloads, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

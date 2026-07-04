@@ -58,8 +58,10 @@ describe("MemoryRecallConfig", () => {
     render(<MemoryRecallConfig characterId="char-1" />);
 
     await screen.findByText("recallSectionStructured");
-    const firstNumberInput = screen.getAllByRole("spinbutton")[0];
-    fireEvent.change(firstNumberInput, { target: { value: "9" } });
+    const charactersRecallInput = screen.getByRole("spinbutton", {
+      name: "recallCharactersRecall",
+    });
+    fireEvent.change(charactersRecallInput, { target: { value: "9" } });
     await user.click(screen.getByRole("button", { name: "save" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("recall config write denied");

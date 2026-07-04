@@ -341,6 +341,7 @@ function NumberField({
         type="number"
         className="h-8 w-[110px] text-xs"
         value={value}
+        aria-label={label}
         min={min}
         max={max}
         step={step ?? 1}
