@@ -162,11 +162,12 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
     }
   }
 
-  async function handleDelete(recordId: string) {
-    if (!confirm(t("deleteConfirm"))) return;
+  async function handleDelete(record: MemoryRecord) {
+    const recordLabel = getRecordLabel(record, tableName) || t("empty");
+    if (!confirm(t("deleteConfirmFor", { name: recordLabel }))) return;
     setActionError(null);
     try {
-      await remove(recordId);
+      await remove(record.id);
     } catch (error) {
       setActionError({
         title: t("memoryDeleteFailed"),
@@ -264,65 +265,70 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
         </div>
       ) : (
         <div className="space-y-2">
-          {filteredRecords.map((record) => (
-            <Card
-              key={record.id}
-              className="cursor-pointer hover:bg-accent/50 transition-colors"
-              onClick={() => openEdit(record)}
-            >
-              <CardContent className="flex items-center justify-between py-2.5 px-4">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <span className="text-sm font-medium truncate">
-                    {getRecordLabel(record, tableName) || t("empty")}
-                  </span>
-                  {getRecordSubtitle(record, tableName) && (
-                    <span className="text-xs text-muted-foreground truncate">
-                      {getRecordSubtitle(record, tableName)}
+          {filteredRecords.map((record) => {
+            const recordLabel = getRecordLabel(record, tableName) || t("empty");
+            const recordSubtitle = getRecordSubtitle(record, tableName);
+
+            return (
+              <Card
+                key={record.id}
+                className="cursor-pointer hover:bg-accent/50 transition-colors"
+                onClick={() => openEdit(record)}
+              >
+                <CardContent className="flex items-center justify-between py-2.5 px-4">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <span className="text-sm font-medium truncate">
+                      {recordLabel}
                     </span>
-                  )}
-                  {tableName === "tasks" && record.status && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
-                        <Badge
-                          variant={STATUS_VARIANTS[record.status] ?? "secondary"}
-                          className="text-xs cursor-pointer hover:opacity-80"
-                        >
-                          {statusLabel(record.status, t)}
-                        </Badge>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" onClick={(e) => e.stopPropagation()}>
-                        {STATUS_OPTIONS.map((opt) => (
-                          <DropdownMenuItem
-                            key={opt}
-                            disabled={record.status === opt}
-                            onSelect={() => handleStatusChange(record.id, opt)}
+                    {recordSubtitle && (
+                      <span className="text-xs text-muted-foreground truncate">
+                        {recordSubtitle}
+                      </span>
+                    )}
+                    {tableName === "tasks" && record.status && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
+                          <Badge
+                            variant={STATUS_VARIANTS[record.status] ?? "secondary"}
+                            className="text-xs cursor-pointer hover:opacity-80"
                           >
-                            <Badge variant={STATUS_VARIANTS[opt] ?? "secondary"} className="text-xs">
-                              {statusLabel(opt, t)}
-                            </Badge>
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive shrink-0"
-                  aria-label={t("deleteMemoryRecord")}
-                  title={t("deleteMemoryRecord")}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleDelete(record.id);
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </CardContent>
-            </Card>
-          ))}
+                            {statusLabel(record.status, t)}
+                          </Badge>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" onClick={(e) => e.stopPropagation()}>
+                          {STATUS_OPTIONS.map((opt) => (
+                            <DropdownMenuItem
+                              key={opt}
+                              disabled={record.status === opt}
+                              onSelect={() => handleStatusChange(record.id, opt)}
+                            >
+                              <Badge variant={STATUS_VARIANTS[opt] ?? "secondary"} className="text-xs">
+                                {statusLabel(opt, t)}
+                              </Badge>
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive shrink-0"
+                    aria-label={t("deleteMemoryRecordFor", { name: recordLabel })}
+                    title={t("deleteMemoryRecordFor", { name: recordLabel })}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDelete(record);
+                    }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
 

@@ -220,7 +220,25 @@ describe("memory management surfaces", () => {
   it("names the memory table row delete control", () => {
     render(<MemoryTableView tableName="tasks" characterId="char-1" />);
 
-    expect(screen.getByRole("button", { name: "deleteMemoryRecord" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "deleteMemoryRecordFor:Existing Task" }),
+    ).toBeInTheDocument();
+  });
+
+  it("confirms memory table deletes with the record target", async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    render(<MemoryTableView tableName="tasks" characterId="char-1" />);
+
+    await user.click(
+      screen.getByRole("button", { name: "deleteMemoryRecordFor:Existing Task" }),
+    );
+
+    expect(confirmSpy).toHaveBeenCalledWith("deleteConfirmFor:Existing Task");
+    expect(removeMock).toHaveBeenCalledWith("task-1");
+
+    confirmSpy.mockRestore();
   });
 
   it("keeps the edit dialog open and shows the concrete table save failure", async () => {
