@@ -90,7 +90,11 @@ export function TokenUsagePanel() {
                 setPage(0);
               }}
             >
-              <SelectTrigger size="sm" className="w-[160px]">
+              <SelectTrigger
+                size="sm"
+                className="w-[160px]"
+                aria-label={t("tokenDetail.filters.dateRange")}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -107,7 +111,11 @@ export function TokenUsagePanel() {
                 setPage(0);
               }}
             >
-              <SelectTrigger size="sm" className="w-[180px]">
+              <SelectTrigger
+                size="sm"
+                className="w-[180px]"
+                aria-label={t("tokenDetail.filters.taskType")}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

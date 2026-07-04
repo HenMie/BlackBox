@@ -6125,6 +6125,65 @@ Non-claims preserved:
   pagination, or log rendering.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CK - 审视
+
+Questions:
+
+1. Do token usage ledger filters expose stable names independent of the selected
+   option?
+2. Can date-range and task-type filter naming improve without changing fetch,
+   filtering, or pagination behavior?
+3. Is the current test surface enough to prevent unlabeled settings filters from
+   returning?
+
+Findings:
+
+- `TokenUsagePanel` rendered two ledger filter triggers without explicit
+  accessible names.
+- The selected option text was visible, but it changes with state and is not a
+  stable semantic label for the control.
+- The settings messages already contained `dateRange` and `taskType` labels, so
+  the fix could reuse existing copy instead of adding new strings.
+
+## 2026-07-04 UI Cycle CK - 执行
+
+Changes:
+
+- Added `aria-label={t("tokenDetail.filters.dateRange")}` to the date-range
+  select trigger.
+- Added `aria-label={t("tokenDetail.filters.taskType")}` to the task-type
+  select trigger.
+- Added a focused `TokenUsagePanel` component test that queries both filters by
+  their combobox names.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/token-usage-panel.test.tsx`
+  passed: 1 file, 1 test.
+- `cd frontend && npm run lint -- src/components/settings/token-usage-panel.tsx tests/components/token-usage-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/token-usage-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 114 files, 599 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CK - 提升
+
+Direction:
+
+- Settings filters should use stable semantic labels, not the currently selected
+  value, as their accessible names.
+- Existing translation keys can carry control names when the concept already
+  exists in visible UI copy.
+
+Non-claims preserved:
+
+- This does not change token summary/history fetch parameters, task filtering,
+  page reset behavior, ledger rendering, chart rendering, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
