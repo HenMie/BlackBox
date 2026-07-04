@@ -205,6 +205,26 @@ describe("ModelTaskAssignmentSectionV2", () => {
     });
   });
 
+  it("shows the concrete bulk save failure", async () => {
+    const user = userEvent.setup();
+    mocks.api.mockRejectedValueOnce(new Error("assignment route denied"));
+
+    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+
+    const desktopRegion = screen.getByRole("region", { name: "bulkReviewTitle" });
+    await user.click(
+      within(desktopRegion).getByRole("combobox", {
+        name: "taskTypes.main_chat - selectPreset",
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: /Chat Default/ }));
+    await user.click(within(desktopRegion).getByRole("button", { name: "save (1)" }));
+
+    expect(await within(desktopRegion).findByRole("alert")).toHaveTextContent(
+      "assignment route denied",
+    );
+  });
+
   it("preserves a mobile row edit made while an earlier save refreshes", async () => {
     const user = userEvent.setup();
     const saveRequest = createDeferred<unknown>();
@@ -280,6 +300,30 @@ describe("ModelTaskAssignmentSectionV2", () => {
         .getAllByRole("button", { name: "save" })
         .some((button) => !button.hasAttribute("disabled")),
     ).toBe(true);
+  });
+
+  it("announces concrete mobile row save failures", async () => {
+    const user = userEvent.setup();
+    mocks.api.mockRejectedValueOnce(new Error("mobile assignment rejected"));
+
+    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+
+    const mobileRegion = screen.getByRole("region", { name: "modelAssignmentGroupsLabel" });
+    await user.click(
+      within(mobileRegion).getByRole("combobox", {
+        name: "taskTypes.main_chat - selectPreset",
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: "Chat Default" }));
+    const saveButton = within(mobileRegion)
+      .getAllByRole("button", { name: "save" })
+      .find((button) => !button.hasAttribute("disabled"));
+    expect(saveButton).toBeDefined();
+    await user.click(saveButton!);
+
+    expect(await within(mobileRegion).findByRole("alert")).toHaveTextContent(
+      "mobile assignment rejected",
+    );
   });
 
   it("blocks the assignment table when model profile loading fails with no cached profiles", async () => {

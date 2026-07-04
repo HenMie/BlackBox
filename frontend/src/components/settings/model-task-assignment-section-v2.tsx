@@ -70,6 +70,19 @@ function getCurrentSelectionValue(current: ModelProfile | null, presets: ModelPr
   return LEGACY_CUSTOM_VALUE;
 }
 
+function resolveModelAssignmentSaveError(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 interface ModelTaskAssignmentSectionProps {
   presetsVersion: number;
 }
@@ -222,7 +235,7 @@ function DesktopTableView({
       });
       onSaved();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : tc("saveFailed"));
+      setError(resolveModelAssignmentSaveError(err, tc("saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -435,7 +448,7 @@ function MobileTaskRow({
       });
       onSaved();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : tc("saveFailed"));
+      setError(resolveModelAssignmentSaveError(err, tc("saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -480,7 +493,7 @@ function MobileTaskRow({
         </Button>
       </div>
 
-      {error ? <p className="text-xs text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
     </div>
   );
 }

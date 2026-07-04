@@ -22524,3 +22524,63 @@ Non-claims:
 - This does not change conversation creation, selection, or routing APIs.
 - This does not cancel an already-created conversation when selection fails.
 - This does not add retry throttling or automatic rollback.
+
+## 2026-07-04 UI Cycle IU - 审视
+
+Questions:
+
+1. Do model assignment save failures expose concrete messages consistently on
+   desktop and mobile?
+2. Are mobile row save failures announced as state changes, or only painted as
+   red text?
+3. Can ordinary thrown `Error` messages survive the save handler instead of
+   being collapsed to a generic fallback?
+
+Findings:
+
+- Desktop bulk save and mobile row save only preserved `ApiError` messages.
+- Mobile row errors were rendered without `role="alert"`, so assistive
+  technology could miss the failed save state change.
+- The section already had good pending-state tests; the missing piece was
+  failure diagnosability and announcement parity.
+
+## 2026-07-04 UI Cycle IU - 执行
+
+Changes:
+
+- Added a shared `resolveModelAssignmentSaveError` helper for model assignment
+  saves.
+- Preserved non-empty `ApiError`, generic `Error`, and string messages before
+  falling back to `common.saveFailed`.
+- Added `role="alert"` to mobile row save errors.
+- Added regression coverage for concrete desktop bulk-save failures and mobile
+  row-save alert failures.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed: 10 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-task-assignment-section-v2.tsx tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-task-assignment-section-v2.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 730 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IU - 提升
+
+Direction:
+
+- Settings save flows should treat concrete error text as diagnostic data
+  whenever it is present, independent of the exact error class.
+- Mobile-only controls need the same accessibility semantics as desktop
+  controls, especially for failure states.
+
+Non-claims:
+
+- This does not change the model assignment PATCH payloads.
+- This does not add retries or fallback model routing.
+- This does not change preset filtering or task grouping.
