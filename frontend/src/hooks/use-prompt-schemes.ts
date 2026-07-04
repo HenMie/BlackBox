@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 
 // Request dedup cache – not a data source. Call invalidatePromptSchemeCache() after writes.
@@ -74,8 +74,26 @@ export function usePromptSchemes(scope?: "chat" | "diary" | "moment") {
   const [schemes, setSchemes] = useState<PromptScheme[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const scopeKey = scope ?? "all";
+  const requestSeqRef = useRef(0);
+  const latestScopeKeyRef = useRef(scopeKey);
+  const loadedScopeKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    latestScopeKeyRef.current = scopeKey;
+    requestSeqRef.current += 1;
+  }, [scopeKey]);
 
   const refresh = useCallback(async () => {
+    const requestScopeKey = scopeKey;
+    if (latestScopeKeyRef.current !== requestScopeKey) return;
+
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+    if (loadedScopeKeyRef.current !== requestScopeKey) {
+      setSchemes([]);
+    }
+
     setLoading(true);
     setError(null);
     try {
@@ -87,26 +105,34 @@ export function usePromptSchemes(scope?: "chat" | "diary" | "moment") {
       const data = await api<PromptScheme[]>(
         `/v1/prompt-schemes${query ? `?${query}` : ""}`
       );
+      if (latestScopeKeyRef.current !== requestScopeKey || requestSeqRef.current !== requestSeq) return;
+
       _cache = data;
       _cacheTime = Date.now();
       _cacheScope = scope;
       setSchemes(data);
+      loadedScopeKeyRef.current = requestScopeKey;
     } catch (error) {
+      if (latestScopeKeyRef.current !== requestScopeKey || requestSeqRef.current !== requestSeq) return;
+
       setError(resolvePromptSchemeErrorMessage(error, "Failed to load prompt schemes"));
     } finally {
+      if (latestScopeKeyRef.current !== requestScopeKey || requestSeqRef.current !== requestSeq) return;
+
       setLoading(false);
     }
-  }, [scope]);
+  }, [scope, scopeKey]);
 
   useEffect(() => {
     if (_cache && Date.now() - _cacheTime < STALE_MS && _cacheScope === scope) {
       setSchemes(_cache);
+      loadedScopeKeyRef.current = scopeKey;
       setLoading(false);
       setError(null);
       return;
     }
     refresh();
-  }, [refresh, scope]);
+  }, [refresh, scope, scopeKey]);
 
   return { schemes, loading, error, refresh };
 }

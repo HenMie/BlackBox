@@ -22,6 +22,14 @@ const promptScheme = {
   updated_at: "2026-01-01T00:00:00Z",
 };
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 describe("usePromptSchemes", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -100,5 +108,59 @@ describe("usePromptSchemes", () => {
 
     expect(result.current.schemes[0]?.name).toBe("Default Chat");
     expect(result.current.error).toBe("prompt schemes temporarily unavailable");
+  });
+
+  it("ignores delayed responses from a previous scope", async () => {
+    const chatResponse = createDeferred<Array<typeof promptScheme>>();
+    const diaryResponse = createDeferred<Array<typeof promptScheme>>();
+    const requestedScopes: Array<string | null> = [];
+
+    server.use(
+      http.get("/api/v1/prompt-schemes", ({ request }) => {
+        const url = new URL(request.url);
+        const requestedScope = url.searchParams.get("scope");
+        requestedScopes.push(requestedScope);
+        const response = requestedScope === "chat" ? chatResponse : diaryResponse;
+        return response.promise.then((body) => HttpResponse.json(body));
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ scope }) => usePromptSchemes(scope),
+      { initialProps: { scope: "chat" as const } },
+    );
+
+    await waitFor(() => {
+      expect(requestedScopes).toContain("chat");
+    });
+
+    rerender({ scope: "diary" });
+
+    await waitFor(() => {
+      expect(requestedScopes).toContain("diary");
+    });
+
+    diaryResponse.resolve([
+      {
+        ...promptScheme,
+        id: "scheme-diary-1",
+        name: "Default Diary",
+        scope: "diary",
+      },
+    ]);
+
+    await waitFor(() => {
+      expect(result.current.schemes[0]?.name).toBe("Default Diary");
+    });
+
+    chatResponse.resolve([promptScheme]);
+    await act(async () => {
+      await chatResponse.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.schemes[0]?.name).toBe("Default Diary");
+    expect(result.current.schemes[0]?.scope).toBe("diary");
   });
 });

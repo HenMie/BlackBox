@@ -13469,6 +13469,81 @@ Next questions:
 3. Should draft text ever be persisted per conversation instead of discarded on
    composer remount?
 
+## 2026-07-04 UI Cycle GZ - 审视
+
+Questions:
+
+1. Can prompt scheme responses for an old `scope` overwrite the currently
+   visible prompt management tab?
+2. Can a stale prompt-scheme response also poison the module-level prompt
+   scheme cache for the wrong scope?
+3. Can same-scope refresh failures still preserve existing schemes while
+   cross-scope transitions clear old lists?
+
+Findings:
+
+- `usePromptSchemes(scope)` fetched by scope but wrote schemes, loading, error,
+  and `_cache` without checking that the completing response still matched the
+  active scope.
+- The module-level cache already keyed by `_cacheScope`, but stale completions
+  could update `_cacheScope` after the user had switched tabs.
+- Existing tests covered successful scoped load and same-scope refresh failure,
+  but not delayed old-scope responses.
+
+## 2026-07-04 UI Cycle GZ - 执行
+
+Change:
+
+- Added `scopeKey`, request sequence, latest-scope, and loaded-scope refs to
+  `usePromptSchemes`.
+- Cleared schemes when entering a new scope, while preserving schemes for
+  same-scope refresh failures.
+- Guarded scheme state and cache writes so only the latest matching scope
+  response can update them.
+- Added a delayed-response test where `chat` completes after `diary` and cannot
+  replace the visible diary scheme list.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-prompt-schemes.test.ts`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/hooks/use-prompt-schemes.ts tests/unit/hooks/use-prompt-schemes.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-prompt-schemes.ts frontend/tests/unit/hooks/use-prompt-schemes.test.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `git diff --check` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 666 tests.
+
+## 2026-07-04 UI Cycle GZ - 提升
+
+Direction:
+
+- Scoped settings hooks with shared caches should guard both visible state and
+  cache writes; otherwise a stale response can outlive the component that
+  displayed it.
+- Same-scope recovery behavior remains useful, but cross-scope data should
+  clear before the next scoped load completes.
+
+Non-claims preserved:
+
+- This does not change prompt scheme CRUD API semantics, binding behavior,
+  prompt rendering, or model preset selection.
+- This does not add cancellation; stale HTTP requests may still finish, but
+  stale completions cannot mutate active hook state or cache.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do admin/settings model preset hooks need the same freshness guard for fast
+   panel switches or refresh races?
+2. Are there remaining mutation completions that perform follow-up navigation
+   after their visible owner changes?
+3. Should draft text ever be persisted per conversation instead of discarded on
+   composer remount?
+
 ## Cycle 67 - 审视
 
 Questions:
