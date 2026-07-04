@@ -55,12 +55,14 @@ describe("ModelPresetDialog", () => {
     );
 
     await waitFor(() => {
-      const priceInputs = screen.getAllByRole("spinbutton");
-      expect(priceInputs).toHaveLength(4);
-      expect(priceInputs[0]).toHaveValue(1.25);
-      expect(priceInputs[1]).toHaveValue(0.15);
-      expect(priceInputs[2]).toHaveValue(0.05);
-      expect(priceInputs[3]).toHaveValue(4.5);
+      expect(screen.getByRole("spinbutton", { name: "inputPrice" })).toHaveValue(1.25);
+      expect(
+        screen.getByRole("spinbutton", { name: "cacheWriteInputPrice" }),
+      ).toHaveValue(0.15);
+      expect(
+        screen.getByRole("spinbutton", { name: "cacheReadInputPrice" }),
+      ).toHaveValue(0.05);
+      expect(screen.getByRole("spinbutton", { name: "outputPrice" })).toHaveValue(4.5);
     });
 
     await user.click(screen.getByRole("button", { name: "save" }));

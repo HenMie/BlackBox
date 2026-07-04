@@ -7227,6 +7227,63 @@ Non-claims preserved:
   behavior, selected-date behavior, festival filtering semantics, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DD - 审视
+
+Questions:
+
+1. Do admin model preset pricing tests verify the four prices by meaning or by
+   incidental order?
+2. Are the current pricing fields already named well enough to support semantic
+   assertions?
+3. Can the regression contract be tightened without changing model preset save
+   behavior?
+
+Findings:
+
+- `model-preset-dialog` already exposes named spinbuttons for `inputPrice`,
+  `cacheWriteInputPrice`, `cacheReadInputPrice`, and `outputPrice`.
+- The older backfill/save test still collected all spinbuttons as an ordered
+  array, so a field-order refactor could silently test the wrong price.
+- A later test had the stronger semantic contract, meaning the fix should be a
+  test-contract cleanup rather than production UI churn.
+
+## 2026-07-04 UI Cycle DD - 执行
+
+Changes:
+
+- Updated the model preset backfill/save test to assert each pricing field by
+  role and accessible name.
+- Kept the existing update payload assertion unchanged, preserving the exact
+  four pricing values sent to the backend.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx`
+  passed: 1 file, 5 tests.
+- `cd frontend && npm run lint -- tests/components/admin/model-preset-dialog.test.tsx src/components/settings/model-preset-dialog.tsx src/components/settings/model-preset-pricing-editor.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-dialog.tsx frontend/src/components/settings/model-preset-pricing-editor.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 116 files, 610 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle DD - 提升
+
+Direction:
+
+- Pricing tests should treat each token-cost lane as a named business field,
+  not as an array position.
+- When production controls are already named correctly, prefer strengthening
+  the regression test over adding redundant UI props.
+
+Non-claims preserved:
+
+- This does not change model preset create/update/decrypt behavior, provider or
+  model selection, pricing parsing, API payloads, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
