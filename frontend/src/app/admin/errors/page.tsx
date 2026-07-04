@@ -99,7 +99,15 @@ export default function AdminErrorLogsPage() {
               </Button>
             ) : null}
             <div className="paper-note flex items-center gap-2 rounded-full border-transparent px-2 py-2">
-              <Input type="number" min={1} max={365} value={cleanupDays} onChange={(e) => setCleanupDays(Number(e.target.value) || 30)} className="h-8 w-20 text-xs" />
+              <Input
+                type="number"
+                min={1}
+                max={365}
+                value={cleanupDays}
+                onChange={(e) => setCleanupDays(Number(e.target.value) || 30)}
+                aria-label={tErr("cleanupRetention")}
+                className="h-8 w-20 text-xs"
+              />
               <Button variant="outline" size="sm" onClick={handleCleanup}>
                 <Clock className="mr-1 size-4" />
                 {tErr("cleanup")}
@@ -126,20 +134,26 @@ export default function AdminErrorLogsPage() {
       <section className="paper-note rounded-[1.75rem] border-transparent px-4 py-4 shadow-none">
         <div className="flex flex-wrap gap-2">
           <Select value={levelFilter} onValueChange={(v) => { setLevelFilter(v === "all" ? "" : v); setPage(1); }}>
-            <SelectTrigger className="w-[160px]"><SelectValue placeholder={tErr("allLevels")} /></SelectTrigger>
+            <SelectTrigger className="w-[160px]" aria-label={tErr("allLevels")}><SelectValue placeholder={tErr("allLevels")} /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{tErr("allLevels")}</SelectItem>
               {LEVELS.map((l) => <SelectItem key={l} value={l}>{tErr(`level${l.charAt(0).toUpperCase() + l.slice(1)}` as Parameters<typeof tErr>[0])}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={sourceFilter} onValueChange={(v) => { setSourceFilter(v === "all" ? "" : v); setPage(1); }}>
-            <SelectTrigger className="w-[160px]"><SelectValue placeholder={tErr("allSources")} /></SelectTrigger>
+            <SelectTrigger className="w-[160px]" aria-label={tErr("allSources")}><SelectValue placeholder={tErr("allSources")} /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{tErr("allSources")}</SelectItem>
               {SOURCES.map((s) => <SelectItem key={s} value={s}>{tErr(`source${s.charAt(0).toUpperCase() + s.slice(1)}` as Parameters<typeof tErr>[0])}</SelectItem>)}
             </SelectContent>
           </Select>
-          <Input placeholder={tErr("path")} value={pathFilter} onChange={(e) => { setPathFilter(e.target.value); setPage(1); }} className="w-[220px]" />
+          <Input
+            placeholder={tErr("path")}
+            value={pathFilter}
+            onChange={(e) => { setPathFilter(e.target.value); setPage(1); }}
+            aria-label={tErr("path")}
+            className="w-[220px]"
+          />
         </div>
       </section>
 

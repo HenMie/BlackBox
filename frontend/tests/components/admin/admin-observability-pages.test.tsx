@@ -176,6 +176,10 @@ describe("Admin observability pages", () => {
     render(<AdminErrorLogsPage />);
 
     expect(screen.getByRole("heading", { name: "admin.errorLogs" })).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "admin.errorTable.cleanupRetention" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "admin.errorTable.allLevels" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "admin.errorTable.allSources" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "admin.errorTable.path" })).toBeInTheDocument();
     expect(screen.getAllByText("任务失败").length).toBeGreaterThanOrEqual(1);
 
     await user.click(screen.getAllByRole("checkbox")[1]);

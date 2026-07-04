@@ -180,10 +180,16 @@ export default function AdminUsersPage() {
         <div className="flex flex-col gap-3 sm:flex-row">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input placeholder={tUser("search")} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="pl-9" />
+            <Input
+              placeholder={tUser("search")}
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              aria-label={tUser("search")}
+              className="pl-9"
+            />
           </div>
           <Select value={roleFilter} onValueChange={(v) => { setRoleFilter(v === "all" ? "" : v); setPage(1); }}>
-            <SelectTrigger className="w-[140px]"><SelectValue placeholder={tUser("allRoles")} /></SelectTrigger>
+            <SelectTrigger className="w-[140px]" aria-label={tUser("allRoles")}><SelectValue placeholder={tUser("allRoles")} /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{tUser("allRoles")}</SelectItem>
               <SelectItem value="user">{tUser("roleUser")}</SelectItem>
@@ -191,7 +197,7 @@ export default function AdminUsersPage() {
             </SelectContent>
           </Select>
           <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v === "all" ? "" : v); setPage(1); }}>
-            <SelectTrigger className="w-[140px]"><SelectValue placeholder={tUser("allStatuses")} /></SelectTrigger>
+            <SelectTrigger className="w-[140px]" aria-label={tUser("allStatuses")}><SelectValue placeholder={tUser("allStatuses")} /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{tUser("allStatuses")}</SelectItem>
               <SelectItem value="active">{tUser("statusActive")}</SelectItem>

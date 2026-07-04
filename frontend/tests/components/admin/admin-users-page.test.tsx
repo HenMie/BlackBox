@@ -169,6 +169,9 @@ describe("AdminUsersPage", () => {
 
     render(<AdminUsersPage />);
 
+    expect(screen.getByRole("textbox", { name: "search" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "allRoles" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "allStatuses" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "prev" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "next" })).toBeInTheDocument();
   });

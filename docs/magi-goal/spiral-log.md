@@ -7589,6 +7589,62 @@ Non-claims preserved:
   dialog timing, template loading, or prompt editor behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DJ - 审视
+
+Questions:
+
+1. Do admin filtering and maintenance controls have explicit accessible names?
+2. Are placeholders being used as the only names for search/path filters and
+   retention inputs?
+3. Can those controls be named without changing filter state or request
+   parameters?
+
+Findings:
+
+- Error-log cleanup retention, level/source filters, and path filter were
+  visually clear but lacked explicit names beyond placeholder/visible value.
+- Admin user search, role filter, and status filter had the same issue.
+- Existing translation keys already described the controls, so the fix did not
+  require new copy or behavior.
+
+## 2026-07-04 UI Cycle DJ - 执行
+
+Changes:
+
+- Added `aria-label` to error-log cleanup retention, level/source selectors,
+  and path filter controls.
+- Added `aria-label` to admin user search, role selector, and status selector.
+- Extended admin observability and admin user tests to assert the controls by
+  role and accessible name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-observability-pages.test.tsx tests/components/admin/admin-users-page.test.tsx`
+  passed: 2 files, 9 tests.
+- `cd frontend && npm run lint -- src/app/admin/errors/page.tsx src/app/admin/users/page.tsx tests/components/admin/admin-observability-pages.test.tsx tests/components/admin/admin-users-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/errors/page.tsx frontend/src/app/admin/users/page.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 117 files, 612 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DJ - 提升
+
+Direction:
+
+- Operational filters should be nameable by role, not only by placeholder or
+  current value; this keeps keyboard and assistive workflows predictable.
+- Reuse existing table/filter copy for labels before adding new strings.
+
+Non-claims preserved:
+
+- This does not change admin query parameters, cleanup behavior, pagination,
+  selection behavior, or delete/create/update flows.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
