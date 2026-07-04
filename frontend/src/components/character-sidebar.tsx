@@ -77,6 +77,7 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
           onClick={handleNew}
           className="h-7 w-7"
           aria-label={t("newCharacter")}
+          title={t("newCharacter")}
         >
           <Plus className="h-4 w-4" />
         </Button>

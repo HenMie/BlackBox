@@ -164,6 +164,7 @@ export function ConversationSwitcher({
             className="group flex items-center gap-1 cursor-pointer"
             type="button"
             aria-label={t("openSwitcher")}
+            title={t("openSwitcher")}
           >
             <ChevronDown className="size-3 opacity-50 transition-opacity group-hover:opacity-100" />
           </button>

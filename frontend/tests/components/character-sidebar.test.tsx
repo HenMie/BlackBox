@@ -90,6 +90,10 @@ describe("CharacterSidebar", () => {
 
     render(<CharacterSidebar selectedId={character.id} onSelect={vi.fn()} />);
 
+    expect(screen.getByRole("button", { name: "newCharacter" })).toHaveAttribute(
+      "title",
+      "newCharacter",
+    );
     expect(screen.getByText("Test Character")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "editCharacterFor:Test Character" }),

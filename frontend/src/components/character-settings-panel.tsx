@@ -434,6 +434,7 @@ export function CharacterSettingsPanel({
               size="icon"
               onClick={onClose}
               aria-label={t("closeSettings")}
+              title={t("closeSettings")}
               className="h-7 w-7 shrink-0 rounded-md border border-transparent bg-transparent shadow-none hover:bg-paper-muted/18"
             >
               <X className="size-4" />

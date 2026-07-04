@@ -102,6 +102,10 @@ describe("ConversationSwitcher", () => {
   it("loads conversations from the accessible switcher trigger", async () => {
     renderSwitcher();
 
+    expect(screen.getByRole("button", { name: "openSwitcher" })).toHaveAttribute(
+      "title",
+      "openSwitcher",
+    );
     await openSwitcher();
 
     expect(mockApi).toHaveBeenCalledWith("/v1/conversations?character_id=char-1&status_filter=all");

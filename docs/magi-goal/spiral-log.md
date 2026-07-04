@@ -9527,6 +9527,66 @@ Non-claims preserved:
   pagination behavior, record loading, write paths, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EP - 审视
+
+Questions:
+
+1. Do high-frequency chat shell icon controls expose hover titles matching
+   their accessible names?
+2. Can character settings close, new character, and conversation switcher
+   controls be hardened without changing their click behavior?
+3. Do existing tests already render those controls so the title contract can be
+   asserted narrowly?
+
+Findings:
+
+- The sticker picker trigger already had a matching `title`, but the character
+  settings close button, character sidebar new button, and conversation
+  switcher trigger did not.
+- All three controls are compact icon-only affordances in high-frequency chat
+  surfaces, so pointer users needed the same short action text already exposed
+  to assistive technology.
+- Existing component tests covered the three controls' render/click paths and
+  could assert titles without adding unrelated fixtures.
+
+## 2026-07-04 UI Cycle EP - 执行
+
+Changes:
+
+- Added localized `title` values to the character settings close button, the
+  character sidebar new-character button, and the conversation switcher trigger.
+- Updated focused component tests to assert those title values while preserving
+  the existing behavior assertions.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx tests/components/character-sidebar.test.tsx tests/components/chat/conversation-switcher.test.tsx`
+  passed: 3 files, 15 tests.
+- `cd frontend && npm run lint -- src/components/character-settings-panel.tsx src/components/character-sidebar.tsx src/components/chat/conversation-switcher.tsx tests/components/character-settings-panel.test.tsx tests/components/character-sidebar.test.tsx tests/components/chat/conversation-switcher.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-settings-panel.tsx frontend/src/components/character-sidebar.tsx frontend/src/components/chat/conversation-switcher.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 619 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle EP - 提升
+
+Direction:
+
+- Chat shell icon controls should keep `aria-label` and `title` paired when no
+  visible text is present, especially for close/create/switch actions that users
+  hit repeatedly.
+- Existing behavior tests can carry the small title contract so regressions stay
+  visible without introducing broad snapshot coverage.
+
+Non-claims preserved:
+
+- This does not change character creation, settings autosave, conversation
+  loading, conversation switching, popover state, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

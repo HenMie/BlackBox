@@ -198,6 +198,7 @@ describe("CharacterSettingsPanel", () => {
     await findLoadedNameInput();
 
     const closeBtn = screen.getByLabelText("chat.closeSettings");
+    expect(closeBtn).toHaveAttribute("title", "chat.closeSettings");
     await userEvent.click(closeBtn);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
