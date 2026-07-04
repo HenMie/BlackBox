@@ -33,6 +33,14 @@ const templateWithBlocks: TemplateWithBlocks = {
   blocks: [],
 };
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 describe("useTemplates", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -149,6 +157,65 @@ describe("useTemplates", () => {
     expect(result.current.templates[0]?.id).toBe("tpl-1");
     expect(result.current.error).toBe("template refresh failed");
   });
+
+  it("ignores delayed template lists from a previous scope", async () => {
+    const chatResponse = createDeferred<PromptTemplate[]>();
+    const diaryResponse = createDeferred<PromptTemplate[]>();
+    const requestedScopes: Array<string | null> = [];
+
+    server.use(
+      http.get("/api/v1/prompts/templates", ({ request }) => {
+        const scope = new URL(request.url).searchParams.get("scope");
+        requestedScopes.push(scope);
+        const response = scope === "chat" ? chatResponse : diaryResponse;
+        return response.promise.then((body) => HttpResponse.json(body));
+      }),
+    );
+
+    const { result, rerender } = renderHook(({ scope }) => useTemplates(scope), {
+      initialProps: { scope: "chat" },
+    });
+
+    await waitFor(() => {
+      expect(requestedScopes).toContain("chat");
+    });
+
+    rerender({ scope: "diary" });
+
+    await waitFor(() => {
+      expect(requestedScopes).toContain("diary");
+    });
+
+    diaryResponse.resolve([
+      {
+        ...promptTemplate,
+        id: "tpl-diary",
+        name: "Diary Template",
+        scope: "diary",
+      },
+    ]);
+
+    await waitFor(() => {
+      expect(result.current.templates[0]?.id).toBe("tpl-diary");
+    });
+
+    chatResponse.resolve([
+      {
+        ...promptTemplate,
+        id: "tpl-chat",
+        name: "Chat Template",
+        scope: "chat",
+      },
+    ]);
+
+    await act(async () => {
+      await chatResponse.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.templates[0]?.id).toBe("tpl-diary");
+  });
 });
 
 describe("useTemplate", () => {
@@ -204,5 +271,61 @@ describe("useTemplate", () => {
 
     expect(result.current.template?.id).toBe("tpl-1");
     expect(result.current.error).toBe("template refresh failed");
+  });
+
+  it("ignores delayed template detail from a previous template id", async () => {
+    const firstResponse = createDeferred<TemplateWithBlocks>();
+    const secondResponse = createDeferred<TemplateWithBlocks>();
+    const requestedIds: string[] = [];
+
+    server.use(
+      http.get("/api/v1/prompts/templates/:id", ({ params }) => {
+        const id = String(params.id);
+        requestedIds.push(id);
+        const response = id === "tpl-1" ? firstResponse : secondResponse;
+        return response.promise.then((body) => HttpResponse.json(body));
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ templateId }) => useTemplate(templateId),
+      {
+        initialProps: { templateId: "tpl-1" },
+      },
+    );
+
+    await waitFor(() => {
+      expect(requestedIds).toContain("tpl-1");
+    });
+
+    rerender({ templateId: "tpl-2" });
+
+    await waitFor(() => {
+      expect(requestedIds).toContain("tpl-2");
+    });
+
+    secondResponse.resolve({
+      ...templateWithBlocks,
+      id: "tpl-2",
+      name: "Second Template",
+    });
+
+    await waitFor(() => {
+      expect(result.current.template?.id).toBe("tpl-2");
+    });
+
+    firstResponse.resolve({
+      ...templateWithBlocks,
+      id: "tpl-1",
+      name: "First Template",
+    });
+
+    await act(async () => {
+      await firstResponse.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.template?.id).toBe("tpl-2");
   });
 });

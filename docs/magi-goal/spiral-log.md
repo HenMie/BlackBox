@@ -13544,6 +13544,84 @@ Next questions:
 3. Should draft text ever be persisted per conversation instead of discarded on
    composer remount?
 
+## 2026-07-04 UI Cycle HA - 审视
+
+Questions:
+
+1. Can prompt variable catalogs for an old `scope` overwrite the currently
+   visible variable picker or prompt editor context?
+2. Can template-list responses for an old `scope` overwrite the current prompt
+   management tab and poison the module-level template cache?
+3. Can delayed template-detail responses from an old `templateId` overwrite the
+   currently selected template detail?
+
+Findings:
+
+- `usePromptVariables(scope)` fetched scoped catalogs but wrote namespaces,
+  loading, and error without checking whether the completing response still
+  matched the active scope.
+- `useTemplates(scope)` had the same visible-state race and could also write a
+  stale scoped list into `_cache` / `_cacheScope`.
+- `useTemplate(templateId)` could let a delayed old template detail replace the
+  active detail after a fast template switch.
+- Existing hook tests covered load and same-scope refresh failures, but not
+  delayed old-scope or old-id responses.
+
+## 2026-07-04 UI Cycle HA - 执行
+
+Change:
+
+- Added scope keys, request sequences, latest-scope refs, and loaded-scope refs
+  to `usePromptVariables` and `useTemplates`.
+- Guarded namespace, template-list, loading, error, and cache writes so only the
+  latest matching scope can update active hook state.
+- Added template-id freshness guards to `useTemplate`, including clearing stale
+  details on non-silent id transitions while keeping same-id silent refresh
+  recovery intact.
+- Added delayed-response tests for variable catalogs, template lists, and
+  template details.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-prompt-variables.test.ts tests/unit/hooks/use-prompts.test.ts`
+  passed: 2 files, 19 tests.
+- `cd frontend && npm run lint -- src/hooks/use-prompt-variables.ts src/hooks/use-prompts.ts tests/unit/hooks/use-prompt-variables.test.ts tests/unit/hooks/use-prompts.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-prompt-variables.ts frontend/src/hooks/use-prompts.ts frontend/tests/unit/hooks/use-prompt-variables.test.ts frontend/tests/unit/hooks/use-prompts.test.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 669 tests.
+
+## 2026-07-04 UI Cycle HA - 提升
+
+Direction:
+
+- Prompt editing surfaces now have a consistent freshness boundary across
+  scheme scope, variable scope, template list scope, and template detail id.
+- Shared caches remain useful only as request-dedup hints; stale completions
+  should never be allowed to become a truth source for the current tab.
+- The same pattern should be checked next on remaining settings/admin hooks
+  that fetch scoped or selected-record data.
+
+Non-claims preserved:
+
+- This does not change prompt template CRUD API semantics, prompt rendering,
+  prompt scheme behavior, variable definitions, or model preset selection.
+- This does not add cancellation; stale HTTP requests may still finish, but
+  stale completions cannot mutate active prompt hook state or template cache.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do admin/settings model preset hooks need the same freshness guard for fast
+   panel switches or refresh races?
+2. Are there remaining mutation completions that perform follow-up navigation
+   after their visible owner changes?
+3. Should prompt editor selection state be scoped more explicitly by tab and
+   template id?
+
 ## Cycle 67 - 审视
 
 Questions:

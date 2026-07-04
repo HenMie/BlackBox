@@ -4,6 +4,14 @@ import { http, HttpResponse } from "msw";
 import { usePromptVariables } from "@/hooks/use-prompt-variables";
 import { server } from "../../mocks/server";
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 describe("usePromptVariables", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -108,5 +116,59 @@ describe("usePromptVariables", () => {
 
     expect(result.current.namespaces.length).toBeGreaterThan(0);
     expect(result.current.error).toBe("variable refresh failed");
+  });
+
+  it("ignores delayed variable catalogs from a previous scope", async () => {
+    const chatResponse = createDeferred<{
+      namespaces: Array<{ namespace: string; description_key: string; variables: [] }>;
+    }>();
+    const diaryResponse = createDeferred<{
+      namespaces: Array<{ namespace: string; description_key: string; variables: [] }>;
+    }>();
+    const requestedScopes: Array<string | null> = [];
+
+    server.use(
+      http.get("/api/v1/prompts/variables", ({ request }) => {
+        const url = new URL(request.url);
+        const requestedScope = url.searchParams.get("scope");
+        requestedScopes.push(requestedScope);
+        const response = requestedScope === "chat" ? chatResponse : diaryResponse;
+        return response.promise.then((body) => HttpResponse.json(body));
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ scope }) => usePromptVariables(scope),
+      { initialProps: { scope: "chat" } },
+    );
+
+    await waitFor(() => {
+      expect(requestedScopes).toContain("chat");
+    });
+
+    rerender({ scope: "diary" });
+
+    await waitFor(() => {
+      expect(requestedScopes).toContain("diary");
+    });
+
+    diaryResponse.resolve({
+      namespaces: [{ namespace: "diary", description_key: "diary.desc", variables: [] }],
+    });
+
+    await waitFor(() => {
+      expect(result.current.namespaces[0]?.namespace).toBe("diary");
+    });
+
+    chatResponse.resolve({
+      namespaces: [{ namespace: "chat", description_key: "chat.desc", variables: [] }],
+    });
+    await act(async () => {
+      await chatResponse.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.namespaces[0]?.namespace).toBe("diary");
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 
 // --- Types ---
@@ -51,8 +51,26 @@ export function usePromptVariables(scope?: string) {
   const [namespaces, setNamespaces] = useState<VariableNamespace[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const scopeKey = scope ?? "all";
+  const requestSeqRef = useRef(0);
+  const latestScopeKeyRef = useRef(scopeKey);
+  const loadedScopeKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    latestScopeKeyRef.current = scopeKey;
+    requestSeqRef.current += 1;
+  }, [scopeKey]);
 
   const refresh = useCallback(async () => {
+    const requestScopeKey = scopeKey;
+    if (latestScopeKeyRef.current !== requestScopeKey) return;
+
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+    if (loadedScopeKeyRef.current !== requestScopeKey) {
+      setNamespaces([]);
+    }
+
     setLoading(true);
     setError(null);
     try {
@@ -62,13 +80,20 @@ export function usePromptVariables(scope?: string) {
       const data = await api<VariableCatalog>(
         `/v1/prompts/variables${qs ? `?${qs}` : ""}`
       );
+      if (latestScopeKeyRef.current !== requestScopeKey || requestSeqRef.current !== requestSeq) return;
+
       setNamespaces(data.namespaces);
+      loadedScopeKeyRef.current = requestScopeKey;
     } catch (e) {
+      if (latestScopeKeyRef.current !== requestScopeKey || requestSeqRef.current !== requestSeq) return;
+
       setError(resolvePromptVariableErrorMessage(e));
     } finally {
+      if (latestScopeKeyRef.current !== requestScopeKey || requestSeqRef.current !== requestSeq) return;
+
       setLoading(false);
     }
-  }, [scope]);
+  }, [scope, scopeKey]);
 
   useEffect(() => {
     refresh();

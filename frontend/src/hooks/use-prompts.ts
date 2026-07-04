@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 
 // Request dedup cache – not a data source. Call invalidateTemplateCache() after writes.
@@ -90,8 +90,26 @@ export function useTemplates(scope?: string) {
   const [templates, setTemplates] = useState<PromptTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const scopeKey = scope ?? "all";
+  const requestSeqRef = useRef(0);
+  const latestScopeKeyRef = useRef(scopeKey);
+  const loadedScopeKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    latestScopeKeyRef.current = scopeKey;
+    requestSeqRef.current += 1;
+  }, [scopeKey]);
 
   const refresh = useCallback(async () => {
+    const requestScopeKey = scopeKey;
+    if (latestScopeKeyRef.current !== requestScopeKey) return;
+
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+    if (loadedScopeKeyRef.current !== requestScopeKey) {
+      setTemplates([]);
+    }
+
     setLoading(true);
     setError(null);
     try {
@@ -102,27 +120,35 @@ export function useTemplates(scope?: string) {
       const data = await api<PromptTemplate[]>(
         `/v1/prompts/templates${qs ? `?${qs}` : ""}`
       );
+      if (latestScopeKeyRef.current !== requestScopeKey || requestSeqRef.current !== requestSeq) return;
+
       if (data.length > 0) {
         _cache = data;
         _cacheTime = Date.now();
         _cacheScope = scope;
       }
       setTemplates(data);
+      loadedScopeKeyRef.current = requestScopeKey;
     } catch (error) {
+      if (latestScopeKeyRef.current !== requestScopeKey || requestSeqRef.current !== requestSeq) return;
+
       setError(resolvePromptErrorMessage(error, "Failed to load templates"));
     } finally {
+      if (latestScopeKeyRef.current !== requestScopeKey || requestSeqRef.current !== requestSeq) return;
+
       setLoading(false);
     }
-  }, [scope]);
+  }, [scope, scopeKey]);
 
   useEffect(() => {
     if (_cache && Date.now() - _cacheTime < STALE_MS && _cacheScope === scope) {
       setTemplates(_cache);
+      loadedScopeKeyRef.current = scopeKey;
       setLoading(false);
       return;
     }
     refresh();
-  }, [refresh, scope]);
+  }, [refresh, scope, scopeKey]);
 
   return { templates, loading, error, refresh };
 }
@@ -131,30 +157,56 @@ export function useTemplate(templateId: string | null) {
   const [template, setTemplate] = useState<TemplateWithBlocks | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const templateKey = templateId ?? "none";
+  const requestSeqRef = useRef(0);
+  const latestTemplateKeyRef = useRef(templateKey);
+  const loadedTemplateKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    latestTemplateKeyRef.current = templateKey;
+    requestSeqRef.current += 1;
+  }, [templateKey]);
 
   const refresh = useCallback(async (opts?: { silent?: boolean }) => {
+    const requestTemplateKey = templateKey;
+    if (latestTemplateKeyRef.current !== requestTemplateKey) return;
+
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
     if (!templateId) {
       setTemplate(null);
       setError(null);
+      setLoading(false);
+      loadedTemplateKeyRef.current = requestTemplateKey;
       return;
     }
     const silent = opts?.silent === true;
     if (!silent) setLoading(true);
     setError(null);
+    if (!silent && loadedTemplateKeyRef.current !== requestTemplateKey) {
+      setTemplate(null);
+    }
     try {
       const data = await api<TemplateWithBlocks>(
         `/v1/prompts/templates/${templateId}`
       );
+      if (latestTemplateKeyRef.current !== requestTemplateKey || requestSeqRef.current !== requestSeq) return;
+
       setTemplate(data);
+      loadedTemplateKeyRef.current = requestTemplateKey;
     } catch (error) {
+      if (latestTemplateKeyRef.current !== requestTemplateKey || requestSeqRef.current !== requestSeq) return;
+
       setError(resolvePromptErrorMessage(error, "Failed to load template"));
       if (!silent) {
         setTemplate((current) => (current?.id === templateId ? current : null));
       }
     } finally {
+      if (latestTemplateKeyRef.current !== requestTemplateKey || requestSeqRef.current !== requestSeq) return;
+
       if (!silent) setLoading(false);
     }
-  }, [templateId]);
+  }, [templateId, templateKey]);
 
   useEffect(() => {
     refresh();
