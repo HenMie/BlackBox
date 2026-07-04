@@ -14454,6 +14454,75 @@ Next questions:
    update sufficient?
 3. Are similar global preference toggles missing `aria-busy` states?
 
+## 2026-07-04 UI Cycle HM - 审视
+
+Questions:
+
+1. After setting a default profile, does the user receive explicit confirmation
+   that the preference was saved?
+2. Is relying only on the default badge update enough when profile refresh can
+   be visually distant from the clicked control?
+3. Can success feedback reuse existing localized copy without adding new UI
+   chrome?
+
+Findings:
+
+- `handleSetDefault()` already reports errors through the panel status message
+  but did not set a success message.
+- `userProfile.saveSuccess` already exists in both `zh-CN` and `en` messages.
+- The panel already renders success messages with `role="status"`, so no new
+  visual pattern is needed.
+
+## 2026-07-04 UI Cycle HM - 执行
+
+Change:
+
+- Added a success status message after `setDefault(profileId)` completes.
+- Reused the existing `userProfile.saveSuccess` translation key.
+- Extended the set-default regression test to assert that a successful default
+  mutation announces `userProfile.saveSuccess` through a status region.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/user-profiles-panel.test.tsx`
+  passed: 1 file, 6 tests.
+- `cd frontend && npm run lint -- src/components/settings/user-profiles-panel.tsx tests/components/settings/user-profiles-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/user-profiles-panel.tsx frontend/tests/components/settings/user-profiles-panel.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 690 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle HM - 提升
+
+Direction:
+
+- Global preference changes should provide explicit completion feedback, even
+  when the primary UI also updates visually.
+- Reusing an existing status region keeps the interaction quiet and accessible
+  without adding extra toasts or decorative motion.
+- This pairs with the previous single-flight guard: the action is now both
+  bounded while pending and acknowledged when complete.
+
+Non-claims preserved:
+
+- This does not change user-profile API semantics, default profile server
+  rules, caching, create/update/delete behavior, or conversation binding.
+- This does not add a toast system; feedback remains in the existing panel
+  status message.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Are conversation creation flows giving explicit success or selection
+   confirmation after async work completes?
+2. Do admin toggles and settings toggles consistently expose success/failure
+   through `status` / `alert` regions?
+3. Are there stale success messages that should clear when the user begins a
+   new action?
+
 ## Cycle 67 - 审视
 
 Questions:

@@ -149,6 +149,7 @@ export function UserProfilesPanel() {
     setMessage(null);
     try {
       await setDefault(profileId);
+      setMessage({ type: "success", text: t("saveSuccess") });
     } catch (error) {
       setMessage({
         type: "error",

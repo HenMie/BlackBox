@@ -248,6 +248,8 @@ describe("UserProfilesPanel", () => {
       await defaultRequest.promise;
       await Promise.resolve();
     });
+
+    expect(screen.getByRole("status")).toHaveTextContent("userProfile.saveSuccess");
   });
 
   it("keeps birthday in the detail section and disables delete for bound profiles", () => {
