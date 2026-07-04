@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus, Trash2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,10 @@ function resolveCalendarActionError(error: unknown, fallback: string) {
 export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivalsEnabledChange }: AnniversaryCalendarProps) {
   const t = useTranslations("calendar");
   const tc = useTranslations("common");
+  const fieldIdPrefix = useId();
+  const anniversaryTitleId = `${fieldIdPrefix}-anniversary-title`;
+  const anniversaryDateId = `${fieldIdPrefix}-anniversary-date`;
+  const anniversaryNoteId = `${fieldIdPrefix}-anniversary-note`;
   const {
     items,
     loading,
@@ -322,7 +326,11 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
             <div>
               <h4 className="text-sm font-semibold">{t("showFestivals")}</h4>
             </div>
-            <Switch checked={festivalsEnabled} onCheckedChange={onFestivalsEnabledChange} />
+            <Switch
+              checked={festivalsEnabled}
+              onCheckedChange={onFestivalsEnabledChange}
+              aria-label={t("showFestivals")}
+            />
           </div>
         </section>
       </div>
@@ -343,23 +351,26 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
               </p>
             ) : null}
             <div className="space-y-2">
-              <Label>{t("anniversaryTitle")}</Label>
+              <Label htmlFor={anniversaryTitleId}>{t("anniversaryTitle")}</Label>
               <Input
+                id={anniversaryTitleId}
                 value={form.title}
                 onChange={(event) => setForm((prev) => ({ ...prev, title: event.target.value }))}
               />
             </div>
             <div className="space-y-2">
-              <Label>{t("anniversaryDate")}</Label>
+              <Label htmlFor={anniversaryDateId}>{t("anniversaryDate")}</Label>
               <Input
+                id={anniversaryDateId}
                 type="date"
                 value={form.date}
                 onChange={(event) => setForm((prev) => ({ ...prev, date: event.target.value }))}
               />
             </div>
             <div className="space-y-2">
-              <Label>{t("anniversaryNote")}</Label>
+              <Label htmlFor={anniversaryNoteId}>{t("anniversaryNote")}</Label>
               <Input
+                id={anniversaryNoteId}
                 value={form.note}
                 onChange={(event) => setForm((prev) => ({ ...prev, note: event.target.value }))}
               />

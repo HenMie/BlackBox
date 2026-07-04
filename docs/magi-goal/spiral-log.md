@@ -7169,6 +7169,64 @@ Non-claims preserved:
   behavior, PATCH payloads, retry behavior, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DC - 审视
+
+Questions:
+
+1. Can the anniversary dialog fields be operated by their visible field names
+   instead of DOM order?
+2. Does the calendar's festival visibility switch expose the same name as its
+   nearby label text?
+3. Can the fix stay within form semantics without altering calendar save/load
+   behavior?
+
+Findings:
+
+- The anniversary title/date/note labels were visual-only and not associated
+  with their inputs.
+- The save-failure test had to type into `getAllByRole("textbox")[0]`, which
+  would break if the dialog field order changed.
+- The festival visibility switch also lacked a direct accessible name, despite
+  having nearby `showFestivals` text.
+
+## 2026-07-04 UI Cycle DC - 执行
+
+Changes:
+
+- Added stable React-generated ids for anniversary title, date, and note fields.
+- Bound each dialog label to its field with `htmlFor`/`id`.
+- Added an accessible name to the festival visibility switch.
+- Updated the calendar test to locate title/date/note/show-festival controls by
+  semantic names instead of textbox order.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/anniversary-calendar.test.tsx`
+  passed: 1 file, 2 tests.
+- `cd frontend && npm run lint -- src/components/anniversary-calendar.tsx tests/components/anniversary-calendar.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/anniversary-calendar.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 116 files, 610 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle DC - 提升
+
+Direction:
+
+- Social/calendar forms should bind visible labels to controls even in compact
+  dialogs; field order must not be the contract.
+- Preference switches beside headings still need control names, because layout
+  proximity does not create a reliable programmatic label.
+
+Non-claims preserved:
+
+- This does not change calendar data fetching, anniversary create/update/delete
+  behavior, selected-date behavior, festival filtering semantics, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

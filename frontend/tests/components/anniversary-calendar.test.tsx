@@ -87,6 +87,7 @@ describe("AnniversaryCalendar", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("calendar backend offline");
     expect(screen.getByRole("alert")).toHaveTextContent("itemsLoadFailed");
     expect(screen.getByText("相识纪念")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "showFestivals" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "retryLoad" }));
 
@@ -103,7 +104,9 @@ describe("AnniversaryCalendar", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "addAnniversary" }));
-    await user.type(screen.getAllByRole("textbox")[0], "相识纪念");
+    expect(screen.getByLabelText("anniversaryDate")).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "anniversaryTitle" }), "相识纪念");
+    await user.type(screen.getByRole("textbox", { name: "anniversaryNote" }), "第一次约会");
     await user.click(screen.getByRole("button", { name: "save" }));
 
     await waitFor(() => {
