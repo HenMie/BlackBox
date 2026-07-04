@@ -310,6 +310,8 @@
     "branchSwitchFailed": "Failed to switch branch",
     "previousBranch": "Previous branch",
     "nextBranch": "Next branch",
+    "showTokenDetails": "Show token details",
+    "hideTokenDetails": "Hide token details",
     "viewPrompt": "View Prompt",
     "promptInspector": {
       "title": "Prompt Inspector",

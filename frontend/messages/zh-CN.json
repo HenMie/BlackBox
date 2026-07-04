@@ -310,6 +310,8 @@
     "branchSwitchFailed": "切换分支失败",
     "previousBranch": "上一个分支",
     "nextBranch": "下一个分支",
+    "showTokenDetails": "显示 Token 详情",
+    "hideTokenDetails": "隐藏 Token 详情",
     "viewPrompt": "查看提示词",
     "promptInspector": {
       "title": "提示词拆分",

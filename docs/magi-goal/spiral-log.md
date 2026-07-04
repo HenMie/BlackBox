@@ -5101,6 +5101,60 @@ Non-claims preserved:
 - This does not change memory record deletion flow.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BS - 审视
+
+Questions:
+
+1. Is the token detail trigger discoverable to assistive technology?
+2. Does the trigger expose whether the token/provider detail is expanded?
+3. Can the compact visual treatment stay unchanged while improving semantics?
+
+Findings:
+
+- `TokenDisplay` used an icon-only coin button without an accessible name.
+- The trigger did not expose expanded/collapsed state.
+- Existing tests already covered token formatting, so the same file can assert
+  role/name and `aria-expanded`.
+
+## 2026-07-04 UI Cycle BS - 执行
+
+Changes:
+
+- Added translated `showTokenDetails` and `hideTokenDetails` labels.
+- Added `type="button"`, `aria-label`, `title`, and `aria-expanded` to the
+  token detail trigger.
+- Marked the coin icon decorative with `aria-hidden`.
+- Updated token display tests to click by role/name and assert expanded state.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/token-display.test.tsx`
+  passed: 1 file, 3 tests.
+- `cd frontend && npm run lint -- src/components/token-display.tsx tests/components/token-display.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  printed `messages json ok`.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/token-display.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 107 files, 575 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BS - 提升
+
+Direction:
+
+- Compact status affordances should expose both action and state; visual
+  compactness should not remove keyboard or screen-reader clarity.
+- Continue treating role/name tests as the guardrail for small chat controls.
+
+Non-claims preserved:
+
+- This does not change token counting, formatting, or source metadata.
+- This does not alter chat header layout or token visibility rules.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

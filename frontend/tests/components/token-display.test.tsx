@@ -16,11 +16,18 @@ describe("TokenDisplay", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button"));
+    const trigger = screen.getByRole("button", { name: "showTokenDetails" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(trigger);
 
     expect(screen.getByText("openai/gpt-5-mini")).toBeInTheDocument();
     expect(screen.getByText("1,234 tokens")).toBeInTheDocument();
     expect(screen.queryByText(/~\d/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "hideTokenDetails" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
   });
 
   it("does not render a token suffix for zero or missing usage", async () => {
@@ -30,7 +37,7 @@ describe("TokenDisplay", () => {
       <TokenDisplay provider="openai" model="gpt-5-mini" tokens={0} />,
     );
 
-    await user.click(screen.getByRole("button"));
+    await user.click(screen.getByRole("button", { name: "showTokenDetails" }));
     expect(screen.queryByText(/tokens$/)).not.toBeInTheDocument();
 
     rerender(<TokenDisplay provider="openai" model="gpt-5-mini" />);
@@ -40,7 +47,7 @@ describe("TokenDisplay", () => {
   it("uses a softened modern control shell for the trigger", () => {
     render(<TokenDisplay provider="openai" model="gpt-5-mini" tokens={1234} />);
 
-    const trigger = screen.getByRole("button");
+    const trigger = screen.getByRole("button", { name: "showTokenDetails" });
     expect(trigger.className).toContain("bg-background/38");
     expect(trigger.className).toContain("border-white/6");
   });
