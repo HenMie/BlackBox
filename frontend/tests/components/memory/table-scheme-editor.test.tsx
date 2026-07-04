@@ -243,8 +243,23 @@ describe("TableSchemeEditor", () => {
     await user.click(screen.getByText("World"));
     await user.click(screen.getByText("Location"));
 
+    expect(screen.getByRole("textbox", { name: "Location - Key" })).toHaveValue(
+      "location",
+    );
+    expect(screen.getByRole("textbox", { name: "Location - name" })).toHaveValue(
+      "Location",
+    );
+    expect(
+      screen.getByRole("textbox", { name: "Location - description" }),
+    ).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "Location - tsExamples" })).toHaveValue(
+      "",
+    );
     expect(
       screen.getByRole("combobox", { name: "tsUiType - Location" }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "Location - tsUiPlaceholder" }),
+    ).toHaveValue("");
   });
 });

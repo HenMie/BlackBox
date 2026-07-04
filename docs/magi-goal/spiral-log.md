@@ -6762,6 +6762,64 @@ Non-claims preserved:
   payload shapes, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CV - 审视
+
+Questions:
+
+1. Can expanded column fields be distinguished by the column they edit?
+2. Can existing column UI-type naming be reused as the pattern for the rest of
+   the column fields?
+3. Can rule and check fields stay out of this change so review remains focused?
+
+Findings:
+
+- Column UI-type selectors already used column-context names such as
+  `tsUiType - Location`.
+- Adjacent column inputs for key, name, description, examples, placeholder, and
+  select options still relied on repeated visual labels only.
+- Existing tests asserted the UI-type selector name but did not cover the rest
+  of the expanded column field set.
+
+## 2026-07-04 UI Cycle CV - 执行
+
+Changes:
+
+- Introduced a shared `columnLabel` inside the expanded column row.
+- Reused `columnLabel` for remove-column and UI-type names.
+- Added column-context accessible names to key, name, description, examples,
+  UI placeholder, and select-options controls.
+- Extended table-scheme tests to query the expanded column fields by role and
+  name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-scheme-editor.tsx tests/components/memory/table-scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-scheme-editor.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm test -- --run` passed: 115 files, 608 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+
+## 2026-07-04 UI Cycle CV - 提升
+
+Direction:
+
+- Repeated nested editors should derive all control names from one local context
+  label so tests and users experience one consistent naming system.
+- Rule/check textareas can be handled as the next isolated slice because they
+  affect different prompt semantics from column metadata.
+
+Non-claims preserved:
+
+- This does not change column add/remove behavior, column value parsing,
+  examples parsing, UI type choices, select-option parsing, rule/check editing,
+  API payload shapes, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

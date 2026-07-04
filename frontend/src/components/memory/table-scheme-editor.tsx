@@ -651,6 +651,7 @@ function TableDefEditor({
 
         {tableDef.columns.map((col, idx) => {
           const isExpanded = expandedColIdx === idx;
+          const columnLabel = col.name || col.key || t("tsUnnamed");
           return (
             <div key={idx} className="rounded-md border">
               <div
@@ -673,8 +674,8 @@ function TableDefEditor({
                     variant="ghost"
                     size="icon"
                     className="h-5 w-5 text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
-                    aria-label={t("tsRemoveColumn", { name: col.name || col.key || t("tsUnnamed") })}
-                    title={t("tsRemoveColumn", { name: col.name || col.key || t("tsUnnamed") })}
+                    aria-label={t("tsRemoveColumn", { name: columnLabel })}
+                    title={t("tsRemoveColumn", { name: columnLabel })}
                     onClick={(e) => {
                       e.stopPropagation();
                       removeColumn(idx);
@@ -691,6 +692,7 @@ function TableDefEditor({
                     <div className="space-y-1">
                       <Label className="text-[10px] text-muted-foreground">Key</Label>
                       <Input
+                        aria-label={`${columnLabel} - Key`}
                         value={col.key}
                         onChange={(e) => updateColumn(idx, { ...col, key: e.target.value })}
                         className="h-7 text-xs"
@@ -700,6 +702,7 @@ function TableDefEditor({
                     <div className="space-y-1">
                       <Label className="text-[10px] text-muted-foreground">{t("name")}</Label>
                       <Input
+                        aria-label={`${columnLabel} - ${t("name")}`}
                         value={col.name}
                         onChange={(e) => updateColumn(idx, { ...col, name: e.target.value })}
                         className="h-7 text-xs"
@@ -710,6 +713,7 @@ function TableDefEditor({
                   <div className="space-y-1">
                     <Label className="text-[10px] text-muted-foreground">{t("description")}</Label>
                     <Textarea
+                      aria-label={`${columnLabel} - ${t("description")}`}
                       value={col.description}
                       onChange={(e) => updateColumn(idx, { ...col, description: e.target.value })}
                       rows={2}
@@ -720,6 +724,7 @@ function TableDefEditor({
                   <div className="space-y-1">
                     <Label className="text-[10px] text-muted-foreground">{t("tsExamples")}</Label>
                     <Input
+                      aria-label={`${columnLabel} - ${t("tsExamples")}`}
                       value={col.examples.join("、")}
                       onChange={(e) =>
                         updateColumn(idx, {
@@ -747,7 +752,7 @@ function TableDefEditor({
                       >
                         <SelectTrigger
                           className="h-7 text-xs w-full"
-                          aria-label={`${t("tsUiType")} - ${col.name || col.key || t("tsUnnamed")}`}
+                          aria-label={`${t("tsUiType")} - ${columnLabel}`}
                         >
                           <SelectValue />
                         </SelectTrigger>
@@ -763,6 +768,7 @@ function TableDefEditor({
                     <div className="space-y-1">
                       <Label className="text-[10px] text-muted-foreground">{t("tsUiPlaceholder")}</Label>
                       <Input
+                        aria-label={`${columnLabel} - ${t("tsUiPlaceholder")}`}
                         value={col.ui_placeholder ?? ""}
                         onChange={(e) => updateColumn(idx, { ...col, ui_placeholder: e.target.value })}
                         placeholder={t("tsUiPlaceholderHelp")}
@@ -775,6 +781,7 @@ function TableDefEditor({
                     <div className="space-y-1">
                       <Label className="text-[10px] text-muted-foreground">{t("tsUiOptions")}</Label>
                       <Textarea
+                        aria-label={`${columnLabel} - ${t("tsUiOptions")}`}
                         value={(col.ui_options ?? []).join("、")}
                         onChange={(e) =>
                           updateColumn(idx, {
