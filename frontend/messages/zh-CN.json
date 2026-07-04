@@ -523,6 +523,7 @@
     "addRecord": "添加记录",
     "deleteRecord": "删除此记录？",
     "deleteMemoryRecord": "删除记忆记录",
+    "editMemoryRecordFor": "编辑记忆记录 {name}",
     "deleteMemoryRecordFor": "删除记忆记录 {name}",
     "deleteConfirmFor": "确认删除 {name}？",
     "memoryRecordFallback": "记忆记录",

@@ -523,6 +523,7 @@
     "addRecord": "Add record",
     "deleteRecord": "Delete this record?",
     "deleteMemoryRecord": "Delete memory record",
+    "editMemoryRecordFor": "Edit memory record {name}",
     "deleteMemoryRecordFor": "Delete memory record {name}",
     "deleteConfirmFor": "Confirm delete {name}?",
     "memoryRecordFallback": "memory record",

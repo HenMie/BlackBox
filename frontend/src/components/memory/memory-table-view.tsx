@@ -268,34 +268,52 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
           {filteredRecords.map((record) => {
             const recordLabel = getRecordLabel(record, tableName) || t("empty");
             const recordSubtitle = getRecordSubtitle(record, tableName);
+            const editRecordLabel = t("editMemoryRecordFor", { name: recordLabel });
+            const deleteRecordLabel = t("deleteMemoryRecordFor", { name: recordLabel });
+            const currentStatusLabel = record.status ? statusLabel(record.status, t) : null;
+            const changeStatusLabel = currentStatusLabel ? `${t("changeStatus")}: ${currentStatusLabel}` : null;
 
             return (
               <Card
                 key={record.id}
-                className="cursor-pointer hover:bg-accent/50 transition-colors"
-                onClick={() => openEdit(record)}
+                className="transition-colors hover:bg-accent/50"
               >
                 <CardContent className="flex items-center justify-between py-2.5 px-4">
                   <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <span className="text-sm font-medium truncate">
-                      {recordLabel}
-                    </span>
-                    {recordSubtitle && (
-                      <span className="text-xs text-muted-foreground truncate">
-                        {recordSubtitle}
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      onClick={() => openEdit(record)}
+                      aria-label={editRecordLabel}
+                      title={editRecordLabel}
+                    >
+                      <span className="block truncate text-sm font-medium">
+                        {recordLabel}
                       </span>
-                    )}
-                    {tableName === "tasks" && record.status && (
+                      {recordSubtitle && (
+                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                          {recordSubtitle}
+                        </span>
+                      )}
+                    </button>
+                    {tableName === "tasks" && record.status && currentStatusLabel && changeStatusLabel && (
                       <DropdownMenu>
-                        <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
+                        <DropdownMenuTrigger asChild>
                           <Badge
+                            asChild
                             variant={STATUS_VARIANTS[record.status] ?? "secondary"}
                             className="text-xs cursor-pointer hover:opacity-80"
                           >
-                            {statusLabel(record.status, t)}
+                            <button
+                              type="button"
+                              aria-label={changeStatusLabel}
+                              title={changeStatusLabel}
+                            >
+                              {currentStatusLabel}
+                            </button>
                           </Badge>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start" onClick={(e) => e.stopPropagation()}>
+                        <DropdownMenuContent align="start">
                           {STATUS_OPTIONS.map((opt) => (
                             <DropdownMenuItem
                               key={opt}
@@ -316,12 +334,9 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
                     variant="ghost"
                     size="sm"
                     className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive shrink-0"
-                    aria-label={t("deleteMemoryRecordFor", { name: recordLabel })}
-                    title={t("deleteMemoryRecordFor", { name: recordLabel })}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDelete(record);
-                    }}
+                    aria-label={deleteRecordLabel}
+                    title={deleteRecordLabel}
+                    onClick={() => handleDelete(record)}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>

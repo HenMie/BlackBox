@@ -217,12 +217,18 @@ describe("memory management surfaces", () => {
     expect(screen.getByText("Existing Task")).toBeInTheDocument();
   });
 
-  it("names the memory table row delete control", () => {
+  it("names the memory table row edit, status, and delete controls", () => {
     render(<MemoryTableView tableName="tasks" characterId="char-1" />);
 
     expect(
+      screen.getByRole("button", { name: "editMemoryRecordFor:Existing Task" }),
+    ).toHaveAttribute("title", "editMemoryRecordFor:Existing Task");
+    expect(
+      screen.getByRole("button", { name: "changeStatus: statusPending" }),
+    ).toHaveAttribute("title", "changeStatus: statusPending");
+    expect(
       screen.getByRole("button", { name: "deleteMemoryRecordFor:Existing Task" }),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("title", "deleteMemoryRecordFor:Existing Task");
   });
 
   it("confirms memory table deletes with the record target", async () => {
@@ -247,7 +253,7 @@ describe("memory management surfaces", () => {
 
     render(<MemoryTableView tableName="tasks" characterId="char-1" />);
 
-    await user.click(screen.getByText("Existing Task"));
+    await user.click(screen.getByRole("button", { name: "editMemoryRecordFor:Existing Task" }));
     await user.click(screen.getByRole("button", { name: "mockSave" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("table write locked");

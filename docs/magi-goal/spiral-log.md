@@ -10672,6 +10672,72 @@ Next questions:
 2. Are selection checkboxes consistently titled after being labeled?
 3. Can the next block improve one remaining interaction surface without broad layout churn?
 
+## 2026-07-04 UI Cycle FJ - 审视
+
+Questions:
+
+1. Does the memory table record list still use a clickable card container for editing?
+2. Can editing, status change, and deletion become separate named controls without changing persistence behavior?
+3. Should the task status badge be a real trigger button rather than a clickable span?
+
+Findings:
+
+- `MemoryTableView` opened record editing through `Card onClick`, while the
+  same card also contained a task status dropdown and delete button.
+- The delete action was already target-labeled, but the edit action had no
+  equivalent named control.
+- The status dropdown trigger rendered through a badge-like surface; making it
+  an actual button keeps it consistent with the drawer status selector.
+
+## 2026-07-04 UI Cycle FJ - 执行
+
+Change:
+
+- Removed edit click handling from the memory record card container.
+- Added a target-labeled edit button for the record title/subtitle area.
+- Rendered the task status badge as a real button with `changeStatus: currentStatus`
+  `aria-label` and `title`.
+- Kept the delete button as a sibling control and reused a local
+  `deleteRecordLabel`.
+- Added localized `editMemoryRecordFor` copy in English and Chinese.
+- Updated the memory management surface test to assert edit, status, and delete
+  controls, then open the edit dialog through the new edit button.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx` passed: 11 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-table-view.tsx tests/components/memory/memory-management-surfaces.test.tsx messages/zh-CN.json messages/en.json` passed with ESLint's existing ignored-JSON warnings.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-table-view.tsx frontend/tests/components/memory/memory-management-surfaces.test.tsx frontend/messages/zh-CN.json frontend/messages/en.json` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 626 tests.
+
+## 2026-07-04 UI Cycle FJ - 提升
+
+Direction:
+
+- Memory record cards should keep primary and secondary actions as adjacent
+  controls rather than using the whole card as an implicit edit target.
+- Badge-like controls that open menus should render as real buttons and expose
+  the current value in their accessible title.
+
+Non-claims preserved:
+
+- This does not change memory table fetching, create/update/delete payloads,
+  status values, confirmation behavior, drawer internals, backend APIs, or
+  memory schema behavior.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which remaining scheme/table editor list rows still combine expandable row
+   containers with nested action buttons?
+2. Can expansion controls be converted to named buttons without changing the
+   form layout below them?
+3. Should repeated status/menu triggers share a small local naming pattern?
+
 ## Cycle 67 - 审视
 
 Questions:
