@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { X, Settings2, MessageSquare, Upload, Brain, Eye, Sparkles, ChevronRight } from "lucide-react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { AvatarUploader } from "@/components/avatar-uploader";
 import { PromptManagementDialog } from "@/components/prompt-management-dialog";
 import { ConversationManagementCard } from "@/components/conversation-management-card";
@@ -29,6 +29,19 @@ import {
 const AUTO_SAVE_DEBOUNCE_MS = 600;
 const SUCCESS_MESSAGE_TIMEOUT_MS = 1500;
 
+function resolveCharacterSettingsErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 interface CharacterSettingsPanelProps {
   characterId: string;
   onClose: () => void;
@@ -43,9 +56,15 @@ export function CharacterSettingsPanel({
   const t = useTranslations("chat");
   const tc = useTranslations("character");
   const tCommon = useTranslations("common");
+  const loadFailedText = tc("loadFailed");
+  const retryLoadText = tc("retryLoad");
+  const notFoundText = tc("notFound");
+  const saveFailedText = tc("saveFailed");
+  const saveSuccessText = tc("saveSuccess");
 
   const [character, setCharacter] = useState<Character | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
@@ -84,8 +103,10 @@ export function CharacterSettingsPanel({
   const fetchCharacter = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError("");
       const data = await api<Character>(`/v1/characters/${characterId}`);
       setCharacter(data);
+      setLoadError("");
       setName(data.name);
       setAvatarUrl(data.avatar_url);
       setMemoryRecall(data.memory_recall_enabled);
@@ -99,12 +120,15 @@ export function CharacterSettingsPanel({
       setDiaryAutoRule(normalizeDiaryAutoRule(data.diary_auto_rule));
       setMomentEnabled(data.moment_enabled ?? true);
       setMomentAutoRule(normalizeMomentAutoRule(data.moment_auto_rule));
-    } catch {
+    } catch (error) {
       setCharacter(null);
+      setLoadError(
+        resolveCharacterSettingsErrorMessage(error, loadFailedText),
+      );
     } finally {
       setLoading(false);
     }
-  }, [characterId]);
+  }, [characterId, loadFailedText]);
 
   useEffect(() => {
     fetchCharacter();
@@ -291,14 +315,17 @@ export function CharacterSettingsPanel({
       }
 
       setCharacter((prev) => (prev ? ({ ...prev, ...body } as Character) : prev));
-      setSaveMsg({ type: "success", text: tc("saveSuccess") });
+      setSaveMsg({ type: "success", text: saveSuccessText });
       onSaved?.();
-    } catch {
-      setSaveMsg({ type: "error", text: tc("saveFailed") });
+    } catch (error) {
+      setSaveMsg({
+        type: "error",
+        text: resolveCharacterSettingsErrorMessage(error, saveFailedText),
+      });
     } finally {
       setSaving(false);
     }
-  }, [character, name, buildSaveBody, characterId, tc, onSaved]);
+  }, [character, name, buildSaveBody, characterId, saveFailedText, saveSuccessText, onSaved]);
 
   // ── Auto-save with 600ms debounce ─────────────────────────
   useEffect(() => {
@@ -365,8 +392,18 @@ export function CharacterSettingsPanel({
 
   if (!character) {
     return (
-      <div className="flex items-center justify-center p-8">
-        <p className="text-sm text-muted-foreground">{tc("notFound")}</p>
+      <div className="flex flex-col items-center justify-center gap-3 p-8 text-center">
+        <p
+          role={loadError ? "alert" : undefined}
+          className={loadError ? "text-sm text-destructive" : "text-sm text-muted-foreground"}
+        >
+          {loadError || notFoundText}
+        </p>
+        {loadError && (
+          <Button type="button" variant="outline" size="sm" onClick={() => void fetchCharacter()}>
+            {retryLoadText}
+          </Button>
+        )}
       </div>
     );
   }
@@ -410,7 +447,12 @@ export function CharacterSettingsPanel({
             />
             {/* Save status indicator */}
             {(saving || saveMsg) && (
-              <div className="flex items-center justify-center min-h-5">
+              <div
+                role={saveMsg?.type === "error" ? "alert" : "status"}
+                aria-live="polite"
+                aria-busy={saving}
+                className="flex items-center justify-center min-h-5"
+              >
                 {saving && (
                   <span className="text-xs text-muted-foreground">{tCommon("saving")}</span>
                 )}

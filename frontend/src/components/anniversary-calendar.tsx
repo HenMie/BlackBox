@@ -7,8 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { type CalendarItem, useCalendar } from "@/hooks/use-calendar";
+import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 interface AnniversaryCalendarProps {
@@ -22,6 +23,19 @@ interface AnniversaryFormState {
   title: string;
   date: string;
   note: string;
+}
+
+function resolveCalendarActionError(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }
 
 export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivalsEnabledChange }: AnniversaryCalendarProps) {
@@ -50,6 +64,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
     date: toDateString(today.getFullYear(), today.getMonth() + 1, today.getDate()),
     note: "",
   });
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!characterId) return;
@@ -76,12 +91,14 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
   const weekdays = t.raw("weekdays") as string[];
 
   const openCreateDialog = useCallback(() => {
+    setActionError(null);
     setForm({ title: "", date: selectedDate, note: "" });
     setDialogOpen(true);
   }, [selectedDate]);
 
   const openEditDialog = useCallback((item: CalendarItem) => {
     if (!item.code.startsWith("anniversary:")) return;
+    setActionError(null);
     setForm({
       id: item.code.replace("anniversary:", ""),
       title: item.title,
@@ -94,6 +111,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
   const handleSave = useCallback(async () => {
     if (!characterId || !form.title.trim()) return;
     setSaving(true);
+    setActionError(null);
     try {
       if (form.id) {
         await updateAnniversary(form.id, {
@@ -110,22 +128,34 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
       }
       await refreshMonth(year, month);
       setDialogOpen(false);
+    } catch (error) {
+      setActionError(resolveCalendarActionError(error, tc("saveFailed")));
     } finally {
       setSaving(false);
     }
-  }, [characterId, createAnniversary, form, month, refreshMonth, updateAnniversary, year]);
+  }, [characterId, createAnniversary, form, month, refreshMonth, tc, updateAnniversary, year]);
 
   const handleDelete = useCallback(async () => {
     if (!form.id) return;
     setSaving(true);
+    setActionError(null);
     try {
       await deleteAnniversary(form.id);
       await refreshMonth(year, month);
       setDialogOpen(false);
+    } catch (error) {
+      setActionError(resolveCalendarActionError(error, tc("deleteFailed")));
     } finally {
       setSaving(false);
     }
-  }, [deleteAnniversary, form.id, month, refreshMonth, year]);
+  }, [deleteAnniversary, form.id, month, refreshMonth, tc, year]);
+
+  const handleDialogOpenChange = useCallback((open: boolean) => {
+    if (!open) {
+      setActionError(null);
+    }
+    setDialogOpen(open);
+  }, []);
 
   const prevMonth = useCallback(() => {
     if (month === 1) {
@@ -167,18 +197,33 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
 
         <div className="mb-4 space-y-3">
           <div className="flex items-center justify-between">
-            <Button variant="ghost" size="icon" onClick={prevMonth} className="h-9 w-9 rounded-full">
-            <ChevronLeft className="size-4" />
-          </Button>
+            <Button variant="ghost" size="icon" onClick={prevMonth} className="h-9 w-9 rounded-full" aria-label={t("previousMonth")}>
+              <ChevronLeft className="size-4" />
+            </Button>
           <h3 className="text-sm font-semibold tracking-[0.02em]">{t("yearMonth", { year, month })}</h3>
-            <Button variant="ghost" size="icon" onClick={nextMonth} className="h-9 w-9 rounded-full">
+            <Button variant="ghost" size="icon" onClick={nextMonth} className="h-9 w-9 rounded-full" aria-label={t("nextMonth")}>
               <ChevronRight className="size-4" />
             </Button>
           </div>
           <div className="paper-note flex flex-wrap items-center justify-between gap-2 rounded-[1.15rem] px-3 py-2 text-xs text-muted-foreground">
             <span className="paper-chip rounded-full px-2.5 py-1">{visibleItemsCount}</span>
-            <span>{selectedDate}</span>
+            <span aria-busy={loading}>{loading ? t("loadingMonth") : selectedDate}</span>
           </div>
+          {error ? (
+            <div role="alert" className="space-y-2 rounded-[1rem] border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <p className="font-medium">{error}</p>
+              <p className="text-muted-foreground">{t("itemsLoadFailed")}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 rounded-lg bg-background/80 text-xs"
+                onClick={() => void refreshMonth(year, month)}
+              >
+                {t("retryLoad")}
+              </Button>
+            </div>
+          ) : null}
           <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-2"><span className="size-2 rounded-full bg-primary/55" />{t("festival")}</span>
             <span className="inline-flex items-center gap-2"><span className="size-2 rounded-full bg-rose-400" />{t("anniversary")}</span>
@@ -210,6 +255,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
                 key={date}
                 type="button"
                 onClick={() => setSelectedDate(date)}
+                aria-label={date}
                 className={cn(
                   "relative h-12 rounded-[1rem] border border-transparent text-sm transition-colors",
                   selected
@@ -227,8 +273,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
           })}
         </div>
 
-        {loading && <p className="mt-4 text-xs text-muted-foreground">{tc("loading")}</p>}
-        {error && <p className="mt-4 text-xs text-destructive">{t("loadFailed")}</p>}
+        {loading && <p role="status" aria-busy="true" className="mt-4 text-xs text-muted-foreground">{tc("loading")}</p>}
       </section>
 
       <div className="space-y-5">
@@ -282,13 +327,21 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
         </section>
       </div>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={handleDialogOpenChange}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{form.id ? t("editAnniversary") : t("addAnniversary")}</DialogTitle>
+            <DialogDescription>
+              {form.id ? t("editAnniversaryDesc") : t("addAnniversaryDesc")}
+            </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3">
+            {actionError ? (
+              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                {actionError}
+              </p>
+            ) : null}
             <div className="space-y-2">
               <Label>{t("anniversaryTitle")}</Label>
               <Input

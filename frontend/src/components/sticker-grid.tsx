@@ -12,68 +12,157 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { FileUploader } from "@/components/file-uploader";
 import {
   useStickerPacks,
   useStickerPackDetail,
 } from "@/hooks/use-stickers";
 import { getMediaUrl, type MediaAsset } from "@/hooks/use-media";
-import { api } from "@/lib/api";
-import { toast } from "sonner";
+import { ApiError, api } from "@/lib/api";
+
+function resolveStickerGridErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
 
 export function StickerGrid() {
   const t = useTranslations("stickers");
   const tc = useTranslations("common");
-  const { packs, createPack, updatePack, deletePack } = useStickerPacks();
+  const {
+    packs,
+    loading: packsLoading,
+    error: packsError,
+    refresh: refreshPacks,
+    createPack,
+    updatePack,
+    deletePack,
+  } = useStickerPacks();
   const [selectedPackId, setSelectedPackId] = useState<string | null>(null);
   const [newPackName, setNewPackName] = useState("");
+  const [creatingPack, setCreatingPack] = useState(false);
+  const [packActionError, setPackActionError] = useState("");
   const [addStickerOpen, setAddStickerOpen] = useState(false);
   const [renamePackOpen, setRenamePackOpen] = useState(false);
   const [renamePackName, setRenamePackName] = useState("");
   const [renamePackError, setRenamePackError] = useState("");
   const [renamingPack, setRenamingPack] = useState(false);
+  const [pendingDeletePack, setPendingDeletePack] = useState<{ id: string; name: string } | null>(null);
+  const [deletingPack, setDeletingPack] = useState(false);
+  const [deletePackError, setDeletePackError] = useState("");
+  const [deletingStickerId, setDeletingStickerId] = useState<string | null>(null);
+  const [stickerActionError, setStickerActionError] = useState("");
 
-  const { pack: activePack, addSticker, deleteSticker, refresh: refreshActivePack } =
+  const { pack: activePack, loading: packLoading, error: packError, addSticker, deleteSticker, refresh: refreshActivePack } =
     useStickerPackDetail(selectedPackId);
+  const currentActivePack = activePack?.id === selectedPackId ? activePack : null;
 
   async function handleCreatePack() {
-    if (!newPackName.trim()) return;
-    const pack = await createPack(newPackName.trim());
-    setNewPackName("");
-    setSelectedPackId(pack.id);
+    if (!newPackName.trim() || creatingPack) return;
+
+    setCreatingPack(true);
+    setPackActionError("");
+    try {
+      const pack = await createPack(newPackName.trim());
+      setNewPackName("");
+      setSelectedPackId(pack.id);
+    } catch (error) {
+      setPackActionError(
+        resolveStickerGridErrorMessage(error, t("createPackFailed")),
+      );
+    } finally {
+      setCreatingPack(false);
+    }
   }
 
   function handleOpenRenamePack() {
-    if (!activePack) return;
-    setRenamePackName(activePack.name);
+    if (!currentActivePack) return;
+    setRenamePackName(currentActivePack.name);
     setRenamePackError("");
     setRenamePackOpen(true);
   }
 
   async function handleRenamePackSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!activePack || !renamePackName.trim()) return;
+    if (!currentActivePack || !renamePackName.trim()) return;
 
     setRenamingPack(true);
     setRenamePackError("");
     try {
-      await updatePack(activePack.id, renamePackName.trim());
+      await updatePack(currentActivePack.id, renamePackName.trim());
       setRenamePackOpen(false);
       await refreshActivePack();
-    } catch {
-      setRenamePackError(t("renamePackFailed"));
+    } catch (error) {
+      setRenamePackError(
+        resolveStickerGridErrorMessage(error, t("renamePackFailed")),
+      );
     } finally {
       setRenamingPack(false);
     }
   }
 
+  async function handleDeletePackConfirm() {
+    if (!pendingDeletePack || deletingPack) return;
+
+    setDeletingPack(true);
+    setDeletePackError("");
+    try {
+      await deletePack(pendingDeletePack.id);
+      if (selectedPackId === pendingDeletePack.id) {
+        setSelectedPackId(null);
+      }
+      setPendingDeletePack(null);
+    } catch (error) {
+      setDeletePackError(
+        resolveStickerGridErrorMessage(error, t("deletePackFailed")),
+      );
+    } finally {
+      setDeletingPack(false);
+    }
+  }
+
+  async function handleDeleteSticker(stickerId: string) {
+    if (deletingStickerId) return;
+
+    setStickerActionError("");
+    setDeletingStickerId(stickerId);
+    try {
+      await deleteSticker(stickerId);
+    } catch (error) {
+      setStickerActionError(
+        resolveStickerGridErrorMessage(error, t("deleteStickerFailed")),
+      );
+    } finally {
+      setDeletingStickerId(null);
+    }
+  }
+
   return (
-    <div className="flex h-full flex-col gap-4 lg:flex-row">
-      <div className="paper-note flex w-full shrink-0 flex-col gap-3 rounded-[1.5rem] border-transparent px-3 py-3 lg:w-56">
+    <>
+      <div className="flex h-full flex-col gap-4 lg:flex-row">
+        <div className="paper-note flex w-full shrink-0 flex-col gap-3 rounded-[1.5rem] border-transparent px-3 py-3 lg:w-56">
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
             <Package className="size-3.5" />
@@ -84,18 +173,54 @@ export function StickerGrid() {
               placeholder={t("packNamePlaceholder")}
               value={newPackName}
               onChange={(e) => setNewPackName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleCreatePack()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  void handleCreatePack();
+                }
+              }}
+              disabled={creatingPack}
               className="h-9 border-paper-border/40 bg-paper/70 text-sm shadow-none"
             />
-            <Button size="icon-sm" onClick={handleCreatePack} disabled={!newPackName.trim()} className="shrink-0">
+            <Button
+              size="icon-sm"
+              onClick={() => void handleCreatePack()}
+              disabled={creatingPack || !newPackName.trim()}
+              aria-busy={creatingPack}
+              aria-label={t("createPack")}
+              className="shrink-0"
+            >
               <Plus className="size-4" />
             </Button>
           </div>
+          {(packActionError || packsError) && (
+            <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <p>{packActionError || packsError}</p>
+              {packsError && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-2"
+                  onClick={() => void refreshPacks()}
+                >
+                  {t("retryLoad")}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
 
         <ScrollArea className="min-h-0 flex-1">
           <div className="flex flex-col gap-2 pr-1">
-            {packs.map((pack) => (
+            {packsLoading ? (
+              <p role="status" className="rounded-lg bg-paper/45 px-3 py-2 text-sm text-muted-foreground">
+                {t("loading")}
+              </p>
+            ) : packs.length === 0 ? (
+              <p className="rounded-lg bg-paper/45 px-3 py-2 text-sm text-muted-foreground">
+                {t("noPacks")}
+              </p>
+            ) : packs.map((pack) => (
               <div
                 key={pack.id}
                 role="button"
@@ -122,9 +247,10 @@ export function StickerGrid() {
                   size="icon-xs"
                   onClick={(e) => {
                     e.stopPropagation();
-                    deletePack(pack.id);
-                    if (selectedPackId === pack.id) setSelectedPackId(null);
+                    setDeletePackError("");
+                    setPendingDeletePack({ id: pack.id, name: pack.name });
                   }}
+                  aria-label={t("deletePack")}
                   className="md:opacity-0 md:group-hover:opacity-100"
                 >
                   <Trash2 className="size-3" />
@@ -136,10 +262,23 @@ export function StickerGrid() {
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        {activePack ? (
+        {packLoading && !currentActivePack ? (
+          <div role="status" className="paper-note flex flex-1 items-center justify-center rounded-[1.6rem] border-transparent bg-paper/62 px-6 py-10 text-center text-sm text-muted-foreground shadow-none">
+            {t("loading")}
+          </div>
+        ) : packError && !currentActivePack ? (
+          <div role="alert" className="paper-note flex flex-1 items-center justify-center rounded-[1.6rem] border-transparent bg-destructive/10 px-6 py-10 text-center text-sm text-destructive shadow-none">
+            <div className="space-y-3">
+              <p>{packError}</p>
+              <Button type="button" variant="outline" onClick={() => void refreshActivePack()}>
+                {t("retryLoad")}
+              </Button>
+            </div>
+          </div>
+        ) : currentActivePack ? (
           <>
             <div className="paper-divider flex items-center justify-between gap-3 border-b border-paper-border/50 pb-3">
-              <h3 className="text-lg font-semibold">{activePack.name}</h3>
+              <h3 className="text-lg font-semibold">{currentActivePack.name}</h3>
               <div className="flex items-center gap-2">
                 <Button variant="outline" size="sm" onClick={handleOpenRenamePack}>
                   <Pencil className="size-4" />
@@ -151,8 +290,29 @@ export function StickerGrid() {
                 </Button>
               </div>
             </div>
+            {packError && (
+              <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                <p>{packError}</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-2"
+                  disabled={packLoading}
+                  aria-busy={packLoading}
+                  onClick={() => void refreshActivePack()}
+                >
+                  {t("retryLoad")}
+                </Button>
+              </div>
+            )}
+            {stickerActionError && (
+              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {stickerActionError}
+              </p>
+            )}
 
-            {activePack.stickers.length === 0 ? (
+            {currentActivePack.stickers.length === 0 ? (
               <div className="paper-note flex flex-1 items-center justify-center rounded-[1.6rem] border-transparent bg-paper/62 px-6 py-10 text-center shadow-none">
                 <div className="space-y-3">
                   <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-[1.2rem] bg-paper-muted/80 text-primary">
@@ -163,7 +323,7 @@ export function StickerGrid() {
               </div>
             ) : (
               <div className="grid grid-cols-4 gap-3 sm:grid-cols-6 md:grid-cols-8">
-                {activePack.stickers.map((sticker) => (
+                {currentActivePack.stickers.map((sticker) => (
                   <Card
                     key={sticker.id}
                     className="group relative gap-2 overflow-hidden rounded-[1.35rem] border-paper-border/55 bg-[linear-gradient(180deg,oklch(1_0_0/0.46),transparent_22%),var(--paper)] p-2 shadow-none"
@@ -182,7 +342,10 @@ export function StickerGrid() {
                       variant="destructive"
                       size="icon-xs"
                       className="absolute top-2 right-2 md:opacity-0 md:group-hover:opacity-100"
-                      onClick={() => deleteSticker(sticker.id)}
+                      onClick={() => void handleDeleteSticker(sticker.id)}
+                      disabled={deletingStickerId === sticker.id}
+                      aria-busy={deletingStickerId === sticker.id}
+                      aria-label={t("deleteSticker")}
                     >
                       <Trash2 className="size-3" />
                     </Button>
@@ -200,6 +363,7 @@ export function StickerGrid() {
             <Dialog
               open={renamePackOpen}
               onOpenChange={(v) => {
+                if (!v && renamingPack) return;
                 setRenamePackOpen(v);
                 if (!v) setRenamePackError("");
               }}
@@ -218,16 +382,18 @@ export function StickerGrid() {
                       required
                       maxLength={100}
                       placeholder={t("packNamePlaceholder")}
+                      disabled={renamingPack}
                     />
                   </div>
                   {renamePackError && (
-                    <p className="text-sm text-destructive">{renamePackError}</p>
+                    <p role="alert" className="text-sm text-destructive">{renamePackError}</p>
                   )}
                   <DialogFooter>
                     <Button
                       type="button"
                       variant="outline"
                       onClick={() => setRenamePackOpen(false)}
+                      disabled={renamingPack}
                     >
                       {tc("cancel")}
                     </Button>
@@ -254,6 +420,46 @@ export function StickerGrid() {
         )}
       </div>
     </div>
+      <AlertDialog
+        open={!!pendingDeletePack}
+        onOpenChange={(open) => {
+          if (!open && !deletingPack) {
+            setPendingDeletePack(null);
+            setDeletePackError("");
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("deletePack")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("deletePackConfirm", { name: pendingDeletePack?.name ?? "" })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {deletePackError && (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {deletePackError}
+            </p>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingPack}>
+              {tc("cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void handleDeletePackConfirm();
+              }}
+              disabled={deletingPack}
+              aria-busy={deletingPack}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deletingPack ? t("deletingPack") : tc("delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
@@ -268,21 +474,28 @@ export interface AddStickerDialogProps {
 
 export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialogProps) {
   const t = useTranslations("stickers");
+  const tc = useTranslations("common");
   const locale = useLocale();
   const [mediaAssetId, setMediaAssetId] = useState<string | null>(null);
   const [tags, setTags] = useState("");
   const [autoTagging, setAutoTagging] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [autoTagError, setAutoTagError] = useState("");
+  const [addStickerError, setAddStickerError] = useState("");
 
   function reset() {
     setMediaAssetId(null);
     setTags("");
     setAutoTagging(false);
+    setAutoTagError("");
+    setAddStickerError("");
   }
 
   async function handleUploaded(asset: MediaAsset) {
     setMediaAssetId(asset.id);
     setAutoTagging(true);
+    setAutoTagError("");
+    setAddStickerError("");
     try {
       const res = await api<{ tags: string[] }>("/v1/stickers/auto-tag", {
         method: "POST",
@@ -291,8 +504,10 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
       if (res.tags.length > 0) {
         setTags(res.tags.join(", "));
       }
-    } catch {
-      toast.error(t("autoTagFailed"));
+    } catch (error) {
+      setAutoTagError(
+        resolveStickerGridErrorMessage(error, t("autoTagFailed")),
+      );
     } finally {
       setAutoTagging(false);
     }
@@ -302,10 +517,15 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
     e.preventDefault();
     if (!mediaAssetId || !tags.trim()) return;
     setSaving(true);
+    setAddStickerError("");
     try {
       await onAdd(mediaAssetId, tags.trim());
       reset();
       onOpenChange(false);
+    } catch (error) {
+      setAddStickerError(
+        resolveStickerGridErrorMessage(error, t("addStickerFailed")),
+      );
     } finally {
       setSaving(false);
     }
@@ -315,6 +535,7 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
     <Dialog
       open={open}
       onOpenChange={(v) => {
+        if (!v && saving) return;
         if (v) reset();
         onOpenChange(v);
       }}
@@ -322,6 +543,9 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
       <DialogContent className="border-paper-border/55 bg-[linear-gradient(180deg,oklch(1_0_0/0.4),transparent_20%),var(--paper)] p-6 shadow-none sm:max-w-md">
         <DialogHeader className="paper-divider border-b border-paper-border/45 pb-3">
           <DialogTitle>{t("addStickerDialogTitle")}</DialogTitle>
+          <DialogDescription className="sr-only">
+            {t("addStickerDialogDesc")}
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <FileUploader
@@ -331,6 +555,11 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
           />
           {mediaAssetId && (
             <p className="text-xs text-muted-foreground">{t("imageUploaded")}</p>
+          )}
+          {autoTagError && (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {autoTagError}
+            </p>
           )}
           <div className="space-y-2">
             <Label htmlFor="sticker-tags">{t("label")}</Label>
@@ -347,11 +576,29 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
                 required
                 maxLength={1000}
                 placeholder={t("labelPlaceholder")}
+                disabled={saving}
               />
             )}
           </div>
+          {addStickerError && (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {addStickerError}
+            </p>
+          )}
           <DialogFooter>
-            <Button type="submit" disabled={saving || !mediaAssetId || !tags.trim() || autoTagging}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={saving}
+            >
+              {tc("cancel")}
+            </Button>
+            <Button
+              type="submit"
+              disabled={saving || !mediaAssetId || !tags.trim() || autoTagging}
+              aria-busy={saving}
+            >
               {saving ? t("adding") : t("add")}
             </Button>
           </DialogFooter>

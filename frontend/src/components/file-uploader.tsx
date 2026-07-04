@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Upload, X, FileIcon, ImageIcon, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,10 @@ export function FileUploader({
   const { upload, uploading, error } = useMediaUpload();
   const [dragOver, setDragOver] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const helperId = useId();
+  const displayError = localError ?? error;
 
   useEffect(() => {
     return () => {
@@ -36,24 +39,35 @@ export function FileUploader({
     async (files: FileList | null) => {
       if (!files?.length) return;
       const file = files[0];
+      setLocalError(null);
 
       if (file.size > maxSizeMB * 1024 * 1024) {
+        setLocalError(t("tooLarge", { size: maxSizeMB }));
         return;
       }
 
       if (file.type.startsWith("image/")) {
-        if (preview) URL.revokeObjectURL(preview);
         setPreview(URL.createObjectURL(file));
       }
 
       const asset = await upload(file);
       if (asset) {
         onUploaded?.(asset);
-        if (preview) URL.revokeObjectURL(preview);
         setPreview(null);
       }
     },
-    [upload, onUploaded, maxSizeMB, preview]
+    [upload, onUploaded, maxSizeMB, t]
+  );
+
+  const handleInputChange = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      try {
+        await handleFiles(e.target.files);
+      } finally {
+        e.target.value = "";
+      }
+    },
+    [handleFiles],
   );
 
   const handleDrop = useCallback(
@@ -67,7 +81,8 @@ export function FileUploader({
 
   return (
     <div className={cn("space-y-2", className)}>
-      <div
+      <button
+        type="button"
         onDragOver={(e) => {
           e.preventDefault();
           setDragOver(true);
@@ -75,8 +90,12 @@ export function FileUploader({
         onDragLeave={() => setDragOver(false)}
         onDrop={handleDrop}
         onClick={() => inputRef.current?.click()}
+        disabled={uploading}
+        aria-label={t("dropOrClick")}
+        aria-describedby={helperId}
+        aria-busy={uploading}
         className={cn(
-          "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6 transition-colors",
+          "flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70",
           dragOver
             ? "border-primary bg-primary/5"
             : "border-muted-foreground/25 hover:border-muted-foreground/50"
@@ -104,18 +123,21 @@ export function FileUploader({
             </p>
           </>
         )}
-      </div>
+      </button>
+      <span id={helperId} className="sr-only">
+        {t("maxSize", { size: maxSizeMB })}
+      </span>
 
       <input
         ref={inputRef}
         type="file"
         accept={accept}
         className="hidden"
-        onChange={(e) => handleFiles(e.target.files)}
+        onChange={handleInputChange}
       />
 
-      {error && (
-        <p className="text-sm text-destructive">{t("uploadFailed")}</p>
+      {displayError && (
+        <p role="alert" className="text-sm text-destructive">{displayError}</p>
       )}
     </div>
   );
@@ -127,6 +149,7 @@ interface FilePreviewCardProps {
 }
 
 export function FilePreviewCard({ asset, onRemove }: FilePreviewCardProps) {
+  const t = useTranslations("upload");
   const isImage = asset.mime_type.startsWith("image/");
 
   return (
@@ -142,6 +165,7 @@ export function FilePreviewCard({ asset, onRemove }: FilePreviewCardProps) {
           variant="ghost"
           size="icon-xs"
           onClick={onRemove}
+          aria-label={t("removeFile")}
           className="md:opacity-0 md:group-hover:opacity-100"
         >
           <X className="size-3" />

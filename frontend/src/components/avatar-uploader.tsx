@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import { Camera, Loader2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useMediaUpload, getMediaUrl } from "@/hooks/use-media";
@@ -16,8 +17,11 @@ export function AvatarUploader({
   name,
   onAvatarChange,
 }: AvatarUploaderProps) {
+  const t = useTranslations("upload");
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { upload, uploading } = useMediaUpload();
+  const { upload, uploading, error } = useMediaUpload();
+  const [localError, setLocalError] = useState<string | null>(null);
+  const displayError = localError ?? error;
 
   const handleClick = () => {
     fileInputRef.current?.click();
@@ -26,19 +30,23 @@ export function AvatarUploader({
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setLocalError(null);
 
-    // Basic size check (5MB)
-    if (file.size > 5 * 1024 * 1024) {
-      return;
+    try {
+      // Basic size check (5MB)
+      if (file.size > 5 * 1024 * 1024) {
+        setLocalError(t("tooLarge", { size: 5 }));
+        return;
+      }
+
+      const asset = await upload(file);
+      if (asset) {
+        onAvatarChange(getMediaUrl(asset.id));
+      }
+    } finally {
+      // Reset input so the same file can be selected again.
+      e.target.value = "";
     }
-
-    const asset = await upload(file);
-    if (asset) {
-      onAvatarChange(getMediaUrl(asset.id));
-    }
-
-    // Reset input so the same file can be selected again
-    e.target.value = "";
   };
 
   return (
@@ -46,6 +54,7 @@ export function AvatarUploader({
       <button
         type="button"
         onClick={handleClick}
+        aria-label={t("avatarUpload")}
         className="group relative cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         disabled={uploading}
       >
@@ -73,6 +82,9 @@ export function AvatarUploader({
         className="hidden"
         onChange={handleFileChange}
       />
+      {displayError ? (
+        <p role="alert" className="text-xs text-destructive">{displayError}</p>
+      ) : null}
     </div>
   );
 }

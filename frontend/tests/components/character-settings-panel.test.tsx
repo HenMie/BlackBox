@@ -106,9 +106,13 @@ const mockCharacter: Character = {
 
 const mockApi = vi.fn();
 
-vi.mock("@/lib/api", () => ({
-  api: (...args: unknown[]) => mockApi(...args),
-}));
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return {
+    ...actual,
+    api: (...args: unknown[]) => mockApi(...args),
+  };
+});
 
 // ── Tests ───────────────────────────────────────────────────
 
@@ -118,6 +122,7 @@ describe("CharacterSettingsPanel", () => {
 
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockApi.mockReset();
     mockApi.mockResolvedValue(mockCharacter);
     onClose.mockClear();
     onSaved.mockClear();
@@ -146,20 +151,27 @@ describe("CharacterSettingsPanel", () => {
     });
   });
 
-  it("shows error state when character is not found", async () => {
+  it("shows a concrete load failure and lets the user retry", async () => {
     vi.useRealTimers();
-    mockApi.mockRejectedValueOnce(new Error("Not found"));
+    mockApi
+      .mockRejectedValueOnce(new Error("settings API offline"))
+      .mockResolvedValueOnce(mockCharacter);
+    const user = userEvent.setup();
 
     render(
       <CharacterSettingsPanel
-        characterId="char-missing"
+        characterId="char-test-1"
         onClose={onClose}
       />
     );
 
-    await waitFor(() => {
-      expect(screen.getByText("character.notFound")).toBeInTheDocument();
-    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "settings API offline",
+    );
+
+    await user.click(screen.getByRole("button", { name: "character.retryLoad" }));
+
+    expect(await screen.findByDisplayValue("Test Character")).toBeInTheDocument();
   });
 
   it("calls onClose when close button is clicked", async () => {
@@ -239,6 +251,37 @@ describe("CharacterSettingsPanel", () => {
       ).length;
       expect(patchCallsAfter).toBeGreaterThan(patchCallsBefore);
     });
+  });
+
+  it("surfaces the concrete auto-save failure message", async () => {
+    const user = userEvent.setup({
+      advanceTimers: vi.advanceTimersByTime,
+    });
+    mockApi
+      .mockResolvedValueOnce(mockCharacter)
+      .mockRejectedValueOnce(new Error("memory toggle locked"));
+
+    render(
+      <CharacterSettingsPanel
+        characterId="char-test-1"
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("Test Character")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getAllByRole("switch")[0]);
+    act(() => {
+      vi.advanceTimersByTime(700);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("memory toggle locked");
+    });
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it("renders prompt scheme entry and switch sections", async () => {

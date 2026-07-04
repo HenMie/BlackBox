@@ -1,32 +1,52 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { StickerGrid } from "@/components/sticker-grid";
+import { AddStickerDialog, StickerGrid } from "@/components/sticker-grid";
+import type { MediaAsset } from "@/hooks/use-media";
 
 const state = vi.hoisted(() => ({
   packs: [] as Array<{ id: string; name: string; cover_url: string | null; created_at: string; updated_at: string }>,
   packDetails: {} as Record<string, { id: string; name: string; cover_url: string | null; created_at: string; updated_at: string; stickers: Array<{ id: string; media_asset_id: string; tags: string }> }>,
+  packsLoading: false,
+  packsError: null as string | null,
+  packLoading: false,
+  packError: null as string | null,
 }));
 
 const createPackMock = vi.fn();
 const updatePackMock = vi.fn();
-const deletePackMock = vi.fn(async (id: string) => {
-  state.packs = state.packs.filter((pack) => pack.id !== id);
-  delete state.packDetails[id];
-});
+const deletePackMock = vi.fn();
 const addStickerMock = vi.fn();
 const deleteStickerMock = vi.fn();
+const refreshPacksMock = vi.fn();
 const refreshActivePackMock = vi.fn();
+const apiMock = vi.hoisted(() => vi.fn());
+
+const uploadedAsset: MediaAsset = {
+  id: "asset-1",
+  filename: "sticker.png",
+  mime_type: "image/png",
+  size_bytes: 1000,
+  width: 256,
+  height: 256,
+  duration_seconds: null,
+  created_at: "2026-01-01T00:00:00Z",
+};
 
 vi.mock("@/hooks/use-stickers", () => ({
   useStickerPacks: () => ({
     packs: state.packs,
+    loading: state.packsLoading,
+    error: state.packsError,
+    refresh: refreshPacksMock,
     createPack: createPackMock,
     updatePack: updatePackMock,
     deletePack: deletePackMock,
   }),
   useStickerPackDetail: (packId: string | null) => ({
     pack: packId ? state.packDetails[packId] ?? null : null,
+    loading: state.packLoading,
+    error: state.packError,
     addSticker: addStickerMock,
     deleteSticker: deleteStickerMock,
     refresh: refreshActivePackMock,
@@ -38,14 +58,26 @@ vi.mock("@/hooks/use-media", () => ({
 }));
 
 vi.mock("@/components/file-uploader", () => ({
-  FileUploader: () => <div data-testid="file-uploader" />,
+  FileUploader: ({ onUploaded }: { onUploaded: (asset: MediaAsset) => void }) => (
+    <button type="button" onClick={() => onUploaded(uploadedAsset)}>
+      upload-file
+    </button>
+  ),
 }));
 
-vi.mock("@/lib/api", () => ({
-  api: vi.fn(),
-}));
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return {
+    ...actual,
+    api: apiMock,
+  };
+});
 
 function resetState() {
+  state.packsLoading = false;
+  state.packsError = null;
+  state.packLoading = false;
+  state.packError = null;
   state.packs = [
     {
       id: "pack-1",
@@ -69,7 +101,13 @@ function resetState() {
       cover_url: null,
       created_at: "",
       updated_at: "",
-      stickers: [],
+      stickers: [
+        {
+          id: "sticker-1",
+          media_asset_id: "asset-existing",
+          tags: "wave, hello",
+        },
+      ],
     },
   };
 }
@@ -78,30 +116,160 @@ describe("StickerGrid", () => {
   beforeEach(() => {
     resetState();
     createPackMock.mockReset();
+    createPackMock.mockImplementation(async (name: string) => {
+      const pack = {
+        id: "pack-new",
+        name,
+        cover_url: null,
+        created_at: "",
+        updated_at: "",
+      };
+      state.packs = [...state.packs, pack];
+      state.packDetails[pack.id] = { ...pack, stickers: [] };
+      return pack;
+    });
     updatePackMock.mockReset();
+    updatePackMock.mockResolvedValue(undefined);
     deletePackMock.mockClear();
+    deletePackMock.mockImplementation(async (id: string) => {
+      state.packs = state.packs.filter((pack) => pack.id !== id);
+      delete state.packDetails[id];
+    });
     addStickerMock.mockReset();
+    addStickerMock.mockResolvedValue({});
     deleteStickerMock.mockReset();
+    deleteStickerMock.mockResolvedValue(undefined);
+    refreshPacksMock.mockReset();
+    refreshPacksMock.mockImplementation(async () => {
+      state.packsError = null;
+    });
     refreshActivePackMock.mockReset();
+    refreshActivePackMock.mockResolvedValue(undefined);
+    apiMock.mockReset();
+    apiMock.mockResolvedValue({ tags: ["happy", "wave"] });
   });
 
   it("resets the selected pack after deleting the active pack", async () => {
     const user = userEvent.setup();
-    const { rerender } = render(<StickerGrid />);
+    render(<StickerGrid />);
 
     await user.click(screen.getByRole("button", { name: /旅行贴纸/i }));
     expect(screen.getByRole("heading", { name: "旅行贴纸" })).toBeInTheDocument();
 
     const row = screen.getByRole("button", { name: /旅行贴纸/i });
-    const deleteTrigger = row.querySelector("button");
-    expect(deleteTrigger).not.toBeNull();
+    const deleteTrigger = within(row).getByRole("button", { name: "deletePack" });
 
-    await user.click(deleteTrigger!);
-    rerender(<StickerGrid />);
+    await user.click(deleteTrigger);
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
 
     await waitFor(() => {
       expect(screen.getByText("selectOrCreatePack")).toBeInTheDocument();
     });
     expect(deletePackMock).toHaveBeenCalledWith("pack-1");
+  });
+
+  it("keeps the delete confirmation open and selected pack visible when deletion fails", async () => {
+    const user = userEvent.setup();
+    deletePackMock.mockRejectedValueOnce(new Error("pack still has linked shortcuts"));
+
+    render(<StickerGrid />);
+
+    await user.click(screen.getByRole("button", { name: /旅行贴纸/i }));
+    const row = screen.getByRole("button", { name: /旅行贴纸/i });
+    await user.click(within(row).getByRole("button", { name: "deletePack" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "pack still has linked shortcuts",
+      );
+    });
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "cancel" }));
+    expect(screen.getByRole("heading", { name: "旅行贴纸" })).toBeInTheDocument();
+  });
+
+  it("marks pack creation busy, blocks duplicates, and shows the concrete failure", async () => {
+    const user = userEvent.setup();
+    let rejectCreate!: (reason?: unknown) => void;
+    const createRequest = new Promise<never>((_, reject) => {
+      rejectCreate = reject;
+    });
+    createPackMock.mockReturnValueOnce(createRequest);
+
+    render(<StickerGrid />);
+
+    await user.type(screen.getByPlaceholderText("packNamePlaceholder"), "新分组");
+    await user.click(screen.getByRole("button", { name: "createPack" }));
+
+    const createButton = screen.getByRole("button", { name: "createPack" });
+    expect(createButton).toBeDisabled();
+    await user.click(createButton);
+    expect(createPackMock).toHaveBeenCalledTimes(1);
+
+    rejectCreate(new Error("pack name already exists"));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "pack name already exists",
+      );
+    });
+    expect(createButton).not.toBeDisabled();
+  });
+
+  it("shows pack loading errors with a retry action", async () => {
+    const user = userEvent.setup();
+    state.packsError = "sticker service offline";
+
+    render(<StickerGrid />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("sticker service offline");
+    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+
+    expect(refreshPacksMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the current pack visible when detail refresh fails", async () => {
+    const user = userEvent.setup();
+    state.packError = "pack detail offline";
+
+    render(<StickerGrid />);
+
+    await user.click(screen.getByRole("button", { name: /旅行贴纸/i }));
+
+    expect(screen.getByRole("heading", { name: "旅行贴纸" })).toBeInTheDocument();
+    expect(screen.getByAltText("wave, hello")).toBeInTheDocument();
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("pack detail offline");
+
+    await user.click(within(alert).getByRole("button", { name: "retryLoad" }));
+
+    expect(refreshActivePackMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the add sticker dialog open when auto-tagging or saving fails", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn().mockRejectedValueOnce(new Error("sticker quota reached"));
+    apiMock.mockRejectedValueOnce(new Error("auto tag unavailable"));
+
+    render(<AddStickerDialog open onOpenChange={vi.fn()} onAdd={onAdd} />);
+
+    await user.click(screen.getByRole("button", { name: "upload-file" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("auto tag unavailable");
+    });
+
+    await user.type(screen.getByLabelText("label"), "manual, tag");
+    await user.click(screen.getByRole("button", { name: "add" }));
+
+    expect(await screen.findByText("sticker quota reached")).toBeInTheDocument();
+    expect(onAdd).toHaveBeenCalledWith("asset-1", "manual, tag");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });

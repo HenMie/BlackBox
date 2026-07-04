@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { Smile, Search, Settings } from "lucide-react";
+import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -22,35 +23,65 @@ interface StickerPickerProps {
   className?: string;
 }
 
+function resolveStickerPickerErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function StickerPicker({ onSelect, className }: StickerPickerProps) {
   const t = useTranslations("stickers");
+  const loadPackFailedText = t("loadPackFailed");
+  const searchFailedText = t("searchFailed");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const { packs, loading: packsLoading, createPack } = useStickerPacks();
-  const { results: searchResults, searching, search } = useStickerSearch();
+  const { results: searchResults, searching, error: searchError, search } =
+    useStickerSearch(searchFailedText);
   const [activePack, setActivePack] = useState<string | null>(null);
   const [packStickers, setPackStickers] = useState<Sticker[]>([]);
-  const { addSticker } = useStickerPackDetail(activePack);
+  const [packStickersLoading, setPackStickersLoading] = useState(false);
+  const [packLoadError, setPackLoadError] = useState<string | null>(null);
+  const [packLoadAttempt, setPackLoadAttempt] = useState(0);
+  const { addStickerToPack } = useStickerPackDetail(activePack);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
 
   // Load stickers for the selected pack
   useEffect(() => {
     if (!activePack) {
       setPackStickers([]);
+      setPackLoadError(null);
+      setPackStickersLoading(false);
       return;
     }
     let cancelled = false;
-    (async () => {
+    setPackStickersLoading(true);
+    setPackLoadError(null);
+    void (async () => {
       try {
-        const { api } = await import("@/lib/api");
         const data = await api<{ stickers: Sticker[] }>(`/v1/stickers/packs/${activePack}`);
-        if (!cancelled) setPackStickers(data.stickers);
-      } catch {
-        if (!cancelled) setPackStickers([]);
+        if (!cancelled) {
+          setPackStickers(data.stickers);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setPackStickers([]);
+          setPackLoadError(
+            resolveStickerPickerErrorMessage(error, loadPackFailedText),
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setPackStickersLoading(false);
+        }
       }
     })();
     return () => { cancelled = true; };
-  }, [activePack]);
+  }, [activePack, loadPackFailedText, packLoadAttempt]);
 
   // Auto-select first pack
   useEffect(() => {
@@ -81,16 +112,38 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
     mediaAssetId: string,
     tags: string
   ) {
-    let packId = activePack;
-    if (!packId && packs.length === 0) {
+    let packId = activePack ?? packs[0]?.id ?? null;
+    if (!packId) {
       const newPack = await createPack(t("defaultPackName"));
       packId = newPack.id;
-      setActivePack(packId);
     }
-    if (packId) {
-      await addSticker(mediaAssetId, tags);
-    }
+    setActivePack(packId);
+    const sticker = await addStickerToPack(packId, mediaAssetId, tags);
+    setPackLoadError(null);
+    setPackStickers((prev) => (packId === activePack ? [...prev, sticker] : [sticker]));
   }
+
+  const renderStickerButtons = (stickers: Sticker[]) => (
+    <div className="grid grid-cols-4 gap-1 p-2">
+      {stickers.map((sticker) => (
+        <button
+          key={sticker.id}
+          type="button"
+          onClick={() => handleSelect(sticker)}
+          title={sticker.tags}
+          className="group relative aspect-square overflow-hidden rounded-md transition-colors hover:bg-muted"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={getMediaUrl(sticker.media_asset_id)}
+            alt={sticker.tags}
+            className="size-full object-contain p-1"
+            loading="lazy"
+          />
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -145,10 +198,53 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
 
           {/* Sticker grid */}
           <ScrollArea className="h-60">
-            {stickersToShow.length === 0 ? (
+            {query.trim() && searchError ? (
+              <div className={cn("p-4", searchResults.length === 0 && "flex h-full items-center justify-center")}>
+                <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-center text-xs text-destructive">
+                  <p>{searchError}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    disabled={searching}
+                    aria-busy={searching}
+                    onClick={() => search(query)}
+                  >
+                    {t("retryLoad")}
+                  </Button>
+                </div>
+                {searchResults.length > 0 ? (
+                  <div className="mt-2">
+                    {renderStickerButtons(searchResults)}
+                  </div>
+                ) : null}
+              </div>
+            ) : !query.trim() && packLoadError ? (
               <div className="flex h-full items-center justify-center p-4">
-                <p className="text-sm text-muted-foreground">
-                  {packsLoading || searching
+                <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-center text-xs text-destructive">
+                  <p>{packLoadError}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    disabled={packStickersLoading}
+                    aria-busy={packStickersLoading}
+                    onClick={() => setPackLoadAttempt((value) => value + 1)}
+                  >
+                    {t("retryLoad")}
+                  </Button>
+                </div>
+              </div>
+            ) : stickersToShow.length === 0 ? (
+              <div className="flex h-full items-center justify-center p-4">
+                <p
+                  role={packsLoading || packStickersLoading || searching ? "status" : undefined}
+                  aria-busy={packsLoading || packStickersLoading || searching ? "true" : undefined}
+                  className="text-sm text-muted-foreground"
+                >
+                  {packsLoading || packStickersLoading || searching
                     ? t("loading")
                     : query.trim()
                       ? t("noFound")
@@ -156,25 +252,7 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-4 gap-1 p-2">
-                {stickersToShow.map((sticker) => (
-                  <button
-                    key={sticker.id}
-                    type="button"
-                    onClick={() => handleSelect(sticker)}
-                    title={sticker.tags}
-                    className="group relative aspect-square overflow-hidden rounded-md transition-colors hover:bg-muted"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={getMediaUrl(sticker.media_asset_id)}
-                      alt={sticker.tags}
-                      className="size-full object-contain p-1"
-                      loading="lazy"
-                    />
-                  </button>
-                ))}
-              </div>
+              renderStickerButtons(stickersToShow)
             )}
           </ScrollArea>
 

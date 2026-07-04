@@ -1,27 +1,51 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { StickerPicker } from "@/components/sticker-picker";
 
-// Mock the hooks that StickerPicker depends on
+const mocks = vi.hoisted(() => ({
+  packs: [] as Array<{
+    id: string;
+    name: string;
+    cover_url: string | null;
+    created_at: string;
+    updated_at: string;
+  }>,
+  createPack: vi.fn(),
+  addStickerToPack: vi.fn(),
+  searchResults: [] as Array<{
+    id: string;
+    pack_id: string;
+    media_asset_id: string;
+    tags: string;
+    created_at: string;
+  }>,
+  search: vi.fn(),
+  searchError: null as string | null,
+  api: vi.fn(),
+}));
+
 vi.mock("@/hooks/use-stickers", () => ({
   useStickerPacks: () => ({
-    packs: [],
+    packs: mocks.packs,
     loading: false,
     error: null,
     refresh: vi.fn(),
-    createPack: vi.fn(),
+    createPack: mocks.createPack,
     deletePack: vi.fn(),
   }),
   useStickerSearch: () => ({
-    results: [],
+    results: mocks.searchResults,
     searching: false,
-    search: vi.fn(),
+    error: mocks.searchError,
+    search: mocks.search,
   }),
   useStickerPackDetail: () => ({
     pack: null,
     loading: false,
     refresh: vi.fn(),
     addSticker: vi.fn(),
+    addStickerToPack: mocks.addStickerToPack,
     removeSticker: vi.fn(),
   }),
 }));
@@ -30,35 +54,167 @@ vi.mock("@/hooks/use-media", () => ({
   getMediaUrl: (id: string) => `/api/v1/media/${id}`,
 }));
 
-// Mock the dynamic import of api used inside StickerPicker's useEffect
 vi.mock("@/lib/api", () => ({
-  api: vi.fn().mockResolvedValue({ stickers: [] }),
+  api: mocks.api,
 }));
 
-// Mock AddStickerDialog from sticker-grid (complex component with own dependencies)
 vi.mock("@/components/sticker-grid", () => ({
-  AddStickerDialog: () => null,
+  AddStickerDialog: ({
+    open,
+    onOpenChange,
+    onAdd,
+  }: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    onAdd: (mediaAssetId: string, tags: string) => Promise<unknown>;
+  }) =>
+    open ? (
+      <button
+        type="button"
+        onClick={async () => {
+          await onAdd("asset-quick", "happy, wave");
+          onOpenChange(false);
+        }}
+      >
+        confirm-quick-upload
+      </button>
+    ) : null,
 }));
+
+function makePack(id: string, name = "Pack") {
+  return {
+    id,
+    name,
+    cover_url: null,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+}
+
+function makeSticker(packId: string) {
+  return {
+    id: "sticker-1",
+    pack_id: packId,
+    media_asset_id: "asset-quick",
+    tags: "happy, wave",
+    created_at: "2026-01-01T00:00:00Z",
+  };
+}
+
+async function openQuickUpload() {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "manageStickers" }));
+  await user.click(await screen.findByRole("button", { name: "quickUpload" }));
+  await user.click(await screen.findByRole("button", { name: "confirm-quick-upload" }));
+}
 
 describe("StickerPicker", () => {
-  it("renders popover trigger button", () => {
-    const onSelect = vi.fn();
-    render(<StickerPicker onSelect={onSelect} />);
-
-    // The trigger button should be rendered (it contains a Smile icon)
-    const triggerButton = screen.getByRole("button");
-    expect(triggerButton).toBeInTheDocument();
-  });
-
-  it("renders without crashing", () => {
-    const onSelect = vi.fn();
-    const { container } = render(<StickerPicker onSelect={onSelect} />);
-    expect(container).toBeInTheDocument();
+  beforeEach(() => {
+    mocks.packs = [];
+    mocks.createPack.mockReset();
+    mocks.createPack.mockResolvedValue(makePack("pack-new", "defaultPackName"));
+    mocks.addStickerToPack.mockReset();
+    mocks.addStickerToPack.mockResolvedValue(makeSticker("pack-new"));
+    mocks.searchResults = [];
+    mocks.search.mockReset();
+    mocks.searchError = null;
+    mocks.api.mockReset();
+    mocks.api.mockResolvedValue({ stickers: [] });
   });
 
   it("exposes an accessible trigger name", () => {
     render(<StickerPicker onSelect={vi.fn()} />);
 
     expect(screen.getByRole("button", { name: "manageStickers" })).toBeInTheDocument();
+  });
+
+  it("creates a default pack before quick uploading when no pack exists", async () => {
+    render(<StickerPicker onSelect={vi.fn()} />);
+
+    await openQuickUpload();
+
+    await waitFor(() => {
+      expect(mocks.createPack).toHaveBeenCalledWith("defaultPackName");
+    });
+    expect(mocks.addStickerToPack).toHaveBeenCalledWith(
+      "pack-new",
+      "asset-quick",
+      "happy, wave",
+    );
+  });
+
+  it("shows a concrete pack load failure and lets the user retry", async () => {
+    const user = userEvent.setup();
+    mocks.packs = [makePack("pack-existing", "Daily")];
+    mocks.api
+      .mockRejectedValueOnce(new Error("pack storage offline"))
+      .mockResolvedValueOnce({ stickers: [makeSticker("pack-existing")] });
+
+    render(<StickerPicker onSelect={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "manageStickers" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "pack storage offline",
+    );
+
+    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+
+    expect(await screen.findByAltText("happy, wave")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(mocks.api).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a concrete search failure and retries the current query", async () => {
+    const user = userEvent.setup();
+    mocks.searchError = "search index offline";
+
+    render(<StickerPicker onSelect={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "manageStickers" }));
+    await user.type(screen.getByLabelText("searchPlaceholder"), "wave");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "search index offline",
+    );
+
+    mocks.search.mockClear();
+    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+
+    expect(mocks.search).toHaveBeenCalledWith("wave");
+  });
+
+  it("keeps retained search results visible under a search failure", async () => {
+    const user = userEvent.setup();
+    mocks.searchError = "search index offline";
+    mocks.searchResults = [makeSticker("pack-existing")];
+
+    render(<StickerPicker onSelect={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "manageStickers" }));
+    await user.type(screen.getByLabelText("searchPlaceholder"), "wave");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "search index offline",
+    );
+    expect(screen.getByAltText("happy, wave")).toBeInTheDocument();
+  });
+
+  it("quick uploads into the first available pack without creating another pack", async () => {
+    mocks.packs = [makePack("pack-existing", "Daily")];
+    mocks.addStickerToPack.mockResolvedValue(makeSticker("pack-existing"));
+
+    render(<StickerPicker onSelect={vi.fn()} />);
+
+    await openQuickUpload();
+
+    expect(mocks.createPack).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(mocks.addStickerToPack).toHaveBeenCalledWith(
+        "pack-existing",
+        "asset-quick",
+        "happy, wave",
+      );
+    });
   });
 });

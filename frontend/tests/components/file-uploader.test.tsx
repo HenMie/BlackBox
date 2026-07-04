@@ -1,0 +1,126 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { FilePreviewCard, FileUploader } from "@/components/file-uploader";
+import { AvatarUploader } from "@/components/avatar-uploader";
+import { server } from "../mocks/server";
+
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string, values?: { size?: number }) =>
+    values?.size ? `${key}:${values.size}` : key,
+}));
+
+describe("FileUploader", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("blackbox_access_token", "test-token");
+  });
+
+  it("shows a file-size error instead of silently ignoring oversized files", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<FileUploader maxSizeMB={1} />);
+    const input = container.querySelector("input[type='file']") as HTMLInputElement;
+    const file = new File([new Uint8Array(1024 * 1024 + 1)], "large.bin");
+
+    expect(screen.getByRole("button", { name: "dropOrClick" })).toBeInTheDocument();
+
+    await user.upload(input, file);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("tooLarge:1");
+    expect(input.files).toHaveLength(0);
+  });
+
+  it("shows the concrete upload failure from the backend", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post("/api/v1/media/upload", () =>
+        HttpResponse.json(
+          { detail: "media upload rejected" },
+          { status: 413 },
+        ),
+      ),
+    );
+    const { container } = render(<FileUploader />);
+    const input = container.querySelector("input[type='file']") as HTMLInputElement;
+    const file = new File(["hello"], "note.txt", { type: "text/plain" });
+
+    await user.upload(input, file);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("media upload rejected");
+    });
+  });
+
+  it("exposes the file preview remove action by name", async () => {
+    const user = userEvent.setup();
+    const onRemove = vi.fn();
+
+    render(
+      <FilePreviewCard
+        asset={{
+          id: "asset-1",
+          filename: "note.txt",
+          mime_type: "text/plain",
+          file_size: 42,
+          checksum: "checksum",
+          width: null,
+          height: null,
+          created_at: "2026-07-04T00:00:00Z",
+        }}
+        onRemove={onRemove}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "removeFile" }));
+
+    expect(onRemove).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("AvatarUploader", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("blackbox_access_token", "test-token");
+  });
+
+  it("shows a file-size error instead of silently ignoring oversized avatars", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <AvatarUploader currentAvatarUrl={null} name="A" onAvatarChange={vi.fn()} />,
+    );
+    const input = container.querySelector("input[type='file']") as HTMLInputElement;
+    const file = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "large.png", {
+      type: "image/png",
+    });
+
+    await user.upload(input, file);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("tooLarge:5");
+    expect(input.files).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "avatarUpload" })).toBeInTheDocument();
+  });
+
+  it("shows the concrete avatar upload failure from the backend", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post("/api/v1/media/upload", () =>
+        HttpResponse.json(
+          { detail: "avatar upload rejected" },
+          { status: 413 },
+        ),
+      ),
+    );
+    const { container } = render(
+      <AvatarUploader currentAvatarUrl={null} name="A" onAvatarChange={vi.fn()} />,
+    );
+    const input = container.querySelector("input[type='file']") as HTMLInputElement;
+    const file = new File(["avatar"], "avatar.png", { type: "image/png" });
+
+    await user.upload(input, file);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("avatar upload rejected");
+    });
+  });
+});

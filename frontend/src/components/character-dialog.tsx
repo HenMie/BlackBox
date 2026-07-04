@@ -15,7 +15,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import type { Character } from "@/hooks/use-characters";
 
 interface CharacterDialogProps {
@@ -25,6 +25,19 @@ interface CharacterDialogProps {
   onSaved: () => void;
   onOpenCharacterSettings?: (characterId: string) => void;
   onCreateFirstConversation?: (characterId: string) => void;
+}
+
+function resolveCharacterDialogErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }
 
 export function CharacterDialog({
@@ -54,6 +67,8 @@ export function CharacterDialog({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
+
     setError("");
     setLoading(true);
 
@@ -80,8 +95,13 @@ export function CharacterDialog({
       if (isEdit) {
         onOpenChange(false);
       }
-    } catch {
-      setError(isEdit ? t("saveFailed") : tc("createFailed"));
+    } catch (submitError) {
+      setError(
+        resolveCharacterDialogErrorMessage(
+          submitError,
+          isEdit ? t("saveFailed") : tc("createFailed"),
+        ),
+      );
     } finally {
       setLoading(false);
     }
@@ -104,7 +124,7 @@ export function CharacterDialog({
         </DialogHeader>
         {createdId ? (
           <div className="space-y-5 py-2">
-            <p className="text-sm text-green-600 dark:text-green-400">
+            <p role="status" className="text-sm text-green-600 dark:text-green-400">
               {t("createSuccess")}
             </p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -138,7 +158,7 @@ export function CharacterDialog({
         ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           {error && (
-            <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+            <div role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
               {error}
             </div>
           )}
@@ -160,7 +180,7 @@ export function CharacterDialog({
             />
           </div>
           <DialogFooter>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading} aria-busy={loading}>
               {loading ? tc("saving") : isEdit ? t("saveChanges") : tc("create")}
             </Button>
           </DialogFooter>
