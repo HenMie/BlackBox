@@ -12046,6 +12046,69 @@ Next questions:
 3. Should placeholder-only inputs be caught by a small targeted regression
    checklist?
 
+## 2026-07-04 UI Cycle GE - 审视
+
+Questions:
+
+1. Are any inputs still missing both `id` and `aria-label` after the recent form
+   passes?
+2. Is the prompt template title inline editor named when it switches from
+   heading to input?
+3. Can the fix reuse existing prompt copy rather than adding another label key?
+
+Findings:
+
+- A read-only JSX scan found no remaining placeholder-only input without either
+  `id` or `aria-label`.
+- The one direct input without either `id` or `aria-label` was the prompt editor
+  header's inline template-name editor.
+- Existing prompt editor controls tests covered selects/sliders/block controls,
+  but not the title-to-input edit transition.
+
+## 2026-07-04 UI Cycle GE - 执行
+
+Change:
+
+- Added `aria-label` and `title` to the prompt template inline title editor
+  using the existing `prompts.templateName` copy.
+- Added a test that clicks the template heading, enters edit mode, and locates
+  the textbox by `templateName`.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx` passed: 3 tests.
+- `cd frontend && npm run lint -- src/components/prompts/editor-header.tsx tests/components/prompts/prompt-editor-controls.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/editor-header.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 639 tests.
+
+## 2026-07-04 UI Cycle GE - 提升
+
+Direction:
+
+- Inline heading-to-input transitions should carry a stable programmatic name;
+  otherwise the visible title disappears from the accessibility tree when
+  editing begins.
+- Existing copy keys are preferable when the label semantics already match the
+  control.
+
+Non-claims preserved:
+
+- This does not change prompt template rename timing, blur/Enter/Escape
+  behavior, template update payloads, scope/model controls, or block editing.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which other heading-to-input or text-to-input transitions exist outside the
+   prompt editor?
+2. Should the read-only JSX scan become a lightweight test utility or remain a
+   manual audit step?
+3. Are modal confirmation inputs consistently labelled after this pass?
+
 ## Cycle 67 - 审视
 
 Questions:

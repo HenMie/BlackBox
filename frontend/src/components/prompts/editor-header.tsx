@@ -114,6 +114,8 @@ export function EditorHeader({
           <Input
             ref={inputRef}
             className="h-8 w-64 text-sm"
+            aria-label={t("templateName")}
+            title={t("templateName")}
             value={nameValue}
             onChange={(e) => setNameValue(e.target.value)}
             onKeyDown={handleKeyDown}

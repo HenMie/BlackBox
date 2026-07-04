@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { EditorHeader } from "@/components/prompts/editor-header";
 import { InlineBlockCard } from "@/components/prompts/inline-block-card";
@@ -97,6 +98,28 @@ describe("prompt editor controls", () => {
     expect(screen.getByRole("slider", { name: "editor.temperature" })).toBeInTheDocument();
     expect(screen.getByRole("slider", { name: "editor.topP" })).toBeInTheDocument();
     expect(screen.getByRole("spinbutton", { name: "editor.maxTokens" })).toBeInTheDocument();
+  });
+
+  it("names the inline template title editor", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <EditorHeader
+        template={template}
+        boundCharacters={[]}
+        onNameChange={vi.fn()}
+        onScopeChange={vi.fn()}
+        onDuplicate={vi.fn()}
+        onTemplateUpdate={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("heading", { name: "Warm Chat" }));
+
+    expect(screen.getByRole("textbox", { name: "templateName" })).toHaveAttribute(
+      "title",
+      "templateName",
+    );
   });
 
   it("names inline block role selector", () => {
