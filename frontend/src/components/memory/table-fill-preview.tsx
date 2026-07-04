@@ -5,6 +5,7 @@ import { ChevronDown, CheckCircle2, XCircle } from "lucide-react";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -29,10 +30,10 @@ interface TableFillPreviewProps {
   error: string | null;
 }
 
-const OP_STYLES: Record<string, { border: string; variant: "default" | "secondary" | "outline" | "destructive" }> = {
-  insert: { border: "border-l-4 border-l-green-500", variant: "default" },
-  update: { border: "border-l-4 border-l-blue-500", variant: "secondary" },
-  delete: { border: "border-l-4 border-l-red-500", variant: "destructive" },
+const OP_STYLES: Record<string, { surface: string; variant: "default" | "secondary" | "outline" | "destructive" }> = {
+  insert: { surface: "border-green-500/30 bg-green-500/5", variant: "default" },
+  update: { surface: "border-blue-500/30 bg-blue-500/5", variant: "secondary" },
+  delete: { surface: "border-red-500/30 bg-red-500/5", variant: "destructive" },
 };
 
 export function TableFillPreview({
@@ -68,6 +69,7 @@ export function TableFillPreview({
       <DialogContent className="sm:max-w-lg max-h-[80vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>{t("aiTableFill")}</DialogTitle>
+          <DialogDescription>{t("aiTableFillPreviewDesc")}</DialogDescription>
         </DialogHeader>
 
         <ScrollArea className="flex-1 min-h-0 -mx-6 px-6">
@@ -103,7 +105,7 @@ export function TableFillPreview({
                     return (
                       <div
                         key={index}
-                        className={`rounded-md border ${style.border} p-3 space-y-1.5`}
+                        className={`rounded-md border ${style.surface} p-3 space-y-1.5`}
                       >
                         <div className="flex items-center gap-2">
                           <Badge variant={style.variant} className="text-[10px]">

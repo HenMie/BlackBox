@@ -6875,6 +6875,65 @@ Non-claims preserved:
   column editing, table add/remove behavior, API payload shapes, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CX - 审视
+
+Questions:
+
+1. Does the table-fill preview still use the side-tab accent pattern flagged by
+   the design detector?
+2. Can operation state be communicated with quieter full-border surfaces instead
+   of a thick left stripe?
+3. Does the preview dialog expose both title and description semantics?
+
+Findings:
+
+- `impeccable` detector flagged `frontend/src/components/memory/table-fill-preview.tsx`
+  for `border-l-4`.
+- The preview cards already had operation badges, so the thick side stripe was
+  redundant visual weight.
+- The focused component test exposed a Radix warning that the dialog content
+  lacked a description.
+
+## 2026-07-04 UI Cycle CX - 执行
+
+Changes:
+
+- Replaced operation-card side-tab borders with full border color plus subtle
+  operation-tinted backgrounds.
+- Added a table-fill preview dialog description and English / Chinese
+  translations.
+- Added a focused `TableFillPreview` test that asserts operation surfaces and
+  prevents `.border-l-4` from returning.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-preview.test.tsx`
+  passed: 1 file, 1 test, without the previous Radix description warning.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-preview.tsx tests/components/memory/table-fill-preview.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-preview.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm test -- --run` passed: 116 files, 609 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+
+## 2026-07-04 UI Cycle CX - 提升
+
+Direction:
+
+- Visual state in memory preview surfaces should use complete card treatments
+  and badges, not side stripes.
+- Dialog components should include a useful description so accessibility
+  warnings are treated as actionable UI defects.
+
+Non-claims preserved:
+
+- This does not change table-fill grouping, instruction content rendering,
+  apply behavior, result mapping, operation semantics, API payload shapes, or
+  layout dimensions.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

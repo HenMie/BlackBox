@@ -573,6 +573,7 @@
     "boolTrue": "是",
     "boolFalse": "否",
     "aiTableFill": "AI 填表",
+    "aiTableFillPreviewDesc": "应用前先检查 AI 建议的记忆表更改。",
     "generating": "生成中...",
     "applyChanges": "应用全部更改",
     "applyNChanges": "应用全部更改 ({count} 条)",

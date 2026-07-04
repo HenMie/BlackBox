@@ -573,6 +573,7 @@
     "boolTrue": "True",
     "boolFalse": "False",
     "aiTableFill": "AI Fill",
+    "aiTableFillPreviewDesc": "Review AI-suggested memory table changes before applying them.",
     "generating": "Generating...",
     "applyChanges": "Apply All Changes",
     "applyNChanges": "Apply All Changes ({count})",
