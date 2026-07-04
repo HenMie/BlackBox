@@ -24,7 +24,11 @@ export function MemoryFormBase({
   return (
     <div className="space-y-4">
       {children}
-      {error && <p className="text-xs text-destructive">{error}</p>}
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
       <div className="flex items-center gap-2 pt-2">
         <Button type="button" size="sm" onClick={onSave} disabled={saving}>
           {saving ? tc("saving") : tc("save")}

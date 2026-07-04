@@ -5905,6 +5905,60 @@ Non-claims preserved:
   labels, layout, or disabled behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CG - 审视
+
+Questions:
+
+1. Are shared memory form save errors announced as error states, or only shown
+   visually?
+2. Can accessibility improve at the shared shell without changing individual
+   memory form payload logic?
+3. Does the existing shared test coverage cover both button safety and error
+   semantics?
+
+Findings:
+
+- `MemoryFormBase` accepted an `error` prop but rendered it as a plain
+  paragraph.
+- Save failures in shared memory forms were visible but not exposed as an alert
+  region for assistive technology.
+- The previous shared component test was a good place to pin this behavior.
+
+## 2026-07-04 UI Cycle CG - 执行
+
+Changes:
+
+- Rendered shared memory form errors with `role="alert"`.
+- Added a focused assertion proving save errors are announced as alerts.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-form-base.test.tsx`
+  passed: 1 file, 2 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-form-base.tsx tests/components/memory/memory-form-base.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-form-base.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 112 files, 594 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CG - 提升
+
+Direction:
+
+- Shared form shells should expose failure semantics structurally, not only
+  through color or placement.
+- Keep accessibility improvements close to reusable components so every memory
+  form inherits the same behavior.
+
+Non-claims preserved:
+
+- This does not change memory form save/cancel handlers, validation, payloads,
+  labels, layout, disabled behavior, or error copy.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

@@ -19,4 +19,19 @@ describe("MemoryFormBase", () => {
       "button",
     );
   });
+
+  it("announces save errors as alerts", () => {
+    render(
+      <MemoryFormBase
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+        saving={false}
+        error="save failed"
+      >
+        <div>content</div>
+      </MemoryFormBase>,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("save failed");
+  });
 });
