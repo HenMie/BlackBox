@@ -205,6 +205,7 @@ export function EditorHeader({
           </Label>
           <Select
             value={template.model_preset_id ?? "__none__"}
+            disabled={readOnly}
             onValueChange={(v) =>
               debouncedUpdate({
                 model_preset_id: v === "__none__" ? null : v,
@@ -237,6 +238,7 @@ export function EditorHeader({
             max={2}
             step={0.1}
             value={template.temperature}
+            disabled={readOnly}
             onChange={(e) =>
               debouncedUpdate({ temperature: parseFloat(e.target.value) })
             }
@@ -259,6 +261,7 @@ export function EditorHeader({
             max={1}
             step={0.05}
             value={template.top_p}
+            disabled={readOnly}
             onChange={(e) =>
               debouncedUpdate({ top_p: parseFloat(e.target.value) })
             }
@@ -280,6 +283,7 @@ export function EditorHeader({
             min={1}
             className="h-7 w-24 text-xs"
             value={template.max_tokens}
+            disabled={readOnly}
             onChange={(e) =>
               debouncedUpdate({ max_tokens: parseInt(e.target.value, 10) || 0 })
             }
@@ -293,6 +297,7 @@ export function EditorHeader({
           </Label>
           <Select
             value={template.reasoning_effort ?? "__none__"}
+            disabled={readOnly}
             onValueChange={(v) =>
               debouncedUpdate({
                 reasoning_effort: v === "__none__" ? null : v,
@@ -320,6 +325,9 @@ export function EditorHeader({
           </Label>
           <Switch
             checked={template.enable_thinking}
+            disabled={readOnly}
+            aria-label={t("editor.enableThinking")}
+            title={t("editor.enableThinking")}
             onCheckedChange={(checked) =>
               debouncedUpdate({ enable_thinking: checked })
             }

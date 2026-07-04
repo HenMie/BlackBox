@@ -21457,3 +21457,57 @@ Non-claims:
 - This does not cancel template creation already sent to the backend.
 - This does not change prompt template or prompt scheme creation APIs.
 - This does not add background notifications for creates completed after close.
+
+## 2026-07-04 UI Cycle IC - 审视
+
+Questions:
+
+1. Are default prompt templates truly read-only in the editor header?
+2. Can model settings still trigger update calls even when the template is
+   marked read-only?
+3. Does the Thinking switch expose a usable accessible name like the other
+   editor controls?
+
+Findings:
+
+- Name and scope editing already respected `readOnly`.
+- Model preset, temperature, Top P, max tokens, reasoning effort, and Thinking
+  controls were still enabled for read-only templates.
+- The Thinking switch had visible text nearby but no programmatic name or title.
+
+## 2026-07-04 UI Cycle IC - 执行
+
+Changes:
+
+- Disabled model preset, temperature, Top P, max tokens, reasoning effort, and
+  Thinking controls when `readOnly` is true.
+- Added `aria-label` and `title` to the Thinking switch.
+- Expanded prompt editor controls tests to cover read-only disabled state and
+  Thinking switch naming.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/prompts/editor-header.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/editor-header.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 709 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle IC - 提升
+
+Direction:
+
+- Read-only templates should make every mutating control inert, not only the
+  most visible name/scope fields.
+- Switches need their own accessible names even when a nearby label is visible.
+
+Non-claims:
+
+- This does not change template update API permissions.
+- This does not remove the ability to duplicate default templates.
+- This does not alter prompt block editing behavior.

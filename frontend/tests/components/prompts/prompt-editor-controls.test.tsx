@@ -98,6 +98,32 @@ describe("prompt editor controls", () => {
     expect(screen.getByRole("slider", { name: "editor.temperature" })).toBeInTheDocument();
     expect(screen.getByRole("slider", { name: "editor.topP" })).toBeInTheDocument();
     expect(screen.getByRole("spinbutton", { name: "editor.maxTokens" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "editor.enableThinking" })).toHaveAttribute(
+      "title",
+      "editor.enableThinking",
+    );
+  });
+
+  it("disables template settings controls when the template is read only", () => {
+    render(
+      <EditorHeader
+        template={{ ...template, is_default: true }}
+        boundCharacters={[]}
+        readOnly
+        onNameChange={vi.fn()}
+        onScopeChange={vi.fn()}
+        onDuplicate={vi.fn()}
+        onTemplateUpdate={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "scope" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "editor.modelPreset" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "editor.reasoningEffort" })).toBeDisabled();
+    expect(screen.getByRole("slider", { name: "editor.temperature" })).toBeDisabled();
+    expect(screen.getByRole("slider", { name: "editor.topP" })).toBeDisabled();
+    expect(screen.getByRole("spinbutton", { name: "editor.maxTokens" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "editor.enableThinking" })).toBeDisabled();
   });
 
   it("names the inline template title editor", async () => {
