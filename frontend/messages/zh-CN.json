@@ -452,6 +452,7 @@
     "createSchemeFailed": "创建方案失败，请稍后重试。",
     "schemeLoadFailed": "提示词方案加载失败，已保留当前可见方案。",
     "impactWarning": "修改此方案将影响以下使用相同方案的角色：",
+    "impactLoadFailed": "无法确认还有哪些角色正在使用此方案。",
     "saveSuccess": "保存成功",
     "saveFailed": "保存失败",
     "loadFailed": "加载角色设置失败，请稍后重试。",

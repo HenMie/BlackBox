@@ -4,11 +4,26 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
 import { fetchSchemeBoundCharacters } from "@/hooks/use-prompt-schemes";
+import { ApiError } from "@/lib/api";
 
 interface SchemeImpactWarningProps {
   schemeId: string;
   currentCharacterId: string;
+}
+
+function resolveImpactError(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }
 
 export function SchemeImpactWarning({
@@ -16,9 +31,21 @@ export function SchemeImpactWarning({
   currentCharacterId,
 }: SchemeImpactWarningProps) {
   const t = useTranslations("character");
+  const impactLoadFailedText = t("impactLoadFailed");
   const [otherCharacters, setOtherCharacters] = useState<
     Array<{ id: string; name: string; avatar_url: string | null }>
   >([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const loadCharacters = async () => {
+    try {
+      const chars = await fetchSchemeBoundCharacters(schemeId);
+      setOtherCharacters(chars.filter((c) => c.id !== currentCharacterId));
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(resolveImpactError(error, impactLoadFailedText));
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -27,13 +54,39 @@ export function SchemeImpactWarning({
       setOtherCharacters(
         chars.filter((c) => c.id !== currentCharacterId)
       );
-    }).catch(() => {
-      if (!cancelled) setOtherCharacters([]);
+      setLoadError(null);
+    }).catch((error) => {
+      if (!cancelled) {
+        setLoadError(resolveImpactError(error, impactLoadFailedText));
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [schemeId, currentCharacterId]);
+  }, [schemeId, currentCharacterId, impactLoadFailedText]);
+
+  if (loadError) {
+    return (
+      <div role="alert" className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+        <div className="flex items-start gap-2">
+          <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-medium">{impactLoadFailedText}</p>
+            <p className="text-xs text-muted-foreground">{loadError}</p>
+          </div>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-8 rounded-lg bg-background/80 text-xs"
+          onClick={() => void loadCharacters()}
+        >
+          {t("retryLoad")}
+        </Button>
+      </div>
+    );
+  }
 
   if (otherCharacters.length === 0) return null;
 

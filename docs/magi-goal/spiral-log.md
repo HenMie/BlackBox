@@ -4643,6 +4643,72 @@ Non-claims preserved:
 - This does not add fallback success or automatic retry loops.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BL - 审视
+
+Questions:
+
+1. Does the scheme impact warning disappear when shared-character lookup fails?
+2. Can the UI distinguish "no other characters use this scheme" from "impact
+   range could not be checked"?
+3. Can this stay inside the warning component without changing scheme
+   assignment behavior?
+
+Findings:
+
+- `SchemeImpactWarning` caught `fetchSchemeBoundCharacters` failures and set
+  the affected character list to `[]`.
+- Because the component returns `null` for an empty list, lookup failure was
+  rendered exactly like a verified no-impact state.
+- This is high-risk UX for prompt schemes: a user might edit a shared scheme
+  while the system is unable to confirm who else it affects.
+
+## 2026-07-04 UI Cycle BL - 执行
+
+Changes:
+
+- Added explicit impact-load error state to `SchemeImpactWarning`.
+- Failed shared-character lookup now renders a retryable alert with the concrete
+  failure and does not present "no impacted characters" as success.
+- Successful retry clears the error and renders the other affected characters.
+- Added English and Simplified Chinese copy plus a focused component test.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/scheme-impact-warning.test.tsx`
+  passed: 1 file, 1 test.
+- `cd frontend && npm run lint -- src/components/scheme-impact-warning.tsx tests/components/scheme-impact-warning.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/scheme-impact-warning.tsx`
+  returned `[]`.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  returned `messages json ok`.
+- `git diff --check -- frontend/src/components/scheme-impact-warning.tsx frontend/messages/en.json frontend/messages/zh-CN.json frontend/tests/components/scheme-impact-warning.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 107 files, 567 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BL - 提升
+
+Direction:
+
+- Warning components must treat unknown impact as a visible warning, not as an
+  empty impact result.
+- Continue auditing shared-resource management surfaces where failed dependency
+  lookup can be mistaken for safe isolation.
+
+Non-claims preserved:
+
+- This does not change prompt scheme binding or save behavior.
+- This does not change character settings persistence.
+- This does not add fallback success or automatic retry loops.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
