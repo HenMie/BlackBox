@@ -12423,6 +12423,71 @@ Next questions:
 2. Do chat/message state transitions surface enough actionable recovery copy?
 3. Are social detail pages missing any stateful empty/error affordances?
 
+## 2026-07-04 UI Cycle GK - 审视
+
+Questions:
+
+1. What does the diary detail header show before the user selects a date?
+2. Is the fallback copy describing a page state or accidentally reusing an
+   action label?
+3. Can the fix reuse existing diary copy instead of adding a new translation
+   surface?
+
+Findings:
+
+- The diary detail header subtitle used
+  `selectedDate ?? entry?.entry_date ?? t("backToFeed")`.
+- When no date is selected and no entry is loaded, the page therefore displayed
+  the back-navigation label as a status subtitle.
+- The existing `diary.selectDate` translation already states the correct empty
+  date-selection prompt.
+
+## 2026-07-04 UI Cycle GK - 执行
+
+Change:
+
+- Added a diary namespace translation handle to the diary detail page.
+- Replaced the header subtitle fallback with `td("selectDate")`.
+- Strengthened the social detail page test to assert the initial diary
+  selection prompt.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/app/social-detail-pages.test.tsx`
+  passed: 2 tests.
+- `cd frontend && npm run lint -- src/app/social/diary/page.tsx tests/app/social-detail-pages.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/social/diary/page.tsx frontend/tests/app/social-detail-pages.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 639 tests.
+
+## 2026-07-04 UI Cycle GK - 提升
+
+Direction:
+
+- Page subtitles should describe current user state, not borrow nearby command
+  copy.
+- Reusing existing domain copy is preferable when the target state already has a
+  tested translation key.
+
+Non-claims preserved:
+
+- This does not change diary date fetching, entry fetching, character
+  selection, back navigation, calendar rendering, or social feed routing.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Are other page headers using command copy as state copy?
+2. Does the calendar detail header have a similarly weak selected-character
+   or festival-toggle state?
+3. Can chat recovery banners distinguish configuration fixes from generic
+   generation failures more clearly?
+
 ## Cycle 67 - 审视
 
 Questions:

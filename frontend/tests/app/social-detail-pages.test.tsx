@@ -138,6 +138,8 @@ describe("Social detail pages", () => {
 
     render(<DiaryPage />);
 
+    expect(screen.getByText("diary.selectDate")).toBeInTheDocument();
+
     expect(storiesBarPropsMock).toHaveBeenCalledWith(
       expect.objectContaining({ showAllOption: false, selectedCharacterId: "char-1" }),
     );

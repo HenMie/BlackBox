@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 export default function DiaryPage() {
   const authed = useAuthGuard();
   const t = useTranslations("social");
+  const td = useTranslations("diary");
   const router = useRouter();
   const { characters } = useCharacters();
 
@@ -85,7 +86,7 @@ export default function DiaryPage() {
                       {t("diary")}
                     </h1>
                     <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                      {selectedDate ?? entry?.entry_date ?? t("backToFeed")}
+                      {selectedDate ?? entry?.entry_date ?? td("selectDate")}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
