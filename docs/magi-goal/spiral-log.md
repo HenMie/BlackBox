@@ -14523,6 +14523,84 @@ Next questions:
 3. Are there stale success messages that should clear when the user begins a
    new action?
 
+## 2026-07-04 UI Cycle HN - 审视
+
+Questions:
+
+1. Can the contact list enter a mismatched state when a conversation is being
+   created for one character and the user prepares another character before the
+   first request finishes?
+2. Is the busy state visible at the character-row action level, or only on the
+   inline submit button?
+3. Can cross-character creation conflicts be prevented without hiding concrete
+   create/select failures?
+
+Findings:
+
+- `ContactList` already blocked duplicate clicks on the same inline create
+  button and kept the selector open on create failure.
+- The pending state was a global boolean, so row-level actions for other
+  characters stayed clickable while a create request was in flight.
+- `ConversationSwitcher` already used character-scoped request state; the
+  contact list needed the same user-intent boundary.
+
+## 2026-07-04 UI Cycle HN - 执行
+
+Change:
+
+- Replaced the contact-list create boolean with `creatingConversationFor` so
+  the UI knows which character owns the pending request.
+- Disabled the header new-chat action and all row new-conversation actions
+  while a create request is active; the active character row now exposes
+  `aria-busy`.
+- Added a request sequence guard around create/select completion so stale
+  completions cannot clear a newer create state.
+- Added a regression test proving a pending Alice creation disables Bob's
+  new-conversation row and does not expand Bob into a preparation state.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/contact-list.test.tsx`
+  passed: 1 file, 16 tests.
+- `cd frontend && npm run lint -- src/components/contact-list.tsx tests/components/contact-list.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/contact-list.tsx frontend/tests/components/contact-list.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 691 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle HN - 提升
+
+Direction:
+
+- Creation flows that result in navigation or selection should make ownership
+  explicit while pending; otherwise late completions can contradict the visible
+  user intent.
+- Prefer scoped pending state over broad booleans when list rows can each start
+  the same async command.
+- Keep failure handling exposed: create/select errors still surface through the
+  existing alert region instead of being swallowed.
+
+Non-claims preserved:
+
+- This does not change conversation API semantics, conversation title format,
+  profile selection rules, character creation, or chat-store behavior.
+- This does not add request cancellation; it prevents conflicting starts and
+  guards stale completions.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Does the conversation management card have the same cross-action pending
+   weakness?
+2. Are existing conversation selection buttons blocked clearly enough while a
+   different selection request is in flight?
+3. Should successful new-conversation selection be announced in a status region,
+   or is route/chat content transition sufficient?
+
 ## Cycle 67 - 审视
 
 Questions:

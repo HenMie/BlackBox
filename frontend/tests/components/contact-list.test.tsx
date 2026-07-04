@@ -358,6 +358,37 @@ describe("ContactList", () => {
     });
   });
 
+  it("blocks preparing another character while conversation creation is pending", async () => {
+    const user = userEvent.setup();
+    const createRequest = createDeferred<{ id: string }>();
+    mockProfiles = [
+      { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
+    ];
+    mockCreateConversation.mockReturnValueOnce(createRequest.promise);
+    mockSelectConversation.mockResolvedValue(undefined);
+
+    await renderContactList();
+
+    await user.click(screen.getByTestId("new-conversation-row-char-1"));
+    const createButton = screen.getAllByRole("button", { name: "newChat" })[1];
+    await user.click(createButton);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("new-conversation-row-char-1")).toHaveAttribute("aria-busy", "true");
+      expect(screen.getByTestId("new-conversation-row-char-2")).toBeDisabled();
+    });
+    await user.click(screen.getByTestId("new-conversation-row-char-2"));
+
+    expect(screen.getByTestId("character-row-char-2")).toHaveAttribute("aria-expanded", "false");
+    expect(mockCreateConversation).toHaveBeenCalledTimes(1);
+
+    createRequest.resolve({ id: "conv-new" });
+
+    await waitFor(() => {
+      expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
+    });
+  });
+
   it("keeps search filtering scoped to grouped character and profile rows", async () => {
     const user = userEvent.setup();
 

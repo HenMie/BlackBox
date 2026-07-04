@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo, useId } from "react";
+import { useEffect, useState, useCallback, useMemo, useId, useRef } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Plus, Search, MessageSquare, Pencil, ChevronRight, User } from "lucide-react";
@@ -72,8 +72,9 @@ export function ContactList({
   const [loadingError, setLoadingError] = useState("");
   const [hasAnimated, setHasAnimated] = useState(false);
   const [conversationError, setConversationError] = useState("");
-  const [creatingConversation, setCreatingConversation] = useState(false);
+  const [creatingConversationFor, setCreatingConversationFor] = useState<string | null>(null);
   const [selectingConversationId, setSelectingConversationId] = useState<string | null>(null);
+  const createRequestSeqRef = useRef(0);
 
   const [collapsedOverrides, setCollapsedOverrides] = useState<Record<string, boolean>>({});
   // Track which character is showing the profile selector for new conversation
@@ -208,34 +209,46 @@ export function ContactList({
 
   const handleNewConversation = useCallback(
     async (characterId: string, profileId: string) => {
-      if (!profileId || creatingConversation) return;
+      if (!profileId || creatingConversationFor) return;
+      const requestSeq = createRequestSeqRef.current + 1;
+      createRequestSeqRef.current = requestSeq;
+      const requestCharacterId = characterId;
+      const requestDefaultProfileId = defaultProfile?.id ?? "";
       setConversationError("");
-      setCreatingConversation(true);
+      setCreatingConversationFor(requestCharacterId);
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, "0");
-      const charName = charMap.get(characterId)?.name ?? "";
+      const charName = charMap.get(requestCharacterId)?.name ?? "";
       const title = `${charName} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
       try {
         const conv = await createConversation(
-          characterId,
+          requestCharacterId,
           title,
           profileId,
         );
+        if (createRequestSeqRef.current !== requestSeq) return;
+
         setCollapsedOverrides((prev) => ({
           ...prev,
-          [characterId]: false,
+          [requestCharacterId]: false,
         }));
         await selectConversation(conv.id);
+        if (createRequestSeqRef.current !== requestSeq) return;
+
         onSelectConversation?.(conv.id);
         setCreatingForCharId(null);
-        setSelectedProfileId(defaultProfile?.id ?? "");
+        setSelectedProfileId(requestDefaultProfileId);
       } catch (error) {
+        if (createRequestSeqRef.current !== requestSeq) return;
+
         setConversationError(resolveContactErrorMessage(error, t("newConversationFailed")));
       } finally {
-        setCreatingConversation(false);
+        if (createRequestSeqRef.current !== requestSeq) return;
+
+        setCreatingConversationFor(null);
       }
     },
-    [charMap, createConversation, creatingConversation, selectConversation, onSelectConversation, defaultProfile?.id, t]
+    [charMap, createConversation, creatingConversationFor, selectConversation, onSelectConversation, defaultProfile?.id, t]
   );
 
   const handleNewChat = useCallback(
@@ -244,6 +257,8 @@ export function ContactList({
   );
 
   const handlePrepareFirstConversation = useCallback((characterId: string) => {
+    if (creatingConversationFor) return;
+
     setConversationError("");
     setCollapsedOverrides((prev) => ({
       ...prev,
@@ -251,9 +266,10 @@ export function ContactList({
     }));
     setCreatingForCharId(characterId);
     setSelectedProfileId(defaultProfile?.id ?? "");
-  }, [defaultProfile?.id]);
+  }, [creatingConversationFor, defaultProfile?.id]);
 
   const contactError = conversationError || loadingError;
+  const isCreatingConversation = creatingConversationFor !== null;
 
   return (
     <div className={cn("flex h-full flex-col", className)}>
@@ -264,6 +280,8 @@ export function ContactList({
           variant="ghost"
           size="icon"
           onClick={handleNewChat}
+          disabled={isCreatingConversation}
+          aria-busy={isCreatingConversation}
           aria-label={t("newChat")}
           title={t("newChat")}
           style={{
@@ -332,6 +350,7 @@ export function ContactList({
             {filteredItems.map((item, i) => {
               const isExpanded = !(collapsedOverrides[item.character.id] ?? item.conversations.length === 0);
               const isPreparingConversation = creatingForCharId === item.character.id;
+              const isCreatingThisConversation = creatingConversationFor === item.character.id;
               const content = (
                 <section
                   key={item.character.id}
@@ -387,6 +406,8 @@ export function ContactList({
                         size="icon"
                         onClick={() => handlePrepareFirstConversation(item.character.id)}
                         data-testid={`new-conversation-row-${item.character.id}`}
+                        disabled={isCreatingConversation}
+                        aria-busy={isCreatingThisConversation}
                         aria-label={t("newConversation")}
                         title={t("newConversation")}
                         style={{
@@ -460,11 +481,11 @@ export function ContactList({
                                 variant="ghost"
                                 className="h-9 rounded-full bg-background/64 px-3 text-xs font-medium text-primary hover:bg-background/78"
                                 onClick={() => handleNewConversation(item.character.id, selectedProfileId)}
-                                disabled={!selectedProfileId || creatingConversation}
-                                aria-busy={creatingConversation}
+                                disabled={!selectedProfileId || isCreatingConversation}
+                                aria-busy={isCreatingThisConversation}
                               >
                                 <Plus className="mr-1 size-3" />
-                                {creatingConversation ? t("creatingConversation") : t("newChat")}
+                                {isCreatingThisConversation ? t("creatingConversation") : t("newChat")}
                               </Button>
                             </div>
                           ) : (
