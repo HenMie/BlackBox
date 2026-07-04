@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, memo } from "react";
+import { useState, useEffect, memo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { ChevronLeft, ChevronRight, GitBranch, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -33,9 +33,25 @@ export const BranchNavigator = memo(function BranchNavigator({
   const [siblings, setSiblings] = useState<Message[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<string | null>(null);
+  const [switchingMessageId, setSwitchingMessageId] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
+  const switchScopeRef = useRef({ conversationId, parentId, currentMessageId });
+  const switchRequestSeqRef = useRef(0);
+  const switchingMessageIdRef = useRef<string | null>(null);
   const getBranches = useChatStore((s) => s.getBranches);
   const switchBranch = useChatStore((s) => s.switchBranch);
+
+  useEffect(() => {
+    switchScopeRef.current = { conversationId, parentId, currentMessageId };
+    switchRequestSeqRef.current += 1;
+    switchingMessageIdRef.current = null;
+    setSwitchingMessageId(null);
+    setSwitchError(null);
+    return () => {
+      switchRequestSeqRef.current += 1;
+      switchingMessageIdRef.current = null;
+    };
+  }, [conversationId, currentMessageId, parentId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,30 +100,61 @@ export const BranchNavigator = memo(function BranchNavigator({
 
   const currentIndex = siblings.findIndex((m) => m.id === currentMessageId);
   const total = siblings.length;
+  const previousMessageId = currentIndex > 0 ? siblings[currentIndex - 1]?.id ?? null : null;
+  const nextMessageId = currentIndex >= 0 && currentIndex < total - 1
+    ? siblings[currentIndex + 1]?.id ?? null
+    : null;
+  const branchSwitchInProgress = switchingMessageId !== null;
+
+  function isCurrentSwitchRequest(
+    requestSeq: number,
+    requestScope: { conversationId: string; parentId: string; currentMessageId: string },
+  ) {
+    const currentScope = switchScopeRef.current;
+    return switchRequestSeqRef.current === requestSeq
+      && currentScope.conversationId === requestScope.conversationId
+      && currentScope.parentId === requestScope.parentId
+      && currentScope.currentMessageId === requestScope.currentMessageId;
+  }
 
   async function switchToBranch(messageId: string) {
+    if (switchingMessageIdRef.current) return;
+    const requestScope = { conversationId, parentId, currentMessageId };
+    const requestSeq = switchRequestSeqRef.current + 1;
+    switchRequestSeqRef.current = requestSeq;
+    switchingMessageIdRef.current = messageId;
     setSwitchError(null);
+    setSwitchingMessageId(messageId);
     try {
-      await switchBranch(conversationId, messageId);
+      await switchBranch(requestScope.conversationId, messageId);
     } catch (error) {
+      if (!isCurrentSwitchRequest(requestSeq, requestScope)) return;
       setSwitchError(resolveBranchErrorMessage(error, branchSwitchFailedText));
+    } finally {
+      if (isCurrentSwitchRequest(requestSeq, requestScope)) {
+        switchingMessageIdRef.current = null;
+        setSwitchingMessageId(null);
+      }
     }
   }
 
   async function handlePrev() {
-    if (currentIndex > 0) {
-      await switchToBranch(siblings[currentIndex - 1].id);
+    if (previousMessageId) {
+      await switchToBranch(previousMessageId);
     }
   }
 
   async function handleNext() {
-    if (currentIndex < total - 1) {
-      await switchToBranch(siblings[currentIndex + 1].id);
+    if (nextMessageId) {
+      await switchToBranch(nextMessageId);
     }
   }
 
   return (
-    <div className="flex max-w-full flex-col items-start gap-1 text-xs text-muted-foreground">
+    <div
+      className="flex max-w-full flex-col items-start gap-1 text-xs text-muted-foreground"
+      aria-busy={branchSwitchInProgress}
+    >
       <div className="flex items-center gap-0.5">
         <GitBranch className="mr-1 h-3 w-3" aria-hidden="true" />
         <Button
@@ -117,7 +164,8 @@ export const BranchNavigator = memo(function BranchNavigator({
           aria-label={t("previousBranch")}
           title={t("previousBranch")}
           onClick={handlePrev}
-          disabled={currentIndex <= 0}
+          disabled={!previousMessageId || branchSwitchInProgress}
+          aria-busy={switchingMessageId === previousMessageId}
         >
           <ChevronLeft className="h-3 w-3" aria-hidden="true" />
         </Button>
@@ -131,7 +179,8 @@ export const BranchNavigator = memo(function BranchNavigator({
           aria-label={t("nextBranch")}
           title={t("nextBranch")}
           onClick={handleNext}
-          disabled={currentIndex >= total - 1}
+          disabled={!nextMessageId || branchSwitchInProgress}
+          aria-busy={switchingMessageId === nextMessageId}
         >
           <ChevronRight className="h-3 w-3" aria-hidden="true" />
         </Button>

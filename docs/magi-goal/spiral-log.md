@@ -20966,3 +20966,63 @@ Non-claims preserved:
 - This does not prove external storage sign-off.
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
+
+## 2026-07-04 UI Cycle HU - 审视
+
+Questions:
+
+1. Does inline branch switching expose an in-flight state to the user?
+2. Can a delayed branch-switch failure from an old conversation/message scope
+   display inside the current branch navigator?
+3. Can duplicate branch clicks submit the same switch request more than once?
+
+Findings:
+
+- `BranchNavigator` already exposed concrete branch load/switch errors, but the
+  switch path did not track request scope.
+- The previous/next buttons stayed clickable while `switchBranch()` was
+  pending, so duplicate clicks could issue duplicate requests.
+- A delayed switch failure could still set `switchError` after props moved to a
+  new conversation/message scope.
+
+## 2026-07-04 UI Cycle HU - 执行
+
+Changes:
+
+- Added branch-switch request sequencing and scope checks for conversation,
+  parent message, and current message.
+- Added a real branch-switch busy state with disabled previous/next controls and
+  `aria-busy` on the active target.
+- Added regression tests for duplicate-click suppression and stale switch
+  failure isolation after the navigator moves to another scope.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/branch-navigator.test.tsx`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/components/chat/branch-navigator.tsx tests/components/chat/branch-navigator.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json src/components/chat/branch-navigator.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 699 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle HU - 提升
+
+Direction:
+
+- Branch navigation should follow the same async hygiene as conversation and
+  profile switching: each user intent owns one request scope, and stale
+  completions must not rewrite the visible state.
+- Keep failure exposure intact; stale failures are ignored only after the UI has
+  moved to a different branch scope, while current failures remain visible near
+  the control.
+
+Non-claims:
+
+- This does not change backend branch APIs or branch cache behavior.
+- This does not add automatic retry or optimistic branch switching.
+- This does not change message rendering outside the inline branch navigator.

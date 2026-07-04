@@ -1,11 +1,21 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BranchNavigator } from "@/components/chat/branch-navigator";
 import type { Message } from "@/stores/chat-store";
 
 // We need to mock the chat store
 const mockGetBranches = vi.fn();
 const mockSwitchBranch = vi.fn();
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve;
+    reject = promiseReject;
+  });
+  return { promise, resolve, reject };
+}
 
 vi.mock("@/stores/chat-store", () => ({
   useChatStore: (selector: (s: Record<string, unknown>) => unknown) =>
@@ -134,6 +144,90 @@ describe("BranchNavigator", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent("switch blocked");
+    });
+    expect(mockSwitchBranch).toHaveBeenCalledWith("conv-1", "msg-2");
+  });
+
+  it("marks branch switching busy and blocks duplicate requests", async () => {
+    const siblings = [makeMessage("msg-1"), makeMessage("msg-2")];
+    const switchRequest = createDeferred<void>();
+    mockGetBranches.mockResolvedValue(siblings);
+    mockSwitchBranch.mockReturnValueOnce(switchRequest.promise);
+
+    render(
+      <BranchNavigator
+        conversationId="conv-1"
+        parentId="parent-1"
+        currentMessageId="msg-1"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("1/2")).toBeInTheDocument();
+    });
+
+    const nextButton = screen.getByRole("button", { name: "nextBranch" });
+    fireEvent.click(nextButton);
+    fireEvent.click(nextButton);
+
+    expect(mockSwitchBranch).toHaveBeenCalledTimes(1);
+    expect(mockSwitchBranch).toHaveBeenCalledWith("conv-1", "msg-2");
+    await waitFor(() => {
+      expect(nextButton).toBeDisabled();
+      expect(nextButton).toHaveAttribute("aria-busy", "true");
+    });
+
+    await act(async () => {
+      switchRequest.resolve(undefined);
+      await switchRequest.promise;
+    });
+
+    await waitFor(() => {
+      expect(nextButton).not.toBeDisabled();
+      expect(nextButton).toHaveAttribute("aria-busy", "false");
+    });
+  });
+
+  it("does not show a stale switch failure after moving to another branch scope", async () => {
+    const siblings = [makeMessage("msg-1"), makeMessage("msg-2")];
+    const switchRequest = createDeferred<void>();
+    mockGetBranches.mockResolvedValue(siblings);
+    mockSwitchBranch.mockReturnValueOnce(switchRequest.promise);
+
+    const { rerender } = render(
+      <BranchNavigator
+        conversationId="conv-1"
+        parentId="parent-1"
+        currentMessageId="msg-1"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("1/2")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "nextBranch" }));
+
+    rerender(
+      <BranchNavigator
+        conversationId="conv-2"
+        parentId="parent-1"
+        currentMessageId="msg-1"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "nextBranch" })).not.toBeDisabled();
+    });
+
+    await act(async () => {
+      switchRequest.reject(new Error("old branch switch failed"));
+      await expect(switchRequest.promise).rejects.toThrow("old branch switch failed");
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("old branch switch failed")).not.toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByText("1/2")).toBeInTheDocument();
     });
     expect(mockSwitchBranch).toHaveBeenCalledWith("conv-1", "msg-2");
   });
