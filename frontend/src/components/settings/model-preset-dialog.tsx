@@ -315,6 +315,8 @@ export function ModelPresetDialog({
   );
   const providerModels = PROVIDER_MODELS[provider] ?? [];
   const defaultUrl = PROVIDER_DEFAULT_URLS[provider] ?? "";
+  const apiKeyActionLabel =
+    isEdit && !decrypted ? t("decryptKey") : showKey ? t("hideKey") : t("showKey");
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -374,7 +376,8 @@ export function ModelPresetDialog({
                     ? handleDecrypt
                     : () => setShowKey((prev) => !prev)
                 }
-                title={showKey ? t("hideKey") : t("showKey")}
+                title={apiKeyActionLabel}
+                aria-label={apiKeyActionLabel}
               >
                 {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
               </Button>

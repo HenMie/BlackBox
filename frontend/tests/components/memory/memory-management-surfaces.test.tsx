@@ -202,6 +202,12 @@ describe("memory management surfaces", () => {
     expect(screen.getByText("Existing Task")).toBeInTheDocument();
   });
 
+  it("names the memory table row delete control", () => {
+    render(<MemoryTableView tableName="tasks" characterId="char-1" />);
+
+    expect(screen.getByRole("button", { name: "deleteMemoryRecord" })).toBeInTheDocument();
+  });
+
   it("keeps the edit dialog open and shows the concrete table save failure", async () => {
     const user = userEvent.setup();
     updateMock.mockRejectedValueOnce(new Error("table write locked"));

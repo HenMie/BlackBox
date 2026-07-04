@@ -5037,6 +5037,70 @@ Non-claims preserved:
 - This does not add automatic branch-switch retries.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BR - 审视
+
+Questions:
+
+1. Which remaining icon-only controls are still unnamed or semantically weak?
+2. Does the model preset API-key button describe its real action when the key
+   has not been decrypted yet?
+3. Does the memory table row delete icon have a programmatic name?
+
+Findings:
+
+- The model preset API-key button used only `title` and labeled the edit-time
+  decrypt action as `showKey`.
+- The memory table row delete icon had no `aria-label` or title.
+- Existing focused tests could cover both without a broad UI rewrite.
+
+## 2026-07-04 UI Cycle BR - 执行
+
+Changes:
+
+- Added a `decryptKey` action label for encrypted model preset keys.
+- Reused one derived `apiKeyActionLabel` for model-key button `title` and
+  `aria-label`.
+- Added `type="button"`, `aria-label`, and `title` to the memory table row
+  delete control.
+- Added English and Simplified Chinese copy for `decryptKey` and
+  `deleteMemoryRecord`.
+- Updated model preset and memory management tests to assert controls by
+  role/name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 2 files, 12 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-preset-dialog.tsx src/components/memory/memory-table-view.tsx tests/components/admin/model-preset-dialog.test.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  printed `messages json ok`.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-dialog.tsx frontend/src/components/memory/memory-table-view.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 107 files, 575 tests.
+- `cd frontend && npm run build`
+  passed; Next generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BR - 提升
+
+Direction:
+
+- Icon-only controls should expose the actual current action, not a nearby
+  generic action.
+- Prefer role/name tests for compact controls so future regressions are caught
+  without visual inspection.
+
+Non-claims preserved:
+
+- This does not change model preset decrypt, show, hide, or save behavior.
+- This does not change memory record deletion flow.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

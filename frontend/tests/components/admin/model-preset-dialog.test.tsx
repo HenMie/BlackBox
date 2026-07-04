@@ -119,7 +119,7 @@ describe("ModelPresetDialog", () => {
       />,
     );
 
-    await user.click(screen.getByTitle("showKey"));
+    await user.click(screen.getByRole("button", { name: "decryptKey" }));
 
     await waitFor(() => {
       expect(mocks.decrypt).toHaveBeenCalledWith("preset-1");
