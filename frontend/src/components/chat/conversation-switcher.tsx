@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { ApiError, api } from "@/lib/api";
@@ -60,84 +60,194 @@ export function ConversationSwitcher({
 }: ConversationSwitcherProps) {
   const t = useTranslations("conversations.switcher");
   const tc = useTranslations("common");
+  const tRef = useRef(t);
   const selectConversation = useChatStore((s) => s.selectConversation);
   const createConversation = useChatStore((s) => s.createConversation);
   const { profiles } = useUserProfiles();
 
   const [open, setOpen] = useState(false);
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [switchTarget, setSwitchTarget] = useState<string | null>(null);
-  const [showProfileSelect, setShowProfileSelect] = useState(false);
-  const [loadingConversations, setLoadingConversations] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
-  const [creatingConversation, setCreatingConversation] = useState(false);
-  const [switchingConversation, setSwitchingConversation] = useState(false);
+  const [conversationState, setConversationState] = useState<{
+    characterId: string;
+    conversations: Conversation[];
+  }>({ characterId, conversations: [] });
+  const [switchTargetState, setSwitchTargetState] = useState<{
+    characterId: string;
+    conversationId: string;
+  } | null>(null);
+  const [profileSelectCharacterId, setProfileSelectCharacterId] = useState<string | null>(null);
+  const [loadingConversationsFor, setLoadingConversationsFor] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<{ characterId: string; message: string } | null>(null);
+  const [creatingConversationFor, setCreatingConversationFor] = useState<string | null>(null);
+  const [switchingConversationFor, setSwitchingConversationFor] = useState<{
+    characterId: string;
+    conversationId: string;
+  } | null>(null);
+  const characterIdRef = useRef(characterId);
+  const loadRequestSeqRef = useRef(0);
+  const createRequestSeqRef = useRef(0);
+  const switchRequestSeqRef = useRef(0);
   const defaultProfile = profiles.find((p) => p.is_default) ?? profiles[0];
   const [selectedProfileId, setSelectedProfileId] = useState<string>(defaultProfile?.id ?? "");
+  const conversations = conversationState.characterId === characterId ? conversationState.conversations : [];
+  const switchTarget = switchTargetState?.characterId === characterId ? switchTargetState.conversationId : null;
+  const showProfileSelect = profileSelectCharacterId === characterId;
+  const loadingConversations = loadingConversationsFor === characterId;
+  const errorMessage = errorState?.characterId === characterId ? errorState.message : "";
+  const creatingConversation = creatingConversationFor === characterId;
+  const switchingConversation = Boolean(
+    switchTarget
+      && switchingConversationFor?.characterId === characterId
+      && switchingConversationFor.conversationId === switchTarget,
+  );
+
+  const isCurrentCharacterRequest = useCallback((requestCharacterId: string) => (
+    characterIdRef.current === requestCharacterId
+  ), []);
+
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
+  useEffect(() => {
+    characterIdRef.current = characterId;
+    loadRequestSeqRef.current += 1;
+    createRequestSeqRef.current += 1;
+    switchRequestSeqRef.current += 1;
+  }, [characterId]);
 
   const loadConversations = useCallback(async () => {
-    setLoadingConversations(true);
-    setErrorMessage("");
-    setConversations([]);
+    const requestCharacterId = characterId;
+    if (!isCurrentCharacterRequest(requestCharacterId)) return;
+
+    const requestSeq = loadRequestSeqRef.current + 1;
+    loadRequestSeqRef.current = requestSeq;
+    setLoadingConversationsFor(requestCharacterId);
+    setErrorState(null);
+    setConversationState({ characterId: requestCharacterId, conversations: [] });
     try {
       const data = await api<Conversation[]>(
-        `/v1/conversations?character_id=${characterId}&status_filter=all`,
+        `/v1/conversations?character_id=${requestCharacterId}&status_filter=all`,
       );
-      setConversations(data);
+      if (!isCurrentCharacterRequest(requestCharacterId) || loadRequestSeqRef.current !== requestSeq) return;
+
+      setConversationState({ characterId: requestCharacterId, conversations: data });
     } catch (error) {
-      setErrorMessage(resolveSwitcherErrorMessage(error, t("loadFailed")));
+      if (!isCurrentCharacterRequest(requestCharacterId) || loadRequestSeqRef.current !== requestSeq) return;
+
+      setErrorState({
+        characterId: requestCharacterId,
+        message: resolveSwitcherErrorMessage(error, tRef.current("loadFailed")),
+      });
     } finally {
-      setLoadingConversations(false);
+      if (!isCurrentCharacterRequest(requestCharacterId) || loadRequestSeqRef.current !== requestSeq) return;
+
+      setLoadingConversationsFor(null);
     }
-  }, [characterId, t]);
+  }, [characterId, isCurrentCharacterRequest]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    void loadConversations();
+  }, [loadConversations, open]);
 
   const handleSelect = (convId: string) => {
     setOpen(false);
     if (convId !== currentConversationId) {
-      setSwitchTarget(convId);
+      setSwitchTargetState({ characterId, conversationId: convId });
     }
   };
 
   const handleSwitchConfirm = async () => {
     if (!switchTarget || switchingConversation) return;
-    setErrorMessage("");
-    setSwitchingConversation(true);
+    const requestCharacterId = characterId;
+    const requestConversationId = switchTarget;
+    const requestSeq = switchRequestSeqRef.current + 1;
+    switchRequestSeqRef.current = requestSeq;
+    setErrorState(null);
+    setSwitchingConversationFor({ characterId: requestCharacterId, conversationId: requestConversationId });
     try {
-      await selectConversation(switchTarget);
-      setSwitchTarget(null);
+      await selectConversation(requestConversationId);
+      if (
+        !isCurrentCharacterRequest(requestCharacterId)
+        || switchRequestSeqRef.current !== requestSeq
+      ) return;
+
+      setSwitchTargetState(null);
     } catch (error) {
-      setErrorMessage(resolveSwitcherErrorMessage(error, t("switchFailed")));
+      if (
+        !isCurrentCharacterRequest(requestCharacterId)
+        || switchRequestSeqRef.current !== requestSeq
+      ) return;
+
+      setErrorState({
+        characterId: requestCharacterId,
+        message: resolveSwitcherErrorMessage(error, t("switchFailed")),
+      });
     } finally {
-      setSwitchingConversation(false);
+      if (
+        !isCurrentCharacterRequest(requestCharacterId)
+        || switchRequestSeqRef.current !== requestSeq
+      ) return;
+
+      setSwitchingConversationFor(null);
     }
   };
 
   const handleNewClick = () => {
-    setErrorMessage("");
-    setShowProfileSelect(true);
+    setErrorState(null);
+    setProfileSelectCharacterId(characterId);
   };
 
   const handleCreateConversation = async () => {
     if (!selectedProfileId || creatingConversation) return;
 
-    setErrorMessage("");
-    setCreatingConversation(true);
+    const requestCharacterId = characterId;
+    const requestCharacterName = characterName;
+    const requestDefaultProfileId = defaultProfile?.id ?? "";
+    const requestSeq = createRequestSeqRef.current + 1;
+    createRequestSeqRef.current = requestSeq;
+    setErrorState(null);
+    setCreatingConversationFor(requestCharacterId);
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, "0");
-    const title = `${characterName} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const title = `${requestCharacterName} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
     let createdConversationId: string | null = null;
     try {
-      const conv = await createConversation(characterId, title, selectedProfileId);
+      const conv = await createConversation(requestCharacterId, title, selectedProfileId);
       createdConversationId = conv.id;
+      if (
+        !isCurrentCharacterRequest(requestCharacterId)
+        || createRequestSeqRef.current !== requestSeq
+      ) return;
+
       await selectConversation(conv.id);
+      if (
+        !isCurrentCharacterRequest(requestCharacterId)
+        || createRequestSeqRef.current !== requestSeq
+      ) return;
+
       setOpen(false);
-      setShowProfileSelect(false);
-      setSelectedProfileId(defaultProfile?.id ?? "");
+      setProfileSelectCharacterId(null);
+      setSelectedProfileId(requestDefaultProfileId);
     } catch (error) {
+      if (
+        !isCurrentCharacterRequest(requestCharacterId)
+        || createRequestSeqRef.current !== requestSeq
+      ) return;
+
       const fallback = createdConversationId ? t("switchFailed") : t("createFailed");
-      setErrorMessage(resolveSwitcherErrorMessage(error, fallback));
+      setErrorState({
+        characterId: requestCharacterId,
+        message: resolveSwitcherErrorMessage(error, fallback),
+      });
     } finally {
-      setCreatingConversation(false);
+      if (
+        !isCurrentCharacterRequest(requestCharacterId)
+        || createRequestSeqRef.current !== requestSeq
+      ) return;
+
+      setCreatingConversationFor(null);
     }
   };
 
@@ -151,11 +261,10 @@ export function ConversationSwitcher({
         onOpenChange={(nextOpen) => {
           setOpen(nextOpen);
           if (nextOpen) {
-            void loadConversations();
-            setShowProfileSelect(false);
+            setProfileSelectCharacterId(null);
             setSelectedProfileId(defaultProfile?.id ?? "");
           } else {
-            setErrorMessage("");
+            setErrorState(null);
           }
         }}
       >
@@ -277,7 +386,7 @@ export function ConversationSwitcher({
 
       <AlertDialog
         open={!!switchTarget}
-        onOpenChange={(o) => !o && setSwitchTarget(null)}
+        onOpenChange={(o) => !o && setSwitchTargetState(null)}
       >
         <AlertDialogContent>
           <AlertDialogHeader>

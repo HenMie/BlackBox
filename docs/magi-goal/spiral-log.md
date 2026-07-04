@@ -13393,6 +13393,82 @@ Next questions:
 3. Should draft text ever be persisted per conversation instead of discarded on
    composer remount?
 
+## 2026-07-04 UI Cycle GY - 审视
+
+Questions:
+
+1. Can `ConversationSwitcher` show conversations from an old character if the
+   character changes while the popover is open?
+2. Can a create request started for one character select or close UI after the
+   visible character changes?
+3. Can the switcher reload on open-character changes without entering a render
+   loop or hiding current-character failures?
+
+Findings:
+
+- The switcher loaded conversations only from the popover open callback, so an
+  already-open switcher did not reload when `characterId` changed.
+- Conversation list, loading, error, create, and switch state were plain local
+  component state; async completions did not verify the initiating character.
+- A stale create completion could call `selectConversation()` for the old
+  character after the user had moved to another character.
+
+## 2026-07-04 UI Cycle GY - 执行
+
+Change:
+
+- Scoped conversation list, loading, error, create, switch, and profile-select
+  state to the initiating `characterId`.
+- Added request sequence refs for list load, create, and switch flows, with
+  stale-completion checks before mutating UI or selecting a created
+  conversation.
+- Reloaded conversations whenever the popover is open and `characterId` changes.
+- Kept the load effect stable by storing the translation function in a ref,
+  avoiding callback churn and repeated loading.
+- Added delayed-load and delayed-create tests proving old character completions
+  do not replace the current list or select an old created conversation.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-switcher.test.tsx`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-switcher.tsx tests/components/chat/conversation-switcher.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-switcher.tsx frontend/tests/components/chat/conversation-switcher.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `git diff --check` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 665 tests.
+
+## 2026-07-04 UI Cycle GY - 提升
+
+Direction:
+
+- Popover-local lists and action states should be keyed by the visible owner,
+  not by component lifetime.
+- Async create/select flows should verify the owner before performing follow-up
+  navigation or closing UI, because those side effects are more disruptive than
+  a stale render-only state write.
+
+Non-claims preserved:
+
+- This does not change conversation API semantics, store create/select
+  behavior, profile selection data, or archive filtering.
+- This does not add request cancellation; stale requests may complete, but they
+  cannot mutate the active switcher state.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do admin/settings hooks need the same context-key guard for fast tab or
+   record switches?
+2. Are there remaining mutation completions that perform follow-up navigation
+   after their visible owner changes?
+3. Should draft text ever be persisted per conversation instead of discarded on
+   composer remount?
+
 ## Cycle 67 - 审视
 
 Questions:

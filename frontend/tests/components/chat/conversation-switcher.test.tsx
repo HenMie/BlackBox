@@ -71,12 +71,20 @@ function createDeferred<T>() {
   return { promise, resolve, reject };
 }
 
-function renderSwitcher() {
-  render(
+function renderSwitcher({
+  characterId = "char-1",
+  characterName = "Alice",
+  currentConversationId = "conv-1",
+}: {
+  characterId?: string;
+  characterName?: string;
+  currentConversationId?: string;
+} = {}) {
+  return render(
     <ConversationSwitcher
-      characterId="char-1"
-      characterName="Alice"
-      currentConversationId="conv-1"
+      characterId={characterId}
+      characterName={characterName}
+      currentConversationId={currentConversationId}
     />,
   );
 }
@@ -127,6 +135,56 @@ describe("ConversationSwitcher", () => {
     expect(screen.queryByText("noConversations")).not.toBeInTheDocument();
   });
 
+  it("ignores delayed conversation loads from a previous character", async () => {
+    const firstLoad = createDeferred<Conversation[]>();
+    const secondLoad = createDeferred<Conversation[]>();
+    mockApi.mockImplementation((url: string) => (
+      url.includes("character_id=char-1") ? firstLoad.promise : secondLoad.promise
+    ));
+
+    const { rerender } = renderSwitcher();
+
+    await openSwitcher();
+    await waitFor(() => {
+      expect(mockApi).toHaveBeenCalledWith("/v1/conversations?character_id=char-1&status_filter=all");
+    });
+
+    rerender(
+      <ConversationSwitcher
+        characterId="char-2"
+        characterName="Bob"
+        currentConversationId="conv-3"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(mockApi).toHaveBeenCalledWith("/v1/conversations?character_id=char-2&status_filter=all");
+    });
+
+    secondLoad.resolve([
+      {
+        id: "conv-3",
+        character_id: "char-2",
+        title: "Current Bob thread",
+        status: "active",
+        last_message_content: null,
+        message_count: 7,
+        user_profile_id: "profile-1",
+        user_profile_name: "Focus",
+        created_at: "2026-02-01T00:00:00Z",
+        updated_at: "2026-02-02T12:00:00Z",
+      },
+    ]);
+
+    expect(await screen.findByRole("button", { name: /Focus.*Bob/i })).toBeInTheDocument();
+
+    firstLoad.resolve([...mockConversations]);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Focus.*Bob/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /Work.*Bob/i })).not.toBeInTheDocument();
+  });
+
   it("keeps the confirm dialog open and shows the concrete switch failure", async () => {
     mockSelectConversation.mockRejectedValueOnce(new Error("switch refused"));
     renderSwitcher();
@@ -166,5 +224,38 @@ describe("ConversationSwitcher", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("create refused");
     });
     expect(screen.getByRole("combobox", { name: "selectProfile" })).toBeInTheDocument();
+  });
+
+  it("does not select an old created conversation after the character changes", async () => {
+    const createRequest = createDeferred<{ id: string }>();
+    mockCreateConversation.mockReturnValueOnce(createRequest.promise);
+    const { rerender } = renderSwitcher();
+
+    const user = await openSwitcher();
+    await user.click(screen.getByRole("button", { name: "newConversation" }));
+    await user.click(screen.getByRole("button", { name: "newConversation" }));
+
+    await waitFor(() => {
+      expect(mockCreateConversation).toHaveBeenCalledWith(
+        "char-1",
+        expect.stringMatching(/^Alice /),
+        "profile-1",
+      );
+    });
+
+    rerender(
+      <ConversationSwitcher
+        characterId="char-2"
+        characterName="Bob"
+        currentConversationId="conv-3"
+      />,
+    );
+
+    createRequest.resolve({ id: "conv-old-created" });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "openSwitcher" })).toBeInTheDocument();
+    });
+
+    expect(mockSelectConversation).not.toHaveBeenCalledWith("conv-old-created");
   });
 });
