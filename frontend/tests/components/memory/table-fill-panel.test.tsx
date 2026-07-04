@@ -2,14 +2,35 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TableFillPanel } from "@/components/memory/table-fill-panel";
 import type { AutoFillConfig, AutoFillConfigUpsert } from "@/hooks/use-auto-fill-config";
-import type { TableFillScheme } from "@/hooks/use-table-fill";
+import type { ApplyResult, FillResponse, TableFillScheme } from "@/hooks/use-table-fill";
 import type { TableScheme } from "@/hooks/use-table-scheme";
 
 const saveMock = vi.fn<(body: AutoFillConfigUpsert) => Promise<AutoFillConfig>>();
+const generateMock = vi.fn();
+const applyMock = vi.fn();
+const resetMock = vi.fn();
+const toastErrorMock = vi.fn();
 
 let mockConfig: AutoFillConfig | null = null;
 let mockTableFillSchemes: TableFillScheme[] = [];
+let mockTableFillSchemesError: string | null = null;
 let mockTableSchemes: TableScheme[] = [];
+let mockTableFillState: {
+  generating: boolean;
+  applying: boolean;
+  response: FillResponse | null;
+  applyResult: ApplyResult | null;
+  error: string | null;
+  generate: typeof generateMock;
+  apply: typeof applyMock;
+  reset: typeof resetMock;
+};
+
+vi.mock("sonner", () => ({
+  toast: {
+    error: (...args: unknown[]) => toastErrorMock(...args),
+  },
+}));
 
 vi.mock("@/hooks/use-auto-fill-config", async (importOriginal) => {
   const mod = await importOriginal<typeof import("@/hooks/use-auto-fill-config")>();
@@ -29,10 +50,11 @@ vi.mock("@/hooks/use-table-fill", async (importOriginal) => {
   const mod = await importOriginal<typeof import("@/hooks/use-table-fill")>();
   return {
     ...mod,
+    useTableFill: () => mockTableFillState,
     useTableFillSchemes: () => ({
       schemes: mockTableFillSchemes,
       loading: false,
-      error: null,
+      error: mockTableFillSchemesError,
       refresh: vi.fn(),
     }),
   };
@@ -132,7 +154,22 @@ describe("TableFillPanel", () => {
     mockConfig = buildMockConfig();
     mockTableSchemes = [buildMockTableScheme()];
     mockTableFillSchemes = [buildMockFillScheme()];
+    mockTableFillSchemesError = null;
+    mockTableFillState = {
+      generating: false,
+      applying: false,
+      response: null,
+      applyResult: null,
+      error: null,
+      generate: generateMock,
+      apply: applyMock,
+      reset: resetMock,
+    };
     saveMock.mockReset();
+    generateMock.mockReset();
+    applyMock.mockReset();
+    resetMock.mockReset();
+    toastErrorMock.mockReset();
     saveMock.mockImplementation(async (body) => ({
       ...buildMockConfig(),
       ...body,
@@ -196,5 +233,42 @@ describe("TableFillPanel", () => {
 
     const payload = saveMock.mock.calls[0][0];
     expect(payload.table_configs.chat_summaries.enabled).toBe(true);
+  });
+
+  it("shows the concrete save failure when auto-fill config save is rejected", async () => {
+    saveMock.mockRejectedValue(new Error("auto-fill config rejected"));
+
+    render(<TableFillPanel characterId="char-1" />);
+
+    await screen.findByText("Chat Summaries");
+    fireEvent.click(screen.getAllByRole("switch")[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "saveAutoFillConfig" }));
+
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith("auto-fill config rejected");
+    });
+  });
+
+  it("shows a concrete manual fill apply failure while keeping suggestions visible", async () => {
+    mockTableFillState = {
+      ...mockTableFillState,
+      response: {
+        instructions: [
+          {
+            op: "insert",
+            table: "tasks",
+            data: { title: "Follow up" },
+          },
+        ],
+      },
+      error: "apply transaction rejected",
+    };
+
+    render(<TableFillPanel characterId="char-1" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "manualFill" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("apply transaction rejected");
+    expect(screen.getByText("Follow up")).toBeInTheDocument();
   });
 });

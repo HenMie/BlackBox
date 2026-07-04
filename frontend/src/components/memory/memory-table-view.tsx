@@ -20,10 +20,12 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Plus, Search, Trash2 } from "lucide-react";
+import { MemoryInlineError } from "./memory-inline-error";
 
 interface MemoryTableViewProps {
   tableName: string;
@@ -76,6 +78,21 @@ const STATUS_VARIANTS: Record<string, "secondary" | "default" | "destructive"> =
 
 const STATUS_OPTIONS = ["pending", "in_progress", "done"] as const;
 
+interface MemoryActionError {
+  title: string;
+  detail: string;
+}
+
+function resolveMemoryActionError(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 function statusLabel(status: string, t: (key: string) => string): string {
   switch (status) {
     case "pending": return t("statusPending");
@@ -88,15 +105,17 @@ function statusLabel(status: string, t: (key: string) => string): string {
 export function MemoryTableView({ tableName, characterId, singleRow = false }: MemoryTableViewProps) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
-  const { records, loading, create, update, remove } = useMemoryTable(tableName, characterId);
+  const { records, loading, error, create, update, remove } = useMemoryTable(tableName, characterId);
 
   const [searchKeyword, setSearchKeyword] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<MemoryRecord | null>(null);
   const [saving, setSaving] = useState(false);
+  const [actionError, setActionError] = useState<MemoryActionError | null>(null);
 
   const isSingleRow = singleRow;
   const FormComponent = getFormComponent(tableName);
+  const isInitialLoading = loading && records.length === 0;
 
   const filteredRecords = useMemo(() => {
     if (!searchKeyword.trim()) return records;
@@ -105,6 +124,7 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
 
   async function handleSave(data: Record<string, unknown>) {
     setSaving(true);
+    setActionError(null);
     try {
       if (editingRecord) {
         await update(editingRecord.id, data);
@@ -113,6 +133,11 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
       }
       setDialogOpen(false);
       setEditingRecord(null);
+    } catch (error) {
+      setActionError({
+        title: t("memorySaveFailed"),
+        detail: resolveMemoryActionError(error, t("memorySaveFailed")),
+      });
     } finally {
       setSaving(false);
     }
@@ -120,12 +145,18 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
 
   async function handleSingleRowSave(data: Record<string, unknown>) {
     setSaving(true);
+    setActionError(null);
     try {
       if (records.length > 0) {
         await update(records[0].id, data);
       } else {
         await create(data);
       }
+    } catch (error) {
+      setActionError({
+        title: t("memorySaveFailed"),
+        detail: resolveMemoryActionError(error, t("memorySaveFailed")),
+      });
     } finally {
       setSaving(false);
     }
@@ -133,24 +164,42 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
 
   async function handleDelete(recordId: string) {
     if (!confirm(t("deleteConfirm"))) return;
-    await remove(recordId);
+    setActionError(null);
+    try {
+      await remove(recordId);
+    } catch (error) {
+      setActionError({
+        title: t("memoryDeleteFailed"),
+        detail: resolveMemoryActionError(error, t("memoryDeleteFailed")),
+      });
+    }
   }
 
   async function handleStatusChange(recordId: string, newStatus: string) {
-    await update(recordId, { status: newStatus });
+    setActionError(null);
+    try {
+      await update(recordId, { status: newStatus });
+    } catch (error) {
+      setActionError({
+        title: t("memoryStatusUpdateFailed"),
+        detail: resolveMemoryActionError(error, t("memoryStatusUpdateFailed")),
+      });
+    }
   }
 
   function openCreate() {
     setEditingRecord(null);
+    setActionError(null);
     setDialogOpen(true);
   }
 
   function openEdit(record: MemoryRecord) {
     setEditingRecord(record);
+    setActionError(null);
     setDialogOpen(true);
   }
 
-  if (loading) {
+  if (isInitialLoading) {
     return <p className="text-sm text-muted-foreground py-4">{tc("loading")}</p>;
   }
 
@@ -161,7 +210,13 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
   // Single-row tables: render form directly
   if (isSingleRow) {
     return (
-      <div className="py-2">
+      <div className="space-y-3 py-2">
+        {error && (
+          <MemoryInlineError title={t("memoryLoadFailed")} detail={error} />
+        )}
+        {actionError && (
+          <MemoryInlineError title={actionError.title} detail={actionError.detail} />
+        )}
         <FormComponent
           record={records[0] ?? null}
           onSave={handleSingleRowSave}
@@ -174,6 +229,13 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
   // Multi-row tables
   return (
     <div className="space-y-3 py-2">
+      {error && (
+        <MemoryInlineError title={t("memoryLoadFailed")} detail={error} />
+      )}
+      {actionError && !dialogOpen && (
+        <MemoryInlineError title={actionError.title} detail={actionError.detail} />
+      )}
+
       {/* Search + Add */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
@@ -268,7 +330,13 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
             <DialogTitle>
               {editingRecord ? t("editRecord") : t("newRecordTitle")}
             </DialogTitle>
+            <DialogDescription className="sr-only">
+              {t("recordDialogDescription")}
+            </DialogDescription>
           </DialogHeader>
+          {actionError && (
+            <MemoryInlineError title={actionError.title} detail={actionError.detail} />
+          )}
           <FormComponent
             record={editingRecord}
             onSave={handleSave}

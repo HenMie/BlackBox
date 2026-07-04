@@ -53,6 +53,16 @@ import {
   type TableFillSchemeBlock,
 } from "@/hooks/use-table-fill";
 
+function resolveSchemeEditorErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 /* ── Main Component ─────────────────────────────────────── */
 
 export function SchemeEditor() {
@@ -108,6 +118,8 @@ function SchemeList({
   const tc = useTranslations("common");
   const [creating, setCreating] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   async function handleCreate() {
     setCreating(true);
@@ -117,8 +129,8 @@ function SchemeList({
       });
       onRefresh();
       onEdit(scheme.id);
-    } catch {
-      toast.error(tc("createFailed"));
+    } catch (error) {
+      toast.error(resolveSchemeEditorErrorMessage(error, tc("createFailed")));
     } finally {
       setCreating(false);
     }
@@ -128,37 +140,43 @@ function SchemeList({
     try {
       await duplicateTableFillScheme(id);
       onRefresh();
-    } catch {
-      toast.error(tc("createFailed"));
+    } catch (error) {
+      toast.error(resolveSchemeEditorErrorMessage(error, tc("createFailed")));
     }
   }
 
   async function handleConfirmDelete() {
-    if (!pendingDeleteId) return;
+    if (!pendingDeleteId || deleting) return;
+    setDeleting(true);
+    setDeleteError("");
     try {
       await deleteTableFillScheme(pendingDeleteId);
       onRefresh();
-    } catch {
-      toast.error(tc("saveFailed"));
-    } finally {
       setPendingDeleteId(null);
+    } catch (error) {
+      setDeleteError(resolveSchemeEditorErrorMessage(error, tc("saveFailed")));
+    } finally {
+      setDeleting(false);
     }
   }
 
-  if (loading) {
+  if (loading && schemes.length === 0) {
     return (
-      <div className="flex items-center justify-center py-12">
+      <div role="status" aria-busy="true" className="flex items-center justify-center py-12">
         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
       </div>
     );
   }
 
-  if (error) {
+  if (error && schemes.length === 0) {
     return (
-      <div className="flex flex-col items-center py-8 gap-2">
-        <p className="text-sm text-destructive">{error}</p>
+      <div className="flex flex-col items-center gap-3 py-8 text-center">
+        <div role="alert" className="space-y-1 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <p className="font-medium">{error}</p>
+          <p className="text-xs text-muted-foreground">{t("schemeLoadFailed")}</p>
+        </div>
         <Button variant="outline" size="sm" onClick={onRefresh} className="cursor-pointer">
-          {tc("loading")}
+          {t("retryLoad")}
         </Button>
       </div>
     );
@@ -166,6 +184,20 @@ function SchemeList({
 
   return (
     <div className="space-y-3">
+      {error ? (
+        <div role="alert" className="space-y-1 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <p className="font-medium">{error}</p>
+          <p className="text-xs text-muted-foreground">{t("schemeLoadFailed")}</p>
+          <Button variant="outline" size="sm" onClick={onRefresh} className="mt-1 h-8 cursor-pointer rounded-lg bg-background/80 text-xs">
+            {t("retryLoad")}
+          </Button>
+        </div>
+      ) : null}
+      {loading ? (
+        <p role="status" aria-busy="true" className="text-xs text-muted-foreground">
+          {tc("loading")}
+        </p>
+      ) : null}
       {schemes.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-8 text-center">
           <p className="text-sm text-muted-foreground mb-3">{t("noSchemes")}</p>
@@ -202,6 +234,7 @@ function SchemeList({
                       e.stopPropagation();
                       handleDuplicate(scheme.id);
                     }}
+                    aria-label={t("duplicateScheme")}
                     title={t("duplicateScheme")}
                   >
                     <Copy className="h-3.5 w-3.5" />
@@ -213,8 +246,10 @@ function SchemeList({
                       className="h-7 w-7 text-muted-foreground hover:text-destructive cursor-pointer"
                       onClick={(e) => {
                         e.stopPropagation();
+                        setDeleteError("");
                         setPendingDeleteId(scheme.id);
                       }}
+                      aria-label={t("deleteScheme")}
                       title={t("deleteScheme")}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -233,6 +268,7 @@ function SchemeList({
         className="w-full gap-1.5 cursor-pointer"
         onClick={handleCreate}
         disabled={creating}
+        aria-busy={creating}
       >
         {creating ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -245,17 +281,37 @@ function SchemeList({
       {/* Delete confirmation */}
       <AlertDialog
         open={!!pendingDeleteId}
-        onOpenChange={(open) => { if (!open) setPendingDeleteId(null); }}
+        onOpenChange={(open) => {
+          if (!open && !deleting) {
+            setDeleteError("");
+            setPendingDeleteId(null);
+          }
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
             <AlertDialogDescription>{t("schemeDeleteConfirm")}</AlertDialogDescription>
           </AlertDialogHeader>
+          {deleteError ? (
+            <p
+              role="alert"
+              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
+              {deleteError}
+            </p>
+          ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel className="cursor-pointer">{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel className="cursor-pointer" disabled={deleting}>
+              {tc("cancel")}
+            </AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleConfirmDelete}
+              onClick={(event) => {
+                event.preventDefault();
+                void handleConfirmDelete();
+              }}
+              disabled={deleting}
+              aria-busy={deleting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90 cursor-pointer"
             >
               {tc("delete")}
@@ -307,8 +363,8 @@ function SchemeDetail({
       await updateTableFillScheme(scheme.id, body);
       setDirty(false);
       onRefresh();
-    } catch {
-      toast.error(tc("saveFailed"));
+    } catch (error) {
+      toast.error(resolveSchemeEditorErrorMessage(error, tc("saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -420,6 +476,8 @@ function BlocksEditor({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [addingBlock, setAddingBlock] = useState(false);
   const [pendingDeleteBlockId, setPendingDeleteBlockId] = useState<string | null>(null);
+  const [deleteBlockError, setDeleteBlockError] = useState("");
+  const [deletingBlock, setDeletingBlock] = useState(false);
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
 
@@ -435,23 +493,26 @@ function BlocksEditor({
       });
       onRefresh();
       setExpandedId(block.id);
-    } catch {
-      toast.error(tc("createFailed"));
+    } catch (error) {
+      toast.error(resolveSchemeEditorErrorMessage(error, tc("createFailed")));
     } finally {
       setAddingBlock(false);
     }
   }
 
   async function handleDeleteBlock() {
-    if (!pendingDeleteBlockId) return;
+    if (!pendingDeleteBlockId || deletingBlock) return;
+    setDeletingBlock(true);
+    setDeleteBlockError("");
     try {
       await deleteSchemeBlock(pendingDeleteBlockId);
       if (expandedId === pendingDeleteBlockId) setExpandedId(null);
       onRefresh();
-    } catch {
-      toast.error(tc("saveFailed"));
-    } finally {
       setPendingDeleteBlockId(null);
+    } catch (error) {
+      setDeleteBlockError(resolveSchemeEditorErrorMessage(error, tc("saveFailed")));
+    } finally {
+      setDeletingBlock(false);
     }
   }
 
@@ -478,8 +539,8 @@ function BlocksEditor({
     try {
       await reorderSchemeBlocks(scheme.id, reordered.map((b) => b.id));
       onRefresh();
-    } catch {
-      toast.error(tc("saveFailed"));
+    } catch (error) {
+      toast.error(resolveSchemeEditorErrorMessage(error, tc("saveFailed")));
     }
   }, [draggedIdx, blocks, scheme.id, onRefresh, tc]);
 
@@ -543,8 +604,10 @@ function BlocksEditor({
                       className="h-6 w-6 text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
                       onClick={(e) => {
                         e.stopPropagation();
+                        setDeleteBlockError("");
                         setPendingDeleteBlockId(block.id);
                       }}
+                      aria-label={t("deleteBlock")}
                     >
                       <Trash2 className="h-3 w-3" />
                     </Button>
@@ -569,6 +632,7 @@ function BlocksEditor({
           className="w-full gap-1.5 cursor-pointer"
           onClick={handleAddBlock}
           disabled={addingBlock}
+          aria-busy={addingBlock}
         >
           {addingBlock ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -582,17 +646,37 @@ function BlocksEditor({
       {/* Delete block confirmation */}
       <AlertDialog
         open={!!pendingDeleteBlockId}
-        onOpenChange={(open) => { if (!open) setPendingDeleteBlockId(null); }}
+        onOpenChange={(open) => {
+          if (!open && !deletingBlock) {
+            setDeleteBlockError("");
+            setPendingDeleteBlockId(null);
+          }
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
             <AlertDialogDescription>{t("deleteBlockConfirm")}</AlertDialogDescription>
           </AlertDialogHeader>
+          {deleteBlockError ? (
+            <p
+              role="alert"
+              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
+              {deleteBlockError}
+            </p>
+          ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel className="cursor-pointer">{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel className="cursor-pointer" disabled={deletingBlock}>
+              {tc("cancel")}
+            </AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleDeleteBlock}
+              onClick={(event) => {
+                event.preventDefault();
+                void handleDeleteBlock();
+              }}
+              disabled={deletingBlock}
+              aria-busy={deletingBlock}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90 cursor-pointer"
             >
               {tc("delete")}
@@ -639,8 +723,8 @@ function BlockForm({
       await updateSchemeBlock(block.id, { role, title, content, enabled });
       setDirty(false);
       onRefresh();
-    } catch {
-      toast.error(tc("saveFailed"));
+    } catch (error) {
+      toast.error(resolveSchemeEditorErrorMessage(error, tc("saveFailed")));
     } finally {
       setSaving(false);
     }

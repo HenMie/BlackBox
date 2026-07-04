@@ -1,0 +1,298 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryDrawer } from "@/components/memory-drawer";
+import { MemoryAuditLog } from "@/components/memory/memory-audit-log";
+import { MemoryTableView } from "@/components/memory/memory-table-view";
+import { MemoryVisibilityConfig } from "@/components/memory/memory-visibility-config";
+import type {
+  AuditLogRecord,
+  MemoryRecord,
+  VisibilityConfig,
+} from "@/hooks/use-memory";
+
+const createMock = vi.fn<() => Promise<void>>();
+const updateMock = vi.fn<() => Promise<void>>();
+const removeMock = vi.fn<() => Promise<void>>();
+const refreshMock = vi.fn();
+const updateVisibilityMock = vi.fn<() => Promise<void>>();
+
+interface MemoryTableState {
+  records: MemoryRecord[];
+  total: number;
+  loading: boolean;
+  error: string | null;
+  refresh: typeof refreshMock;
+  create: typeof createMock;
+  update: typeof updateMock;
+  remove: typeof removeMock;
+}
+
+interface AuditLogState {
+  logs: AuditLogRecord[];
+  loading: boolean;
+  error: string | null;
+  refresh: typeof refreshMock;
+}
+
+interface VisibilityState {
+  configs: VisibilityConfig[];
+  loading: boolean;
+  error: string | null;
+  refresh: typeof refreshMock;
+  updateVisibility: typeof updateVisibilityMock;
+}
+
+let memoryTableState: MemoryTableState;
+let auditLogState: AuditLogState;
+let visibilityState: VisibilityState;
+
+const mockTableSchemes = [
+  {
+    id: "scheme-1",
+    user_id: "user-1",
+    name: "Default",
+    description: null,
+    is_system: true,
+    tables: {
+      world_anchor: {
+        display_name: "World Anchor",
+        description: "World state",
+        single_row: true,
+        columns: [],
+        rules: { init: "", insert: "", update: "", delete: "" },
+        checks: "",
+      },
+      tasks: {
+        display_name: "Tasks",
+        description: "Task list",
+        single_row: false,
+        columns: [],
+        rules: { init: "", insert: "", update: "", delete: "" },
+        checks: "",
+      },
+    },
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  },
+];
+
+vi.mock("@/hooks/use-memory", () => ({
+  useMemoryTable: () => memoryTableState,
+  useMemoryAuditLog: () => auditLogState,
+  useMemoryVisibility: () => visibilityState,
+}));
+
+vi.mock("@/hooks/use-table-scheme", () => ({
+  useTableSchemes: () => ({
+    schemes: mockTableSchemes,
+    loading: false,
+    error: null,
+    refresh: vi.fn(),
+  }),
+}));
+
+vi.mock("@/hooks/use-auto-fill-config", () => ({
+  useAutoFillConfig: () => ({
+    config: { table_scheme_id: "scheme-1" },
+    loading: false,
+    saving: false,
+    refresh: vi.fn(),
+    save: vi.fn(),
+  }),
+}));
+
+vi.mock("@/components/memory/forms", () => ({
+  getFormComponent: () =>
+    function MockMemoryForm({
+      onSave,
+      onCancel,
+      saving,
+    }: {
+      onSave: (data: Record<string, unknown>) => void;
+      onCancel?: () => void;
+      saving?: boolean;
+    }) {
+      return (
+        <div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => onSave({ title: "Updated Task" })}
+          >
+            mockSave
+          </button>
+          {onCancel && (
+            <button type="button" onClick={onCancel}>
+              mockCancel
+            </button>
+          )}
+        </div>
+      );
+    },
+}));
+
+function buildTaskRecord(): MemoryRecord {
+  return {
+    id: "task-1",
+    user_id: "user-1",
+    character_id: "char-1",
+    content: { title: "Existing Task" },
+    version: 1,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: null,
+    title: "Existing Task",
+    status: "pending",
+  };
+}
+
+describe("memory management surfaces", () => {
+  beforeEach(() => {
+    createMock.mockReset();
+    updateMock.mockReset();
+    removeMock.mockReset();
+    refreshMock.mockReset();
+    updateVisibilityMock.mockReset();
+
+    createMock.mockResolvedValue(undefined);
+    updateMock.mockResolvedValue(undefined);
+    removeMock.mockResolvedValue(undefined);
+    updateVisibilityMock.mockResolvedValue(undefined);
+
+    memoryTableState = {
+      records: [buildTaskRecord()],
+      total: 1,
+      loading: false,
+      error: null,
+      refresh: refreshMock,
+      create: createMock,
+      update: updateMock,
+      remove: removeMock,
+    };
+    auditLogState = {
+      logs: [
+        {
+          id: "audit-1",
+          table_name: "tasks",
+          record_id: "task-1",
+          source: "user_manual",
+          change_patch: { title: "Existing Task" },
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+      loading: false,
+      error: null,
+      refresh: refreshMock,
+    };
+    visibilityState = {
+      configs: [{ id: "visibility-1", table_name: "tasks", visible: true }],
+      loading: false,
+      error: null,
+      refresh: refreshMock,
+      updateVisibility: updateVisibilityMock,
+    };
+  });
+
+  it("keeps memory table records visible when refresh exposes a load error", () => {
+    memoryTableState.error = "memory table read timed out";
+
+    render(<MemoryTableView tableName="tasks" characterId="char-1" />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("memory table read timed out");
+    expect(screen.getByText("Existing Task")).toBeInTheDocument();
+  });
+
+  it("keeps the edit dialog open and shows the concrete table save failure", async () => {
+    const user = userEvent.setup();
+    updateMock.mockRejectedValueOnce(new Error("table write locked"));
+
+    render(<MemoryTableView tableName="tasks" characterId="char-1" />);
+
+    await user.click(screen.getByText("Existing Task"));
+    await user.click(screen.getByRole("button", { name: "mockSave" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("table write locked");
+    expect(screen.getByText("editRecord")).toBeInTheDocument();
+  });
+
+  it("keeps audit logs visible when audit refresh exposes a load error", () => {
+    auditLogState.error = "audit log store unavailable";
+
+    render(<MemoryAuditLog characterId="char-1" />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("audit log store unavailable");
+    expect(screen.getByText("sourceUserManual")).toBeInTheDocument();
+    expect(screen.getByText("Tasks")).toBeInTheDocument();
+  });
+
+  it("shows the concrete visibility save failure without reverting the local row", async () => {
+    const user = userEvent.setup();
+    updateVisibilityMock.mockRejectedValueOnce(new Error("visibility write denied"));
+
+    render(<MemoryVisibilityConfig characterId="char-1" />);
+
+    const taskVisibilityRow = screen.getByText("Tasks").closest("div");
+    if (!taskVisibilityRow) throw new Error("Tasks visibility row missing");
+    await user.click(within(taskVisibilityRow).getByRole("button", { name: "save" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("visibility write denied");
+    expect(screen.getByText("Tasks")).toBeInTheDocument();
+  });
+
+  it("keeps the drawer delete confirmation open with the concrete remove failure", async () => {
+    const user = userEvent.setup();
+    removeMock.mockRejectedValueOnce(new Error("memory row delete locked"));
+
+    render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
+
+    await user.click(screen.getByRole("button", { name: "delete" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("deleteConfirm");
+
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("memory row delete locked");
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.getByText("Existing Task")).toBeInTheDocument();
+    expect(removeMock).toHaveBeenCalledWith("task-1");
+  });
+
+  it("keeps the drawer multi-row editor open with the concrete update failure", async () => {
+    const user = userEvent.setup();
+    updateMock.mockRejectedValueOnce(new Error("drawer table write locked"));
+
+    render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
+
+    await user.click(screen.getByText("Existing Task"));
+    await user.click(screen.getByRole("button", { name: "mockSave" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("drawer table write locked");
+    expect(screen.getByRole("button", { name: "mockCancel" })).toBeInTheDocument();
+    expect(screen.getByText("Existing Task")).toBeInTheDocument();
+    expect(updateMock).toHaveBeenCalledWith("task-1", { title: "Updated Task" });
+  });
+
+  it("keeps the drawer single-row editor visible with the concrete save failure", async () => {
+    const user = userEvent.setup();
+    updateMock.mockRejectedValueOnce(new Error("single row write locked"));
+
+    render(<MemoryDrawer characterId="char-1" open initialView="world_anchor" />);
+
+    await user.click(screen.getByRole("button", { name: "mockSave" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("single row write locked");
+    expect(screen.getByRole("button", { name: "mockSave" })).toBeInTheDocument();
+    expect(updateMock).toHaveBeenCalledWith("task-1", { title: "Updated Task" });
+  });
+
+  it("names memory drawer chrome, status, and pagination controls", () => {
+    memoryTableState.total = 25;
+
+    render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
+
+    expect(screen.getByRole("button", { name: "closeDrawer" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "changeStatus" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "previousPage" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "nextPage" })).toBeInTheDocument();
+  });
+});

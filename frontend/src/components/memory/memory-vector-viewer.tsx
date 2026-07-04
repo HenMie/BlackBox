@@ -50,6 +50,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { MemoryInlineError } from "./memory-inline-error";
 
 const DEFAULT_PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -86,6 +87,16 @@ function formatTimestamp(value: string, locale: string): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(date);
+}
+
+function resolveVectorActionErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }
 
 function RelativeTimeLabel({ dateStr }: { dateStr: string }) {
@@ -208,8 +219,8 @@ function VectorDetailSheet({
     try {
       await navigator.clipboard.writeText(value);
       toast.success(t("vectorsCopied"));
-    } catch {
-      toast.error(t("vectorsCopyFailed"));
+    } catch (error) {
+      toast.error(resolveVectorActionErrorMessage(error, t("vectorsCopyFailed")));
     }
   }
 
@@ -314,6 +325,7 @@ export function MemoryVectorViewer({ characterId }: MemoryVectorViewerProps) {
   const locale = useLocale();
 
   const [confirmClear, setConfirmClear] = useState(false);
+  const [clearError, setClearError] = useState("");
   const [selected, setSelected] = useState<VectorRecord | null>(null);
   const [sourceType, setSourceType] = useState<VectorSourceType>("all");
   const [sortOrder, setSortOrder] = useState<VectorOrderType>("desc");
@@ -348,12 +360,13 @@ export function MemoryVectorViewer({ characterId }: MemoryVectorViewerProps) {
   const isInitialLoading = loading && vectors.length === 0;
 
   async function handleClearAll() {
+    setClearError("");
     try {
       await clearAll();
       setConfirmClear(false);
       toast.success(t("vectorsClearSuccess"));
-    } catch {
-      toast.error(t("vectorsClearFailed"));
+    } catch (error) {
+      setClearError(resolveVectorActionErrorMessage(error, t("vectorsClearFailed")));
     }
   }
 
@@ -376,8 +389,12 @@ export function MemoryVectorViewer({ characterId }: MemoryVectorViewerProps) {
                 variant="outline"
                 size="sm"
                 className="h-8 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 gap-1.5"
-                onClick={() => setConfirmClear(true)}
+                onClick={() => {
+                  setClearError("");
+                  setConfirmClear(true);
+                }}
                 disabled={clearing}
+                aria-busy={clearing}
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 {clearing ? t("vectorsClearing") : t("vectorsClearAll")}
@@ -431,9 +448,7 @@ export function MemoryVectorViewer({ characterId }: MemoryVectorViewerProps) {
         <Separator />
 
         {error && (
-          <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-            {t("vectorsLoadFailed")}
-          </div>
+          <MemoryInlineError title={t("vectorsLoadFailed")} detail={error} />
         )}
 
         {vectors.length === 0 ? (
@@ -483,16 +498,39 @@ export function MemoryVectorViewer({ characterId }: MemoryVectorViewerProps) {
         }}
       />
 
-      <AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
+      <AlertDialog
+        open={confirmClear}
+        onOpenChange={(open) => {
+          if (!open && !clearing) {
+            setClearError("");
+            setConfirmClear(false);
+          } else if (open) {
+            setConfirmClear(true);
+          }
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
             <AlertDialogDescription>{t("vectorsClearConfirm")}</AlertDialogDescription>
           </AlertDialogHeader>
+          {clearError ? (
+            <p
+              role="alert"
+              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
+              {clearError}
+            </p>
+          ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel disabled={clearing}>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleClearAll}
+              onClick={(event) => {
+                event.preventDefault();
+                void handleClearAll();
+              }}
+              disabled={clearing}
+              aria-busy={clearing}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {tc("delete")}

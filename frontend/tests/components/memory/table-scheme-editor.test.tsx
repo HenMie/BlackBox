@@ -1,0 +1,194 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { TableSchemeEditor } from "@/components/memory/table-scheme-editor";
+import type { TableScheme } from "@/hooks/use-table-scheme";
+
+const useTableSchemesMock = vi.hoisted(() => vi.fn());
+const tableSchemeApiMocks = vi.hoisted(() => ({
+  deleteTableScheme: vi.fn(),
+  duplicateTableScheme: vi.fn(),
+  updateTableScheme: vi.fn(),
+}));
+const toastMocks = vi.hoisted(() => ({
+  error: vi.fn(),
+  success: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({
+  toast: toastMocks,
+}));
+
+vi.mock("@/hooks/use-table-scheme", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/use-table-scheme")>();
+  return {
+    ...actual,
+    deleteTableScheme: tableSchemeApiMocks.deleteTableScheme,
+    duplicateTableScheme: tableSchemeApiMocks.duplicateTableScheme,
+    updateTableScheme: tableSchemeApiMocks.updateTableScheme,
+    useTableSchemes: useTableSchemesMock,
+  };
+});
+
+const tableScheme: TableScheme = {
+  id: "table-scheme-1",
+  user_id: "user-1",
+  name: "Default Table Scheme",
+  description: null,
+  is_system: true,
+  tables: {
+    world_anchor: {
+      display_name: "World",
+      description: "World state",
+      single_row: true,
+      columns: [
+        { key: "location", name: "Location", description: "", examples: [] },
+      ],
+      rules: { init: "", insert: "", update: "", delete: "" },
+      checks: "",
+    },
+  },
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
+
+const editableTableScheme: TableScheme = {
+  ...tableScheme,
+  id: "editable-table-scheme-1",
+  name: "Editable Table Scheme",
+  is_system: false,
+};
+
+describe("TableSchemeEditor", () => {
+  beforeEach(() => {
+    useTableSchemesMock.mockReset();
+    tableSchemeApiMocks.deleteTableScheme.mockReset();
+    tableSchemeApiMocks.duplicateTableScheme.mockReset();
+    tableSchemeApiMocks.updateTableScheme.mockReset();
+    toastMocks.error.mockReset();
+    toastMocks.success.mockReset();
+  });
+
+  it("shows a retryable load failure instead of the empty table-scheme state", async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    useTableSchemesMock.mockReturnValue({
+      schemes: [],
+      loading: false,
+      error: "table scheme store offline",
+      refresh,
+    });
+
+    render(<TableSchemeEditor />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("table scheme store offline");
+    expect(screen.getByRole("alert")).toHaveTextContent("tsLoadFailed");
+    expect(screen.queryByText("tsNoSchemes")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("keeps visible table schemes while surfacing refresh failures", () => {
+    const refresh = vi.fn();
+    useTableSchemesMock.mockReturnValue({
+      schemes: [tableScheme],
+      loading: false,
+      error: "table schemes temporarily unavailable",
+      refresh,
+    });
+
+    render(<TableSchemeEditor />);
+
+    expect(screen.getByText("Default Table Scheme")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("table schemes temporarily unavailable");
+  });
+
+  it("shows the concrete duplicate failure message", async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    tableSchemeApiMocks.duplicateTableScheme.mockRejectedValueOnce(
+      new Error("duplicate quota reached")
+    );
+    useTableSchemesMock.mockReturnValue({
+      schemes: [tableScheme],
+      loading: false,
+      error: null,
+      refresh,
+    });
+
+    render(<TableSchemeEditor />);
+
+    const refreshCallsBeforeDuplicate = refresh.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "duplicateScheme" }));
+
+    await waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalledWith("duplicate quota reached");
+    });
+    expect(tableSchemeApiMocks.duplicateTableScheme).toHaveBeenCalledWith(tableScheme.id);
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDuplicate);
+  });
+
+  it("keeps the delete confirmation open with the concrete delete failure", async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    tableSchemeApiMocks.deleteTableScheme.mockRejectedValueOnce(
+      new Error("scheme locked by active fill")
+    );
+    useTableSchemesMock.mockReturnValue({
+      schemes: [editableTableScheme],
+      loading: false,
+      error: null,
+      refresh,
+    });
+
+    render(<TableSchemeEditor />);
+
+    await user.click(screen.getByRole("button", { name: "deleteScheme" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const refreshCallsBeforeDelete = refresh.mock.calls.length;
+
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "scheme locked by active fill"
+    );
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(tableSchemeApiMocks.deleteTableScheme).toHaveBeenCalledWith(editableTableScheme.id);
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDelete);
+  });
+
+  it("shows the concrete save failure message", async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    tableSchemeApiMocks.updateTableScheme.mockRejectedValueOnce(
+      new Error("table scheme validation failed")
+    );
+    useTableSchemesMock.mockReturnValue({
+      schemes: [editableTableScheme],
+      loading: false,
+      error: null,
+      refresh,
+    });
+
+    render(<TableSchemeEditor />);
+
+    await user.click(screen.getByText("Editable Table Scheme"));
+    const nameInput = screen.getByDisplayValue("Editable Table Scheme");
+    const refreshCallsBeforeSave = refresh.mock.calls.length;
+    await user.clear(nameInput);
+    await user.type(nameInput, "Edited Table Scheme");
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    await waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalledWith("table scheme validation failed");
+    });
+    expect(tableSchemeApiMocks.updateTableScheme).toHaveBeenCalledWith(editableTableScheme.id, {
+      name: "Edited Table Scheme",
+      description: "",
+      tables: editableTableScheme.tables,
+    });
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeSave);
+  });
+});

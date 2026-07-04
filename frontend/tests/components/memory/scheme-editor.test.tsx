@@ -1,0 +1,251 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SchemeEditor } from "@/components/memory/scheme-editor";
+import type { TableFillScheme, TableFillSchemeBlock } from "@/hooks/use-table-fill";
+
+const useTableFillSchemesMock = vi.hoisted(() => vi.fn());
+const tableFillApiMocks = vi.hoisted(() => ({
+  createSchemeBlock: vi.fn(),
+  createTableFillScheme: vi.fn(),
+  deleteSchemeBlock: vi.fn(),
+  deleteTableFillScheme: vi.fn(),
+  duplicateTableFillScheme: vi.fn(),
+  reorderSchemeBlocks: vi.fn(),
+  updateSchemeBlock: vi.fn(),
+  updateTableFillScheme: vi.fn(),
+}));
+const toastMocks = vi.hoisted(() => ({
+  error: vi.fn(),
+  success: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({
+  toast: toastMocks,
+}));
+
+vi.mock("@/hooks/use-table-fill", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/use-table-fill")>();
+  return {
+    ...actual,
+    createSchemeBlock: tableFillApiMocks.createSchemeBlock,
+    createTableFillScheme: tableFillApiMocks.createTableFillScheme,
+    deleteSchemeBlock: tableFillApiMocks.deleteSchemeBlock,
+    deleteTableFillScheme: tableFillApiMocks.deleteTableFillScheme,
+    duplicateTableFillScheme: tableFillApiMocks.duplicateTableFillScheme,
+    reorderSchemeBlocks: tableFillApiMocks.reorderSchemeBlocks,
+    updateSchemeBlock: tableFillApiMocks.updateSchemeBlock,
+    updateTableFillScheme: tableFillApiMocks.updateTableFillScheme,
+    useTableFillSchemes: useTableFillSchemesMock,
+  };
+});
+
+const fillBlock: TableFillSchemeBlock = {
+  id: "block-1",
+  scheme_id: "fill-scheme-1",
+  role: "system",
+  title: "Greeting Block",
+  content: "Keep responses warm.",
+  enabled: true,
+  order_no: 0,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
+
+const fillScheme: TableFillScheme = {
+  id: "fill-scheme-1",
+  user_id: "user-1",
+  name: "Editable Fill Scheme",
+  prompt_text: "Fill relationship memory carefully.",
+  temperature: 0.4,
+  is_default: false,
+  blocks: [fillBlock],
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
+
+function mockSchemesState(
+  state: Partial<ReturnType<typeof useTableFillSchemesMock>> & {
+    refresh?: ReturnType<typeof vi.fn>;
+  } = {}
+) {
+  const refresh = state.refresh ?? vi.fn();
+  useTableFillSchemesMock.mockReturnValue({
+    schemes: [],
+    loading: false,
+    error: null,
+    refresh,
+    ...state,
+  });
+  return refresh;
+}
+
+describe("SchemeEditor", () => {
+  beforeEach(() => {
+    useTableFillSchemesMock.mockReset();
+    Object.values(tableFillApiMocks).forEach((mock) => mock.mockReset());
+    toastMocks.error.mockReset();
+    toastMocks.success.mockReset();
+  });
+
+  it("keeps visible fill schemes while surfacing refresh failures", async () => {
+    const user = userEvent.setup();
+    const refresh = mockSchemesState({
+      schemes: [fillScheme],
+      error: "fill scheme store offline",
+    });
+
+    render(<SchemeEditor />);
+
+    expect(screen.getByText("Editable Fill Scheme")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("fill scheme store offline");
+    expect(screen.getByRole("alert")).toHaveTextContent("schemeLoadFailed");
+
+    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("shows the concrete create failure message", async () => {
+    const user = userEvent.setup();
+    const refresh = mockSchemesState();
+    tableFillApiMocks.createTableFillScheme.mockRejectedValueOnce(
+      new Error("scheme quota reached")
+    );
+
+    render(<SchemeEditor />);
+
+    const refreshCallsBeforeCreate = refresh.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "createScheme" }));
+
+    await waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalledWith("scheme quota reached");
+    });
+    expect(tableFillApiMocks.createTableFillScheme).toHaveBeenCalledWith({
+      name: "schemeNamePlaceholder",
+    });
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeCreate);
+  });
+
+  it("shows the concrete duplicate failure message", async () => {
+    const user = userEvent.setup();
+    const refresh = mockSchemesState({ schemes: [fillScheme] });
+    tableFillApiMocks.duplicateTableFillScheme.mockRejectedValueOnce(
+      new Error("duplicate fill scheme denied")
+    );
+
+    render(<SchemeEditor />);
+
+    const refreshCallsBeforeDuplicate = refresh.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "duplicateScheme" }));
+
+    await waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalledWith("duplicate fill scheme denied");
+    });
+    expect(tableFillApiMocks.duplicateTableFillScheme).toHaveBeenCalledWith(fillScheme.id);
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDuplicate);
+  });
+
+  it("keeps the scheme delete confirmation open with the concrete failure", async () => {
+    const user = userEvent.setup();
+    const refresh = mockSchemesState({ schemes: [fillScheme] });
+    tableFillApiMocks.deleteTableFillScheme.mockRejectedValueOnce(
+      new Error("fill scheme is still assigned")
+    );
+
+    render(<SchemeEditor />);
+
+    await user.click(screen.getByRole("button", { name: "deleteScheme" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const refreshCallsBeforeDelete = refresh.mock.calls.length;
+
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "fill scheme is still assigned"
+    );
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(tableFillApiMocks.deleteTableFillScheme).toHaveBeenCalledWith(fillScheme.id);
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDelete);
+  });
+
+  it("shows the concrete scheme save failure message", async () => {
+    const user = userEvent.setup();
+    const refresh = mockSchemesState({ schemes: [fillScheme] });
+    tableFillApiMocks.updateTableFillScheme.mockRejectedValueOnce(
+      new Error("fill scheme validation failed")
+    );
+
+    render(<SchemeEditor />);
+
+    await user.click(screen.getByText("Editable Fill Scheme"));
+    const nameInput = screen.getByDisplayValue("Editable Fill Scheme");
+    const refreshCallsBeforeSave = refresh.mock.calls.length;
+    await user.clear(nameInput);
+    await user.type(nameInput, "Edited Fill Scheme");
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    await waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalledWith("fill scheme validation failed");
+    });
+    expect(tableFillApiMocks.updateTableFillScheme).toHaveBeenCalledWith(fillScheme.id, {
+      name: "Edited Fill Scheme",
+      prompt_text: fillScheme.prompt_text,
+      temperature: fillScheme.temperature,
+    });
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeSave);
+  });
+
+  it("keeps the block delete confirmation open with the concrete failure", async () => {
+    const user = userEvent.setup();
+    const refresh = mockSchemesState({ schemes: [fillScheme] });
+    tableFillApiMocks.deleteSchemeBlock.mockRejectedValueOnce(
+      new Error("block is used by current draft")
+    );
+
+    render(<SchemeEditor />);
+
+    await user.click(screen.getByText("Editable Fill Scheme"));
+    await user.click(screen.getByRole("button", { name: "deleteBlock" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const refreshCallsBeforeDelete = refresh.mock.calls.length;
+
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "block is used by current draft"
+    );
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(tableFillApiMocks.deleteSchemeBlock).toHaveBeenCalledWith(fillBlock.id);
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDelete);
+  });
+
+  it("shows the concrete block save failure message", async () => {
+    const user = userEvent.setup();
+    const refresh = mockSchemesState({ schemes: [fillScheme] });
+    tableFillApiMocks.updateSchemeBlock.mockRejectedValueOnce(
+      new Error("block content rejected")
+    );
+
+    render(<SchemeEditor />);
+
+    await user.click(screen.getByText("Editable Fill Scheme"));
+    await user.click(screen.getByText("Greeting Block"));
+    const titleInput = screen.getByDisplayValue("Greeting Block");
+    const refreshCallsBeforeSave = refresh.mock.calls.length;
+    await user.clear(titleInput);
+    await user.type(titleInput, "Updated Greeting Block");
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    await waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalledWith("block content rejected");
+    });
+    expect(tableFillApiMocks.updateSchemeBlock).toHaveBeenCalledWith(fillBlock.id, {
+      role: fillBlock.role,
+      title: "Updated Greeting Block",
+      content: fillBlock.content,
+      enabled: fillBlock.enabled,
+    });
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeSave);
+  });
+});

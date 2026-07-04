@@ -130,9 +130,9 @@ const OP_STYLES: Record<
   string,
   { border: string; variant: "default" | "secondary" | "outline" | "destructive" }
 > = {
-  insert: { border: "border-l-4 border-l-green-500", variant: "default" },
-  update: { border: "border-l-4 border-l-blue-500", variant: "secondary" },
-  delete: { border: "border-l-4 border-l-red-500", variant: "destructive" },
+  insert: { border: "border-green-500/30 bg-green-500/5", variant: "default" },
+  update: { border: "border-blue-500/30 bg-blue-500/5", variant: "secondary" },
+  delete: { border: "border-red-500/30 bg-red-500/5", variant: "destructive" },
 };
 
 type PanelTab = "config" | "fill";
@@ -190,7 +190,12 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
   const t = useTranslations("memory");
   const locale = useLocale();
   const { config, loading, saving, save } = useAutoFillConfig(characterId);
-  const { schemes, loading: schemesLoading, refresh: refreshSchemes } = useTableFillSchemes(locale);
+  const {
+    schemes,
+    loading: schemesLoading,
+    error: schemesError,
+    refresh: refreshSchemes,
+  } = useTableFillSchemes(locale);
   const { schemes: tableSchemes, loading: tableSchemesLoading, refresh: refreshTableSchemes } = useTableSchemes();
   const [draft, setDraft] = useState<AutoFillConfigDraft | null>(null);
   const configSourceKey = config?.updated_at ?? `empty:${characterId}`;
@@ -240,8 +245,8 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
     };
     try {
       await save(body);
-    } catch {
-      toast.error(t("saveAutoFillConfigError"));
+    } catch (error) {
+      toast.error(resolveTableFillPanelError(error, t("saveAutoFillConfigError")));
     }
   }
 
@@ -352,6 +357,9 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
             })}
           </div>
         )}
+        {schemesError ? (
+          <p role="alert" className="text-xs leading-5 text-destructive">{schemesError}</p>
+        ) : null}
       </div>
 
       {/* Table scheme selection */}
@@ -549,7 +557,12 @@ function ManualFillTab({
   const locale = useLocale();
   const { generating, applying, response, applyResult, error, generate, apply, reset } =
     useTableFill(characterId);
-  const { schemes, loading: schemesLoading, refresh: refreshSchemes } = useTableFillSchemes(locale);
+  const {
+    schemes,
+    loading: schemesLoading,
+    error: schemesError,
+    refresh: refreshSchemes,
+  } = useTableFillSchemes(locale);
   const { schemes: tableSchemes, loading: tableSchemesLoading, refresh: refreshTableSchemes } = useTableSchemes();
 
   const [schemeId, setSchemeId] = useState<string | null>(null);
@@ -804,6 +817,9 @@ function ManualFillTab({
             ))}
           </div>
         )}
+        {schemesError ? (
+          <p role="alert" className="text-xs leading-5 text-destructive">{schemesError}</p>
+        ) : null}
       </div>
 
       {/* Table scheme selection */}
@@ -876,13 +892,15 @@ function ManualFillTab({
       )}
 
       {/* Error state */}
-      {error && !response && !generating && (
-        <div className="flex flex-col items-center py-6 gap-2">
+      {error && !generating && (
+        <div role="alert" className="flex flex-col items-center py-6 gap-2">
           <XCircle className="h-6 w-6 text-destructive" />
-          <p className="text-sm text-destructive">{t("tableFillError")}</p>
-          <Button variant="outline" size="sm" onClick={handleGenerate} className="cursor-pointer">
-            {t("fillRetryFailed")}
-          </Button>
+          <p className="text-center text-sm text-destructive">{error}</p>
+          {!response ? (
+            <Button variant="outline" size="sm" onClick={handleGenerate} className="cursor-pointer">
+              {t("fillRetryFailed")}
+            </Button>
+          ) : null}
         </div>
       )}
 
@@ -1050,4 +1068,14 @@ function ManualFillTab({
       )}
     </div>
   );
+}
+
+function resolveTableFillPanelError(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }

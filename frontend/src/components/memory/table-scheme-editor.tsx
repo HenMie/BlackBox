@@ -59,6 +59,16 @@ const UI_TYPE_OPTIONS: Array<{ value: TableSchemeColumnUIType; labelKey: string 
   { value: "boolean", labelKey: "tsUiTypeBoolean" },
 ];
 
+function resolveTableSchemeEditorErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 /* ── Main Component ─────────────────────────────────────── */
 
 export function TableSchemeEditor() {
@@ -112,42 +122,50 @@ function TableSchemeList({
   const t = useTranslations("memory");
   const tc = useTranslations("common");
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   async function handleDuplicate(id: string) {
     try {
       await duplicateTableScheme(id);
       onRefresh();
-    } catch {
-      toast.error(tc("createFailed"));
+    } catch (error) {
+      toast.error(resolveTableSchemeEditorErrorMessage(error, tc("createFailed")));
     }
   }
 
   async function handleConfirmDelete() {
-    if (!pendingDeleteId) return;
+    if (!pendingDeleteId || deleting) return;
+    setDeleting(true);
+    setDeleteError("");
     try {
       await deleteTableScheme(pendingDeleteId);
       onRefresh();
-    } catch {
-      toast.error(tc("saveFailed"));
-    } finally {
       setPendingDeleteId(null);
+    } catch (error) {
+      setDeleteError(resolveTableSchemeEditorErrorMessage(error, tc("saveFailed")));
+    } finally {
+      setDeleting(false);
     }
   }
 
-  if (loading) {
+  if (loading && schemes.length === 0) {
     return (
-      <div className="flex items-center justify-center py-12">
+      <div role="status" aria-busy="true" className="flex items-center justify-center py-12">
         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
       </div>
     );
   }
 
-  if (error) {
+  if (error && schemes.length === 0) {
     return (
-      <div className="flex flex-col items-center py-8 gap-2">
-        <p className="text-sm text-destructive">{error}</p>
+      <div className="flex flex-col items-center gap-3 py-8 text-center">
+        <div role="alert" className="space-y-1 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <p className="font-medium">{error}</p>
+          <p className="text-xs text-muted-foreground">{t("tsLoadFailed")}</p>
+        </div>
         <Button variant="outline" size="sm" onClick={onRefresh} className="cursor-pointer">
-          {tc("loading")}
+          {t("retryLoad")}
         </Button>
       </div>
     );
@@ -155,6 +173,20 @@ function TableSchemeList({
 
   return (
     <div className="space-y-3">
+      {error ? (
+        <div role="alert" className="space-y-1 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <p className="font-medium">{error}</p>
+          <p className="text-xs text-muted-foreground">{t("tsLoadFailed")}</p>
+          <Button variant="outline" size="sm" onClick={onRefresh} className="mt-1 h-8 cursor-pointer rounded-lg bg-background/80 text-xs">
+            {t("retryLoad")}
+          </Button>
+        </div>
+      ) : null}
+      {loading ? (
+        <p role="status" aria-busy="true" className="text-xs text-muted-foreground">
+          {tc("loading")}
+        </p>
+      ) : null}
       {schemes.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-8 text-center">
           <p className="text-sm text-muted-foreground mb-3">{t("tsNoSchemes")}</p>
@@ -198,6 +230,7 @@ function TableSchemeList({
                         e.stopPropagation();
                         handleDuplicate(scheme.id);
                       }}
+                      aria-label={t("duplicateScheme")}
                       title={t("duplicateScheme")}
                     >
                       <Copy className="h-3.5 w-3.5" />
@@ -209,8 +242,10 @@ function TableSchemeList({
                         className="h-7 w-7 text-muted-foreground hover:text-destructive cursor-pointer"
                         onClick={(e) => {
                           e.stopPropagation();
+                          setDeleteError("");
                           setPendingDeleteId(scheme.id);
                         }}
+                        aria-label={t("deleteScheme")}
                         title={t("deleteScheme")}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -237,17 +272,37 @@ function TableSchemeList({
 
       <AlertDialog
         open={!!pendingDeleteId}
-        onOpenChange={(open) => { if (!open) setPendingDeleteId(null); }}
+        onOpenChange={(open) => {
+          if (!open && !deleting) {
+            setDeleteError("");
+            setPendingDeleteId(null);
+          }
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
             <AlertDialogDescription>{t("tsDeleteConfirm")}</AlertDialogDescription>
           </AlertDialogHeader>
+          {deleteError ? (
+            <p
+              role="alert"
+              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
+              {deleteError}
+            </p>
+          ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel className="cursor-pointer">{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel className="cursor-pointer" disabled={deleting}>
+              {tc("cancel")}
+            </AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleConfirmDelete}
+              onClick={(event) => {
+                event.preventDefault();
+                void handleConfirmDelete();
+              }}
+              disabled={deleting}
+              aria-busy={deleting}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90 cursor-pointer"
             >
               {tc("delete")}
@@ -295,8 +350,8 @@ function TableSchemeDetail({
       setDirty(false);
       onRefresh();
       toast.success(tc("saved"));
-    } catch {
-      toast.error(tc("saveFailed"));
+    } catch (error) {
+      toast.error(resolveTableSchemeEditorErrorMessage(error, tc("saveFailed")));
     } finally {
       setSaving(false);
     }

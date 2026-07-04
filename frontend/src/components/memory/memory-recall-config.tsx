@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import type { MemoryRecallConfig as RecallConfig } from "@/hooks/use-characters";
+import { MemoryInlineError } from "./memory-inline-error";
 
 interface MemoryRecallConfigProps {
   characterId: string;
@@ -67,31 +68,51 @@ function validateConfig(config: RecallConfig, t: ReturnType<typeof useTranslatio
   return null;
 }
 
+function resolveRecallConfigError(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
+  const memoryLoadFailedText = t("memoryLoadFailed");
+  const recallSaveFailedText = t("recallSaveFailed");
   const [config, setConfig] = useState<RecallConfig>({ ...DEFAULTS });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [hasLoadedConfig, setHasLoadedConfig] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const error = useMemo(() => validateConfig(config, t), [config, t]);
 
   const loadConfig = useCallback(async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const char = await api<{ memory_recall_config: RecallConfig }>(`/v1/characters/${characterId}`);
       setConfig({ ...DEFAULTS, ...char.memory_recall_config });
+      setHasLoadedConfig(true);
       setDirty(false);
-    } catch {
-      setConfig({ ...DEFAULTS });
-      setDirty(false);
+      setSaveError(null);
+    } catch (error) {
+      setLoadError(resolveRecallConfigError(error, memoryLoadFailedText));
     } finally {
       setLoading(false);
     }
-  }, [characterId]);
+  }, [characterId, memoryLoadFailedText]);
 
   useEffect(() => {
+    setHasLoadedConfig(false);
+    setDirty(false);
+    setSaveError(null);
     loadConfig();
   }, [loadConfig]);
 
@@ -106,6 +127,7 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
       return;
     }
     setSaving(true);
+    setSaveError(null);
     try {
       await api(`/v1/characters/${characterId}`, {
         method: "PATCH",
@@ -113,8 +135,10 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
       });
       setDirty(false);
       toast.success(t("recallSaved"));
-    } catch {
-      toast.error(t("recallSaveFailed"));
+    } catch (error) {
+      const detail = resolveRecallConfigError(error, recallSaveFailedText);
+      setSaveError(detail);
+      toast.error(detail);
     } finally {
       setSaving(false);
     }
@@ -125,13 +149,31 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
     setDirty(true);
   }
 
-  if (loading) {
+  if (loading && !hasLoadedConfig) {
     return <p className="text-sm text-muted-foreground">{tc("loading")}</p>;
+  }
+
+  if (!hasLoadedConfig && loadError) {
+    return (
+      <div className="space-y-3">
+        <MemoryInlineError title={t("memoryLoadFailed")} detail={loadError} />
+        <Button size="sm" variant="outline" onClick={loadConfig} disabled={loading}>
+          {loading ? tc("loading") : t("retryLoad")}
+        </Button>
+      </div>
+    );
   }
 
   return (
     <div className="space-y-5">
       <p className="text-xs leading-relaxed text-muted-foreground">{t("recallConfigHint")}</p>
+
+      {loadError && (
+        <MemoryInlineError title={t("memoryLoadFailed")} detail={loadError} />
+      )}
+      {saveError && (
+        <MemoryInlineError title={t("recallSaveFailed")} detail={saveError} />
+      )}
 
       <div className="space-y-2 rounded-md border p-3">
         <p className="text-sm font-medium">{t("recallSectionStructured")}</p>
@@ -249,7 +291,12 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
 
       <div className="flex items-center gap-2 pt-1">
-        <Button size="sm" onClick={handleSave} disabled={saving || !dirty || Boolean(error)} className="cursor-pointer">
+        <Button
+          size="sm"
+          onClick={handleSave}
+          disabled={saving || !dirty || Boolean(error) || !hasLoadedConfig}
+          className="cursor-pointer"
+        >
           {saving ? tc("saving") : tc("save")}
         </Button>
         <Button

@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { MemoryInlineError } from "./memory-inline-error";
 
 function sourceBadgeVariant(source: string) {
   switch (source) {
@@ -82,7 +83,8 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
   }, [schemeTables]);
 
   const filterKey = tableFilter === "all" ? undefined : tableFilter;
-  const { logs, loading } = useMemoryAuditLog(characterId, filterKey);
+  const { logs, loading, error } = useMemoryAuditLog(characterId, filterKey);
+  const isInitialLoading = loading && logs.length === 0;
 
   function toggleExpanded(id: string) {
     setExpandedIds((prev) => {
@@ -96,7 +98,7 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
     });
   }
 
-  if (loading) {
+  if (isInitialLoading) {
     return <p className="text-sm text-muted-foreground">{tc("loading")}</p>;
   }
 
@@ -118,6 +120,10 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
         </Select>
       </div>
 
+      {error && (
+        <MemoryInlineError title={t("memoryLoadFailed")} detail={error} />
+      )}
+
       {logs.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("noAuditLogs")}</p>
       ) : (
@@ -125,7 +131,7 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
           {logs.map((log) => {
             const expanded = expandedIds.has(log.id);
             return (
-              <div key={log.id} className="border-l-2 border-muted pl-3 py-1.5">
+              <div key={log.id} className="rounded-md border border-border/70 bg-card px-3 py-2">
                 <div className="flex items-center gap-2 flex-wrap">
                   <Badge variant={sourceBadgeVariant(log.source)} className="text-xs">
                     {sourceLabel(log.source, t)}

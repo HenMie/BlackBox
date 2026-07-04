@@ -173,7 +173,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
           <AlertTriangle className="h-4 w-4 text-destructive" />
           <Label className="text-sm font-medium">{t("rebuildTitle")}</Label>
         </div>
-        <p className="text-sm text-destructive">{t("rebuildFailed")}</p>
+        <p role="alert" className="text-sm text-destructive">{t("rebuildFailed")}</p>
         {activeJob.error && (
           <p className="text-xs text-muted-foreground">{activeJob.error}</p>
         )}
@@ -365,7 +365,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
 
       {/* Error */}
       {error && (
-        <p className="text-sm text-destructive">{error}</p>
+        <p role="alert" className="text-sm text-destructive">{error}</p>
       )}
 
       {/* Start button */}

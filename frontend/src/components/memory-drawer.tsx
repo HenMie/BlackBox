@@ -128,6 +128,16 @@ function resolveActiveMemoryView(
   return dynamicTables[0]?.key ?? "";
 }
 
+function resolveMemoryDrawerActionError(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 // ── Main Component ────────────────────────────────────────
 
 interface MemoryDrawerProps {
@@ -195,7 +205,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
           <DialogDescription className="sr-only">{t("manageMemoryDesc")}</DialogDescription>
           <div className="flex items-center gap-1">
             <DialogClose asChild>
-              <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer">
+              <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer" aria-label={t("closeDrawer")}>
                 <X className="h-4 w-4" />
               </Button>
             </DialogClose>
@@ -670,17 +680,22 @@ function SingleRowEditor({
   onUpdate: (recordId: string, data: Record<string, unknown>) => Promise<void>;
 }) {
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const t = useTranslations("memory");
 
   const FormComponent = getFormComponent(tableName);
 
   async function handleSave(data: Record<string, unknown>) {
     setSaving(true);
+    setSaveError("");
     try {
       if (record) {
         await onUpdate(record.id, data);
       } else {
         await onCreate(data);
       }
+    } catch (error) {
+      setSaveError(resolveMemoryDrawerActionError(error, t("memorySaveFailed")));
     } finally {
       setSaving(false);
     }
@@ -712,6 +727,11 @@ function SingleRowEditor({
       ) : (
         FormComponent && <FormComponent record={record} onSave={handleSave} saving={saving} />
       )}
+      {saveError ? (
+        <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          {saveError}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -748,6 +768,9 @@ function MultiRowEditor({
   const [savingId, setSavingId] = useState<string | null>(null);
   const [savingCreate, setSavingCreate] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [saveError, setSaveError] = useState("");
   const t = useTranslations("memory");
   const tc = useTranslations("common");
 
@@ -758,9 +781,12 @@ function MultiRowEditor({
 
   async function handleUpdate(recordId: string, data: Record<string, unknown>) {
     setSavingId(recordId);
+    setSaveError("");
     try {
       await onUpdate(recordId, data);
       setEditingId(null);
+    } catch (error) {
+      setSaveError(resolveMemoryDrawerActionError(error, t("memorySaveFailed")));
     } finally {
       setSavingId(null);
     }
@@ -768,22 +794,46 @@ function MultiRowEditor({
 
   async function handleCreate(data: Record<string, unknown>) {
     setSavingCreate(true);
+    setSaveError("");
     try {
       await onCreate(data);
       setCreating(false);
+    } catch (error) {
+      setSaveError(resolveMemoryDrawerActionError(error, t("memorySaveFailed")));
     } finally {
       setSavingCreate(false);
     }
   }
 
+  async function handleStatusChange(recordId: string, status: string) {
+    setSavingId(recordId);
+    setSaveError("");
+    try {
+      await onUpdate(recordId, { status });
+    } catch (error) {
+      setSaveError(resolveMemoryDrawerActionError(error, t("memoryStatusUpdateFailed")));
+    } finally {
+      setSavingId(null);
+    }
+  }
+
   async function handleConfirmDelete() {
     if (!pendingDeleteId) return;
-    await onRemove(pendingDeleteId);
-    if (records.length === 1 && currentPage > 0) {
-      onPageChange(currentPage - 1);
+    const targetId = pendingDeleteId;
+    setDeletingId(targetId);
+    setDeleteError("");
+    try {
+      await onRemove(targetId);
+      if (records.length === 1 && currentPage > 0) {
+        onPageChange(currentPage - 1);
+      }
+      if (editingId === targetId) setEditingId(null);
+      setPendingDeleteId(null);
+    } catch (error) {
+      setDeleteError(resolveMemoryDrawerActionError(error, t("memoryDeleteFailed")));
+    } finally {
+      setDeletingId(null);
     }
-    if (editingId === pendingDeleteId) setEditingId(null);
-    setPendingDeleteId(null);
   }
 
   const renderForm = (props: MemoryFormProps) => {
@@ -806,6 +856,11 @@ function MultiRowEditor({
   return (
     <>
       <div className="space-y-2">
+        {saveError ? (
+          <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+            {saveError}
+          </p>
+        ) : null}
         {records.length === 0 && !creating && (
           <div className="flex flex-col items-center justify-center py-8 text-center">
             <p className="text-sm text-muted-foreground mb-3">{t("noRecords")}</p>
@@ -814,6 +869,7 @@ function MultiRowEditor({
               size="sm"
               className="gap-1.5 cursor-pointer"
               onClick={() => {
+                setSaveError("");
                 setEditingId(null);
                 setCreating(true);
               }}
@@ -837,7 +893,10 @@ function MultiRowEditor({
             >
               <div
                 className="flex items-center gap-2 rounded-xl p-3 cursor-pointer transition-colors hover:bg-gold-soft/35"
-                onClick={() => setEditingId(isEditing ? null : record.id)}
+                onClick={() => {
+                  setSaveError("");
+                  setEditingId(isEditing ? null : record.id);
+                }}
               >
                 {isEditing ? (
                   <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -848,7 +907,7 @@ function MultiRowEditor({
                   <RecordCardSummary
                     record={record}
                     tableName={tableName}
-                    onStatusChange={(newStatus) => onUpdate(record.id, { status: newStatus })}
+                    onStatusChange={(newStatus) => void handleStatusChange(record.id, newStatus)}
                   />
                 </div>
                 <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0">
@@ -858,8 +917,12 @@ function MultiRowEditor({
                   variant="ghost"
                   size="icon"
                   className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive cursor-pointer"
+                  aria-label={tc("delete")}
+                  disabled={deletingId !== null}
                   onClick={(e) => {
                     e.stopPropagation();
+                    setSaveError("");
+                    setDeleteError("");
                     setPendingDeleteId(record.id);
                   }}
                 >
@@ -896,6 +959,7 @@ function MultiRowEditor({
             size="sm"
             className="w-full gap-1.5 cursor-pointer"
             onClick={() => {
+              setSaveError("");
               setEditingId(null);
               setCreating(true);
             }}
@@ -918,17 +982,36 @@ function MultiRowEditor({
       )}
 
       {/* Delete confirmation */}
-      <AlertDialog open={!!pendingDeleteId} onOpenChange={(open) => { if (!open) setPendingDeleteId(null); }}>
+      <AlertDialog
+        open={!!pendingDeleteId}
+        onOpenChange={(open) => {
+          if (deletingId) return;
+          if (!open) {
+            setPendingDeleteId(null);
+            setDeleteError("");
+          }
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
             <AlertDialogDescription>{t("deleteConfirm")}</AlertDialogDescription>
           </AlertDialogHeader>
+          {deleteError ? (
+            <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              {deleteError}
+            </p>
+          ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel className="cursor-pointer">{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel className="cursor-pointer" disabled={deletingId !== null}>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleConfirmDelete}
+              onClick={(event) => {
+                event.preventDefault();
+                void handleConfirmDelete();
+              }}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90 cursor-pointer"
+              disabled={deletingId !== null}
+              aria-busy={deletingId !== null}
             >
               {tc("delete")}
             </AlertDialogAction>
@@ -1036,12 +1119,18 @@ function StatusBadge({ status, onStatusChange }: { status: string; onStatusChang
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
-        <Badge
-          variant={variantMap[status] ?? "outline"}
-          className="text-[10px] px-1.5 py-0 cursor-pointer hover:opacity-80"
+        <button
+          type="button"
+          aria-label={t("changeStatus")}
+          className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
-          {labelMap[status] ?? status}
-        </Badge>
+          <Badge
+            variant={variantMap[status] ?? "outline"}
+            className="text-[10px] px-1.5 py-0 cursor-pointer hover:opacity-80"
+          >
+            {labelMap[status] ?? status}
+          </Badge>
+        </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" onClick={(e) => e.stopPropagation()}>
         {STATUS_OPTIONS.map((opt) => (
@@ -1105,6 +1194,7 @@ function PaginationBar({
             variant="outline"
             size="icon"
             className="h-7 w-7 cursor-pointer"
+            aria-label={t("previousPage")}
             disabled={currentPage <= 0}
             onClick={() => onPageChange(currentPage - 1)}
           >
@@ -1117,6 +1207,7 @@ function PaginationBar({
             variant="outline"
             size="icon"
             className="h-7 w-7 cursor-pointer"
+            aria-label={t("nextPage")}
             disabled={currentPage >= totalPages - 1}
             onClick={() => onPageChange(currentPage + 1)}
           >

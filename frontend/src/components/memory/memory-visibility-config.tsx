@@ -8,6 +8,7 @@ import { useAutoFillConfig } from "@/hooks/use-auto-fill-config";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { MemoryInlineError } from "./memory-inline-error";
 
 interface MemoryVisibilityConfigProps {
   characterId: string;
@@ -17,14 +18,30 @@ interface RowState {
   visible: boolean;
 }
 
+interface MemoryActionError {
+  title: string;
+  detail: string;
+}
+
+function resolveMemoryActionError(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigProps) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
-  const { configs, loading, updateVisibility } = useMemoryVisibility(characterId);
+  const { configs, loading, error, updateVisibility } = useMemoryVisibility(characterId);
   const { schemes, refresh: refreshSchemes } = useTableSchemes();
   const { config: autoFillConfig } = useAutoFillConfig(characterId);
   const [localState, setLocalState] = useState<Record<string, RowState>>({});
   const [savingTable, setSavingTable] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<MemoryActionError | null>(null);
 
   useEffect(() => {
     refreshSchemes();
@@ -71,16 +88,22 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
     const row = localState[tableName];
     if (!row) return;
     setSavingTable(tableName);
+    setActionError(null);
     try {
       await updateVisibility(tableName, {
         visible: row.visible,
+      });
+    } catch (error) {
+      setActionError({
+        title: t("memorySaveFailed"),
+        detail: resolveMemoryActionError(error, t("memorySaveFailed")),
       });
     } finally {
       setSavingTable(null);
     }
   }
 
-  if (loading) {
+  if (loading && schemeTables.length === 0 && configs.length === 0) {
     return <p className="text-sm text-muted-foreground">{tc("loading")}</p>;
   }
 
@@ -94,6 +117,13 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
           {t("visibleHint")}
         </p>
       </div>
+
+      {error && (
+        <MemoryInlineError title={t("memoryLoadFailed")} detail={error} />
+      )}
+      {actionError && (
+        <MemoryInlineError title={actionError.title} detail={actionError.detail} />
+      )}
 
       <div className="space-y-3">
         {schemeTables.map((table) => {
