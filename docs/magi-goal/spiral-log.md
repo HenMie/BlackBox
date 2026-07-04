@@ -12488,6 +12488,72 @@ Next questions:
 3. Can chat recovery banners distinguish configuration fixes from generic
    generation failures more clearly?
 
+## 2026-07-04 UI Cycle GL - 审视
+
+Questions:
+
+1. What happens to a calendar festival-toggle save failure after switching to a
+   different character?
+2. Does the existing social detail test have enough controls to verify the
+   stale-error case?
+3. Can the fix keep the persistence request and refresh flow unchanged?
+
+Findings:
+
+- `CalendarPage` stored `saveError` independently from selected character state.
+- `StoriesBar` received `setPreferredCharacterId` directly, so switching
+  characters did not clear a save failure produced for the previous character.
+- The social detail test could be extended with a first-character button in its
+  `StoriesBar` mock to prove the stale alert disappears after switching back.
+
+## 2026-07-04 UI Cycle GL - 执行
+
+Change:
+
+- Added `handleCharacterSelect` in the calendar detail page to clear
+  `saveError` before updating the preferred character.
+- Passed that handler to `StoriesBar`.
+- Extended the social detail page test to switch from the failed character back
+  to the first character and assert the old alert is gone.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/app/social-detail-pages.test.tsx`
+  passed: 2 tests.
+- `cd frontend && npm run lint -- src/app/social/calendar/page.tsx tests/app/social-detail-pages.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/social/calendar/page.tsx frontend/tests/app/social-detail-pages.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 639 tests.
+
+## 2026-07-04 UI Cycle GL - 提升
+
+Direction:
+
+- Error banners should belong to the current object context; when users switch
+  objects, stale action failures should clear unless still relevant.
+- Keep object-switch cleanup local to transient UI errors instead of resetting
+  durable data state.
+
+Non-claims preserved:
+
+- This does not change character PATCH payloads, festival-toggle persistence,
+  `refreshCharacters`, selected-character resolution, or calendar item loading.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do other social/detail panels retain stale action errors across object
+   switches?
+2. Should diary entry load errors reset on character/date context changes if the
+   hook does not already do it?
+3. Are chat configuration recovery banners context-aware enough when users
+   change conversations or profiles?
+
 ## Cycle 67 - 审视
 
 Questions:

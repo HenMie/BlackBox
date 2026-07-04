@@ -82,6 +82,7 @@ vi.mock("@/components/social/stories-bar", () => ({
     storiesBarPropsMock(props);
     return (
       <div>
+        <button onClick={() => props.onSelect("char-1")}>pick-first-character</button>
         <button onClick={() => props.onSelect("char-2")}>pick-second-character</button>
         <span>stories-bar</span>
       </div>
@@ -194,5 +195,13 @@ describe("Social detail pages", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("save failed");
     });
     expect(refreshCharacters).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "pick-first-character" }));
+    await waitFor(() => {
+      expect(anniversaryPropsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ characterId: "char-1", festivalsEnabled: true }),
+      );
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

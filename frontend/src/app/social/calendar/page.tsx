@@ -35,6 +35,11 @@ export default function CalendarPage() {
   const festivalsEnabled = activeCharacter?.festivals_enabled ?? true;
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  const handleCharacterSelect = useCallback((id: string | null) => {
+    setSaveError(null);
+    setPreferredCharacterId(id);
+  }, []);
+
   const handleFestivalsEnabledChange = useCallback(
     async (enabled: boolean) => {
       if (!selectedCharacterId) return;
@@ -86,7 +91,7 @@ export default function CalendarPage() {
             <StoriesBar
               characters={characters}
               selectedCharacterId={selectedCharacterId}
-              onSelect={setPreferredCharacterId}
+              onSelect={handleCharacterSelect}
               showAllOption={false}
             />
           </div>
