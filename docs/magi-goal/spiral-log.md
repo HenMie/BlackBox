@@ -9411,6 +9411,64 @@ Non-claims preserved:
   behavior, festival toggling, save/delete behavior, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EN - 审视
+
+Questions:
+
+1. Do chat branch navigator icon buttons expose hover titles matching their
+   accessible names?
+2. Can retry, previous, and next branch controls share one localized string per
+   action without changing branch loading or switching behavior?
+3. Does the branch navigator test cover the hover-title contract?
+
+Findings:
+
+- Branch retry, previous, and next buttons already had localized accessible
+  names, but no matching `title` attributes for pointer users.
+- These controls are compact icon-only buttons, so hover labels matter for
+  discoverability in dense chat message chrome.
+- The existing branch navigator test asserted button presence and behavior, but
+  not title/name consistency.
+
+## 2026-07-04 UI Cycle EN - 执行
+
+Changes:
+
+- Added `title` values to branch retry, previous, and next buttons using the
+  existing chat translation keys.
+- Updated branch navigator tests to assert titles for retry and branch
+  navigation buttons.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/branch-navigator.test.tsx`
+  passed: 1 file, 4 tests.
+- `cd frontend && npm run lint -- src/components/chat/branch-navigator.tsx tests/components/chat/branch-navigator.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/branch-navigator.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 619 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EN - 提升
+
+Direction:
+
+- Dense chat chrome should keep icon-button accessible names and hover titles
+  synchronized so keyboard, screen-reader, and pointer users get the same
+  action semantics.
+- Existing behavior tests are a good place to add naming contracts when the
+  controls are already rendered there.
+
+Non-claims preserved:
+
+- This does not change branch loading, retry execution, branch switching,
+  message state, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

@@ -69,6 +69,7 @@ export const BranchNavigator = memo(function BranchNavigator({
           size="icon-xs"
           variant="ghost"
           aria-label={t("retryBranchLoad")}
+          title={t("retryBranchLoad")}
           onClick={() => setRetryToken((value) => value + 1)}
           className="h-5 w-5 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
         >
@@ -114,6 +115,7 @@ export const BranchNavigator = memo(function BranchNavigator({
           size="icon-xs"
           variant="ghost"
           aria-label={t("previousBranch")}
+          title={t("previousBranch")}
           onClick={handlePrev}
           disabled={currentIndex <= 0}
         >
@@ -127,6 +129,7 @@ export const BranchNavigator = memo(function BranchNavigator({
           size="icon-xs"
           variant="ghost"
           aria-label={t("nextBranch")}
+          title={t("nextBranch")}
           onClick={handleNext}
           disabled={currentIndex >= total - 1}
         >

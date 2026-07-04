@@ -75,8 +75,14 @@ describe("BranchNavigator", () => {
       expect(screen.getByText("2/3")).toBeInTheDocument();
     });
 
-    expect(screen.getByRole("button", { name: "previousBranch" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "nextBranch" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "previousBranch" })).toHaveAttribute(
+      "title",
+      "previousBranch",
+    );
+    expect(screen.getByRole("button", { name: "nextBranch" })).toHaveAttribute(
+      "title",
+      "nextBranch",
+    );
   });
 
   it("shows a retryable error when branches fail to load", async () => {
@@ -96,7 +102,10 @@ describe("BranchNavigator", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("branches unavailable");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "retryBranchLoad" }));
+    const retryButton = screen.getByRole("button", { name: "retryBranchLoad" });
+    expect(retryButton).toHaveAttribute("title", "retryBranchLoad");
+
+    fireEvent.click(retryButton);
 
     await waitFor(() => {
       expect(screen.getByText("1/2")).toBeInTheDocument();
