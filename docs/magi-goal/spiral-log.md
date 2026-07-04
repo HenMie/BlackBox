@@ -8254,6 +8254,63 @@ Non-claims preserved:
   semantics, pagination, detail fetch behavior, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DU - 审视
+
+Questions:
+
+1. After fixing error-log mobile actions, does the neighboring audit-log mobile
+   list expose a clear semantic structure?
+2. Can compact audit rows be identified as a list without changing their
+   visual rhythm or data formatting?
+3. Can the existing admin observability test cover that structure directly?
+
+Findings:
+
+- The audit-log desktop table already had clear table semantics.
+- The mobile compact audit-log view rendered as plain nested `div` elements,
+  so it was visually readable but not named as a list surface.
+- The existing test already renders both desktop and compact markup, so adding
+  a list assertion was enough to lock the contract.
+
+## 2026-07-04 UI Cycle DU - 执行
+
+Changes:
+
+- Added `role="list"` and a localized compact-list label to the audit-log
+  mobile list.
+- Added `role="listitem"` to each compact audit row.
+- Extended the admin observability test to assert the compact audit list and
+  at least one list item by role.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-observability-pages.test.tsx`
+  passed: 1 file, 5 tests.
+- `cd frontend && npm run lint -- src/app/admin/logs/page.tsx tests/components/admin/admin-observability-pages.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/logs/page.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 614 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DU - 提升
+
+Direction:
+
+- Compact responsive read-only lists should still expose list/listitem
+  structure; visual card stacks alone are not a reliable navigation model.
+- Keep semantic fixes scoped when the data is already readable and no action
+  model changes are needed.
+
+Non-claims preserved:
+
+- This does not change audit-log filters, pagination, formatting helpers,
+  source data, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

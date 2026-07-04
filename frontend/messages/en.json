@@ -94,6 +94,7 @@
       "ip": "IP Address",
       "noLogs": "No audit logs yet",
       "allActions": "All Actions",
+      "compactList": "Compact audit log list",
       "actions": {
         "user_create": "User Created",
         "user_role_change": "Role Changed",

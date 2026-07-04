@@ -94,6 +94,7 @@
       "ip": "IP 地址",
       "noLogs": "暂无审计日志",
       "allActions": "全部操作",
+      "compactList": "移动端操作日志列表",
       "actions": {
         "user_create": "创建用户",
         "user_role_change": "角色变更",

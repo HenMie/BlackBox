@@ -163,9 +163,9 @@ export default function AdminLogsPage() {
                 </table>
               </div>
 
-              <div className="divide-y divide-paper-border/45 md:hidden">
+              <div className="divide-y divide-paper-border/45 md:hidden" role="list" aria-label={tLog("compactList")}>
                 {data.items.map((log: AdminAuditLog) => (
-                  <div key={log.id} className="space-y-2 px-4 py-4">
+                  <div key={log.id} className="space-y-2 px-4 py-4" role="listitem">
                     <div className="flex items-center justify-between gap-3">
                       <Badge variant="outline" className={ACTION_COLORS[log.action] || ""}>{formatAuditActionLabel(log.action, actionMessages)}</Badge>
                       <span className="rounded-full bg-paper-muted/55 px-2.5 py-1 text-[11px] text-muted-foreground">{new Date(log.created_at).toLocaleString()}</span>
