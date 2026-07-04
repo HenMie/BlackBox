@@ -133,13 +133,15 @@ describe("AppearancePanel", () => {
   it("shows retry action when save is unsynced", async () => {
     const user = userEvent.setup();
     mocks.status = "save_error_unsynced";
-    mocks.lastError = "appearanceSaveFailed";
+    mocks.lastError = "Backend refused display settings";
 
     render(<AppearancePanel />);
 
     expect(screen.getByText("appearanceSaveErrorTitle")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /retryAppearanceSave/i }));
     expect(mocks.retrySave).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("appearanceSaveFailed")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Backend refused display settings",
+    );
   });
 });

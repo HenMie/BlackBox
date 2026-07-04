@@ -22860,3 +22860,58 @@ Non-claims:
 - This does not change token usage APIs, filters, date ranges, or pagination.
 - This does not alter cost/token aggregation logic.
 - This does not introduce retry or fallback behavior.
+
+## 2026-07-04 UI Cycle JA - 审视
+
+Questions:
+
+1. Does the appearance settings panel show the actual save/load failure detail?
+2. Is an unsynced visual-preference save announced as an error state?
+3. Does the retry affordance remain separate from the announced error text?
+
+Findings:
+
+- `DisplayPreferencesProvider` stores concrete error messages from API and
+  bootstrap failures.
+- `AppearancePanel` rendered `t(lastError)`, treating those messages as
+  translation keys and risking distorted or missing error text.
+- The error pill was not an alert, so an autosave failure could be missed by
+  assistive technology.
+
+## 2026-07-04 UI Cycle JA - 执行
+
+Changes:
+
+- Rendered the raw `lastError` message from the display-preferences provider.
+- Added `role="alert"` to the appearance save error message itself.
+- Kept the retry button outside the alert region and updated the regression
+  test to use a concrete backend error string.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/appearance-panel.test.tsx`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/components/settings/appearance-panel.tsx tests/components/settings/appearance-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/appearance-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 736 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JA - 提升
+
+Direction:
+
+- Autosave UI should distinguish localized framing from raw operational error
+  details.
+- Alert regions should cover the changing failure message, not adjacent
+  recovery controls.
+
+Non-claims:
+
+- This does not change display-preference save timing or retry behavior.
+- This does not add fallback translations for provider errors.
+- This does not change theme, font-scale, or timestamp setting semantics.

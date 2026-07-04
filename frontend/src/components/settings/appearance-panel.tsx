@@ -289,9 +289,12 @@ export function AppearancePanel() {
               description={t("appearanceSaveErrorDesc")}
             >
               <div className="flex flex-wrap items-center gap-3 text-sm">
-                <div className="inline-flex items-center gap-2 rounded-full border border-border/60 bg-background px-3 py-1.5 text-foreground">
-                  <AlertTriangle className="size-4" />
-                  <span>{t(lastError)}</span>
+                <div
+                  role="alert"
+                  className="inline-flex items-center gap-2 rounded-full border border-border/60 bg-background px-3 py-1.5 text-foreground"
+                >
+                  <AlertTriangle className="size-4" aria-hidden="true" />
+                  <span>{lastError}</span>
                 </div>
                 <Button
                   type="button"
