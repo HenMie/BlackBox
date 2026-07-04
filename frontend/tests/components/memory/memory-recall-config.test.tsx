@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { MemoryRecallConfig } from "@/components/memory/memory-recall-config";
@@ -22,6 +22,16 @@ const recallConfig = {
   recent_summary_keep_k: 6,
 };
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("MemoryRecallConfig", () => {
   it("shows the concrete load failure without exposing default config as editable", async () => {
     server.use(
@@ -38,6 +48,54 @@ describe("MemoryRecallConfig", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("recall config store unavailable");
     expect(screen.queryByText("recallSectionStructured")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "retryLoad" })).toBeInTheDocument();
+  });
+
+  it("ignores stale load completions after switching characters", async () => {
+    const firstLoad = createDeferred<typeof recallConfig>();
+    const secondLoad = createDeferred<typeof recallConfig>();
+    server.use(
+      http.get("/api/v1/characters/:characterId", ({ params }) => {
+        if (params.characterId === "char-1") {
+          return firstLoad.promise.then((memory_recall_config) =>
+            HttpResponse.json({ memory_recall_config }),
+          );
+        }
+        if (params.characterId === "char-2") {
+          return secondLoad.promise.then((memory_recall_config) =>
+            HttpResponse.json({ memory_recall_config }),
+          );
+        }
+        return HttpResponse.json({ memory_recall_config: recallConfig });
+      }),
+    );
+
+    const { rerender } = render(<MemoryRecallConfig characterId="char-1" />);
+
+    rerender(<MemoryRecallConfig characterId="char-2" />);
+
+    await act(async () => {
+      secondLoad.resolve({
+        ...recallConfig,
+        characters_recall_k: 15,
+      });
+      await secondLoad.promise;
+    });
+
+    expect(
+      await screen.findByRole("spinbutton", { name: "recallCharactersRecall" }),
+    ).toHaveValue(15);
+
+    await act(async () => {
+      firstLoad.resolve({
+        ...recallConfig,
+        characters_recall_k: 3,
+      });
+      await firstLoad.promise;
+    });
+
+    expect(
+      screen.getByRole("spinbutton", { name: "recallCharactersRecall" }),
+    ).toHaveValue(15);
   });
 
   it("shows the concrete save failure and keeps edits available", async () => {

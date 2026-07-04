@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { RotateCcw } from "lucide-react";
 import { toast } from "sonner";
@@ -90,22 +90,37 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
   const [hasLoadedConfig, setHasLoadedConfig] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const characterIdRef = useRef(characterId);
+  const loadRequestSeqRef = useRef(0);
+  characterIdRef.current = characterId;
 
   const error = useMemo(() => validateConfig(config, t), [config, t]);
 
   const loadConfig = useCallback(async () => {
+    const requestCharacterId = characterId;
+    const requestSeq = loadRequestSeqRef.current + 1;
+    loadRequestSeqRef.current = requestSeq;
+    const isCurrentLoadRequest = () => (
+      loadRequestSeqRef.current === requestSeq &&
+      characterIdRef.current === requestCharacterId
+    );
+
     try {
       setLoading(true);
       setLoadError(null);
-      const char = await api<{ memory_recall_config: RecallConfig }>(`/v1/characters/${characterId}`);
+      const char = await api<{ memory_recall_config: RecallConfig }>(`/v1/characters/${requestCharacterId}`);
+      if (!isCurrentLoadRequest()) return;
       setConfig({ ...DEFAULTS, ...char.memory_recall_config });
       setHasLoadedConfig(true);
       setDirty(false);
       setSaveError(null);
     } catch (error) {
+      if (!isCurrentLoadRequest()) return;
       setLoadError(resolveRecallConfigError(error, memoryLoadFailedText));
     } finally {
-      setLoading(false);
+      if (isCurrentLoadRequest()) {
+        setLoading(false);
+      }
     }
   }, [characterId, memoryLoadFailedText]);
 

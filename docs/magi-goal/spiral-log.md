@@ -21927,3 +21927,61 @@ Non-claims:
 - This does not cancel already-sent import requests.
 - This does not roll back a conversation created before a character switch.
 - This does not change accepted import formats or parsing semantics.
+
+## 2026-07-04 UI Cycle IK - 审视
+
+Questions:
+
+1. What happens if memory recall config for one character loads after the panel
+   has switched to another character?
+2. Can stale recall config overwrite the visible character's editable
+   parameters?
+3. Do load failures still remain explicit for the current character?
+
+Findings:
+
+- `MemoryRecallConfig` loaded by `characterId`, but completion did not check
+  that the response still belonged to the visible character.
+- A stale success could overwrite numeric recall fields after a newer character
+  had already loaded.
+- A stale failure could show an unrelated load error for the active character.
+
+## 2026-07-04 UI Cycle IK - 执行
+
+Changes:
+
+- Added memory recall config load request sequencing.
+- Tracked the current `characterId` in a ref for completion-time ownership
+  checks.
+- Guarded stale load success, failure, and loading-state cleanup paths.
+- Added regression coverage where the second character loads before the first
+  response resolves.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-recall-config.test.tsx`
+  passed: 3 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-recall-config.tsx tests/components/memory/memory-recall-config.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-recall-config.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 718 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IK - 提升
+
+Direction:
+
+- Nested settings panels need the same entity ownership discipline as their
+  parent panel; otherwise a parent switch can still leave stale nested state.
+- Numeric configuration surfaces are especially sensitive because stale values
+  look valid and editable.
+
+Non-claims:
+
+- This does not cancel already-sent recall config load requests.
+- This does not change recall config validation rules.
+- This does not change recall config save behavior.
