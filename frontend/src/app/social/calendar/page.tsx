@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -33,7 +33,20 @@ export default function CalendarPage() {
     [characters, selectedCharacterId],
   );
   const festivalsEnabled = activeCharacter?.festivals_enabled ?? true;
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<{ characterId: string; text: string } | null>(null);
+  const selectedCharacterIdRef = useRef(selectedCharacterId);
+  const festivalSaveSeqRef = useRef(0);
+  const visibleSaveError = saveError?.characterId === selectedCharacterId ? saveError.text : null;
+
+  useEffect(() => {
+    selectedCharacterIdRef.current = selectedCharacterId;
+    festivalSaveSeqRef.current += 1;
+  }, [selectedCharacterId]);
+
+  const isCurrentFestivalSave = useCallback((requestSeq: number, requestCharacterId: string) => (
+    festivalSaveSeqRef.current === requestSeq &&
+    selectedCharacterIdRef.current === requestCharacterId
+  ), []);
 
   const handleCharacterSelect = useCallback((id: string | null) => {
     setSaveError(null);
@@ -43,18 +56,27 @@ export default function CalendarPage() {
   const handleFestivalsEnabledChange = useCallback(
     async (enabled: boolean) => {
       if (!selectedCharacterId) return;
+      const requestCharacterId = selectedCharacterId;
+      const requestSeq = festivalSaveSeqRef.current + 1;
+      festivalSaveSeqRef.current = requestSeq;
+      setSaveError(null);
       try {
-        await api("/v1/characters/" + selectedCharacterId, {
+        await api("/v1/characters/" + requestCharacterId, {
           method: "PATCH",
           body: JSON.stringify({ festivals_enabled: enabled }),
         });
+        if (!isCurrentFestivalSave(requestSeq, requestCharacterId)) return;
         setSaveError(null);
         await refreshCharacters();
       } catch (error) {
-        setSaveError(error instanceof Error ? error.message : tc("saveFailed"));
+        if (!isCurrentFestivalSave(requestSeq, requestCharacterId)) return;
+        setSaveError({
+          characterId: requestCharacterId,
+          text: error instanceof Error ? error.message : tc("saveFailed"),
+        });
       }
     },
-    [selectedCharacterId, refreshCharacters, tc],
+    [isCurrentFestivalSave, selectedCharacterId, refreshCharacters, tc],
   );
 
   if (!authed) return null;
@@ -99,9 +121,9 @@ export default function CalendarPage() {
 
         <div className="flex-1 overflow-y-auto bg-background">
           <div className="mx-auto max-w-5xl px-4 py-5 md:px-6 md:py-6">
-            {saveError ? (
+            {visibleSaveError ? (
               <div className="paper-note mb-4 rounded-[1.5rem] px-4 py-3 text-sm leading-6 text-destructive" role="alert">
-                {saveError}
+                {visibleSaveError}
               </div>
             ) : null}
             <AnniversaryCalendar

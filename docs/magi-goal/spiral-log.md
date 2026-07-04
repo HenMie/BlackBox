@@ -21214,3 +21214,64 @@ Non-claims:
   semantics.
 - This does not cancel backend anniversary mutations already sent.
 - This does not add background completion notifications for old characters.
+
+## 2026-07-04 UI Cycle HY - 审视
+
+Questions:
+
+1. Does the social calendar festival toggle save result stay scoped to the
+   character that started it?
+2. Can an old character's festival-save failure appear after the user switches
+   to a different character calendar?
+3. Can an old success refresh the character list after the visible character has
+   changed?
+
+Findings:
+
+- The calendar page already cleared visible save errors on manual character
+  selection.
+- The async save itself was not scoped, so a delayed old failure could still set
+  the page error after a character switch.
+- Clearing errors directly from an effect would violate the current React hooks
+  lint rule, so the error state needs explicit character ownership instead.
+
+## 2026-07-04 UI Cycle HY - 执行
+
+Changes:
+
+- Added festival-save request sequencing and a current-character reference.
+- Changed save errors to carry their owning `characterId`; the page only renders
+  errors that match the currently selected character.
+- Guarded stale festival-save success and failure completions so old results do
+  not refresh the current page or show current-context errors.
+- Added a page-level regression test for pending festival-save failure after a
+  character switch.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/app/social-detail-pages.test.tsx`
+  passed: 3 tests.
+- `cd frontend && npm run lint -- src/app/social/calendar/page.tsx tests/app/social-detail-pages.test.tsx`
+  passed after replacing effect-driven error clearing with owned error state.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json src/app/social/calendar/page.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 704 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle HY - 提升
+
+Direction:
+
+- Page-level save errors should carry the entity context they belong to, not
+  rely on effect cleanup after navigation or selection changes.
+- Stale success should be guarded as carefully as stale failure, because a
+  refresh from an old entity can still disrupt the current view.
+
+Non-claims:
+
+- This does not disable the festival switch while a save is pending.
+- This does not change character PATCH API semantics or festival defaults.
+- This does not cancel already-sent festival preference requests.

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -13,6 +13,16 @@ const refreshCharacters = vi.fn();
 const apiMock = vi.fn();
 const storiesBarPropsMock = vi.fn();
 const anniversaryPropsMock = vi.fn();
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve;
+    reject = promiseReject;
+  });
+  return { promise, resolve, reject };
+}
 
 vi.mock("next-intl", () => ({
   useTranslations: (ns: string) => (key: string) => `${ns}.${key}`,
@@ -203,5 +213,40 @@ describe("Social detail pages", () => {
       );
     });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("ignores a festival save failure after switching characters", async () => {
+    const user = userEvent.setup();
+    const pendingSave = createDeferred<unknown>();
+    apiMock.mockReturnValueOnce(pendingSave.promise);
+
+    render(<CalendarPage />);
+
+    await waitFor(() => {
+      expect(anniversaryPropsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ characterId: "char-1", festivalsEnabled: true }),
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: "toggle-festivals" }));
+    expect(apiMock).toHaveBeenCalledWith("/v1/characters/char-1", {
+      method: "PATCH",
+      body: JSON.stringify({ festivals_enabled: false }),
+    });
+
+    await user.click(screen.getByRole("button", { name: "pick-second-character" }));
+    await waitFor(() => {
+      expect(anniversaryPropsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ characterId: "char-2", festivalsEnabled: false }),
+      );
+    });
+
+    await act(async () => {
+      pendingSave.reject(new Error("old festival save failed"));
+      await expect(pendingSave.promise).rejects.toThrow("old festival save failed");
+    });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(refreshCharacters).not.toHaveBeenCalled();
   });
 });
