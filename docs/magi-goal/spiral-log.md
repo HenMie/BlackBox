@@ -7890,6 +7890,69 @@ Non-claims preserved:
   APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DO - 审视
+
+Questions:
+
+1. Which admin form Select controls still depend on adjacent visual labels
+   rather than a named trigger?
+2. Can the admin create-user role selector and model-task default selector be
+   named without changing submit behavior?
+3. Do focused admin tests catch both accessible names and implementation scope
+   mistakes?
+
+Findings:
+
+- The create-user role Select in `/admin/users` had a visible label but no
+  named trigger.
+- The admin model-task default rows also had visible context but the preset
+  Select trigger itself was unnamed.
+- The first implementation tried to reference `tSettings` inside
+  `AdminTaskDefaultRow`; focused tests exposed that the translation dependency
+  was not in child-component scope.
+
+## 2026-07-04 UI Cycle DO - 执行
+
+Changes:
+
+- Added an explicit role label to the create-user role Select trigger.
+- Added a task-specific model preset label to each admin model-task default
+  Select trigger.
+- Passed the preset label into `AdminTaskDefaultRow` as a prop instead of
+  reaching across component scope.
+- Updated admin-user and model-task-default tests to query the selectors by
+  role and accessible name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx tests/components/admin/model-task-defaults-section.test.tsx`
+  first failed on the out-of-scope `tSettings` reference and then passed: 2
+  files, 6 tests.
+- `cd frontend && npm run lint -- src/app/admin/users/page.tsx src/components/admin/model-task-defaults-section.tsx tests/components/admin/admin-users-page.test.tsx tests/components/admin/model-task-defaults-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/users/page.tsx frontend/src/components/admin/model-task-defaults-section.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 117 files, 612 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DO - 提升
+
+Direction:
+
+- Repeated admin form rows need context-rich control names; generic labels like
+  `select` are not enough when multiple task rows share the same UI pattern.
+- Prefer prop injection for row-level labels so child components stay explicit
+  about their dependencies.
+
+Non-claims preserved:
+
+- This does not change user creation payloads, model-task default save logic,
+  provider filtering, admin permissions, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

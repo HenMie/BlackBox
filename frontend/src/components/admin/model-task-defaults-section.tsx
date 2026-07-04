@@ -95,6 +95,7 @@ export function ModelTaskDefaultsSection({
               key={task.key}
               current={defaultMap.get(task.key) ?? null}
               label={tSettings(`taskTypes.${task.translationKey}`)}
+              selectPresetLabel={tSettings("selectPreset")}
               taskType={task.key}
               presets={filterPresetsByType(presets, task.presetType)}
               onSaved={refresh}
@@ -110,12 +111,14 @@ export function ModelTaskDefaultsSection({
 function AdminTaskDefaultRow({
   current,
   label,
+  selectPresetLabel,
   taskType,
   presets,
   onSaved,
 }: {
   current: AdminModelTaskDefault | null;
   label: string;
+  selectPresetLabel: string;
   taskType: string;
   presets: NormalizedModelPreset[];
   onSaved: () => void;
@@ -170,7 +173,7 @@ function AdminTaskDefaultRow({
         <div className="flex-1 space-y-1">
           <Label className="text-xs">{t("name")}</Label>
           <Select value={selectedPresetId} onValueChange={setSelectedPresetId}>
-            <SelectTrigger>
+            <SelectTrigger aria-label={`${label} - ${selectPresetLabel}`}>
               <SelectValue placeholder={tc("select")} />
             </SelectTrigger>
             <SelectContent>

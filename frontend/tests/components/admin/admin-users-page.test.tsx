@@ -102,6 +102,7 @@ describe("AdminUsersPage", () => {
     await user.type(within(dialog).getByLabelText("email"), "exists@example.test");
     await user.type(within(dialog).getByLabelText("username"), "existing");
     await user.type(within(dialog).getByLabelText("password"), "secret123");
+    expect(within(dialog).getByRole("combobox", { name: "role" })).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "create" }));
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("email already exists");

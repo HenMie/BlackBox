@@ -101,7 +101,11 @@ describe("ModelTaskDefaultsSection", () => {
     );
 
     const row = getTaskRow("taskTypes.embedding");
-    await user.click(within(row).getByRole("combobox"));
+    await user.click(
+      within(row).getByRole("combobox", {
+        name: "taskTypes.embedding - selectPreset",
+      }),
+    );
     await user.click(await screen.findByRole("option", { name: /Embed Default/ }));
     await user.click(within(row).getByRole("button", { name: "save" }));
 
@@ -143,7 +147,11 @@ describe("ModelTaskDefaultsSection", () => {
     );
 
     const row = getTaskRow("taskTypes.embedding");
-    await user.click(within(row).getByRole("combobox"));
+    await user.click(
+      within(row).getByRole("combobox", {
+        name: "taskTypes.embedding - selectPreset",
+      }),
+    );
 
     expect(screen.queryByRole("option", { name: "noDefault" })).not.toBeInTheDocument();
   });
