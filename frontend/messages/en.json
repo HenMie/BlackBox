@@ -517,6 +517,8 @@
     "recentDynamics": "Recent Dynamics",
     "title": "Title",
     "status": "Status",
+    "statusPreset": "Status preset",
+    "customStatus": "Custom status",
     "summary": "Summary",
     "sourceDate": "Source Date",
     "eventDate": "Event Date",

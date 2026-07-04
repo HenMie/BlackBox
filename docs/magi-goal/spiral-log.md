@@ -5390,6 +5390,63 @@ Non-claims preserved:
 - This does not alter memory save APIs or table schemas.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BX - 审视
+
+Questions:
+
+1. Are task status preset and custom status controls distinguishable to
+   assistive technology?
+2. Can the form keep the current visual layout while clarifying control intent?
+3. Can this be tested without changing task save semantics?
+
+Findings:
+
+- `TaskForm` displays a status preset select and a custom status input under
+  the same visual `Status` label.
+- The custom input had only a placeholder, and the select trigger had no
+  separate accessible name, making the two controls ambiguous.
+- A focused component test can assert separate control names without touching
+  memory API behavior.
+
+## 2026-07-04 UI Cycle BX - 执行
+
+Changes:
+
+- Added a translated accessible name for the task status preset select.
+- Added a translated accessible name for the custom status input.
+- Added a focused task form accessibility test.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/task-form.test.tsx`
+  passed: 1 file, 1 test.
+- `cd frontend && npm run lint -- src/components/memory/forms/task-form.tsx tests/components/memory/task-form.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  printed `messages json ok`.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/forms/task-form.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 110 files, 581 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BX - 提升
+
+Direction:
+
+- When one visible field group contains multiple controls, each control should
+  still have its own accessible purpose.
+- Keep visual density in memory forms, but make repeated editor controls
+  independently addressable by role and name.
+
+Non-claims preserved:
+
+- This does not change task status values, custom status behavior, or save
+  payload shape.
+- This does not redesign other memory forms.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

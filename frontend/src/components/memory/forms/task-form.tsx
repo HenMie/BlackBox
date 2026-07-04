@@ -70,7 +70,7 @@ export function TaskForm({ record, onSave, onCancel, saving = false }: MemoryFor
         <div className="space-y-1.5">
           <Label>{t("status")}</Label>
           <Select value={status} onValueChange={setStatus}>
-            <SelectTrigger className="w-full">
+            <SelectTrigger className="w-full" aria-label={t("statusPreset")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -88,6 +88,7 @@ export function TaskForm({ record, onSave, onCancel, saving = false }: MemoryFor
           <Input
             value={status}
             onChange={(e) => setStatus(e.target.value)}
+            aria-label={t("customStatus")}
             placeholder={t("customValuePlaceholder")}
           />
         </div>

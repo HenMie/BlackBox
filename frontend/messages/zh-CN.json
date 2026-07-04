@@ -517,6 +517,8 @@
     "recentDynamics": "近期动态",
     "title": "标题",
     "status": "状态",
+    "statusPreset": "状态预设",
+    "customStatus": "自定义状态",
     "summary": "摘要",
     "sourceDate": "来源日期",
     "eventDate": "事件日期",
