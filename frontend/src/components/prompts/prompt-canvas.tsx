@@ -50,6 +50,19 @@ export interface PromptCanvasRef {
   flushPendingSaves: () => Promise<void>;
 }
 
+function resolvePromptCanvasErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 const PromptCanvas = forwardRef<
   PromptCanvasRef,
   {
@@ -62,11 +75,13 @@ const PromptCanvas = forwardRef<
   const t = useTranslations("prompts.editor");
   const [blocks, setBlocks] = useState<PromptBlock[]>(template.blocks);
   const [preview, setPreview] = useState<RenderPreviewResult | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [saveStatuses, setSaveStatuses] = useState<Map<string, SaveStatus>>(
     new Map()
   );
+  const [editorError, setEditorError] = useState<string | null>(null);
   const [addBlockError, setAddBlockError] = useState<string | null>(null);
   const [addingBlock, setAddingBlock] = useState(false);
   const committedBlocksRef = useRef<PromptBlock[]>(template.blocks);
@@ -83,6 +98,8 @@ const PromptCanvas = forwardRef<
     setBlocks(template.blocks);
     committedBlocksRef.current = template.blocks;
     setAddBlockError(null);
+    setEditorError(null);
+    setPreviewError(null);
   }, [template]);
 
   const rollbackToCommitted = useCallback(() => {
@@ -101,13 +118,15 @@ const PromptCanvas = forwardRef<
           ...(characterId ? { character_id: characterId } : {}),
         });
         setPreview(result);
-      } catch {
+        setPreviewError(null);
+      } catch (error) {
         setPreview(null);
+        setPreviewError(resolvePromptCanvasErrorMessage(error, t("previewFailed")));
       } finally {
         setPreviewLoading(false);
       }
     }, 800);
-  }, [template.id, characterId]);
+  }, [template.id, characterId, t]);
 
   // Auto-load preview on template change
   useEffect(() => {
@@ -130,12 +149,19 @@ const PromptCanvas = forwardRef<
     const promises: Promise<void>[] = [];
     for (const [blockId, data] of pendingUpdates.current.entries()) {
       promises.push(
-        updateBlock(blockId, data).then(() => {}).catch(() => {})
+        updateBlock(blockId, data).then(() => {})
       );
     }
     pendingUpdates.current.clear();
-    await Promise.allSettled(promises);
-  }, []);
+    const results = await Promise.allSettled(promises);
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed?.status === "rejected") {
+      const message = resolvePromptCanvasErrorMessage(failed.reason, t("saveFailed"));
+      setEditorError(message);
+      rollbackToCommitted();
+      throw failed.reason instanceof Error ? failed.reason : new Error(message);
+    }
+  }, [rollbackToCommitted, t]);
 
   useImperativeHandle(
     ref,
@@ -153,7 +179,9 @@ const PromptCanvas = forwardRef<
     return () => {
       // Flush all pending updates
       for (const [blockId, data] of pendingEntries.entries()) {
-        updateBlock(blockId, data).catch(() => {});
+        updateBlock(blockId, data).catch((error) => {
+          console.error("Pending prompt block update failed", error);
+        });
       }
       pendingEntries.clear();
       for (const timer of debounceEntries.values()) {
@@ -192,6 +220,7 @@ const PromptCanvas = forwardRef<
     pendingUpdates.current.delete(blockId);
 
     setSaveStatus(blockId, "saving");
+    setEditorError(null);
     try {
       const updated = await updateBlock(blockId, data);
       committedBlocksRef.current = committedBlocksRef.current.map((b) =>
@@ -200,8 +229,9 @@ const PromptCanvas = forwardRef<
       setBlocks((prev) => prev.map((b) => (b.id === blockId ? updated : b)));
       setSaveStatus(blockId, "saved");
       schedulePreviewRefresh();
-    } catch {
+    } catch (error) {
       setSaveStatus(blockId, "error");
+      setEditorError(resolvePromptCanvasErrorMessage(error, t("saveFailed")));
       rollbackToCommitted();
     }
   }
@@ -215,6 +245,7 @@ const PromptCanvas = forwardRef<
     // For boolean toggles (enabled), send immediately
     if ("enabled" in data && Object.keys(data).length === 1) {
       setSaveStatus(id, "saving");
+      setEditorError(null);
       updateBlock(id, data)
         .then((updated) => {
           committedBlocksRef.current = committedBlocksRef.current.map((b) =>
@@ -224,8 +255,9 @@ const PromptCanvas = forwardRef<
           setSaveStatus(id, "saved");
           schedulePreviewRefresh();
         })
-        .catch(() => {
+        .catch((error) => {
           setSaveStatus(id, "error");
+          setEditorError(resolvePromptCanvasErrorMessage(error, t("saveFailed")));
           rollbackToCommitted();
         });
       return;
@@ -256,6 +288,7 @@ const PromptCanvas = forwardRef<
     const newIndex = blocks.findIndex((b) => b.id === over.id);
     const reordered = arrayMove(blocks, oldIndex, newIndex);
     setBlocks(reordered);
+    setEditorError(null);
 
     try {
       const updated = await reorderBlocks(
@@ -265,7 +298,8 @@ const PromptCanvas = forwardRef<
       committedBlocksRef.current = updated;
       setBlocks(updated);
       schedulePreviewRefresh();
-    } catch {
+    } catch (error) {
+      setEditorError(resolvePromptCanvasErrorMessage(error, t("reorderFailed")));
       rollbackToCommitted();
     }
   }
@@ -278,13 +312,15 @@ const PromptCanvas = forwardRef<
       next.delete(id);
       return next;
     });
+    setEditorError(null);
     try {
       await deleteBlock(id);
       committedBlocksRef.current = committedBlocksRef.current.filter(
         (block) => block.id !== id
       );
       schedulePreviewRefresh();
-    } catch {
+    } catch (error) {
+      setEditorError(resolvePromptCanvasErrorMessage(error, t("deleteBlockFailed")));
       rollbackToCommitted();
     }
   }
@@ -294,6 +330,7 @@ const PromptCanvas = forwardRef<
 
     setAddingBlock(true);
     setAddBlockError(null);
+    setEditorError(null);
     try {
       const newBlock = await createBlock(template.id, {
         title: t("newBlockTitle"),
@@ -305,11 +342,7 @@ const PromptCanvas = forwardRef<
       setExpandedIds((prev) => new Set(prev).add(newBlock.id));
       schedulePreviewRefresh();
     } catch (error) {
-      if (error instanceof ApiError && error.message.trim()) {
-        setAddBlockError(error.message);
-      } else {
-        setAddBlockError(t("saveFailed"));
-      }
+      setAddBlockError(resolvePromptCanvasErrorMessage(error, t("saveFailed")));
     } finally {
       setAddingBlock(false);
     }
@@ -337,13 +370,15 @@ const PromptCanvas = forwardRef<
   async function handleBatchToggle(enabled: boolean) {
     // Optimistic update
     setBlocks((prev) => prev.map((b) => ({ ...b, enabled })));
+    setEditorError(null);
 
     const results = await Promise.allSettled(
       blocks.map((b) => updateBlock(b.id, { enabled }))
     );
 
-    const anyFailed = results.some((r) => r.status === "rejected");
-    if (anyFailed) {
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed?.status === "rejected") {
+      setEditorError(resolvePromptCanvasErrorMessage(failed.reason, t("batchUpdateFailed")));
       rollbackToCommitted();
       onRefresh?.();
     } else {
@@ -370,6 +405,7 @@ const PromptCanvas = forwardRef<
                   variant="ghost"
                   size="sm"
                   onClick={handleExpandAll}
+                  aria-label={t("expandAll")}
                   title={t("expandAll")}
                 >
                   <ChevronsDown className="size-3.5" />
@@ -378,6 +414,7 @@ const PromptCanvas = forwardRef<
                   variant="ghost"
                   size="sm"
                   onClick={handleCollapseAll}
+                  aria-label={t("collapseAll")}
                   title={t("collapseAll")}
                 >
                   <ChevronsUp className="size-3.5" />
@@ -385,7 +422,11 @@ const PromptCanvas = forwardRef<
                 {!readOnly && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="sm">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={t("batchActions")}
+                      >
                         <MoreHorizontal className="size-3.5" />
                       </Button>
                     </DropdownMenuTrigger>
@@ -407,6 +448,7 @@ const PromptCanvas = forwardRef<
                 size="sm"
                 onClick={handleAddBlock}
                 disabled={addingBlock}
+                aria-busy={addingBlock}
               >
                 <Plus className="size-3 mr-1" /> {t("addBlock")}
               </Button>
@@ -414,8 +456,16 @@ const PromptCanvas = forwardRef<
           </div>
         </div>
 
+        {editorError && (
+          <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {editorError}
+          </p>
+        )}
+
         {addBlockError && (
-          <p className="text-xs text-destructive">{addBlockError}</p>
+          <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {addBlockError}
+          </p>
         )}
 
         {blocks.length === 0 ? (
@@ -466,6 +516,7 @@ const PromptCanvas = forwardRef<
         <PromptPreview
           previewResult={preview}
           loading={previewLoading}
+          error={previewError}
         />
       </div>
     </div>

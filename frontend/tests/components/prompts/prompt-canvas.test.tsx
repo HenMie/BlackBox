@@ -1,0 +1,147 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PromptCanvas } from "@/components/prompts/prompt-canvas";
+import type {
+  PromptBlock,
+  RenderPreviewResult,
+  TemplateWithBlocks,
+} from "@/hooks/use-prompts";
+
+const promptApiMocks = vi.hoisted(() => ({
+  createBlock: vi.fn(),
+  deleteBlock: vi.fn(),
+  renderPreview: vi.fn(),
+  reorderBlocks: vi.fn(),
+  updateBlock: vi.fn(),
+}));
+
+vi.mock("@/hooks/use-prompts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/use-prompts")>();
+  return {
+    ...actual,
+    createBlock: promptApiMocks.createBlock,
+    deleteBlock: promptApiMocks.deleteBlock,
+    renderPreview: promptApiMocks.renderPreview,
+    reorderBlocks: promptApiMocks.reorderBlocks,
+    updateBlock: promptApiMocks.updateBlock,
+  };
+});
+
+const promptBlock: PromptBlock = {
+  id: "block-1",
+  template_id: "template-1",
+  role: "system",
+  title: "Opening",
+  content: "Set a warm tone.",
+  enabled: false,
+  order_no: 0,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
+
+const previewResult: RenderPreviewResult = {
+  rendered_blocks: [],
+  total_chars: 0,
+  total_token_estimate: 0,
+};
+
+function makeTemplate(blocks: PromptBlock[] = []): TemplateWithBlocks {
+  return {
+    id: "template-1",
+    user_id: "user-1",
+    character_id: null,
+    name: "Warm Chat",
+    scope: "chat",
+    is_default: false,
+    model_preset_id: null,
+    temperature: 0.7,
+    top_p: 1,
+    max_tokens: 1024,
+    reasoning_effort: null,
+    enable_thinking: false,
+    bound_character_count: 0,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    blocks,
+  };
+}
+
+describe("PromptCanvas", () => {
+  beforeEach(() => {
+    Object.values(promptApiMocks).forEach((mock) => mock.mockReset());
+    promptApiMocks.renderPreview.mockResolvedValue(previewResult);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("shows the concrete preview failure message", async () => {
+    vi.useFakeTimers();
+    promptApiMocks.renderPreview.mockRejectedValueOnce(
+      new Error("preview variables unavailable")
+    );
+
+    render(<PromptCanvas template={makeTemplate()} />);
+
+    await act(async () => {
+      vi.advanceTimersByTime(800);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("preview variables unavailable");
+  });
+
+  it("shows the concrete add-block failure message", async () => {
+    const user = userEvent.setup();
+    promptApiMocks.createBlock.mockRejectedValueOnce(new Error("block quota reached"));
+
+    render(<PromptCanvas template={makeTemplate()} />);
+
+    await user.click(screen.getByRole("button", { name: "addBlock" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("block quota reached");
+    expect(promptApiMocks.createBlock).toHaveBeenCalledWith("template-1", {
+      title: "newBlockTitle",
+      content: " ",
+      order_no: 0,
+    });
+  });
+
+  it("rolls back deletion and shows the concrete delete failure", async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    promptApiMocks.deleteBlock.mockRejectedValueOnce(new Error("delete blocked by policy"));
+
+    render(<PromptCanvas template={makeTemplate([promptBlock])} />);
+
+    await user.click(screen.getByRole("button", { name: "blockActions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "deleteBlock" }));
+
+    expect(confirmSpy).toHaveBeenCalledWith("deleteBlockConfirm");
+    expect(await screen.findByRole("alert")).toHaveTextContent("delete blocked by policy");
+    expect(screen.getByText("Opening")).toBeInTheDocument();
+    expect(promptApiMocks.deleteBlock).toHaveBeenCalledWith(promptBlock.id);
+  });
+
+  it("rolls back batch updates and shows the concrete failure", async () => {
+    const user = userEvent.setup();
+    const onRefresh = vi.fn();
+    promptApiMocks.updateBlock.mockRejectedValueOnce(new Error("batch update offline"));
+
+    render(<PromptCanvas template={makeTemplate([promptBlock])} onRefresh={onRefresh} />);
+
+    await user.click(screen.getByRole("button", { name: "batchActions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "enableAll" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("batch update offline");
+    });
+    expect(onRefresh).toHaveBeenCalled();
+    expect(promptApiMocks.updateBlock).toHaveBeenCalledWith(promptBlock.id, {
+      enabled: true,
+    });
+  });
+});

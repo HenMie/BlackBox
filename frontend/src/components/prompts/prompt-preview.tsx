@@ -43,9 +43,11 @@ function renderPreviewContent(block: RenderedBlock) {
 function PromptPreview({
   previewResult,
   loading,
+  error,
 }: {
   previewResult: RenderPreviewResult | null;
   loading: boolean;
+  error?: string | null;
 }) {
   const t = useTranslations("prompts.editor");
 
@@ -56,6 +58,11 @@ function PromptPreview({
           <h3 className="text-sm font-medium">{t("previewTitle")}</h3>
           {loading && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
         </div>
+        {error ? (
+          <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
         <p className="text-xs text-muted-foreground">{t("previewHint")}</p>
       </div>
     );
@@ -67,6 +74,11 @@ function PromptPreview({
         <h3 className="text-sm font-medium">{t("previewTitle")}</h3>
         {loading && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
       </div>
+      {error ? (
+        <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
 
       {/* Stats */}
       <div className="flex flex-wrap gap-2">

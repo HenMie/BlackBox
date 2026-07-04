@@ -41,9 +41,23 @@ import {
   deletePromptScheme,
 } from "@/hooks/use-prompt-schemes";
 import { createTemplate } from "@/hooks/use-prompts";
+import { ApiError } from "@/lib/api";
 
 const NONE_VALUE = "__none__";
 type Scope = "chat" | "diary" | "moment";
+
+function resolvePromptManagementError(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
 
 interface PromptManagementDialogProps {
   open: boolean;
@@ -141,7 +155,12 @@ function ScopeTabContent({
   const t = useTranslations("promptManagement");
   const tc = useTranslations("character");
 
-  const { schemes, loading: schemesLoading, refresh: refreshSchemes } = usePromptSchemes(scope);
+  const {
+    schemes,
+    loading: schemesLoading,
+    error: schemesError,
+    refresh: refreshSchemes,
+  } = usePromptSchemes(scope);
 
   // In global mode (no character), manage a local scheme selection
   const [localSchemeId, setLocalSchemeId] = useState<string | null>(null);
@@ -171,10 +190,19 @@ function ScopeTabContent({
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const handleCreateOpenChange = (open: boolean) => {
+    if (!open) {
+      setActionError(null);
+    }
+    setCreateOpen(open);
+  };
 
   const handleCreateScheme = async () => {
     if (!newName.trim()) return;
     setCreating(true);
+    setActionError(null);
     try {
       const template = await createTemplate({ name: newName.trim(), scope });
       const scheme = await createPromptScheme({
@@ -186,8 +214,8 @@ function ScopeTabContent({
       handleSchemeChange(scheme.id);
       setCreateOpen(false);
       setNewName("");
-    } catch {
-      // ignore
+    } catch (error) {
+      setActionError(resolvePromptManagementError(error, t("createSchemeFailed")));
     } finally {
       setCreating(false);
     }
@@ -199,17 +227,38 @@ function ScopeTabContent({
     const scheme = schemes.find((s) => s.id === activeSchemeId);
     if (!scheme || scheme.is_default) return;
     if (!confirm(t("deleteSchemeConfirm", { name: scheme.name }))) return;
+    setActionError(null);
     try {
       await deletePromptScheme(activeSchemeId);
       await refreshSchemes();
       handleSchemeChange(null);
-    } catch {
-      // ignore
+    } catch (error) {
+      setActionError(resolvePromptManagementError(error, t("deleteSchemeFailed")));
     }
   };
 
   return (
     <div className="space-y-4">
+      {schemesError ? (
+        <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <p className="font-medium">{schemesError}</p>
+          <p className="text-xs text-muted-foreground">{t("schemeLoadFailed")}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 rounded-lg bg-background/80 text-xs"
+            onClick={() => void refreshSchemes()}
+          >
+            {t("retryLoad")}
+          </Button>
+        </div>
+      ) : null}
+      {actionError && !createOpen ? (
+        <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {actionError}
+        </p>
+      ) : null}
       {/* Scheme selector row */}
       <div className="flex items-end gap-2 flex-wrap">
         <div className="flex-1 min-w-48 space-y-1.5">
@@ -243,7 +292,7 @@ function ScopeTabContent({
         <Button
           variant="outline"
           size="sm"
-          onClick={() => setCreateOpen(true)}
+          onClick={() => handleCreateOpenChange(true)}
           className="shrink-0"
         >
           <Plus className="size-3.5 mr-1" />
@@ -301,13 +350,18 @@ function ScopeTabContent({
 
       {/* Create scheme dialog */}
       {createOpen && (
-        <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <Dialog open={createOpen} onOpenChange={handleCreateOpenChange}>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>{tc("schemeCreateTitle")}</DialogTitle>
-              <DialogDescription className="sr-only">{tc("schemeCreateTitle")}</DialogDescription>
+              <DialogDescription>{t("schemeCreateDesc")}</DialogDescription>
             </DialogHeader>
             <div className="space-y-3 py-2">
+              {actionError ? (
+                <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                  {actionError}
+                </p>
+              ) : null}
               <div className="space-y-1">
                 <Label>{tc("schemeName")}</Label>
                 <Input
@@ -345,10 +399,17 @@ function TemplateEditor({
   characterId?: string;
 }) {
   const tCommon = useTranslations("common");
-  const { template, loading, refresh: refreshTemplate } = useTemplate(templateId);
+  const t = useTranslations("promptManagement");
+  const {
+    template,
+    loading,
+    error,
+    refresh: refreshTemplate,
+  } = useTemplate(templateId);
   const [boundCharacters, setBoundCharacters] = useState<
     Array<{ id: string; name: string; avatar_url: string | null }>
   >([]);
+  const [actionError, setActionError] = useState<string | null>(null);
   const canvasRef = useRef<PromptCanvasRef>(null);
 
   useEffect(() => {
@@ -368,47 +429,68 @@ function TemplateEditor({
 
   const handleNameChange = async (name: string) => {
     if (!templateId || template?.is_default) return;
+    setActionError(null);
     try {
       await updateTemplate(templateId, { name });
       await refreshTemplate({ silent: true });
-    } catch {
-      // ignore
+    } catch (error) {
+      setActionError(resolvePromptManagementError(error, t("templateUpdateFailed")));
     }
   };
 
   const handleScopeChange = async (scope: string) => {
     if (!templateId || template?.is_default) return;
+    setActionError(null);
     try {
       await updateTemplate(templateId, { scope });
       await refreshTemplate({ silent: true });
-    } catch {
-      // ignore
+    } catch (error) {
+      setActionError(resolvePromptManagementError(error, t("templateUpdateFailed")));
     }
   };
 
   const handleDuplicate = async () => {
     if (!templateId) return;
+    setActionError(null);
     try {
       await duplicateTemplate(templateId);
-    } catch {
-      // ignore
+    } catch (error) {
+      setActionError(resolvePromptManagementError(error, t("duplicateTemplateFailed")));
     }
   };
 
   const handleTemplateUpdate = async (fields: Record<string, unknown>) => {
     if (!templateId) return;
+    setActionError(null);
     try {
       await updateTemplate(templateId, fields as Parameters<typeof updateTemplate>[1]);
       await refreshTemplate({ silent: true });
-    } catch {
-      // ignore
+    } catch (error) {
+      setActionError(resolvePromptManagementError(error, t("templateUpdateFailed")));
     }
   };
 
-  if (loading || !template) {
+  if (loading && !template) {
     return (
       <div className="flex items-center justify-center py-12">
         <p className="text-sm text-muted-foreground">{tCommon("loading")}</p>
+      </div>
+    );
+  }
+
+  if (!template) {
+    return (
+      <div role="alert" className="space-y-3 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-4 text-sm text-destructive">
+        <p>{error ?? t("templateLoadFailed")}</p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-8 rounded-lg bg-background/80 text-xs"
+          onClick={() => void refreshTemplate()}
+        >
+          {t("retryLoad")}
+        </Button>
       </div>
     );
   }
@@ -423,6 +505,28 @@ function TemplateEditor({
         transition={{ duration: MOTION_DURATION.fast }}
         className="space-y-4"
       >
+        {error ? (
+          <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <p>{error}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 rounded-lg bg-background/80 text-xs"
+              onClick={() => void refreshTemplate({ silent: true })}
+            >
+              {t("retryLoad")}
+            </Button>
+          </div>
+        ) : null}
+        {actionError ? (
+          <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {actionError}
+          </p>
+        ) : null}
+        {loading ? (
+          <p role="status" className="text-xs text-muted-foreground">{tCommon("loading")}</p>
+        ) : null}
         <EditorHeader
           template={template}
           boundCharacters={boundCharacters}

@@ -39,6 +39,13 @@ vi.mock("@/components/prompts/prompt-canvas", () => {
 });
 
 // Mock hooks
+const usePromptSchemesMock = vi.hoisted(() => vi.fn());
+const createPromptSchemeMock = vi.hoisted(() => vi.fn());
+const deletePromptSchemeMock = vi.hoisted(() => vi.fn());
+const createTemplateMock = vi.hoisted(() => vi.fn());
+const refreshTemplateMock = vi.hoisted(() => vi.fn());
+const useTemplateMock = vi.hoisted(() => vi.fn());
+
 const mockSchemes = [
   {
     id: "scheme-1",
@@ -79,13 +86,9 @@ const mockSchemes = [
 const mockRefresh = vi.fn();
 
 vi.mock("@/hooks/use-prompt-schemes", () => ({
-  usePromptSchemes: () => ({
-    schemes: mockSchemes,
-    loading: false,
-    refresh: mockRefresh,
-  }),
-  createPromptScheme: vi.fn(),
-  deletePromptScheme: vi.fn(),
+  usePromptSchemes: usePromptSchemesMock,
+  createPromptScheme: createPromptSchemeMock,
+  deletePromptScheme: deletePromptSchemeMock,
   fetchSchemeBoundCharacters: vi.fn().mockResolvedValue([]),
 }));
 
@@ -109,11 +112,11 @@ const mockTemplate = {
 };
 
 vi.mock("@/hooks/use-prompts", () => ({
-  useTemplate: () => ({ template: mockTemplate, loading: false, refresh: vi.fn() }),
+  useTemplate: useTemplateMock,
   updateTemplate: vi.fn(),
   duplicateTemplate: vi.fn(),
   fetchBoundCharacters: vi.fn().mockResolvedValue([]),
-  createTemplate: vi.fn().mockResolvedValue({ id: "tpl-new", name: "New" }),
+  createTemplate: createTemplateMock,
 }));
 
 // Mock model presets (used by EditorHeader)
@@ -130,6 +133,27 @@ describe("PromptManagementDialog", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    usePromptSchemesMock.mockReturnValue({
+      schemes: mockSchemes,
+      loading: false,
+      error: null,
+      refresh: mockRefresh,
+    });
+    createTemplateMock.mockResolvedValue({ id: "tpl-new", name: "New" });
+    refreshTemplateMock.mockReset().mockResolvedValue(undefined);
+    useTemplateMock.mockReturnValue({
+      template: mockTemplate,
+      loading: false,
+      error: null,
+      refresh: refreshTemplateMock,
+    });
+    createPromptSchemeMock.mockResolvedValue({
+      ...mockSchemes[1],
+      id: "scheme-new",
+      name: "New Scheme",
+      template_id: "tpl-new",
+    });
+    deletePromptSchemeMock.mockResolvedValue(undefined);
   });
 
   async function renderDialog(
@@ -214,5 +238,75 @@ describe("PromptManagementDialog", () => {
     });
 
     expect(screen.getByText("promptManagement.createScheme")).toBeInTheDocument();
+  });
+
+  it("shows a retryable scheme load failure without hiding existing schemes", async () => {
+    const user = userEvent.setup();
+    usePromptSchemesMock.mockReturnValue({
+      schemes: mockSchemes,
+      loading: false,
+      error: "scheme store offline",
+      refresh: mockRefresh,
+    });
+
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("scheme store offline");
+    expect(screen.getByRole("alert")).toHaveTextContent("promptManagement.schemeLoadFailed");
+    expect(screen.getByText("Default Chat")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "promptManagement.retryLoad" }));
+
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a retryable template load failure when the selected template cannot load", async () => {
+    const user = userEvent.setup();
+    useTemplateMock.mockReturnValue({
+      template: null,
+      loading: false,
+      error: "template service unavailable",
+      refresh: refreshTemplateMock,
+    });
+
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("template service unavailable");
+
+    await user.click(screen.getByRole("button", { name: "promptManagement.retryLoad" }));
+
+    expect(refreshTemplateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the create dialog open and shows concrete create failures", async () => {
+    const user = userEvent.setup();
+    createTemplateMock.mockRejectedValueOnce(new Error("template service offline"));
+
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    await user.click(screen.getByRole("button", { name: "promptManagement.createScheme" }));
+    await user.type(
+      screen.getByPlaceholderText("character.schemeNamePlaceholder"),
+      "Focused Chat",
+    );
+    await user.click(screen.getByRole("button", { name: "character.createScheme" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("template service offline");
+    });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(createPromptSchemeMock).not.toHaveBeenCalled();
   });
 });

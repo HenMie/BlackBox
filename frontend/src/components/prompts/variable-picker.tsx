@@ -23,7 +23,7 @@ const PICKER_MAX_HEIGHT_CSS = "min(var(--radix-popover-content-available-height,
 
 function VariablePicker({ scope, onInsert }: VariablePickerProps) {
   const t = useTranslations();
-  const { namespaces, loading } = usePromptVariables(scope);
+  const { namespaces, loading, error, refresh } = usePromptVariables(scope);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [expandedNs, setExpandedNs] = useState<Set<string>>(new Set());
@@ -138,9 +138,16 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
               style={{ maxHeight: "calc(min(var(--radix-popover-content-available-height, 400px), 320px) - 48px)" }}
               onWheel={(e) => e.stopPropagation()}
             >
-              {loading ? (
+              {loading && namespaces.length === 0 ? (
                 <div className="p-4 text-center text-xs text-muted-foreground">
-                  Loading...
+                  {t("variables.loading")}
+                </div>
+              ) : error && namespaces.length === 0 ? (
+                <div role="alert" className="space-y-2 p-4 text-xs">
+                  <p className="text-destructive">{error}</p>
+                  <Button variant="outline" size="sm" onClick={refresh} className="h-7 text-xs">
+                    {t("variables.retryLoad")}
+                  </Button>
                 </div>
               ) : filteredNamespaces.length === 0 ? (
                 <div className="p-4 text-center text-xs text-muted-foreground">
@@ -148,6 +155,19 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
                 </div>
               ) : (
                 <div className="p-1">
+                  {error ? (
+                    <div role="alert" className="mb-1 flex flex-col gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2 py-2 text-xs">
+                      <p className="text-destructive">{error}</p>
+                      <Button variant="outline" size="sm" onClick={refresh} className="h-7 w-fit text-xs">
+                        {t("variables.retryLoad")}
+                      </Button>
+                    </div>
+                  ) : null}
+                  {loading ? (
+                    <p role="status" className="px-2 py-1 text-xs text-muted-foreground">
+                      {t("variables.loading")}
+                    </p>
+                  ) : null}
                   {filteredNamespaces.map((ns) => (
                     <NamespaceGroup
                       key={ns.namespace}

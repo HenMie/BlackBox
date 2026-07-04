@@ -91,6 +91,7 @@ function InlineBlockCard({
           {!readOnly && (
             <button
               className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
+              aria-label={t("dragBlock")}
               {...attributes}
               {...listeners}
             >
@@ -141,7 +142,12 @@ function InlineBlockCard({
           {!readOnly && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="size-7 shrink-0">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 shrink-0"
+                  aria-label={t("blockActions")}
+                >
                   <MoreHorizontal className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>

@@ -14,6 +14,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -25,6 +26,7 @@ import {
   usePromptSchemes,
 } from "@/hooks/use-prompt-schemes";
 import { createTemplate } from "@/hooks/use-prompts";
+import { ApiError } from "@/lib/api";
 
 interface PromptSchemeSelectorProps {
   scope: "chat" | "diary" | "moment";
@@ -36,6 +38,19 @@ interface PromptSchemeSelectorProps {
 
 const NONE_VALUE = "__none__";
 
+function resolveSchemeSelectorError(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function PromptSchemeSelector({
   scope,
   value,
@@ -44,10 +59,11 @@ export function PromptSchemeSelector({
   required = false,
 }: PromptSchemeSelectorProps) {
   const t = useTranslations("character");
-  const { schemes, loading, refresh } = usePromptSchemes(scope);
+  const { schemes, loading, error, refresh } = usePromptSchemes(scope);
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   // Auto-select default scheme when required and no value selected
   useEffect(() => {
@@ -71,6 +87,7 @@ export function PromptSchemeSelector({
   const handleCreate = async () => {
     if (!newName.trim()) return;
     setCreating(true);
+    setCreateError(null);
     try {
       const template = await createTemplate({
         name: newName.trim(),
@@ -85,11 +102,18 @@ export function PromptSchemeSelector({
       onChange(scheme.id);
       setCreateOpen(false);
       setNewName("");
-    } catch {
-      // ignore
+    } catch (error) {
+      setCreateError(resolveSchemeSelectorError(error, t("createSchemeFailed")));
     } finally {
       setCreating(false);
     }
+  };
+
+  const handleCreateOpenChange = (open: boolean) => {
+    if (!open) {
+      setCreateError(null);
+    }
+    setCreateOpen(open);
   };
 
   return (
@@ -127,20 +151,42 @@ export function PromptSchemeSelector({
           type="button"
           variant="outline"
           size="icon"
-          onClick={() => setCreateOpen(true)}
+          onClick={() => handleCreateOpenChange(true)}
           className="shrink-0"
+          aria-label={t("createScheme")}
         >
           <Plus className="size-4" />
         </Button>
       </div>
+      {error ? (
+        <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <p className="font-medium">{error}</p>
+          <p className="text-muted-foreground">{t("schemeLoadFailed")}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 rounded-lg bg-background/80 text-xs"
+            onClick={() => void refresh()}
+          >
+            {t("retryLoad")}
+          </Button>
+        </div>
+      ) : null}
 
       {/* Create new scheme dialog */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog open={createOpen} onOpenChange={handleCreateOpenChange}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("schemeCreateTitle")}</DialogTitle>
+            <DialogDescription>{t("schemeCreateDesc")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-2">
+            {createError ? (
+              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                {createError}
+              </p>
+            ) : null}
             <div className="space-y-1">
               <Label>{t("schemeName")}</Label>
               <Input
