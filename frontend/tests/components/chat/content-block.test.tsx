@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ContentBlock } from "@/components/chat/content-block";
 
 // Mock MarkdownRenderer (replaces old ImageGenPlaceholder mock)
@@ -76,5 +77,33 @@ describe("ContentBlock", () => {
     expect(img).toBeInTheDocument();
     // MarkdownRenderer should not be present
     expect(screen.queryByTestId("markdown-renderer")).not.toBeInTheDocument();
+  });
+
+  it("names and handles the table-fill suggestion dismiss action", async () => {
+    const user = userEvent.setup();
+    const onClearPendingEdits = vi.fn();
+
+    render(
+      <ContentBlock
+        content="pending table suggestion"
+        messageId="msg-1"
+        characterId="char-1"
+        pendingEdits={[
+          {
+            op: "update",
+            table: "profile",
+            record_id: "record-1",
+            data: { name: "Ada" },
+          },
+        ]}
+        onClearPendingEdits={onClearPendingEdits}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "dismissTableFillSuggestion" }),
+    );
+
+    expect(onClearPendingEdits).toHaveBeenCalledWith("msg-1");
   });
 });

@@ -223,7 +223,12 @@ function ParamConfigPanel({
     >
       {/* Header */}
       <div className="flex items-center gap-2">
-        <button type="button" onClick={onBack} className="text-muted-foreground hover:text-foreground">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label={t("variables.backToVariables")}
+          className="text-muted-foreground hover:text-foreground"
+        >
           <ArrowLeft className="size-3.5" />
         </button>
         <code className="text-[11px] font-mono text-primary bg-primary/10 px-1.5 py-0.5 rounded">

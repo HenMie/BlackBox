@@ -565,6 +565,7 @@
     "opDelete": "删除",
     "applySuccess": "全部应用成功",
     "applyPartialFail": "部分应用失败",
+    "dismissTableFillSuggestion": "关闭填表建议",
     "noSuggestions": "AI 未生成任何建议",
     "tableFillError": "填表失败",
     "applied": "已应用",
@@ -1433,6 +1434,7 @@
   },
   "variables": {
     "insert": "插入变量",
+    "backToVariables": "返回变量列表",
     "search": "搜索变量...",
     "noResults": "未找到匹配的变量",
     "loading": "正在加载变量...",

@@ -56,4 +56,48 @@ describe("VariablePicker", () => {
 
     expect(await screen.findByText("variables.ns.system")).toBeInTheDocument();
   });
+
+  it("names the parameter panel back action", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/v1/prompts/variables", () =>
+        HttpResponse.json({
+          namespaces: [
+            {
+              namespace: "chat",
+              description_key: "variables.ns.chat",
+              variables: [
+                {
+                  key: "recent",
+                  full_key: "chat.recent",
+                  description_key: "variables.chat.recent",
+                  scopes: ["chat"],
+                  parameters: [
+                    {
+                      name: "turns",
+                      type: "int",
+                      default: "3",
+                      min_value: 1,
+                      max_value: 20,
+                      description_key: "variables.chat.recent.turns",
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    render(<VariablePicker scope="chat" onInsert={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "variables.insert" }));
+    await user.click(await screen.findByRole("button", { name: /variables.ns.chat/ }));
+    await user.click(screen.getByRole("button", { name: /chat.recent/ }));
+
+    expect(
+      screen.getByRole("button", { name: "variables.backToVariables" }),
+    ).toBeInTheDocument();
+  });
 });

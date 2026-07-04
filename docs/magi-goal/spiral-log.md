@@ -4432,6 +4432,77 @@ Non-claims preserved:
 - This does not add retries, fallback success, or mock success behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BI - 审视
+
+Questions:
+
+1. After raw button submit semantics were fixed, are any icon-only buttons still
+   unnamed to assistive technology?
+2. Which scanner findings are true icon-only actions instead of translated text
+   false positives?
+3. Can the fix use existing i18n boundaries and stay limited to accessible
+   naming?
+
+Findings:
+
+- A raw-button accessible-name scan produced several translated-text false
+  positives, but two true icon-only actions remained unnamed:
+  the variable parameter panel back arrow and the AI table-fill suggestion
+  dismiss button.
+- Both actions are small but workflow-critical: one returns from parameter
+  editing to the variable catalog, and the other clears a pending table-fill
+  suggestion chip.
+- Existing translation namespaces already matched the surfaces:
+  `variables` for the picker and `memory` for table-fill copy.
+
+## 2026-07-04 UI Cycle BI - 执行
+
+Changes:
+
+- Added localized accessible names for the variable parameter back action and
+  table-fill suggestion dismiss action.
+- Added English and Simplified Chinese message keys.
+- Added focused component tests that locate both controls by their accessible
+  names and verify the table-fill dismiss callback still receives the message
+  id.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/chat/content-block.test.tsx`
+  passed: 2 files, 8 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx src/components/chat/content-block.tsx tests/components/prompts/variable-picker.test.tsx tests/components/chat/content-block.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/src/components/chat/content-block.tsx`
+  returned `[]`.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  returned `messages json ok`.
+- `git diff --check -- frontend/src/components/prompts/variable-picker.tsx frontend/src/components/chat/content-block.tsx frontend/messages/en.json frontend/messages/zh-CN.json frontend/tests/components/prompts/variable-picker.test.tsx frontend/tests/components/chat/content-block.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 106 files, 564 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BI - 提升
+
+Direction:
+
+- Continue treating icon-only controls as named commands, especially in dense
+  prompt and chat editing flows.
+- When scanner output includes translated text false positives, verify the
+  actual rendered affordance before editing so the change stays precise.
+
+Non-claims preserved:
+
+- This does not change variable insertion semantics.
+- This does not change table-fill apply/preview behavior.
+- This does not add fallback success, retry loops, or mock success paths.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

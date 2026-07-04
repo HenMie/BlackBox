@@ -565,6 +565,7 @@
     "opDelete": "Delete",
     "applySuccess": "All changes applied",
     "applyPartialFail": "Some changes failed",
+    "dismissTableFillSuggestion": "Dismiss table-fill suggestion",
     "noSuggestions": "No suggestions generated",
     "tableFillError": "Table fill failed",
     "applied": "Applied",
@@ -1433,6 +1434,7 @@
   },
   "variables": {
     "insert": "Insert Variable",
+    "backToVariables": "Back to variables",
     "search": "Search variables...",
     "noResults": "No matching variables found",
     "loading": "Loading variables...",
