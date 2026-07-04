@@ -14824,6 +14824,80 @@ Next questions:
 3. Can delete and switch dialogs persist stale old-character targets after the
    card switches character?
 
+## 2026-07-04 UI Cycle HR - 审视
+
+Questions:
+
+1. Can a delayed rename failure from Alice appear as an alert after the
+   management card has switched to Bob?
+2. Does an in-progress rename input or save busy state remain visible in the
+   wrong character scope?
+3. Can rename completion be scoped while preserving concrete rename errors for
+   the current character?
+
+Findings:
+
+- `handleRename()` already kept the rename input open and exposed concrete
+  failures for the active row.
+- The save completion path did not check whether the card still represented
+  the same character that started the PATCH.
+- Character scope changes did not clear `renamingId`, `renameValue`, or
+  `savingRenameId`, so stale input/busy state could leak across scopes.
+
+## 2026-07-04 UI Cycle HR - 执行
+
+Change:
+
+- Added a rename request sequence to `ConversationManagementCard`.
+- Bound rename success, rename failure, and final busy-state writes to the
+  initiating character and request sequence.
+- Cleared rename input and rename busy state when the card's character scope
+  changes.
+- Added a regression test proving an old Alice rename failure does not appear
+  after switching to Bob, and Bob's rename button remains enabled.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  passed: 1 file, 9 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx frontend/tests/components/conversation-management-card.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 695 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle HR - 提升
+
+Direction:
+
+- Inline editors should be cancelled at scope boundaries; leaving old input in
+  a new character view makes the editing target ambiguous.
+- Current-scope rename errors should stay explicit, while old-scope failures
+  should not replace the new character's alert region.
+- Delete and switch dialogs are the remaining modal paths that can preserve old
+  targets across character changes.
+
+Non-claims preserved:
+
+- This does not change rename API semantics, empty-title handling, title
+  generation, row ordering, create/load/archive/delete/switch behavior, or
+  router navigation.
+- This does not add request cancellation; it ignores stale rename completions
+  by character and request sequence.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Can the delete confirmation remain open for an old conversation after the
+   card switches character?
+2. Can delayed delete success/failure show a stale toast or stale alert in the
+   new character view?
+3. Does the switch confirmation preserve an old target across scope changes?
+
 ## Cycle 67 - 审视
 
 Questions:

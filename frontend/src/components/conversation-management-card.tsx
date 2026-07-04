@@ -89,6 +89,7 @@ export function ConversationManagementCard({
   const loadRequestSeqRef = useRef(0);
   const createRequestSeqRef = useRef(0);
   const archiveRequestSeqRef = useRef(0);
+  const renameRequestSeqRef = useRef(0);
   const loadFailedText = t("loadFailed");
   const pendingDeleteConversation = conversations.find((conv) => conv.id === deleteId);
   const pendingDeleteTitle = getConversationDisplayTitle(pendingDeleteConversation, t);
@@ -134,8 +135,12 @@ export function ConversationManagementCard({
   useEffect(() => {
     createRequestSeqRef.current += 1;
     archiveRequestSeqRef.current += 1;
+    renameRequestSeqRef.current += 1;
     setCreatingConversation(false);
     setArchivingId(null);
+    setRenamingId(null);
+    setRenameValue("");
+    setSavingRenameId(null);
   }, [characterId]);
 
   const handleCreate = async () => {
@@ -200,6 +205,13 @@ export function ConversationManagementCard({
       return;
     }
 
+    const requestCharacterId = characterId;
+    const requestSeq = renameRequestSeqRef.current + 1;
+    const isCurrentRenameRequest = () => (
+      characterIdRef.current === requestCharacterId
+      && renameRequestSeqRef.current === requestSeq
+    );
+    renameRequestSeqRef.current = requestSeq;
     setActionError(null);
     setSavingRenameId(id);
     try {
@@ -207,16 +219,22 @@ export function ConversationManagementCard({
         method: "PATCH",
         body: JSON.stringify({ title: trimmedTitle }),
       });
+      if (!isCurrentRenameRequest()) return;
+
       setConversations((prev) =>
         prev.map((c) => (c.id === id ? { ...c, ...updated } : c)),
       );
       setRenamingId(null);
       setRenameValue("");
     } catch (error) {
+      if (!isCurrentRenameRequest()) return;
+
       setActionError(
         resolveConversationManagementErrorMessage(error, t("renameFailed")),
       );
     } finally {
+      if (!isCurrentRenameRequest()) return;
+
       setSavingRenameId(null);
     }
   };

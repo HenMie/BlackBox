@@ -430,6 +430,72 @@ describe("ConversationManagementCard", () => {
     expect(screen.getByRole("textbox", { name: "renameTitle" })).toHaveValue("Better thread");
   });
 
+  it("ignores delayed rename failures from a previous character", async () => {
+    const user = userEvent.setup();
+    const renameRequest = createDeferred<Conversation>();
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path === "/v1/conversations?character_id=char-1&status_filter=all") {
+        return Promise.resolve([cloneConversation()]);
+      }
+      if (path === "/v1/conversations?character_id=char-2&status_filter=all") {
+        return Promise.resolve([
+          cloneConversation({
+            id: "conv-2",
+            character_id: "char-2",
+            title: "Bob thread",
+          }),
+        ]);
+      }
+      if (path === "/v1/conversations/conv-1" && options?.method === "PATCH") {
+        return renameRequest.promise;
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    const { rerender } = renderCard();
+    await screen.findByText("Thread One");
+
+    await user.click(
+      screen.getByRole("button", { name: "renameConversation:Thread One" }),
+    );
+    const input = screen.getByRole("textbox", { name: "renameTitle" });
+    await user.clear(input);
+    await user.type(input, "Renamed Alice thread");
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => {
+      expect(
+        apiMock.mock.calls.some(
+          (call) =>
+            call[0] === "/v1/conversations/conv-1" &&
+            call[1]?.method === "PATCH",
+        ),
+      ).toBe(true);
+    });
+
+    rerender(
+      <ConversationManagementCard
+        characterId="char-2"
+        characterName="Bob"
+      />,
+    );
+
+    expect(await screen.findByText("Bob thread")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "renameTitle" }),
+    ).not.toBeInTheDocument();
+
+    renameRequest.reject(new Error("old title locked"));
+
+    await waitFor(() => {
+      expect(screen.getByText("Bob thread")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("old title locked")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "renameConversation:Bob thread" }),
+    ).not.toBeDisabled();
+  });
+
   it("keeps the delete confirmation open when deletion fails", async () => {
     const user = userEvent.setup();
     apiMock.mockImplementation((path: string, options?: RequestInit) => {
