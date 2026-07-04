@@ -10303,6 +10303,53 @@ Non-claims preserved:
   sticker upload, delete behavior, retry behavior, persistence, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle FC - 审视
+
+Questions:
+
+1. Does the memory drawer expose the destination of each mobile and desktop view switch control beyond visible text alone?
+2. Does the editable status badge name the current state when presenting the status-change action?
+3. Can this be improved without changing memory data flow or adding new fallback behavior?
+
+Findings:
+
+- The drawer close and pagination controls already had explicit titles.
+- Dynamic table navigation and fixed memory tool navigation relied on visible labels but did not provide hover titles.
+- The row status trigger exposed the generic `changeStatus` action, but not the current status being changed.
+
+## 2026-07-04 UI Cycle FC - 执行
+
+Change:
+
+- Added explicit `title` values to dynamic table and fixed memory drawer navigation buttons on both mobile pill navigation and desktop sidebar navigation.
+- Reused resolved labels for fixed memory views so visible text and hover titles stay aligned.
+- Changed the editable status trigger label/title to include the current status, e.g. `changeStatus: statusPending` in the component test translation harness.
+- Extended the memory drawer chrome test to assert navigation titles and status-trigger title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx` passed: 11 tests.
+- `cd frontend && npm run lint -- src/components/memory-drawer.tsx tests/components/memory/memory-management-surfaces.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-drawer.tsx frontend/tests/components/memory/memory-management-surfaces.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 624 tests.
+
+## 2026-07-04 UI Cycle FC - 提升
+
+Direction:
+
+- Continue tightening high-frequency configuration surfaces where compact UI, hidden labels, and icon-assisted controls can drift apart.
+- Prefer semantic alignment over decorative changes: the same resolved label should drive visible text, hover title, and accessible action naming where applicable.
+
+Next questions:
+
+1. Which remaining compact configuration controls still expose only generic action names?
+2. Are there menu triggers where the title and accessible name diverge from the current selected item?
+3. Can the next block stay small enough to preserve the full verification cadence and immediate commit rhythm?
+
 ## Cycle 67 - 审视
 
 Questions:

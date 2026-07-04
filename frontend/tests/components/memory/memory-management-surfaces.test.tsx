@@ -338,7 +338,25 @@ describe("memory management surfaces", () => {
     render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
 
     expect(screen.getByRole("button", { name: "closeDrawer" })).toHaveAttribute("title", "closeDrawer");
-    expect(screen.getByRole("button", { name: "changeStatus" })).toBeInTheDocument();
+    for (const label of [
+      "World Anchor",
+      "Tasks",
+      "vectorMemory",
+      "aiTableFill",
+      "schemeEditor",
+      "tsEditor",
+      "visibilityConfig",
+      "rebuild",
+      "recallConfig",
+    ]) {
+      for (const button of screen.getAllByRole("button", { name: label })) {
+        expect(button).toHaveAttribute("title", label);
+      }
+    }
+    expect(screen.getByRole("button", { name: "changeStatus: statusPending" })).toHaveAttribute(
+      "title",
+      "changeStatus: statusPending",
+    );
     expect(screen.getByRole("combobox", { name: "perPage" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "previousPage" })).toHaveAttribute("title", "previousPage");
     expect(screen.getByRole("button", { name: "nextPage" })).toHaveAttribute("title", "nextPage");

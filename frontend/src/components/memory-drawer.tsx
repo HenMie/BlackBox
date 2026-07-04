@@ -190,6 +190,13 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
 
   // Find current dynamic table for passing singleRow / columns to editor
   const currentTable = dynamicTables.find((dt) => dt.key === resolvedActiveView);
+  const vectorMemoryLabel = t("vectorMemory");
+  const aiTableFillLabel = t("aiTableFill");
+  const schemeEditorLabel = t("schemeEditor");
+  const tableSchemeEditorLabel = t("tsEditor");
+  const visibilityConfigLabel = t("visibilityConfig");
+  const rebuildLabel = t("rebuild");
+  const recallConfigLabel = t("recallConfig");
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -228,6 +235,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 <button
                   key={table.key}
                   type="button"
+                  title={table.displayName}
                   onClick={() => setActiveView(table.key)}
                   className={cn(
                     "flex min-h-[2.75rem] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer",
@@ -243,6 +251,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
             })}
             <button
               type="button"
+              title={vectorMemoryLabel}
               onClick={() => setActiveView("vectors")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -252,10 +261,11 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
               )}
             >
               <Database className="h-3.5 w-3.5" />
-              {t("vectorMemory")}
+              {vectorMemoryLabel}
             </button>
             <button
               type="button"
+              title={aiTableFillLabel}
               onClick={() => setActiveView("ai_fill")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -265,10 +275,11 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
               )}
             >
               <Sparkles className="h-3.5 w-3.5" />
-              {t("aiTableFill")}
+              {aiTableFillLabel}
             </button>
             <button
               type="button"
+              title={schemeEditorLabel}
               onClick={() => setActiveView("schemes")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -278,10 +289,11 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
               )}
             >
               <Wrench className="h-3.5 w-3.5" />
-              {t("schemeEditor")}
+              {schemeEditorLabel}
             </button>
             <button
               type="button"
+              title={tableSchemeEditorLabel}
               onClick={() => setActiveView("table_schemes")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -291,10 +303,11 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
               )}
             >
               <Table2 className="h-3.5 w-3.5" />
-              {t("tsEditor")}
+              {tableSchemeEditorLabel}
             </button>
             <button
               type="button"
+              title={visibilityConfigLabel}
               onClick={() => setActiveView("visibility")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -304,10 +317,11 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
               )}
             >
               <Eye className="h-3.5 w-3.5" />
-              {t("visibilityConfig")}
+              {visibilityConfigLabel}
             </button>
             <button
               type="button"
+              title={rebuildLabel}
               onClick={() => setActiveView("rebuild")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -317,10 +331,11 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
               )}
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              {t("rebuild")}
+              {rebuildLabel}
             </button>
             <button
               type="button"
+              title={recallConfigLabel}
               onClick={() => setActiveView("recall_config")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -330,7 +345,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
               )}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              {t("recallConfig")}
+              {recallConfigLabel}
             </button>
           </div>
         </div>
@@ -347,6 +362,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                   <button
                     key={table.key}
                     type="button"
+                    title={table.displayName}
                     onClick={() => setActiveView(table.key)}
                   className={cn(
                     "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -362,6 +378,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
               })}
               <button
                 type="button"
+                title={vectorMemoryLabel}
                 onClick={() => setActiveView("vectors")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -371,13 +388,14 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 )}
               >
                 <Database className="h-4 w-4 shrink-0" />
-                {t("vectorMemory")}
+                {vectorMemoryLabel}
               </button>
             </div>
             <div className="my-2" />
             <div className="px-3">
               <button
                 type="button"
+                title={aiTableFillLabel}
                 onClick={() => setActiveView("ai_fill")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -387,10 +405,11 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 )}
               >
                 <Sparkles className="h-4 w-4 shrink-0" />
-                {t("aiTableFill")}
+                {aiTableFillLabel}
               </button>
               <button
                 type="button"
+                title={schemeEditorLabel}
                 onClick={() => setActiveView("schemes")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -400,10 +419,11 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 )}
               >
                 <Wrench className="h-4 w-4 shrink-0" />
-                {t("schemeEditor")}
+                {schemeEditorLabel}
               </button>
               <button
                 type="button"
+                title={tableSchemeEditorLabel}
                 onClick={() => setActiveView("table_schemes")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -413,10 +433,11 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 )}
               >
                 <Table2 className="h-4 w-4 shrink-0" />
-                {t("tsEditor")}
+                {tableSchemeEditorLabel}
               </button>
               <button
                 type="button"
+                title={visibilityConfigLabel}
                 onClick={() => setActiveView("visibility")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -426,10 +447,11 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 )}
               >
                 <Eye className="h-4 w-4 shrink-0" />
-                {t("visibilityConfig")}
+                {visibilityConfigLabel}
               </button>
               <button
                 type="button"
+                title={rebuildLabel}
                 onClick={() => setActiveView("rebuild")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -439,10 +461,11 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 )}
               >
                 <RefreshCw className="h-4 w-4 shrink-0" />
-                {t("rebuild")}
+                {rebuildLabel}
               </button>
               <button
                 type="button"
+                title={recallConfigLabel}
                 onClick={() => setActiveView("recall_config")}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
@@ -452,7 +475,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 )}
               >
                 <SlidersHorizontal className="h-4 w-4 shrink-0" />
-                {t("recallConfig")}
+                {recallConfigLabel}
               </button>
             </div>
           </nav>
@@ -1142,11 +1165,13 @@ function StatusBadge({ status, onStatusChange }: { status: string; onStatusChang
     in_progress: "secondary",
     done: "default",
   };
+  const currentStatusLabel = labelMap[status] ?? status;
+  const changeStatusLabel = `${t("changeStatus")}: ${currentStatusLabel}`;
 
   if (!onStatusChange) {
     return (
       <Badge variant={variantMap[status] ?? "outline"} className="text-[10px] px-1.5 py-0">
-        {labelMap[status] ?? status}
+        {currentStatusLabel}
       </Badge>
     );
   }
@@ -1156,14 +1181,15 @@ function StatusBadge({ status, onStatusChange }: { status: string; onStatusChang
       <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
         <button
           type="button"
-          aria-label={t("changeStatus")}
+          aria-label={changeStatusLabel}
+          title={changeStatusLabel}
           className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <Badge
             variant={variantMap[status] ?? "outline"}
             className="text-[10px] px-1.5 py-0 cursor-pointer hover:opacity-80"
           >
-            {labelMap[status] ?? status}
+            {currentStatusLabel}
           </Badge>
         </button>
       </DropdownMenuTrigger>
