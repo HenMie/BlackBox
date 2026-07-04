@@ -90,6 +90,8 @@ const PromptCanvas = forwardRef<
   templateIdRef.current = template.id;
   const batchRequestSeqRef = useRef(0);
   const activeBatchRequestRef = useRef<number | null>(null);
+  const previewRequestSeqRef = useRef(0);
+  const activePreviewRequestRef = useRef<number | null>(null);
 
   // Debounce refs
   const pendingUpdates = useRef<Map<string, Partial<PromptBlock>>>(new Map());
@@ -105,7 +107,9 @@ const PromptCanvas = forwardRef<
     setAddBlockError(null);
     setEditorError(null);
     setPreviewError(null);
+    setPreviewLoading(false);
     activeBatchRequestRef.current = null;
+    activePreviewRequestRef.current = null;
     setBatchUpdating(false);
   }, [template]);
 
@@ -118,19 +122,34 @@ const PromptCanvas = forwardRef<
     if (previewTimer.current) clearTimeout(previewTimer.current);
     previewTimer.current = setTimeout(async () => {
       previewTimer.current = null;
+      const requestTemplateId = template.id;
+      const requestSeq = previewRequestSeqRef.current + 1;
+      previewRequestSeqRef.current = requestSeq;
+      activePreviewRequestRef.current = requestSeq;
       setPreviewLoading(true);
+
+      const isCurrentPreviewRequest = () =>
+        activePreviewRequestRef.current === requestSeq &&
+        templateIdRef.current === requestTemplateId;
+
       try {
         const result = await renderPreview({
-          template_id: template.id,
+          template_id: requestTemplateId,
           ...(characterId ? { character_id: characterId } : {}),
         });
+        if (!isCurrentPreviewRequest()) return;
+
         setPreview(result);
         setPreviewError(null);
       } catch (error) {
+        if (!isCurrentPreviewRequest()) return;
         setPreview(null);
         setPreviewError(resolvePromptCanvasErrorMessage(error, t("previewFailed")));
       } finally {
-        setPreviewLoading(false);
+        if (activePreviewRequestRef.current === requestSeq) {
+          activePreviewRequestRef.current = null;
+          setPreviewLoading(false);
+        }
       }
     }, 800);
   }, [template.id, characterId, t]);

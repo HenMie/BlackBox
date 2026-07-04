@@ -21625,3 +21625,62 @@ Non-claims:
 - This does not cancel already-sent block update requests.
 - This does not change per-block autosave behavior.
 - This does not add partial-success reporting for batch updates.
+
+## 2026-07-04 UI Cycle IF - 审视
+
+Questions:
+
+1. What happens when a preview request fails after the user has switched to a
+   different prompt template?
+2. Can a stale preview response clear or rewrite the currently visible preview
+   state?
+3. Does timer cleanup alone protect against already-sent preview requests?
+
+Findings:
+
+- Preview refreshes were debounced, but an already-sent request could still
+  settle after a template switch.
+- Stale preview failures used the same state setters as current failures, so an
+  old template could display a confusing error in the new template view.
+- Template changes already clear editor state, but they did not invalidate
+  in-flight preview request ownership.
+
+## 2026-07-04 UI Cycle IF - 执行
+
+Changes:
+
+- Added preview request sequencing and template-id ownership checks.
+- Invalidated active preview ownership when the template object changes.
+- Prevented stale preview successes or failures from writing the current
+  preview, error, or loading state.
+- Added regression coverage for stale preview failure isolation after a template
+  switch.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 7 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 712 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IF - 提升
+
+Direction:
+
+- Preview/network completions must be owned by the currently visible template;
+  timer cleanup is not enough once a request has already left the UI.
+- Stale async guards should cover both success and failure paths so users never
+  see errors from a view they already left.
+
+Non-claims:
+
+- This does not cancel already-sent preview requests.
+- This does not change the preview API contract.
+- This does not change the preview debounce interval.

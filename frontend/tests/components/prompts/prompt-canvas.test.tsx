@@ -47,9 +47,12 @@ const previewResult: RenderPreviewResult = {
   total_token_estimate: 0,
 };
 
-function makeTemplate(blocks: PromptBlock[] = []): TemplateWithBlocks {
+function makeTemplate(
+  blocks: PromptBlock[] = [],
+  id = "template-1",
+): TemplateWithBlocks {
   return {
-    id: "template-1",
+    id,
     user_id: "user-1",
     character_id: null,
     name: "Warm Chat",
@@ -103,6 +106,59 @@ describe("PromptCanvas", () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent("preview variables unavailable");
+  });
+
+  it("ignores stale preview failures after the template changes", async () => {
+    vi.useFakeTimers();
+    const stalePreview = createDeferred<RenderPreviewResult>();
+    const currentPreview = createDeferred<RenderPreviewResult>();
+    const firstTemplate = makeTemplate([], "template-1");
+    const secondTemplate = makeTemplate([], "template-2");
+    promptApiMocks.renderPreview
+      .mockReturnValueOnce(stalePreview.promise)
+      .mockReturnValueOnce(currentPreview.promise);
+
+    const { rerender } = render(<PromptCanvas template={firstTemplate} />);
+
+    await act(async () => {
+      vi.advanceTimersByTime(800);
+      await Promise.resolve();
+    });
+    expect(promptApiMocks.renderPreview).toHaveBeenCalledWith({
+      template_id: "template-1",
+    });
+
+    rerender(<PromptCanvas template={secondTemplate} />);
+
+    await act(async () => {
+      vi.advanceTimersByTime(800);
+      await Promise.resolve();
+    });
+    expect(promptApiMocks.renderPreview).toHaveBeenCalledWith({
+      template_id: "template-2",
+    });
+
+    await act(async () => {
+      stalePreview.reject(new Error("old preview failed"));
+      try {
+        await stalePreview.promise;
+      } catch {
+        // Expected rejection; the stale request must not own the visible error.
+      }
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText("old preview failed")).not.toBeInTheDocument();
+
+    await act(async () => {
+      currentPreview.resolve({
+        rendered_blocks: [],
+        total_chars: 123,
+        total_token_estimate: 45,
+      });
+      await currentPreview.promise;
+      await Promise.resolve();
+    });
   });
 
   it("shows the concrete add-block failure message", async () => {
