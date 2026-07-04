@@ -4023,6 +4023,68 @@ Non-claims preserved:
 - This does not add retry, fallback, or mock success behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BC - 审视
+
+Questions:
+
+1. Do admin pagination controls expose previous/next names on users, audit-log,
+   and error-log pages?
+2. Can repeated icon-only admin controls be operated by role/name without
+   relying on visual arrows?
+3. Can this be fixed without changing pagination behavior or adding fallback
+   paths?
+
+Findings:
+
+- Users, audit logs, and error logs used icon-only previous/next pagination
+  buttons with no accessible label.
+- Existing tests covered admin failure handling and rendering, but not the
+  pagination controls' role/name surface.
+
+## 2026-07-04 UI Cycle BC - 执行
+
+Changes:
+
+- Added explicit previous/next `aria-label` values to admin users, audit-log,
+  and error-log pagination buttons.
+- Added focused tests that force multi-page admin list state and assert the
+  pagination controls by role/name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx tests/components/admin/admin-observability-pages.test.tsx`
+  passed: 2 files, 9 tests.
+- `cd frontend && npm run lint -- src/app/admin/users/page.tsx src/app/admin/logs/page.tsx src/app/admin/errors/page.tsx tests/components/admin/admin-users-page.test.tsx tests/components/admin/admin-observability-pages.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/users/page.tsx frontend/src/app/admin/logs/page.tsx frontend/src/app/admin/errors/page.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/app/admin/users/page.tsx frontend/src/app/admin/logs/page.tsx frontend/src/app/admin/errors/page.tsx frontend/tests/components/admin/admin-users-page.test.tsx frontend/tests/components/admin/admin-observability-pages.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 103 files, 552 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BC - 提升
+
+Direction:
+
+- Admin list pagination should be testable by role/name everywhere, especially
+  on repeated operational pages where arrow-only controls are easy to miss.
+- Icon-only controls remain acceptable when their semantics are explicit and
+  covered by tests.
+
+Non-claims preserved:
+
+- This does not change admin API pagination semantics.
+- This does not prove live screen-reader output.
+- This does not add retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

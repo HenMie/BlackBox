@@ -146,4 +146,30 @@ describe("AdminUsersPage", () => {
     expect(mocks.deleteUser).toHaveBeenCalledWith("user-1");
     expect(mocks.refetchUsers).not.toHaveBeenCalled();
   });
+
+  it("names pagination controls", () => {
+    adminUsersState.data = {
+      items: [
+        {
+          id: "user-1",
+          email: "person@example.test",
+          username: "person",
+          role: "user",
+          status: "active",
+          timezone: "Asia/Shanghai",
+          last_online_at: null,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+      total: 25,
+      page: 1,
+      per_page: 20,
+    };
+
+    render(<AdminUsersPage />);
+
+    expect(screen.getByRole("button", { name: "prev" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "next" })).toBeInTheDocument();
+  });
 });

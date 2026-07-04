@@ -269,8 +269,8 @@ export default function AdminUsersPage() {
                 <div className="flex items-center justify-between border-t border-paper-border/60 px-4 py-3">
                   <span className="text-xs text-muted-foreground">{tPag("page", { current: page, total: totalPages })}</span>
                   <div className="flex gap-1">
-                    <Button variant="outline" size="icon" className="h-8 w-8" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft className="size-4" /></Button>
-                    <Button variant="outline" size="icon" className="h-8 w-8" disabled={page >= totalPages} onClick={() => setPage(page + 1)}><ChevronRight className="size-4" /></Button>
+                    <Button variant="outline" size="icon" className="h-8 w-8" aria-label={tPag("prev")} disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft className="size-4" /></Button>
+                    <Button variant="outline" size="icon" className="h-8 w-8" aria-label={tPag("next")} disabled={page >= totalPages} onClick={() => setPage(page + 1)}><ChevronRight className="size-4" /></Button>
                   </div>
                 </div>
               ) : null}

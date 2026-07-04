@@ -143,6 +143,34 @@ describe("Admin observability pages", () => {
     expect(screen.getAllByText("127.0.0.1").length).toBeGreaterThanOrEqual(1);
   });
 
+  it("names audit-log pagination controls", () => {
+    useAdminAuditLogsMock.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "log-1",
+            action: "user.create",
+            ip_address: "127.0.0.1",
+            created_at: "2026-03-18T01:02:03Z",
+            detail: null,
+            target_id: "user-1",
+            target_type: "user",
+            admin_id: "admin-1",
+          },
+        ],
+        total: 25,
+        page: 1,
+        per_page: 20,
+      },
+      loading: false,
+    });
+
+    render(<AdminLogsPage />);
+
+    expect(screen.getByRole("button", { name: "admin.pagination.prev" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "admin.pagination.next" })).toBeInTheDocument();
+  });
+
   it("shows error details and supports explicit cleanup actions", async () => {
     const user = userEvent.setup();
     render(<AdminErrorLogsPage />);
@@ -167,6 +195,41 @@ describe("Admin observability pages", () => {
     await user.click(screen.getAllByText("任务失败")[0]);
     expect(await screen.findByText("admin.errorTable.detail")).toBeInTheDocument();
     expect(screen.getByText("Traceback")).toBeInTheDocument();
+  });
+
+  it("names error-log pagination controls", () => {
+    useAdminErrorLogsMock.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "err-1",
+            level: "error",
+            source: "backend",
+            message: "任务失败",
+            stack_trace: null,
+            request_id: "req-1",
+            path: "/api/v1/jobs",
+            method: "POST",
+            status_code: 500,
+            user_id: "user-1",
+            ip_address: "127.0.0.1",
+            user_agent: "Vitest",
+            context: { phase: "write" },
+            created_at: "2026-03-18T01:02:03Z",
+          },
+        ],
+        total: 25,
+        page: 1,
+        per_page: 20,
+      },
+      loading: false,
+      refetch: vi.fn(),
+    });
+
+    render(<AdminErrorLogsPage />);
+
+    expect(screen.getByRole("button", { name: "admin.pagination.prev" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "admin.pagination.next" })).toBeInTheDocument();
   });
 
   it("shows concrete error maintenance action failures", async () => {
