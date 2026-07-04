@@ -10052,6 +10052,67 @@ Non-claims preserved:
   submission, interaction refresh, image preview behavior, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EY - 审视
+
+Questions:
+
+1. Do upload entry points expose the same action label to pointer, keyboard,
+   and screen-reader users?
+2. Does avatar upload communicate its busy state as explicitly as the generic
+   file uploader?
+3. Can this be improved without changing upload validation, upload execution,
+   or backend media behavior?
+
+Findings:
+
+- The avatar upload trigger and generic file upload drop zone had accessible
+  names but no hover titles.
+- The generic file uploader already used one label for the visible prompt and
+  `aria-label`, while the avatar uploader repeated the translation inline.
+- The generic file uploader exposed `aria-busy`, but the avatar uploader only
+  relied on `disabled` and the spinner.
+
+## 2026-07-04 UI Cycle EY - 执行
+
+Changes:
+
+- Added a shared avatar upload label and reused it for `aria-label` and
+  `title`.
+- Added `aria-busy` to the avatar upload trigger while upload is in progress.
+- Added a shared generic upload label and reused it for `aria-label`, `title`,
+  and visible upload prompt text.
+- Updated upload tests to assert the generic upload and avatar upload titles
+  while preserving oversized-file reset and concrete backend failure checks.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/file-uploader.test.tsx`
+  passed: 1 file, 5 tests.
+- `cd frontend && npm run lint -- src/components/avatar-uploader.tsx src/components/file-uploader.tsx tests/components/file-uploader.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/avatar-uploader.tsx frontend/src/components/file-uploader.tsx frontend/tests/components/file-uploader.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 623 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EY - 提升
+
+Direction:
+
+- Upload triggers should expose one stable action label across visible text,
+  accessible names, hover titles, and busy states.
+- Avatar and generic file upload should stay behaviorally aligned because both
+  ultimately drive the same media upload path.
+
+Non-claims preserved:
+
+- This does not change accepted file types, file-size limits, upload requests,
+  media URL resolution, preview object URL behavior, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

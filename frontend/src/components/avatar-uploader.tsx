@@ -22,6 +22,7 @@ export function AvatarUploader({
   const { upload, uploading, error } = useMediaUpload();
   const [localError, setLocalError] = useState<string | null>(null);
   const displayError = localError ?? error;
+  const uploadLabel = t("avatarUpload");
 
   const handleClick = () => {
     fileInputRef.current?.click();
@@ -54,7 +55,9 @@ export function AvatarUploader({
       <button
         type="button"
         onClick={handleClick}
-        aria-label={t("avatarUpload")}
+        aria-label={uploadLabel}
+        title={uploadLabel}
+        aria-busy={uploading}
         className="group relative cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         disabled={uploading}
       >

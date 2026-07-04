@@ -28,6 +28,7 @@ export function FileUploader({
   const inputRef = useRef<HTMLInputElement>(null);
   const helperId = useId();
   const displayError = localError ?? error;
+  const uploadLabel = t("dropOrClick");
 
   useEffect(() => {
     return () => {
@@ -91,7 +92,8 @@ export function FileUploader({
         onDrop={handleDrop}
         onClick={() => inputRef.current?.click()}
         disabled={uploading}
-        aria-label={t("dropOrClick")}
+        aria-label={uploadLabel}
+        title={uploadLabel}
         aria-describedby={helperId}
         aria-busy={uploading}
         className={cn(
@@ -116,7 +118,7 @@ export function FileUploader({
           <>
             <Upload className="size-8 text-muted-foreground" />
             <p className="text-sm text-muted-foreground">
-              {t("dropOrClick")}
+              {uploadLabel}
             </p>
             <p className="text-xs text-muted-foreground/70">
               {t("maxSize", { size: maxSizeMB })}

@@ -27,7 +27,10 @@ describe("FileUploader", () => {
     const input = container.querySelector("input[type='file']") as HTMLInputElement;
     const file = new File([new Uint8Array(1024 * 1024 + 1)], "large.bin");
 
-    expect(screen.getByRole("button", { name: "dropOrClick" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "dropOrClick" })).toHaveAttribute(
+      "title",
+      "dropOrClick",
+    );
 
     await user.upload(input, file);
 
@@ -102,7 +105,10 @@ describe("AvatarUploader", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("tooLarge:5");
     expect(input.files).toHaveLength(0);
-    expect(screen.getByRole("button", { name: "avatarUpload" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "avatarUpload" })).toHaveAttribute(
+      "title",
+      "avatarUpload",
+    );
   });
 
   it("shows the concrete avatar upload failure from the backend", async () => {
