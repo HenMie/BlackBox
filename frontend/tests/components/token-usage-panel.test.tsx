@@ -5,6 +5,8 @@ import { TokenUsagePanel } from "@/components/settings/token-usage-panel";
 const mocks = vi.hoisted(() => ({
   fetchSummary: vi.fn(),
   fetchHistory: vi.fn(),
+  summaryError: null as string | null,
+  historyError: null as string | null,
 }));
 
 vi.mock("@/components/token-ledger-table", () => ({
@@ -22,12 +24,12 @@ vi.mock("@/components/token-usage-chart", () => ({
 vi.mock("@/hooks/use-token-usage", () => ({
   useTokenSummary: () => ({
     summary: [],
-    error: null,
+    error: mocks.summaryError,
     fetch: mocks.fetchSummary,
   }),
   useTokenHistory: () => ({
     entries: [],
-    error: null,
+    error: mocks.historyError,
     loading: false,
     fetch: mocks.fetchHistory,
   }),
@@ -37,6 +39,8 @@ describe("TokenUsagePanel", () => {
   beforeEach(() => {
     mocks.fetchSummary.mockReset();
     mocks.fetchHistory.mockReset();
+    mocks.summaryError = null;
+    mocks.historyError = null;
   });
 
   it("names the ledger filter controls", () => {
@@ -48,5 +52,17 @@ describe("TokenUsagePanel", () => {
     expect(
       screen.getByRole("combobox", { name: "tokenDetail.filters.taskType" }),
     ).toBeInTheDocument();
+  });
+
+  it("announces token usage summary and history errors", () => {
+    mocks.summaryError = "summary failed";
+    mocks.historyError = "history failed";
+
+    render(<TokenUsagePanel />);
+
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts).toHaveLength(2);
+    expect(alerts[0]).toHaveTextContent("summary failed");
+    expect(alerts[1]).toHaveTextContent("history failed");
   });
 });

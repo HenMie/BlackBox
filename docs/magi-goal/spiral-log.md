@@ -22806,3 +22806,57 @@ Non-claims:
 - This does not change recall validation rules.
 - This does not change memory recall save/load APIs.
 - This does not add new constraints or defaults.
+
+## 2026-07-04 UI Cycle IZ - 审视
+
+Questions:
+
+1. Are token usage summary and ledger load failures announced as errors?
+2. Does the cost/usage settings panel preserve concrete hook error messages?
+3. Can the component test exercise both summary and history failures directly?
+
+Findings:
+
+- `useTokenSummary` and `useTokenHistory` already preserve concrete API error
+  messages.
+- `TokenUsagePanel` rendered those errors as plain destructive text, while
+  other settings failures use alert semantics.
+- The existing panel test only covered accessible filter names and mocked the
+  hook errors as always empty.
+
+## 2026-07-04 UI Cycle IZ - 执行
+
+Changes:
+
+- Marked token summary and token history errors with `role="alert"`.
+- Made the panel test hook mock expose controllable summary/history errors.
+- Added regression coverage for both announced token usage load failures.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/token-usage-panel.test.tsx`
+  passed: 2 tests.
+- `cd frontend && npm run lint -- src/components/settings/token-usage-panel.tsx tests/components/token-usage-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/token-usage-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 736 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IZ - 提升
+
+Direction:
+
+- Cost and usage surfaces should treat load failures as primary trust signals,
+  not secondary helper text.
+- Hook-backed settings panels should keep error state controllable in tests so
+  UI semantics do not drift.
+
+Non-claims:
+
+- This does not change token usage APIs, filters, date ranges, or pagination.
+- This does not alter cost/token aggregation logic.
+- This does not introduce retry or fallback behavior.

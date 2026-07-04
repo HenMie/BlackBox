@@ -130,10 +130,10 @@ export function TokenUsagePanel() {
           </div>
 
           {summaryError ? (
-            <p className="text-xs text-destructive">{summaryError}</p>
+            <p role="alert" className="text-xs text-destructive">{summaryError}</p>
           ) : null}
           {historyError ? (
-            <p className="text-xs text-destructive">{historyError}</p>
+            <p role="alert" className="text-xs text-destructive">{historyError}</p>
           ) : null}
 
           <TokenLedgerTable
