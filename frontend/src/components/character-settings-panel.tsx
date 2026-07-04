@@ -102,6 +102,7 @@ export function CharacterSettingsPanel({
   const successMsgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const characterIdRef = useRef(characterId);
   const loadRequestSeqRef = useRef(0);
+  const saveRequestSeqRef = useRef(0);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   characterIdRef.current = characterId;
 
@@ -118,6 +119,7 @@ export function CharacterSettingsPanel({
     const requestCharacterId = characterId;
     const requestSeq = loadRequestSeqRef.current + 1;
     loadRequestSeqRef.current = requestSeq;
+    saveRequestSeqRef.current += 1;
     const isCurrentLoadRequest = () => (
       loadRequestSeqRef.current === requestSeq &&
       characterIdRef.current === requestCharacterId
@@ -126,6 +128,8 @@ export function CharacterSettingsPanel({
     try {
       setLoading(true);
       setLoadError("");
+      setSaving(false);
+      setSaveMsg(null);
       const data = await api<Character>(`/v1/characters/${requestCharacterId}`);
       if (!isCurrentLoadRequest()) return;
       setCharacter(data);
@@ -300,6 +304,13 @@ export function CharacterSettingsPanel({
     if (!character || !name.trim()) return;
     const body = buildSaveBody();
     if (Object.keys(body).length === 0) return;
+    const requestCharacterId = characterId;
+    const requestSeq = saveRequestSeqRef.current + 1;
+    saveRequestSeqRef.current = requestSeq;
+    const isCurrentSaveRequest = () => (
+      saveRequestSeqRef.current === requestSeq &&
+      characterIdRef.current === requestCharacterId
+    );
 
     setSaving(true);
     setSaveMsg(null);
@@ -327,29 +338,33 @@ export function CharacterSettingsPanel({
       delete otherFields.memory_write_visible_in_chat;
 
       if (Object.keys(otherFields).length > 0) {
-        await api(`/v1/characters/${characterId}`, {
+        await api(`/v1/characters/${requestCharacterId}`, {
           method: "PATCH",
           body: JSON.stringify(otherFields),
         });
       }
 
       if (memoryChanged) {
-        await api(`/v1/characters/${characterId}/memory-toggles`, {
+        await api(`/v1/characters/${requestCharacterId}/memory-toggles`, {
           method: "PATCH",
           body: JSON.stringify(memoryBody),
         });
       }
 
+      if (!isCurrentSaveRequest()) return;
       setCharacter((prev) => (prev ? ({ ...prev, ...body } as Character) : prev));
       setSaveMsg({ type: "success", text: saveSuccessText });
       onSaved?.();
     } catch (error) {
+      if (!isCurrentSaveRequest()) return;
       setSaveMsg({
         type: "error",
         text: resolveCharacterSettingsErrorMessage(error, saveFailedText),
       });
     } finally {
-      setSaving(false);
+      if (isCurrentSaveRequest()) {
+        setSaving(false);
+      }
     }
   }, [character, name, buildSaveBody, characterId, saveFailedText, saveSuccessText, onSaved]);
 

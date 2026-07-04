@@ -352,6 +352,68 @@ describe("CharacterSettingsPanel", () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
+  it("ignores stale auto-save failures after switching characters", async () => {
+    const user = userEvent.setup({
+      advanceTimers: vi.advanceTimersByTime,
+    });
+    const pendingSave = createDeferred<unknown>();
+    mockApi
+      .mockResolvedValueOnce(characterWithIdentity("char-old", "Old Character"))
+      .mockReturnValueOnce(pendingSave.promise)
+      .mockResolvedValueOnce(characterWithIdentity("char-new", "New Character"));
+
+    const { rerender } = render(
+      <CharacterSettingsPanel
+        characterId="char-old"
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    );
+
+    expect(
+      await screen.findByRole("textbox", { name: "common.name" }),
+    ).toHaveValue("Old Character");
+
+    await user.click(screen.getByRole("switch", { name: "character.memoryRecall" }));
+    act(() => {
+      vi.advanceTimersByTime(700);
+    });
+
+    await waitFor(() => {
+      expect(mockApi).toHaveBeenCalledWith("/v1/characters/char-old/memory-toggles", {
+        method: "PATCH",
+        body: JSON.stringify({ memory_recall_enabled: false }),
+      });
+    });
+
+    rerender(
+      <CharacterSettingsPanel
+        characterId="char-new"
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    );
+
+    expect(
+      await screen.findByRole("textbox", { name: "common.name" }),
+    ).toHaveValue("New Character");
+
+    await act(async () => {
+      pendingSave.reject(new Error("old memory save failed"));
+      try {
+        await pendingSave.promise;
+      } catch {
+        // Expected rejection; the stale save must not own the visible message.
+      }
+    });
+
+    expect(screen.getByRole("textbox", { name: "common.name" })).toHaveValue(
+      "New Character",
+    );
+    expect(screen.queryByText("old memory save failed")).not.toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
   it("renders prompt scheme entry and switch sections", async () => {
     vi.useRealTimers();
     render(

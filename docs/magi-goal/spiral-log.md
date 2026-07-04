@@ -21742,3 +21742,64 @@ Non-claims:
 - This does not cancel already-sent character load requests.
 - This does not change character save behavior.
 - This does not alter the settings panel layout or copy.
+
+## 2026-07-04 UI Cycle IH - 审视
+
+Questions:
+
+1. What happens if a character auto-save is still pending when the settings
+   panel switches to another character?
+2. Can the stale save completion show an old success or error in the new
+   character panel?
+3. Can stale save completion leave the new panel stuck in a saving state?
+
+Findings:
+
+- `handleSave` sent requests for the captured `characterId`, but completion did
+  not verify that the same character was still visible.
+- A stale save failure could display an unrelated error after the user had moved
+  to a different character.
+- A character switch invalidates the meaning of any in-flight save message and
+  should also clear stale saving state.
+
+## 2026-07-04 UI Cycle IH - 执行
+
+Changes:
+
+- Added character save request sequencing and current-character ownership
+  checks.
+- Bound PATCH endpoints to the captured request character id.
+- Invalidated active save ownership and cleared stale save UI when a new
+  character load starts.
+- Guarded stale save success, failure, and saving-state cleanup paths.
+- Added regression coverage for stale auto-save failure after switching
+  characters.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx`
+  passed: 10 tests.
+- `cd frontend && npm run lint -- src/components/character-settings-panel.tsx tests/components/character-settings-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-settings-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 714 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IH - 提升
+
+Direction:
+
+- Entity-scoped autosave needs completion ownership just like entity-scoped
+  loading; otherwise the UI can tell the user the wrong object failed to save.
+- Switching entity identity should make old status messages irrelevant and clear
+  pending save chrome for the new object.
+
+Non-claims:
+
+- This does not cancel already-sent save requests.
+- This does not change save debounce timing.
+- This does not merge concurrent saves or add retry behavior.
