@@ -110,6 +110,11 @@ describe("AppLayout mobile header", () => {
     );
 
     expect(screen.getByRole("navigation", { name: "mainNavigation" })).toBeInTheDocument();
+    for (const label of ["chat", "social", "settings"]) {
+      for (const button of screen.getAllByRole("button", { name: label })) {
+        expect(button).toHaveAttribute("title", label);
+      }
+    }
   });
 
   it("uses a white chat shell on the messages route", () => {

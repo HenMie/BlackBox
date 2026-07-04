@@ -10172,6 +10172,78 @@ Non-claims preserved:
   enabled-state mutation, deletion, preview rendering, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle FA - 审视
+
+Questions:
+
+1. Do global shell navigation buttons expose native hover titles in addition
+   to tooltips and accessible names?
+2. Can the desktop rail, desktop-with-left-panel rail, and mobile bottom nav
+   share the same label source without changing routing?
+3. Can verification distinguish this layout change from an unrelated transient
+   test timeout?
+
+Findings:
+
+- Desktop rail tab buttons, desktop admin buttons, and mobile bottom nav
+  buttons had accessible names but no native `title` attributes.
+- Tooltip content and visible mobile nav labels repeated the same translation,
+  so the label can be computed once inside each item render.
+- An initial full Vitest run, executed concurrently with full lint and build,
+  hit a 5s timeout in
+  `tests/components/memory/scheme-editor.test.tsx::shows the concrete block save failure message`.
+  The failing test is outside this change surface and passed when rerun alone,
+  as did the whole file and a later full suite rerun.
+
+## 2026-07-04 UI Cycle FA - 执行
+
+Changes:
+
+- Reused each desktop rail tab label for `aria-label`, `title`, and tooltip
+  content in both desktop rail variants.
+- Added a shared admin label for desktop admin rail buttons and reused it for
+  `aria-label`, `title`, and tooltip content.
+- Reused each mobile bottom nav label for `aria-label`, `title`, and visible
+  nav text.
+- Updated app layout tests to assert every rendered chat/social/settings nav
+  button carries the matching title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/app-layout.test.tsx`
+  passed: 1 file, 5 tests.
+- `cd frontend && npm run lint -- src/components/app-layout.tsx tests/components/app-layout.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/app-layout.tsx frontend/tests/components/app-layout.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- Initial `cd frontend && npm test -- --run` failed with one timeout in
+  `tests/components/memory/scheme-editor.test.tsx::shows the concrete block save failure message`.
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx -t "shows the concrete block save failure message"`
+  passed: 1 selected test.
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  passed: 1 file, 10 tests.
+- `cd frontend && npm test -- --run` passed on rerun: 118 files, 623 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle FA - 提升
+
+Direction:
+
+- Navigation controls should compute one label per item and apply it to all
+  semantic surfaces: `aria-label`, native `title`, visible text, and tooltip.
+- Full-suite verification should avoid unnecessary CPU contention when a test
+  has a tight default timeout; if a timeout occurs, rerun the exact test and
+  then the suite before claiming green.
+
+Non-claims preserved:
+
+- This does not change routing, active-tab detection, navigation item sets,
+  admin authorization, mobile header behavior, shell layout, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

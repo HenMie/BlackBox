@@ -260,6 +260,8 @@ function DesktopLeftPanelWithContent({
 }) {
   const router = useRouter();
   const t = useTranslations("nav");
+  const isAdmin = getUserRole() === "admin";
+  const adminLabel = t("admin" as Parameters<typeof t>[0]);
 
   return (
     <div className="flex h-full">
@@ -267,6 +269,7 @@ function DesktopLeftPanelWithContent({
         <TooltipProvider>
           {DESKTOP_TOP_TAB_ITEMS.map((item) => {
             const isActive = item.id === activeTab;
+            const label = t(item.labelKey);
             return (
               <Tooltip key={item.id}>
                 <TooltipTrigger asChild>
@@ -278,7 +281,8 @@ function DesktopLeftPanelWithContent({
                         ? (isChatModule ? CHAT_TAB_ACTIVE_CLASS : SHELL_TAB_ACTIVE_CLASS)
                         : (isChatModule ? CHAT_TAB_IDLE_CLASS : SHELL_TAB_IDLE_CLASS),
                     )}
-                    aria-label={t(item.labelKey)}
+                    aria-label={label}
+                    title={label}
                     aria-current={isActive ? "page" : undefined}
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.94 }}
@@ -287,7 +291,7 @@ function DesktopLeftPanelWithContent({
                     <item.icon className="size-[18px]" />
                   </motion.button>
                 </TooltipTrigger>
-                <TooltipContent side="right">{t(item.labelKey)}</TooltipContent>
+                <TooltipContent side="right">{label}</TooltipContent>
               </Tooltip>
             );
           })}
@@ -298,18 +302,20 @@ function DesktopLeftPanelWithContent({
         <TooltipProvider>
           {DESKTOP_BOTTOM_TAB_ITEMS.map((item) => {
             const isActive = item.id === activeTab;
+            const label = t(item.labelKey);
             return (
               <Tooltip key={item.id}>
                 <TooltipTrigger asChild>
                   <motion.button
-                  onClick={() => router.push(item.path)}
-                  className={cn(
-                    "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent transition-colors cursor-pointer",
-                    isActive
-                      ? (isChatModule ? CHAT_TAB_ACTIVE_CLASS : SHELL_TAB_ACTIVE_CLASS)
-                      : (isChatModule ? CHAT_TAB_IDLE_CLASS : SHELL_TAB_IDLE_CLASS),
+                    onClick={() => router.push(item.path)}
+                    className={cn(
+                      "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent transition-colors cursor-pointer",
+                      isActive
+                        ? (isChatModule ? CHAT_TAB_ACTIVE_CLASS : SHELL_TAB_ACTIVE_CLASS)
+                        : (isChatModule ? CHAT_TAB_IDLE_CLASS : SHELL_TAB_IDLE_CLASS),
                     )}
-                    aria-label={t(item.labelKey)}
+                    aria-label={label}
+                    title={label}
                     aria-current={isActive ? "page" : undefined}
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.94 }}
@@ -318,13 +324,13 @@ function DesktopLeftPanelWithContent({
                     <item.icon className="size-[18px]" />
                   </motion.button>
                 </TooltipTrigger>
-                <TooltipContent side="right">{t(item.labelKey)}</TooltipContent>
+                <TooltipContent side="right">{label}</TooltipContent>
               </Tooltip>
             );
           })}
         </TooltipProvider>
 
-        {getUserRole() === "admin" && (
+        {isAdmin && (
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -335,12 +341,13 @@ function DesktopLeftPanelWithContent({
                     "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent text-muted-foreground transition-colors cursor-pointer hover:text-sidebar-foreground",
                     "hover:bg-background/34",
                   )}
-                  aria-label={t("admin" as Parameters<typeof t>[0])}
+                  aria-label={adminLabel}
+                  title={adminLabel}
                 >
                   <Shield className="size-[18px]" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="right">{t("admin" as Parameters<typeof t>[0])}</TooltipContent>
+              <TooltipContent side="right">{adminLabel}</TooltipContent>
             </Tooltip>
           </TooltipProvider>
         )}
@@ -365,12 +372,15 @@ function DesktopTabSidebar({
 }) {
   const router = useRouter();
   const t = useTranslations("nav");
+  const isAdmin = getUserRole() === "admin";
+  const adminLabel = t("admin" as Parameters<typeof t>[0]);
 
   return (
     <div className="flex h-full w-14 shrink-0 flex-col items-center gap-1.5 px-2 py-4">
       <TooltipProvider>
         {DESKTOP_TOP_TAB_ITEMS.map((item) => {
           const isActive = item.id === activeTab;
+          const label = t(item.labelKey);
           return (
             <Tooltip key={item.id}>
               <TooltipTrigger asChild>
@@ -382,7 +392,8 @@ function DesktopTabSidebar({
                       ? SHELL_TAB_ACTIVE_CLASS
                       : SHELL_TAB_IDLE_CLASS,
                   )}
-                  aria-label={t(item.labelKey)}
+                  aria-label={label}
+                  title={label}
                   aria-current={isActive ? "page" : undefined}
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.94 }}
@@ -391,7 +402,7 @@ function DesktopTabSidebar({
                   <item.icon className="size-[18px]" />
                 </motion.button>
               </TooltipTrigger>
-              <TooltipContent side="right">{t(item.labelKey)}</TooltipContent>
+              <TooltipContent side="right">{label}</TooltipContent>
             </Tooltip>
           );
         })}
@@ -402,6 +413,7 @@ function DesktopTabSidebar({
       <TooltipProvider>
         {DESKTOP_BOTTOM_TAB_ITEMS.map((item) => {
           const isActive = item.id === activeTab;
+          const label = t(item.labelKey);
           return (
             <Tooltip key={item.id}>
               <TooltipTrigger asChild>
@@ -413,7 +425,8 @@ function DesktopTabSidebar({
                       ? SHELL_TAB_ACTIVE_CLASS
                       : SHELL_TAB_IDLE_CLASS,
                   )}
-                  aria-label={t(item.labelKey)}
+                  aria-label={label}
+                  title={label}
                   aria-current={isActive ? "page" : undefined}
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.94 }}
@@ -422,13 +435,13 @@ function DesktopTabSidebar({
                   <item.icon className="size-[18px]" />
                 </motion.button>
               </TooltipTrigger>
-              <TooltipContent side="right">{t(item.labelKey)}</TooltipContent>
+              <TooltipContent side="right">{label}</TooltipContent>
             </Tooltip>
           );
         })}
       </TooltipProvider>
 
-      {getUserRole() === "admin" && (
+      {isAdmin && (
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -439,12 +452,13 @@ function DesktopTabSidebar({
                   "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent text-muted-foreground transition-colors cursor-pointer hover:text-sidebar-foreground",
                   "hover:bg-background/34",
                 )}
-                aria-label={t("admin" as Parameters<typeof t>[0])}
+                aria-label={adminLabel}
+                title={adminLabel}
               >
                 <Shield className="size-[18px]" />
               </button>
             </TooltipTrigger>
-            <TooltipContent side="right">{t("admin" as Parameters<typeof t>[0])}</TooltipContent>
+            <TooltipContent side="right">{adminLabel}</TooltipContent>
           </Tooltip>
         </TooltipProvider>
       )}
@@ -467,11 +481,13 @@ function MobileBottomNav({
     >
       {TAB_ITEMS.map((item) => {
         const isActive = item.id === activeTab;
+        const label = t(item.labelKey);
         return (
           <motion.button
             key={item.id}
             onClick={() => router.push(item.path)}
-            aria-label={t(item.labelKey)}
+            aria-label={label}
+            title={label}
             aria-current={isActive ? "page" : undefined}
             className={cn(
               "flex flex-col items-center gap-1 px-4 py-2 text-xs transition-colors cursor-pointer",
@@ -492,7 +508,7 @@ function MobileBottomNav({
             >
               <item.icon className={cn("size-5", isActive && "stroke-[2.4]")} />
             </motion.div>
-            <span className={cn(isActive && "font-medium")}>{t(item.labelKey)}</span>
+            <span className={cn(isActive && "font-medium")}>{label}</span>
           </motion.button>
         );
       })}
