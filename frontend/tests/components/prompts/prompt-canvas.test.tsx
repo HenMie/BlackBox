@@ -1,7 +1,8 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PromptCanvas } from "@/components/prompts/prompt-canvas";
+import { PromptCanvas, type PromptCanvasRef } from "@/components/prompts/prompt-canvas";
 import type {
   PromptBlock,
   RenderPreviewResult,
@@ -142,6 +143,36 @@ describe("PromptCanvas", () => {
     expect(onRefresh).toHaveBeenCalled();
     expect(promptApiMocks.updateBlock).toHaveBeenCalledWith(promptBlock.id, {
       enabled: true,
+    });
+  });
+
+  it("flushes pending title edits through the ref and exposes failures", async () => {
+    const user = userEvent.setup();
+    const canvasRef = createRef<PromptCanvasRef>();
+    promptApiMocks.updateBlock.mockRejectedValueOnce(new Error("autosave offline"));
+
+    render(<PromptCanvas ref={canvasRef} template={makeTemplate([promptBlock])} />);
+
+    await user.click(screen.getByText("Opening"));
+    const titleInput = screen.getByRole("textbox", { name: "fields.title" });
+    await user.clear(titleInput);
+    await user.type(titleInput, "Broken title");
+
+    let flushError: unknown;
+    await act(async () => {
+      try {
+        await canvasRef.current?.flushPendingSaves();
+      } catch (error) {
+        flushError = error;
+      }
+    });
+
+    expect(flushError).toBeInstanceOf(Error);
+    expect((flushError as Error).message).toBe("autosave offline");
+    expect(await screen.findByRole("alert")).toHaveTextContent("autosave offline");
+    expect(screen.getByText("Opening")).toBeInTheDocument();
+    expect(promptApiMocks.updateBlock).toHaveBeenCalledWith(promptBlock.id, {
+      title: "Broken title",
     });
   });
 });

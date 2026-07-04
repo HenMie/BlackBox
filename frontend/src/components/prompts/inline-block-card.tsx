@@ -199,6 +199,7 @@ function InlineBlockCard({
                   className="h-8 text-xs"
                   value={block.title}
                   disabled={readOnly}
+                  aria-label={t("fields.title")}
                   onChange={(e) => onUpdate(block.id, { title: e.target.value })}
                 />
               </div>
@@ -220,6 +221,7 @@ function InlineBlockCard({
               <HighlightTextarea
                 value={block.content}
                 disabled={readOnly}
+                ariaLabel={t("fields.content")}
                 onChange={(val) => onUpdate(block.id, { content: val })}
               />
             </div>

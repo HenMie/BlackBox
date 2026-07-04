@@ -11716,6 +11716,73 @@ Next questions:
    editor surface?
 3. Can variable-picker containment now be left as a documented scroll boundary?
 
+## 2026-07-04 UI Cycle FZ - 审视
+
+Questions:
+
+1. Does `PromptCanvas` already expose save failures while it is still mounted?
+2. Can pending title edits be located and flushed through the public ref in a
+   user-observable test?
+3. Should the unmount cleanup catch attempt UI updates after the component is
+   already gone?
+
+Findings:
+
+- Normal preview, add, delete, batch, toggle, and debounced save failures already
+  surface through alerts.
+- `flushPendingSaves()` also sets `editorError`, rolls back, and throws, but the
+  test suite did not cover the pending-edit failure path.
+- Prompt block title/content fields were visually labelled but lacked
+  programmatic input names, making the explicit save boundary harder to test and
+  weaker for assistive tech.
+- The unmount cleanup catch remains a last-resort console log; setting UI state
+  after unmount would not be reliable.
+
+## 2026-07-04 UI Cycle FZ - 执行
+
+Change:
+
+- Added accessible names to prompt block title and content inputs using existing
+  `prompts.editor.fields.*` labels.
+- Extended `HighlightTextarea` with an optional `ariaLabel` prop.
+- Added a focused `flushPendingSaves` ref test proving pending title save
+  failure throws the concrete error, shows an alert, and rolls back to the
+  committed title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx` passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx src/components/prompts/inline-block-card.tsx src/components/prompts/highlight-textarea.tsx tests/components/prompts/prompt-canvas.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/src/components/prompts/inline-block-card.tsx frontend/src/components/prompts/highlight-textarea.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 634 tests.
+
+## 2026-07-04 UI Cycle FZ - 提升
+
+Direction:
+
+- Explicit save boundaries should be directly testable through accessible form
+  controls and should prove both rollback and concrete error exposure.
+- Cleanup-after-unmount failures should remain diagnostic unless a mounted owner
+  exists to receive user-facing error state.
+
+Non-claims preserved:
+
+- This does not change prompt block API payloads, debounce timing, drag/drop
+  ordering, preview rendering, or the unmount cleanup best-effort save.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Are remaining form controls in prompt editing still visually labelled but
+   unnamed programmatically?
+2. Should variable-picker scroll containment get an explicit test or be left as
+   implementation containment?
+3. Which next user-facing failure path has concrete tests but weak labels?
+
 ## Cycle 67 - 审视
 
 Questions:
