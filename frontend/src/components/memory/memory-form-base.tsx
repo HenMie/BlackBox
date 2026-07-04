@@ -26,11 +26,11 @@ export function MemoryFormBase({
       {children}
       {error && <p className="text-xs text-destructive">{error}</p>}
       <div className="flex items-center gap-2 pt-2">
-        <Button size="sm" onClick={onSave} disabled={saving}>
+        <Button type="button" size="sm" onClick={onSave} disabled={saving}>
           {saving ? tc("saving") : tc("save")}
         </Button>
         {onCancel && (
-          <Button size="sm" variant="outline" onClick={onCancel} disabled={saving}>
+          <Button type="button" size="sm" variant="outline" onClick={onCancel} disabled={saving}>
             {tc("cancel")}
           </Button>
         )}

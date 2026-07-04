@@ -5852,6 +5852,59 @@ Non-claims preserved:
   message pagination, or reload merge behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CF - 审视
+
+Questions:
+
+1. Do reusable memory save/cancel buttons declare their intended button type?
+2. Could embedding the shared memory form shell inside a native form make cancel
+   or save buttons submit unexpectedly?
+3. Can this be fixed at the shared component level instead of repeating button
+   safety in every memory form?
+
+Findings:
+
+- `MemoryFormBase` renders shared Save and Cancel actions for six memory form
+  surfaces.
+- Both buttons lacked explicit `type="button"`, leaving them vulnerable to
+  default submit behavior if the component is nested inside a form.
+- The fix is local to the shared component and does not need per-form changes.
+
+## 2026-07-04 UI Cycle CF - 执行
+
+Changes:
+
+- Added explicit `type="button"` to shared memory Save and Cancel buttons.
+- Added a focused component test proving both actions are non-submit buttons.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-form-base.test.tsx`
+  passed: 1 file, 1 test.
+- `cd frontend && npm run lint -- src/components/memory/memory-form-base.tsx tests/components/memory/memory-form-base.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-form-base.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 112 files, 593 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CF - 提升
+
+Direction:
+
+- Shared action components should declare button intent explicitly so future
+  layout changes cannot turn routine actions into accidental form submissions.
+- Prefer fixing this class of interaction bug at the reusable shell instead of
+  relying on every caller to remember the same detail.
+
+Non-claims preserved:
+
+- This does not change memory form save/cancel handlers, validation, payloads,
+  labels, layout, or disabled behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
