@@ -700,6 +700,7 @@
     "retryLoad": "Reload",
     "tsCreateScheme": "Create Table Scheme",
     "tsDeleteConfirm": "Delete this table scheme?",
+    "tsDeleteConfirmFor": "Delete table scheme \"{name}\"?",
     "tsEditScheme": "Edit Table Scheme",
     "tsSystemReadonly": "System scheme, view and copy only",
     "tsNewSchemeName": "New Table Scheme",

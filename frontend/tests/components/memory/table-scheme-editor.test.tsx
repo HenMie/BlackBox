@@ -19,6 +19,20 @@ vi.mock("sonner", () => ({
   toast: toastMocks,
 }));
 
+vi.mock("next-intl", () => ({
+  useTranslations: () => {
+    const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.name === "string") {
+        return `${key}:${values.name}`;
+      }
+      return key;
+    };
+    t.rich = (key: string) => key;
+    t.raw = (key: string) => key;
+    return t;
+  },
+}));
+
 vi.mock("@/hooks/use-table-scheme", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/use-table-scheme")>();
   return {
@@ -121,7 +135,11 @@ describe("TableSchemeEditor", () => {
     render(<TableSchemeEditor />);
 
     const refreshCallsBeforeDuplicate = refresh.mock.calls.length;
-    await user.click(screen.getByRole("button", { name: "duplicateScheme" }));
+    await user.click(
+      screen.getByRole("button", {
+        name: "duplicateSchemeFor:Default Table Scheme",
+      })
+    );
 
     await waitFor(() => {
       expect(toastMocks.error).toHaveBeenCalledWith("duplicate quota reached");
@@ -145,8 +163,11 @@ describe("TableSchemeEditor", () => {
 
     render(<TableSchemeEditor />);
 
-    await user.click(screen.getByRole("button", { name: "deleteScheme" }));
+    await user.click(
+      screen.getByRole("button", { name: "deleteSchemeFor:Editable Table Scheme" })
+    );
     const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("tsDeleteConfirmFor:Editable Table Scheme");
     const refreshCallsBeforeDelete = refresh.mock.calls.length;
 
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
@@ -208,7 +229,9 @@ describe("TableSchemeEditor", () => {
     await user.click(screen.getByText("Editable Table Scheme"));
 
     expect(screen.getByRole("button", { name: "backToList" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "tsRemoveTable" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "tsRemoveTable:World" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("textbox", { name: "tsEditScheme - schemeName" }),
     ).toHaveValue("Editable Table Scheme");
@@ -218,7 +241,9 @@ describe("TableSchemeEditor", () => {
 
     await user.click(screen.getByText("World"));
 
-    expect(screen.getByRole("button", { name: "tsRemoveColumn" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "tsRemoveColumn:Location" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("textbox", { name: "World - tsDisplayName" }),
     ).toHaveValue("World");

@@ -8806,6 +8806,67 @@ Non-claims preserved:
 - This does not change table-scheme editor behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle ED - 审视
+
+Questions:
+
+1. Do table-scheme list action buttons identify which table scheme they duplicate
+   or delete?
+2. Does the table-scheme delete confirmation repeat the target scheme name?
+3. Are existing table and column remove labels tested with their interpolated
+   target names instead of only the raw translation key?
+
+Findings:
+
+- Table-scheme rows showed names visually, but duplicate and delete icon buttons
+  still used generic accessible names.
+- The table-scheme delete confirmation used generic text even after the
+  destructive target had been selected.
+- Table and column remove controls already passed `{name}`, but the test mock
+  did not expose interpolation, so regressions could hide behind raw-key
+  assertions.
+
+## 2026-07-04 UI Cycle ED - 执行
+
+Changes:
+
+- Added a table-scheme display-name resolver for accessible action targets.
+- Changed table-scheme duplicate and delete buttons to use target-aware
+  accessible names and titles.
+- Added target-aware table-scheme delete confirmation copy.
+- Updated table-scheme editor tests to assert target-aware duplicate/delete,
+  confirmation, table remove, and column remove names.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-scheme-editor.tsx tests/components/memory/table-scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-scheme-editor.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 616 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle ED - 提升
+
+Direction:
+
+- Existing interpolated accessibility labels need tests that make interpolation
+  visible; otherwise a raw-key assertion can miss target loss.
+- Adjacent scheme editors should share the same interaction standard even when
+  their data models differ.
+
+Non-claims preserved:
+
+- This does not change table-scheme duplicate, delete, table remove, column
+  remove, save, or backend API behavior.
+- This does not change fill-scheme editor behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

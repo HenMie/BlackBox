@@ -69,6 +69,11 @@ function resolveTableSchemeEditorErrorMessage(error: unknown, fallback: string) 
   return fallback;
 }
 
+function resolveDisplayName(value: string | null | undefined, fallback: string) {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : fallback;
+}
+
 /* ── Main Component ─────────────────────────────────────── */
 
 export function TableSchemeEditor() {
@@ -124,6 +129,13 @@ function TableSchemeList({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const pendingDeleteScheme = pendingDeleteId
+    ? schemes.find((scheme) => scheme.id === pendingDeleteId) ?? null
+    : null;
+  const pendingDeleteSchemeName = resolveDisplayName(
+    pendingDeleteScheme?.name,
+    t("tsUnnamed"),
+  );
 
   async function handleDuplicate(id: string) {
     try {
@@ -195,6 +207,7 @@ function TableSchemeList({
         <div className="space-y-2">
           {schemes.map((scheme) => {
             const tableCount = Object.keys(scheme.tables).length;
+            const schemeName = resolveDisplayName(scheme.name, t("tsUnnamed"));
             return (
               <div
                 key={scheme.id}
@@ -230,8 +243,8 @@ function TableSchemeList({
                         e.stopPropagation();
                         handleDuplicate(scheme.id);
                       }}
-                      aria-label={t("duplicateScheme")}
-                      title={t("duplicateScheme")}
+                      aria-label={t("duplicateSchemeFor", { name: schemeName })}
+                      title={t("duplicateSchemeFor", { name: schemeName })}
                     >
                       <Copy className="h-3.5 w-3.5" />
                     </Button>
@@ -245,8 +258,8 @@ function TableSchemeList({
                           setDeleteError("");
                           setPendingDeleteId(scheme.id);
                         }}
-                        aria-label={t("deleteScheme")}
-                        title={t("deleteScheme")}
+                        aria-label={t("deleteSchemeFor", { name: schemeName })}
+                        title={t("deleteSchemeFor", { name: schemeName })}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
@@ -282,7 +295,9 @@ function TableSchemeList({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("tsDeleteConfirm")}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {t("tsDeleteConfirmFor", { name: pendingDeleteSchemeName })}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError ? (
             <p
