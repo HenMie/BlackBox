@@ -51,6 +51,10 @@ describe("useChatStore", () => {
       error: null,
       lastEventId: null,
       abortController: null,
+      hasOlderMessages: false,
+      olderCursor: null,
+      loadingOlder: false,
+      olderMessagesError: null,
     });
   });
 
@@ -448,6 +452,42 @@ describe("useChatStore", () => {
     expect(state.hasOlderMessages).toBe(false);
     expect(state.olderCursor).toBeNull();
     expect(state.loadingOlder).toBe(false);
+    expect(state.olderMessagesError).toBeNull();
+  });
+
+  it("loadOlderMessages exposes concrete failures without clearing pagination state", async () => {
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [
+        {
+          id: "msg-2",
+          conversation_id: "conv-1",
+          parent_id: null,
+          regen_group_id: null,
+          role: "user" as const,
+          content: "Recent",
+          is_active: true,
+          is_deleted: false,
+          metadata: null,
+          media: [],
+          created_at: "2026-01-02T00:00:00Z",
+        },
+      ],
+      hasOlderMessages: true,
+      olderCursor: "2026-01-02T00:00:00Z",
+      loadingOlder: false,
+      olderMessagesError: null,
+    });
+    mockedApi.mockRejectedValueOnce(new Error("older page unavailable"));
+
+    await useChatStore.getState().loadOlderMessages();
+
+    const state = useChatStore.getState();
+    expect(state.messages).toHaveLength(1);
+    expect(state.hasOlderMessages).toBe(true);
+    expect(state.olderCursor).toBe("2026-01-02T00:00:00Z");
+    expect(state.loadingOlder).toBe(false);
+    expect(state.olderMessagesError).toBe("older page unavailable");
   });
 
   it("loadOlderMessages skips when no cursor available", async () => {

@@ -302,6 +302,8 @@
     "schemeWarningAction": "Go to Settings",
     "scrollUpForMore": "Scroll up for more messages",
     "loadingOlderMessages": "Loading...",
+    "loadOlderMessagesFailed": "Failed to load earlier messages",
+    "retryLoadOlderMessages": "Retry loading earlier messages",
     "viewPrompt": "View Prompt",
     "promptInspector": {
       "title": "Prompt Inspector",

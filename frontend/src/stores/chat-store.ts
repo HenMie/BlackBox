@@ -7,6 +7,7 @@ import type { FillInstruction } from "@/hooks/use-table-fill";
 
 const ERROR_LOAD_CONVERSATIONS = "Failed to load conversations";
 const ERROR_LOAD_MESSAGES = "Failed to load messages";
+const ERROR_LOAD_OLDER_MESSAGES = "Failed to load older messages";
 const ERROR_SEND_MESSAGE = "Message send failed";
 const INITIAL_MESSAGES_LIMIT = 10;
 const PAGE_MESSAGES_LIMIT = 30;
@@ -183,6 +184,16 @@ function cancelAndFlush(set: (fn: Partial<ChatState> | ((s: ChatState) => Partia
   }
 }
 
+function resolveStoreErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 interface ChatState {
   // 会话列表
   conversations: Conversation[];
@@ -225,6 +236,7 @@ interface ChatState {
   hasOlderMessages: boolean;
   olderCursor: string | null;
   loadingOlder: boolean;
+  olderMessagesError: string | null;
 
   // 操作
   loadConversations: (statusFilter?: "active" | "archived" | "all") => Promise<void>;
@@ -271,6 +283,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   hasOlderMessages: false,
   olderCursor: null,
   loadingOlder: false,
+  olderMessagesError: null,
 
   loadConversations: async (statusFilter = "active") => {
     set({ loading: true, error: null });
@@ -318,6 +331,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       hasOlderMessages: false,
       olderCursor: null,
       loadingOlder: false,
+      olderMessagesError: null,
     });
     await get().loadMessages(id);
   },
@@ -333,6 +347,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         messages: data.messages,
         hasOlderMessages: data.has_more,
         olderCursor: data.next_cursor,
+        olderMessagesError: null,
         promptInspectData: { ...s.promptInspectData, ...extracted },
       }));
       // Prefetch branches for all messages with a parent
@@ -352,7 +367,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const { olderCursor, hasOlderMessages, loadingOlder, currentConversationId } = get();
     if (!currentConversationId || !hasOlderMessages || !olderCursor || loadingOlder) return;
 
-    set({ loadingOlder: true });
+    set({ loadingOlder: true, olderMessagesError: null });
     try {
       const params = new URLSearchParams({
         before: olderCursor,
@@ -366,10 +381,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
         messages: [...data.messages, ...s.messages],
         hasOlderMessages: data.has_more,
         olderCursor: data.next_cursor,
+        olderMessagesError: null,
         promptInspectData: { ...s.promptInspectData, ...extracted },
       }));
-    } catch {
-      // Silent fail, user can retry by scrolling up again
+    } catch (error) {
+      set({
+        olderMessagesError: resolveStoreErrorMessage(error, ERROR_LOAD_OLDER_MESSAGES),
+      });
     } finally {
       set({ loadingOlder: false });
     }

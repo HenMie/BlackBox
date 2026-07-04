@@ -68,6 +68,7 @@ export function MessageList({
   const loadOlderMessages = useChatStore((s) => s.loadOlderMessages);
   const hasOlderMessages = useChatStore((s) => s.hasOlderMessages);
   const loadingOlder = useChatStore((s) => s.loadingOlder);
+  const olderMessagesError = useChatStore((s) => s.olderMessagesError);
   const conversations = useChatStore((s) => s.conversations);
   const { profiles } = useUserProfiles();
   const currentConversation = useMemo(
@@ -269,7 +270,7 @@ export function MessageList({
     if (!el) return;
 
     // 数据加载：立即触发（不需要 RAF，避免延迟导致顶部空白）
-    if (el.scrollTop < 100 && hasOlderMessages && !loadingOlder) {
+    if (el.scrollTop < 100 && hasOlderMessages && !loadingOlder && !olderMessagesError) {
       loadOlderMessages();
     }
 
@@ -282,7 +283,7 @@ export function MessageList({
       isNearBottomRef.current =
         el.scrollHeight - el.scrollTop - el.clientHeight < 100;
     });
-  }, [hasOlderMessages, loadingOlder, loadOlderMessages]);
+  }, [hasOlderMessages, loadingOlder, loadOlderMessages, olderMessagesError]);
 
   // Cleanup RAF on unmount
   useEffect(() => () => cancelAnimationFrame(rafIdRef.current), []);
@@ -405,7 +406,23 @@ export function MessageList({
             <Loader2 className="size-4 animate-spin text-muted-foreground" />
           </div>
         )}
-        {hasOlderMessages && !loadingOlder && (
+        {olderMessagesError && !loadingOlder && (
+          <div
+            role="alert"
+            className="mx-auto my-2 flex max-w-lg flex-col items-center gap-2 rounded-2xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-center text-xs"
+          >
+            <p className="font-medium text-destructive">{t("loadOlderMessagesFailed")}</p>
+            <p className="text-muted-foreground">{olderMessagesError}</p>
+            <button
+              type="button"
+              onClick={loadOlderMessages}
+              className="rounded-full bg-background/70 px-3 py-1 font-medium text-[color:var(--theme-shell-accent)] transition-colors hover:bg-background"
+            >
+              {t("retryLoadOlderMessages")}
+            </button>
+          </div>
+        )}
+        {hasOlderMessages && !loadingOlder && !olderMessagesError && (
           <div className="flex items-center justify-center py-2">
             <button
               onClick={loadOlderMessages}

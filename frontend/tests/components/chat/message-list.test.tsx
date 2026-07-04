@@ -95,6 +95,10 @@ let mockImageJobs: Record<string, ImageJobState> = {};
 let mockMemoryStatus: MemoryStatus = { updatedAt: null };
 let mockProfiles: Array<{ id: string; name: string; avatar_url: string | null }> = [];
 let mockStoreError: string | null = null;
+let mockOlderMessagesError: string | null = null;
+let mockHasOlderMessages = false;
+let mockLoadingOlder = false;
+const mockLoadOlderMessages = vi.fn();
 const mockDeleteMessage = vi.fn();
 const mockDeleteMessagesFrom = vi.fn();
 const mockOpenMemoryRebuild = vi.fn();
@@ -135,9 +139,10 @@ vi.mock("@/stores/chat-store", () => ({
       memoryStatus: mockMemoryStatus,
       streamingThinking: mockStreamingThinking,
       error: mockStoreError,
-      loadOlderMessages: vi.fn(),
-      hasOlderMessages: false,
-      loadingOlder: false,
+      loadOlderMessages: mockLoadOlderMessages,
+      hasOlderMessages: mockHasOlderMessages,
+      loadingOlder: mockLoadingOlder,
+      olderMessagesError: mockOlderMessagesError,
       conversations: [{
         id: "conv-1",
         character_id: "char-1",
@@ -184,6 +189,10 @@ describe("MessageList", () => {
     mockMemoryStatus = { updatedAt: null };
     mockProfiles = [];
     mockStoreError = null;
+    mockOlderMessagesError = null;
+    mockHasOlderMessages = false;
+    mockLoadingOlder = false;
+    mockLoadOlderMessages.mockReset();
     mockDeleteMessage.mockReset();
     mockDeleteMessagesFrom.mockReset();
     mockOpenMemoryRebuild.mockReset();
@@ -401,6 +410,23 @@ describe("MessageList", () => {
     expect(screen.getByRole("link", { name: "goToSettings" })).toHaveAttribute("href", "/settings");
   });
 
+  it("shows retryable older-message load failures", async () => {
+    const user = userEvent.setup();
+    mockMessages = [makeMessage("msg-1", "assistant", "Hello")];
+    mockHasOlderMessages = true;
+    mockOlderMessagesError = "older page unavailable";
+
+    render(<MessageList conversationId="conv-1" />);
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("loadOlderMessagesFailed");
+    expect(alert).toHaveTextContent("older page unavailable");
+    expect(screen.queryByRole("button", { name: "scrollUpForMore" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "retryLoadOlderMessages" }));
+
+    expect(mockLoadOlderMessages).toHaveBeenCalledTimes(1);
+  });
 
   it("clears range delete mode when the anchor message disappears", async () => {
     mockMessages = [

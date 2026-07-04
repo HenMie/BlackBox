@@ -4297,6 +4297,74 @@ Non-claims preserved:
 - This does not add retry loops, fallback success, or mock success behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BG - 审视
+
+Questions:
+
+1. Does loading older chat messages fail visibly, or does it silently stop?
+2. Can the UI expose a retry path without polluting the main send/load error
+   banner?
+3. Can automatic scroll loading avoid repeatedly firing the same failing request
+   after an error?
+
+Findings:
+
+- `loadOlderMessages` caught errors and did nothing, leaving the user with no
+  explanation when history pagination failed.
+- `MessageList` had global chat-store error handling, but no dedicated error
+  state for older-message pagination.
+- The top-of-list scroll trigger would keep calling `loadOlderMessages` while
+  the user remained near the top.
+
+## 2026-07-04 UI Cycle BG - 执行
+
+Changes:
+
+- Added `olderMessagesError` to chat store pagination state.
+- `loadOlderMessages` now clears the older-message error before loading, sets a
+  concrete error on failure, and preserves cursor/has-more state so retry is
+  possible.
+- `loadMessages` and conversation selection clear stale older-message errors.
+- `MessageList` shows a retryable top-of-list alert for older-message load
+  failures and suppresses automatic scroll retry until the user clicks retry.
+- Added localized copy and focused store/component tests.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/stores/chat-store.test.ts tests/components/chat/message-list.test.tsx`
+  passed: 2 files, 37 tests.
+- `cd frontend && npm run lint -- src/stores/chat-store.ts src/components/chat/message-list.tsx tests/unit/stores/chat-store.test.ts tests/components/chat/message-list.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/message-list.tsx`
+  returned `[]`.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  returned `messages json ok`.
+- `git diff --check -- frontend/src/stores/chat-store.ts frontend/src/components/chat/message-list.tsx frontend/tests/unit/stores/chat-store.test.ts frontend/tests/components/chat/message-list.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 106 files, 562 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BG - 提升
+
+Direction:
+
+- Pagination failures should be scoped to their surface and retryable in place.
+- Preserve pagination cursors on load failure; do not make recoverable history
+  loading look like there is simply no more history.
+
+Non-claims preserved:
+
+- This does not change message pagination API contracts.
+- This does not change send/regenerate/delete message behavior.
+- This does not add retry loops, fallback success, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

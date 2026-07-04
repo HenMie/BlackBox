@@ -302,6 +302,8 @@
     "schemeWarningAction": "前往配置",
     "scrollUpForMore": "向上滚动加载更多消息",
     "loadingOlderMessages": "加载中...",
+    "loadOlderMessagesFailed": "加载更早消息失败",
+    "retryLoadOlderMessages": "重试加载更早消息",
     "viewPrompt": "查看提示词",
     "promptInspector": {
       "title": "提示词拆分",
