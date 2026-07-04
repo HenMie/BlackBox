@@ -21398,3 +21398,62 @@ Non-claims:
   dialog.
 - This does not change prompt-scheme DELETE API behavior.
 - This does not add undo or recovery after a successful delete.
+
+## 2026-07-04 UI Cycle IB - 审视
+
+Questions:
+
+1. If the user submits prompt-scheme creation and then closes the create dialog,
+   should the old completion still select the new scheme?
+2. Can rapid duplicate create actions dispatch multiple create chains before the
+   disabled state renders?
+3. Are create failures tied to the still-visible create dialog session?
+
+Findings:
+
+- `PromptManagementDialog` showed create pending state and concrete create
+  failures while the dialog stayed open.
+- The create chain was not tied to a create-dialog session, so a delayed result
+  could continue after the user had closed the dialog.
+- The create handler relied only on React state for duplicate blocking; a ref is
+  a clearer ownership point for in-flight create requests.
+
+## 2026-07-04 UI Cycle IB - 执行
+
+Changes:
+
+- Added create-dialog session sequencing and an active create request ref.
+- Guarded each awaited step in the create chain so closed or superseded create
+  dialogs cannot continue into scheme creation, refresh, selection, or errors.
+- Prevented duplicate create submissions while a create request is in flight.
+- Prevented Enter from submitting through the dialog form path more than once.
+- Added a regression test for closing the create dialog while template creation
+  is still pending.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed: 12 tests.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 708 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle IB - 提升
+
+Direction:
+
+- Dialog-scoped create flows should treat dialog close/reopen as an explicit
+  session boundary.
+- Multi-step creates need freshness checks before every side effect that can
+  mutate the visible selection or error state.
+
+Non-claims:
+
+- This does not cancel template creation already sent to the backend.
+- This does not change prompt template or prompt scheme creation APIs.
+- This does not add background notifications for creates completed after close.

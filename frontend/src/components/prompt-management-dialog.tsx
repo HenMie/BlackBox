@@ -196,10 +196,16 @@ function ScopeTabContent({
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
   const [deletingSchemeId, setDeletingSchemeId] = useState<string | null>(null);
+  const createOpenRef = useRef(createOpen);
+  const createDialogSessionSeqRef = useRef(0);
+  const createRequestSeqRef = useRef(0);
+  const activeCreateRequestRef = useRef<number | null>(null);
   const deletingSchemeIdRef = useRef<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  createOpenRef.current = createOpen;
 
   const handleCreateOpenChange = (open: boolean) => {
+    createDialogSessionSeqRef.current += 1;
     if (!open) {
       setActionError(null);
     }
@@ -207,23 +213,45 @@ function ScopeTabContent({
   };
 
   const handleCreateScheme = async () => {
-    if (!newName.trim()) return;
+    const requestName = newName.trim();
+    if (!requestName || activeCreateRequestRef.current !== null) return;
+
+    const requestSeq = createRequestSeqRef.current + 1;
+    const requestDialogSessionSeq = createDialogSessionSeqRef.current;
+    createRequestSeqRef.current = requestSeq;
+    activeCreateRequestRef.current = requestSeq;
     setCreating(true);
     setActionError(null);
+
+    const isCurrentCreateRequest = () =>
+      activeCreateRequestRef.current === requestSeq &&
+      createOpenRef.current &&
+      createDialogSessionSeqRef.current === requestDialogSessionSeq;
+
     try {
-      const template = await createTemplate({ name: newName.trim(), scope });
+      const template = await createTemplate({ name: requestName, scope });
+      if (!isCurrentCreateRequest()) return;
+
       const scheme = await createPromptScheme({
-        name: newName.trim(),
+        name: requestName,
         scope,
         template_id: template.id,
       });
+      if (!isCurrentCreateRequest()) return;
+
       await refreshSchemes();
+      if (!isCurrentCreateRequest()) return;
+
       handleSchemeChange(scheme.id);
       setCreateOpen(false);
       setNewName("");
     } catch (error) {
+      if (!isCurrentCreateRequest()) return;
       setActionError(resolvePromptManagementError(error, t("createSchemeFailed")));
     } finally {
+      if (activeCreateRequestRef.current === requestSeq) {
+        activeCreateRequestRef.current = null;
+      }
       setCreating(false);
     }
   };
@@ -400,7 +428,10 @@ function ScopeTabContent({
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder={tc("schemeNamePlaceholder")}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") handleCreateScheme();
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleCreateScheme();
+                    }
                   }}
                 />
               </div>

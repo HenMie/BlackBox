@@ -452,4 +452,42 @@ describe("PromptManagementDialog", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(createPromptSchemeMock).not.toHaveBeenCalled();
   });
+
+  it("ignores stale create completions after the create dialog closes", async () => {
+    const user = userEvent.setup();
+    const createRequest = createDeferred<{ id: string }>();
+    createTemplateMock.mockReturnValueOnce(createRequest.promise);
+
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    await user.click(screen.getByRole("button", { name: "promptManagement.createScheme" }));
+    await user.type(
+      screen.getByRole("textbox", { name: "character.schemeName" }),
+      "Focused Chat",
+    );
+    await user.click(screen.getByRole("button", { name: "character.createScheme" }));
+
+    expect(await screen.findByRole("button", { name: "common.creating" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "common.close" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("textbox", { name: "character.schemeName" }),
+      ).not.toBeInTheDocument();
+    });
+
+    await act(async () => {
+      createRequest.resolve({ id: "tpl-stale" });
+      await createRequest.promise;
+    });
+
+    expect(createTemplateMock).toHaveBeenCalledTimes(1);
+    expect(createPromptSchemeMock).not.toHaveBeenCalled();
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(onChatSchemeChange).not.toHaveBeenCalled();
+  });
 });
