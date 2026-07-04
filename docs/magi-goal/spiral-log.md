@@ -249,6 +249,3780 @@ Non-claims preserved:
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
 
+## 2026-07-04 UI Cycle B - 审视
+
+Questions:
+
+1. When attachments are uploading in the chat composer, does the user know why
+   send is temporarily unavailable?
+2. Are shared navigation landmarks localized with the rest of the app shell?
+3. Does social moment generation expose concrete failures, or does it hide the
+   root cause behind generic copy?
+
+Findings:
+
+- `ChatInput` disabled sending while file uploads were active, but the visible
+  affordance was only a spinner on the attach control and the control kept the
+  normal `uploadFile` accessible label.
+- `MobileBottomNav` used a hard-coded English `aria-label`, while the rest of
+  the shell already uses `nav` translations.
+- `GenerateMomentButton` caught generation errors and always surfaced
+  `generateFailed`, losing concrete `ApiError` messages that already exist in
+  the frontend API layer.
+
+## 2026-07-04 UI Cycle B - 执行
+
+Changes:
+
+- Added an upload-in-progress status line to the chat composer, linked it to
+  the disabled send button with `aria-describedby`, and changed the attach
+  button label/title/`aria-busy` while uploads are running.
+- Added `chat.uploadingAttachments` and
+  `chat.uploadingAttachmentsStatus` translations in English and Chinese.
+- Localized the mobile bottom navigation landmark via `nav.mainNavigation`.
+- Changed social moment generation failure handling to surface concrete
+  `ApiError` / `Error` messages before falling back to `generateFailed`.
+- Added focused tests for chat upload status, app-shell navigation labeling,
+  and social moment generation success/loading/failure behavior.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/chat-input.test.tsx`
+  passed: 11 tests.
+- `cd frontend && npm run lint -- src/components/chat/chat-input.tsx tests/components/chat/chat-input.test.tsx`
+  passed.
+- `cd frontend && npm test -- --run tests/components/app-layout.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/app-layout.tsx tests/components/app-layout.test.tsx`
+  passed.
+- `cd frontend && npm test -- --run tests/components/social/generate-moment-button.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/social/generate-moment-button.tsx tests/components/social/generate-moment-button.test.tsx`
+  passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 86 files, 393 tests.
+- `git diff --check` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/chat-input.tsx frontend/src/components/app-layout.tsx frontend/src/components/social/generate-moment-button.tsx frontend/src/components/chat/chat-page-views.tsx frontend/src/components/settings/settings-workspace.tsx frontend/src/app/social/page.tsx`
+  returned `[]`.
+
+## 2026-07-04 UI Cycle B - 提升
+
+Direction:
+
+- Keep prioritizing the high-frequency relationship surface: chat composer,
+  conversation entry, social moments, and settings handoff.
+- Prefer explicit state explanations over disabled-only controls, especially
+  when async work blocks the next user action.
+- Treat generic failure toasts as design debt when the API layer already has a
+  specific error message available.
+
+Non-claims preserved:
+
+- This does not prove backend moment generation succeeds with a real provider.
+- This does not prove media upload storage behavior beyond the existing mocked
+  frontend component path.
+- This does not cover Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle C - 审视
+
+Questions:
+
+1. Does the social feed expose concrete load failures after the API layer has
+   already preserved them?
+2. Does the feed distinguish loading more moments from generating a new moment?
+3. Do like/comment interactions fail visibly, or do async rejections disappear
+   from the user's point of view?
+
+Findings:
+
+- `MomentsFeed` rendered a generic load failure card and did not show the
+  underlying `error` string.
+- The incremental feed-loading pill reused `social.generating`, which describes
+  moment generation rather than feed pagination.
+- `MomentCard` awaited `onLike` / `onComment` without surfacing rejected
+  promises, so interaction failures had no visible recovery signal.
+- `useMomentsFeed` caught all feed-load errors and replaced them with a fixed
+  English fallback, preventing the UI from showing real API detail messages.
+
+## 2026-07-04 UI Cycle C - 执行
+
+Changes:
+
+- Added an alert-backed feed error state that includes the concrete error
+  detail through `moments.errorDetail`.
+- Added a dedicated `moments.loadingMore` label for feed pagination.
+- Preserved concrete `ApiError` / `Error` messages in `useMomentsFeed`.
+- Added inline `MomentCard` interaction errors for like/comment failures.
+- Added pending-state protection to the like action via disabled state and
+  `aria-busy`; comment submission now keeps the draft when the request fails.
+- Added English and Chinese translations for the new moment feed and
+  interaction states.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/moments-feed.test.tsx`
+  passed: 8 tests.
+- `cd frontend && npm run lint -- src/components/moments-feed.tsx tests/components/moments-feed.test.tsx`
+  passed.
+- `cd frontend && npm test -- --run tests/components/moment-card.test.tsx`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/components/moment-card.tsx tests/components/moment-card.test.tsx`
+  passed.
+- `cd frontend && npm test -- --run tests/unit/hooks/use-moments.test.ts tests/components/moments-feed.test.tsx tests/components/moment-card.test.tsx`
+  passed: 3 files, 21 tests.
+- `cd frontend && npm run lint -- src/hooks/use-moments.ts src/components/moments-feed.tsx src/components/moment-card.tsx tests/unit/hooks/use-moments.test.ts tests/components/moments-feed.test.tsx tests/components/moment-card.test.tsx`
+  passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 86 files, 397 tests.
+- `git diff --check` passed.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `cd frontend && npm run dev -- --hostname 127.0.0.1 --port 3000` started
+  successfully, and `curl -fsS http://127.0.0.1:3000/healthz` returned
+  `{"status":"ok"}`.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/moments-feed.tsx frontend/src/components/moment-card.tsx frontend/src/hooks/use-moments.ts frontend/src/components/social/generate-moment-button.tsx frontend/src/components/chat/chat-input.tsx frontend/src/components/app-layout.tsx frontend/src/app/social/page.tsx`
+  returned `[]`.
+
+## 2026-07-04 UI Cycle C - 提升
+
+Direction:
+
+- Continue treating generic async failure handling as product debt, especially
+  on relationship/social actions where trust depends on clear recovery signals.
+- Keep loading-state language tied to the actual operation: generation,
+  pagination, upload, and save should not reuse one generic status.
+- Prefer preserving backend/API error details in hooks, then deciding at the UI
+  layer how visibly to present them.
+
+Non-claims preserved:
+
+- This does not prove the social feed or interactions succeed against a live
+  backend/provider.
+- This does not run Playwright E2E or remote CI.
+- This does not change backend moment generation, feed pagination, or moderation
+  semantics.
+
+## 2026-07-04 UI Cycle D - 审视
+
+Questions:
+
+1. Does the conversation entry list expose loading failures instead of creating
+   unhandled async rejections?
+2. Does opening a conversation fail visibly when the store/API rejects the
+   selection request?
+3. Does creating a conversation prevent duplicate submissions and preserve a
+   retry path when creation fails?
+
+Findings:
+
+- `ContactList` called `loadConversations().finally(...)` without a `catch`,
+  so load failures could disappear into an unhandled rejection with no visible
+  recovery signal.
+- Conversation child rows awaited `selectConversation` without a visible error
+  state, so failed selection looked like a dead click.
+- The profile-selector create button did not expose a pending state and the
+  create flow closed the selector even after failure, making immediate retry
+  harder than necessary.
+
+## 2026-07-04 UI Cycle D - 执行
+
+Changes:
+
+- Added `resolveContactErrorMessage` so the contact entry preserves concrete
+  `ApiError`, `Error`, or string failure messages before using localized
+  fallbacks.
+- Added explicit load error state with an alert-backed message and unmount-safe
+  async completion handling.
+- Added visible conversation-selection failure handling plus row-level
+  `aria-busy` / disabled state while a conversation is opening.
+- Added conversation-creation pending state, `creatingConversation` copy, and
+  duplicate-submit blocking.
+- Kept the profile selector open after create failure so the user can correct
+  or retry without reopening the character row.
+- Added English and Chinese translations for load, select, and creating states.
+- Added focused component tests for load failure, select failure, create
+  failure recovery, and duplicate-submit prevention.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/contact-list.test.tsx`
+  passed: 15 tests.
+- `cd frontend && npm run lint -- src/components/contact-list.tsx tests/components/contact-list.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/contact-list.tsx frontend/tests/components/contact-list.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 86 files, 401 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle D - 提升
+
+Direction:
+
+- Treat the conversation list as a trust-critical entry point: async failures
+  should be visible and recoverable, not hidden behind unchanged rows.
+- Keep submit-like actions single-flight unless the product explicitly supports
+  parallel creation.
+- Preserve retry context after failure; closing a picker or selector should be
+  reserved for successful completion.
+
+Non-claims preserved:
+
+- This does not prove conversation load/create/select succeeds against a live
+  backend.
+- This does not run Playwright E2E or remote CI.
+- This does not change backend conversation creation, profile binding, or
+  persistence semantics.
+
+## 2026-07-04 UI Cycle E - 审视
+
+Questions:
+
+1. Does the in-chat conversation switcher expose load failures, or does it hide
+   them behind an empty list?
+2. Does switching to another conversation fail visibly inside the confirmation
+   flow?
+3. Does starting a new conversation from the switcher prevent duplicate
+   creation and preserve retry context when creation fails?
+
+Findings:
+
+- `ConversationSwitcher` swallowed conversation-list load failures with a
+  silent `catch`, making backend/API errors indistinguishable from no other
+  conversations.
+- New conversation creation closed the popover before the async request
+  completed and swallowed failures with a comment that delegated visibility to
+  store logging.
+- The switcher trigger was an icon-only button without an accessible name.
+- Confirming a switch called `selectConversation` without awaiting or surfacing
+  errors, so a failed switch looked like the dialog accepted the action.
+
+## 2026-07-04 UI Cycle E - 执行
+
+Changes:
+
+- Added `resolveSwitcherErrorMessage` so the switcher preserves concrete
+  `ApiError`, `Error`, or string messages before localized fallbacks.
+- Added visible alert states for load, create, and switch failures.
+- Added loading copy for conversation-list fetches.
+- Added `aria-label` to the switcher trigger.
+- Added single-flight pending states for conversation creation and switch
+  confirmation, including `aria-busy` and disabled buttons.
+- Kept the profile selector open after create failure and kept the confirmation
+  dialog open after switch failure.
+- Added English and Chinese translations for the new switcher states.
+- Added focused component tests for load failure, switch failure, creation
+  busy state, duplicate-submit blocking, and creation failure recovery.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-switcher.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-switcher.tsx tests/components/chat/conversation-switcher.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-switcher.tsx frontend/tests/components/chat/conversation-switcher.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 87 files, 405 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle E - 提升
+
+Direction:
+
+- Keep removing “store logs it” assumptions from user-facing flows; logged
+  errors are not interaction recovery.
+- Any popover/dialog that starts async work should own visible pending and
+  failure states for the action it initiated.
+- Icon-only controls in chat chrome need accessible names even when visually
+  adjacent context feels obvious.
+
+Non-claims preserved:
+
+- This does not prove live backend conversation switching or creation.
+- This does not run Playwright E2E or remote CI.
+- This does not change backend conversation APIs, archive semantics, or profile
+  binding persistence.
+
+## 2026-07-04 UI Cycle F - 审视
+
+Questions:
+
+1. Does destructive message deletion expose failure in the same confirmation
+   context where the user initiated it?
+2. Does deletion prevent duplicate submissions while the async request is in
+   flight?
+3. Are chat store errors announced as alerts when they block the conversation?
+
+Findings:
+
+- `MessageList` executed delete requests from `AlertDialogAction` without
+  preventing the dialog's default close behavior, so failed deletes could close
+  the confirmation context and leave no visible recovery.
+- Single and range deletes had no pending state, allowing duplicate destructive
+  submissions while a delete request was in flight.
+- `ChatErrorBanner` displayed model/API/generation errors visually but lacked
+  alert semantics.
+- The file also contained a stale `eslint-disable` comment that no longer
+  suppressed any active rule.
+
+## 2026-07-04 UI Cycle F - 执行
+
+Changes:
+
+- Added `resolveMessageListErrorMessage` to preserve concrete `ApiError`,
+  `Error`, or string delete failures before localized fallbacks.
+- Added delete pending and delete error state to the message delete
+  confirmation dialog.
+- Prevented default close on delete confirmation; success closes the dialog,
+  failure keeps it open and displays the concrete error.
+- Disabled the destructive action and set `aria-busy` while deleting.
+- Added `deleteFailed` and `deletingMessages` translations in English and
+  Chinese.
+- Added `role="alert"` to chat error banners.
+- Removed the stale `react-hooks/incompatible-library` eslint-disable comment.
+- Added focused component tests for delete failure recovery, duplicate-submit
+  prevention, and alert-backed chat store errors.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/message-list.test.tsx`
+  passed: 15 tests.
+- `cd frontend && npm run lint -- src/components/chat/message-list.tsx tests/components/chat/message-list.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/message-list.tsx frontend/tests/components/chat/message-list.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 87 files, 408 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle F - 提升
+
+Direction:
+
+- Destructive actions should only close their confirmation context after the
+  destructive request has actually succeeded.
+- Async destructive controls need single-flight protection by default; double
+  clicks should not become duplicate deletes.
+- Error banners that block chat continuity should be semantic alerts, not only
+  visual styling.
+
+Non-claims preserved:
+
+- This does not prove live backend message deletion or memory-health refresh.
+- This does not run Playwright E2E or remote CI.
+- This does not change backend message deletion, branch, or memory consistency
+  semantics.
+
+## 2026-07-04 UI Cycle G - 审视
+
+Questions:
+
+1. Does the in-chat profile selector keep the user in context when profile
+   switching fails?
+2. Does profile switching expose a pending state and prevent duplicate profile
+   update requests?
+3. Is the identity-context control aligned with the same explicit failure
+   handling now used by conversation entry and switcher flows?
+
+Findings:
+
+- `ConversationProfileSelector` used `finally` to close the popover after
+  `updateConversation`, so failed profile updates closed the control without a
+  visible error or immediate retry path.
+- The selector disabled controls while saving but did not expose a visible
+  status message or `aria-busy`.
+- The profile switcher had no concrete error preservation for `ApiError` or
+  regular `Error` messages.
+
+## 2026-07-04 UI Cycle G - 执行
+
+Changes:
+
+- Added `resolveProfileSelectorErrorMessage` to preserve concrete profile
+  switch failures before localized fallbacks.
+- Kept the profile selector popover open when profile switching fails and
+  displayed the concrete error in an alert.
+- Added a visible `changingProfile` status and `aria-busy` while a profile
+  update is in flight.
+- Preserved single-flight behavior so duplicate profile updates are blocked
+  while saving.
+- Added English and Chinese translations for profile-switch pending/failure
+  states.
+- Added focused component tests for switch failure recovery and duplicate
+  submission blocking.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-profile-selector.test.tsx`
+  passed: 8 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-profile-selector.tsx tests/components/chat/conversation-profile-selector.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-profile-selector.tsx frontend/tests/components/chat/conversation-profile-selector.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 87 files, 410 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle G - 提升
+
+Direction:
+
+- Identity and profile controls are part of the chat contract; failed updates
+  must stay visible where the user made the change.
+- “Disabled while saving” is incomplete without status text or busy semantics.
+- Context-changing controls should close on success, not in `finally`.
+
+Non-claims preserved:
+
+- This does not prove live backend profile binding updates.
+- This does not run Playwright E2E or remote CI.
+- This does not change backend profile, conversation, or memory-context
+  semantics.
+
+## 2026-07-04 UI Cycle H - 审视
+
+Questions:
+
+1. Does the memory health notice preserve concrete fetch errors, or only show a
+   fixed generic message?
+2. Does the notice announce stale/error memory state with appropriate
+   accessibility semantics?
+3. Does loading state expose busy semantics in the same place the user sees the
+   rebuild CTA?
+
+Findings:
+
+- `MemoryHealthNotice` accepted an `error` string but rendered only
+  `memoryHealthFetchError`, hiding the concrete fetch failure.
+- The notice used visual styling only; stale and error states had no
+  `status`/`alert` role.
+- The loading spinner was visual only and did not mark the notice as busy.
+
+## 2026-07-04 UI Cycle H - 执行
+
+Changes:
+
+- Added a concrete memory-health error detail line through
+  `memoryHealthFetchErrorDetail`.
+- Marked stale notices as polite `status` and error notices as assertive
+  `alert`.
+- Added `aria-busy` to the notice while memory health is loading.
+- Added English and Chinese translations for the memory-health error detail.
+- Updated focused tests for status/alert roles, busy state, and the detail row.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/memory-health-notice.test.tsx`
+  passed: 3 tests.
+- `cd frontend && npm run lint -- src/components/chat/memory-health-notice.tsx tests/components/chat/memory-health-notice.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/memory-health-notice.tsx frontend/tests/components/chat/memory-health-notice.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 87 files, 410 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle H - 提升
+
+Direction:
+
+- Trust surfaces should preserve concrete diagnostic detail when the hook
+  already provides it.
+- Memory health is not decorative; stale/error notices should be semantic
+  status or alert regions.
+- Spinner-only loading is incomplete for accessibility unless the related
+  region also exposes busy state.
+
+Non-claims preserved:
+
+- This does not prove live memory-health fetch or rebuild behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change backend memory rebuild, stale-table, or health-summary
+  semantics.
+
+## 2026-07-04 UI Cycle I - 审视
+
+Questions:
+
+1. Does the continuation-first home onboarding expose failures when the latest
+   conversation cannot be opened?
+2. Is the contact-list selection callback duplicating `selectConversation`
+   after the contact list already selected the conversation?
+3. Does the latest-conversation CTA communicate that it is opening a
+   conversation and prevent duplicate resume attempts?
+
+Findings:
+
+- `Home.handleSelectConversation` awaited `selectConversation` without a local
+  error state, so the latest-conversation CTA could fail silently.
+- `ContactList` already selects a conversation before calling
+  `onSelectConversation`, and `Home` then selected the same conversation again
+  through the shared handler.
+- `ChatOnboardingState` had no error or busy props for the resume action.
+
+## 2026-07-04 UI Cycle I - 执行
+
+Changes:
+
+- Split the home page's contact-list callback from the latest-conversation
+  resume action so contact selection no longer double-calls
+  `selectConversation`.
+- Added a dedicated latest-conversation resume handler with concrete
+  `ApiError`, `Error`, or string failure preservation.
+- Added resume failure and busy props to `ChatOnboardingState`.
+- Disabled the latest-conversation CTA and set `aria-busy` while opening.
+- Rendered resume failures as an inline alert in the onboarding card.
+- Added English and Chinese `resumingConversation` translations.
+- Added focused tests for homepage resume failure and onboarding busy/error
+  rendering.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/app/home-page.test.tsx tests/components/chat/chat-page-views.test.tsx`
+  passed: 15 tests.
+- `cd frontend && npm run lint -- src/app/page.tsx src/components/chat/chat-page-views.tsx tests/app/home-page.test.tsx tests/components/chat/chat-page-views.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/page.tsx frontend/src/components/chat/chat-page-views.tsx frontend/tests/app/home-page.test.tsx frontend/tests/components/chat/chat-page-views.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 87 files, 412 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle I - 提升
+
+Direction:
+
+- Keep entry callbacks single-purpose: a child that already performs selection
+  should notify the parent of completion, not ask the parent to repeat the same
+  action.
+- Continuation-first onboarding needs the same explicit failure and pending
+  treatment as the in-chat switcher.
+- Resume/open actions should be single-flight and should fail in place.
+
+Non-claims preserved:
+
+- This does not prove live backend conversation resume behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change backend conversation selection or mobile routing
+  semantics.
+
+## 2026-07-04 UI Cycle J - 审视
+
+Questions:
+
+1. Does the character settings conversation-management card expose failures
+   from load/create/rename/archive/delete/switch actions?
+2. Do destructive or navigation confirmation dialogs stay open when the action
+   fails, so the user can recover without losing context?
+3. Can rename/create flows prevent duplicate submissions while preserving the
+   user's current input on failure?
+
+Findings:
+
+- Conversation loading swallowed errors with a silent `catch`, leaving the card
+  indistinguishable from an empty state when the API failed.
+- Create, rename, archive, and delete actions used generic toast failures or
+  closed their confirmation state even when the operation failed.
+- Rename could issue duplicate PATCH requests because Enter and blur both
+  confirmed the same edit while no saving state existed.
+- Switching from the management card called `selectConversation` without
+  awaiting or exposing failures.
+
+## 2026-07-04 UI Cycle J - 执行
+
+Changes:
+
+- Added shared concrete error resolution for `ApiError`, `Error`, and string
+  failures in `ConversationManagementCard`.
+- Replaced silent loading failure with an inline alert and explicit retry
+  action.
+- Added single-flight busy states for create, rename, archive, delete, and
+  switch actions.
+- Kept rename input open on failure and blocked duplicate PATCH attempts while
+  saving.
+- Kept delete and switch confirmation dialogs open on failure, with inline
+  alert details inside the dialog.
+- Added English and Chinese conversation-management labels for loading,
+  retrying, creating, deleting, archive/unarchive failure, and switch failure
+  states.
+- Added focused component tests for load retry, create duplicate prevention,
+  rename failure preservation, delete failure preservation, and switch failure
+  preservation.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx frontend/tests/components/conversation-management-card.test.tsx frontend/messages/zh-CN.json frontend/messages/en.json`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 88 files, 417 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle J - 提升
+
+Direction:
+
+- Conversation management should behave like a stateful tool, not a toast-only
+  surface: failures need to live where the user is making the decision.
+- Confirmation dialogs should only close after the requested operation
+  succeeds.
+- Text-editing actions need explicit in-flight ownership so keyboard and blur
+  events cannot duplicate writes.
+
+Non-claims preserved:
+
+- This does not prove live backend conversation-management behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change backend conversation, message loading, or router
+  semantics.
+
+## 2026-07-04 UI Cycle K - 审视
+
+Questions:
+
+1. Does sticker management expose failures from pack loading, pack creation,
+   pack deletion, auto-tagging, and sticker saving?
+2. Are destructive pack deletes explicit and recoverable, or can a single
+   icon click remove a selected pack without confirmation?
+3. Do upload/add flows keep the dialog open with actionable error context when
+   auto-tagging or saving fails?
+
+Findings:
+
+- `StickerGrid` did not render `useStickerPacks` loading/error state, so pack
+  loading failures were not recoverable from the management surface.
+- Creating a pack had no in-flight state or local error display.
+- Deleting a pack ran immediately from the row action and cleared the selected
+  pack optimistically even if the async delete failed.
+- `AddStickerDialog` showed auto-tag failure through a transient toast only,
+  and add-sticker submission failures had no inline recovery message.
+- `useStickerPacks` collapsed all load failures to a generic string instead of
+  preserving concrete `ApiError` / `Error` details.
+
+## 2026-07-04 UI Cycle K - 执行
+
+Changes:
+
+- Preserved concrete sticker hook errors for pack loading and pack-detail
+  loading.
+- Added pack loading, empty, and error/retry states to `StickerGrid`.
+- Added single-flight creation with an accessible create button label and
+  inline concrete failure display.
+- Replaced immediate pack delete with a destructive confirmation dialog that
+  stays open on failure and only clears selection after a successful delete.
+- Added per-sticker delete busy/error handling.
+- Added inline auto-tag and add-sticker save errors in `AddStickerDialog`,
+  keeping the uploaded image and manual tags available for recovery.
+- Added a screen-reader description for the add-sticker dialog.
+- Added English and Chinese labels for pack creation, deletion, retry, and
+  add-sticker failure states.
+- Expanded sticker tests for delete confirmation success/failure, creation
+  duplicate prevention, pack load retry, auto-tag failure, and add failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx tests/unit/hooks/use-stickers.test.ts`
+  passed: 10 tests.
+- `cd frontend && npm run lint -- src/components/sticker-grid.tsx src/hooks/use-stickers.ts tests/components/sticker-grid.test.tsx tests/unit/hooks/use-stickers.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx frontend/src/hooks/use-stickers.ts frontend/tests/components/sticker-grid.test.tsx frontend/tests/unit/hooks/use-stickers.test.ts frontend/messages/zh-CN.json frontend/messages/en.json`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 88 files, 421 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle K - 提升
+
+Direction:
+
+- Asset-management tools should never treat destructive icon clicks as
+  complete intent; confirmation and failure retention are part of the workflow.
+- Upload dialogs should keep user-provided recovery inputs alive when auxiliary
+  AI steps fail.
+- Hook-level errors should preserve concrete server messages; component-level
+  fallbacks should handle localization and recovery affordances.
+
+Non-claims preserved:
+
+- This does not prove live backend sticker upload, auto-tag, or delete
+  behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change media upload, sticker search, or backend sticker
+  semantics.
+
+## 2026-07-04 UI Cycle L - 审视
+
+Questions:
+
+1. Does the character settings panel distinguish a failed settings load from a
+   genuinely missing character?
+2. Does auto-save preserve concrete backend failure detail?
+3. Are saving and save-failure messages exposed as semantic status/alert
+   regions?
+
+Findings:
+
+- Character settings load failures were collapsed into `character = null`,
+  which rendered the same state as a missing character and offered no retry.
+- Auto-save failures always rendered the generic character save failure string,
+  losing provider/backend detail that would explain the failed toggle or field.
+- The save indicator used visual color only and had no `status`, `alert`, or
+  busy semantics.
+
+## 2026-07-04 UI Cycle L - 执行
+
+Changes:
+
+- Added concrete error resolution for character settings load/save failures.
+- Added a dedicated load error state with inline alert and retry action.
+- Preserved concrete auto-save failure messages from `ApiError`, `Error`, or
+  string errors.
+- Marked save progress and success as `role="status"` with `aria-busy`, and
+  save failures as `role="alert"`.
+- Added English and Chinese `loadFailed` / `retryLoad` labels for character
+  settings.
+- Updated tests to cover load retry and concrete auto-save failure messages.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx`
+  passed: 7 tests.
+- `cd frontend && npm run lint -- src/components/character-settings-panel.tsx tests/components/character-settings-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-settings-panel.tsx frontend/tests/components/character-settings-panel.test.tsx frontend/messages/zh-CN.json frontend/messages/en.json`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 88 files, 422 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle L - 提升
+
+Direction:
+
+- Settings panels should never reuse “not found” for transport or permission
+  failures; the recovery path and the diagnosis are different.
+- Auto-save is still a write operation, so failures need concrete, persistent
+  feedback near the edited fields.
+- Status colors should be backed by semantic regions so assistive technology
+  receives the same state changes.
+
+Non-claims preserved:
+
+- This does not prove live backend character settings behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change character schema, memory-toggle semantics, or prompt
+  scheme behavior.
+
+## 2026-07-04 UI Cycle M - 审视
+
+Questions:
+
+1. Does the character create/edit dialog preserve concrete API failure details?
+2. Can repeated submit events duplicate create requests while a request is
+   already in flight?
+3. Are create success and submit failure states exposed semantically?
+
+Findings:
+
+- `CharacterDialog` collapsed edit failures to `character.saveFailed` and
+  create failures to `common.createFailed`, losing backend detail such as
+  duplicate-name or validation messages.
+- The submit button was disabled during loading, but the submit handler itself
+  had no single-flight guard.
+- The error block and create-success message had no `alert` / `status`
+  semantics.
+
+## 2026-07-04 UI Cycle M - 执行
+
+Changes:
+
+- Added concrete error resolution for `ApiError`, `Error`, and string failures
+  in `CharacterDialog`.
+- Added a submit-handler single-flight guard.
+- Marked submit failures as `role="alert"` and create success as
+  `role="status"`.
+- Added `aria-busy` to the submit button.
+- Added direct component tests for duplicate-create prevention, concrete
+  create failure, concrete edit failure, and create-success next action.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-dialog.test.tsx`
+  passed: 3 tests.
+- `cd frontend && npm run lint -- src/components/character-dialog.tsx tests/components/character-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-dialog.tsx frontend/tests/components/character-dialog.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 89 files, 425 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle M - 提升
+
+Direction:
+
+- Creation dialogs should treat backend validation messages as primary user
+  guidance, not collapse them into generic failure.
+- UI-level disabled states should be backed by handler-level single-flight
+  guards.
+- Success and failure states in modal forms need semantic regions, because they
+  are the user's only confirmation that a write completed or failed.
+
+Non-claims preserved:
+
+- This does not prove live backend character create/edit behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change character schema, avatar upload, or first-conversation
+  creation semantics.
+
+## 2026-07-04 UI Cycle N - 审视
+
+Questions:
+
+1. Does the chat-import panel distinguish “no conversations yet” from “failed
+   to load target conversations”?
+2. Does importing into a new conversation expose profile and import failures
+   without pretending the operation succeeded?
+3. Can the target-selection and upload controls communicate loading, retry,
+   success, and failure through accessible status semantics?
+
+Findings:
+
+- `ChatImportSection` swallowed conversation-list loading failures and replaced
+  them with an empty list, so users saw `importNoConversations` even when the
+  target list was unavailable.
+- Import failures surfaced only as a generic inline paragraph without
+  `alert` / `status` semantics.
+- The upload button disabled during import but did not expose `aria-busy`.
+- There were no direct component tests for the import panel.
+
+## 2026-07-04 UI Cycle N - 执行
+
+Changes:
+
+- Added explicit conversation-list loading state, concrete load-failure message,
+  and a retry action in `ChatImportSection`.
+- Preserved real failure exposure by resolving `ApiError` / `Error` messages
+  into visible UI text instead of silently falling back to an empty target list.
+- Added semantic status handling for import success and failure, plus
+  `aria-busy` on loading controls.
+- Added Chinese and English i18n keys for target-conversation loading and load
+  failure.
+- Added direct component tests for load failure + retry, no-profile blocking,
+  concrete import failure, and success refresh behavior.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 90 files, 429 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle N - 提升
+
+Direction:
+
+- Import and migration surfaces must not turn backend unavailability into empty
+  states; empty, loading, error, and success need separate visible states.
+- File-import actions should be treated as trust-sensitive write flows: concrete
+  backend validation messages belong in the UI, and buttons need matching busy
+  semantics.
+- Continue improving lightweight creation/import surfaces where users can
+  otherwise mistake a partial failure for a valid blank state.
+
+Non-claims preserved:
+
+- This does not prove live backend chat-import parsing with real files.
+- This does not run Playwright E2E or remote CI.
+- This does not change import formats, conversation creation semantics, or
+  backend import validation.
+
+## 2026-07-04 UI Cycle O - 审视
+
+Questions:
+
+1. Does sticker quick upload write into a real pack when no pack is currently
+   active?
+2. After auto-creating a default pack, does the upload path still call an
+   `addSticker` closure that was bound to the previous `activePack=null` state?
+3. Can the quick upload flow avoid silently completing without creating a
+   sticker?
+
+Findings:
+
+- `StickerPicker` created a default pack when no packs existed, but then called
+  `addSticker(...)` from `useStickerPackDetail(activePack)`, which was still
+  bound to the old `activePack`.
+- If packs existed but `activePack` had not been selected yet, quick upload had
+  no explicit first-pack fallback.
+- The existing tests only asserted the trigger existed and did not cover quick
+  upload behavior.
+
+## 2026-07-04 UI Cycle O - 执行
+
+Changes:
+
+- Added `addStickerToPack(packId, mediaAssetId, tags)` to `useStickerPackDetail`
+  so callers with an explicit target pack do not depend on a stale hook
+  closure.
+- Reworked `StickerPicker` quick upload to choose `activePack`, then the first
+  available pack, then create the default pack only when no pack exists.
+- Updated the visible sticker list after a successful quick upload.
+- Replaced the shallow picker tests with behavior tests for default-pack
+  creation and first-pack upload.
+- Added a hook-level MSW test proving `addStickerToPack` posts to the explicit
+  pack id with the expected body.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-picker.test.tsx tests/unit/hooks/use-stickers.test.ts`
+  passed: 9 tests.
+- `cd frontend && npm run lint -- src/components/sticker-picker.tsx src/hooks/use-stickers.ts tests/components/sticker-picker.test.tsx tests/unit/hooks/use-stickers.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-picker.tsx frontend/tests/components/sticker-picker.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 90 files, 430 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle O - 提升
+
+Direction:
+
+- Creation flows that create a container and then create an item inside it
+  should carry the container id explicitly through the write path.
+- Hook helpers should expose explicit-target operations when UI state can lag
+  behind a just-created resource.
+- Continue checking “quick” actions for false completion: the user should never
+  see a dialog close when the intended write did not happen.
+
+Non-claims preserved:
+
+- This does not prove real media upload, auto-tagging, or backend sticker
+  persistence end to end.
+- This does not run Playwright E2E or remote CI.
+- This does not change sticker search, pack management, or backend sticker API
+  semantics.
+
+## 2026-07-04 UI Cycle P - 审视
+
+Questions:
+
+1. Does the sticker picker distinguish “this pack has no stickers” from “this
+   pack failed to load”?
+2. Does a pack-load failure become a visible, retryable state inside the picker?
+3. Can the picker expose loading/error status without changing sticker search or
+   pack management semantics?
+
+Findings:
+
+- `StickerPicker` swallowed pack-detail loading failures and replaced them with
+  an empty sticker list.
+- The empty-state copy therefore hid backend or network failures behind
+  `noStickers`.
+- Loading was visible only through the same empty-state paragraph and had no
+  status semantics.
+
+## 2026-07-04 UI Cycle P - 执行
+
+Changes:
+
+- Replaced the picker’s silent pack-detail catch with explicit loading,
+  concrete error, and retry states.
+- Added `role="alert"` for pack-load failure and `role="status"` /
+  `aria-busy` for loading.
+- Added Chinese and English `stickers.loadPackFailed` copy.
+- Extended `StickerPicker` tests to cover concrete pack-load failure, retry,
+  and successful sticker rendering after retry.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-picker.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/sticker-picker.tsx tests/components/sticker-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-picker.tsx frontend/tests/components/sticker-picker.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 90 files, 431 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle P - 提升
+
+Direction:
+
+- Picker surfaces should preserve the distinction between loading, failed, no
+  result, and no content; otherwise lightweight tools become hard to trust.
+- Retry should be local to the failed resource, not a full-page reset.
+- Continue auditing compact popovers and dialogs for silent catch blocks that
+  collapse errors into empty states.
+
+Non-claims preserved:
+
+- This does not prove live backend sticker detail loading.
+- This does not run Playwright E2E or remote CI.
+- This does not change sticker search behavior, pack CRUD, media upload, or
+  auto-tagging.
+
+## 2026-07-04 UI Cycle Q - 审视
+
+Questions:
+
+1. Does sticker search distinguish “no matching stickers” from “search failed”?
+2. Can search failure preserve backend `detail` messages instead of collapsing
+   to an empty result list?
+3. Can the picker retry the current query without resetting the popover?
+
+Findings:
+
+- `useStickerSearch` swallowed search failures and returned an empty result
+  list.
+- `StickerPicker` therefore displayed `noFound` for backend or network search
+  failures.
+- There was no hook-level coverage for search error preservation.
+
+## 2026-07-04 UI Cycle Q - 执行
+
+Changes:
+
+- Added `error` state to `useStickerSearch`, with concrete `ApiError` /
+  `Error` message preservation and injectable fallback copy.
+- Wired `StickerPicker` search to localized fallback copy and added a
+  query-scoped error + retry state.
+- Added Chinese and English `stickers.searchFailed` copy.
+- Added component coverage for search failure + retrying the current query.
+- Added hook-level MSW coverage proving backend `detail` survives search
+  failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-picker.test.tsx tests/unit/hooks/use-stickers.test.ts`
+  passed: 12 tests.
+- `cd frontend && npm run lint -- src/components/sticker-picker.tsx src/hooks/use-stickers.ts tests/components/sticker-picker.test.tsx tests/unit/hooks/use-stickers.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-picker.tsx frontend/tests/components/sticker-picker.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 90 files, 433 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle Q - 提升
+
+Direction:
+
+- Search surfaces need separate states for “no result” and “search failed”;
+  otherwise users will trust a false negative.
+- Hook APIs that feed localized UI should allow localized fallback copy while
+  still preserving concrete backend details.
+- Continue scanning small popovers and selectors for false-negative empty
+  states.
+
+Non-claims preserved:
+
+- This does not prove live backend sticker search.
+- This does not run Playwright E2E or remote CI.
+- This does not change search ranking, debounce behavior, media upload, or
+  sticker backend API semantics.
+
+## 2026-07-04 UI Cycle R - 审视
+
+Questions:
+
+1. Does user-profile loading failure erase existing profiles from the UI?
+2. Does the settings profile panel show a true empty state when the profile
+   request actually failed?
+3. Can profile loading failure provide a local retry path without changing
+   profile CRUD semantics?
+
+Findings:
+
+- `useUserProfiles` set `profiles` to `[]` on load failure, so refresh failures
+  could remove already-visible profiles.
+- `UserProfilesPanel` showed the hook error as plain text but still rendered the
+  “no profiles” empty state when `profiles.length === 0`.
+- The error text had no alert semantics and no retry action.
+
+## 2026-07-04 UI Cycle R - 执行
+
+Changes:
+
+- Added concrete `ApiError` / `Error` preservation to `useUserProfiles`.
+- Stopped clearing existing profiles on profile-list load failure.
+- Added a retryable profile-load failure card in `UserProfilesPanel` when no
+  profiles are available because loading failed.
+- Added `alert` / `status` semantics for profile panel messages and loading.
+- Added Chinese and English user-profile load-failure and retry copy.
+- Added hook tests for concrete initial-load failure and preserving existing
+  profiles after refresh failure.
+- Added panel coverage proving load failure replaces the empty state and retry
+  calls `refresh`.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-user-profiles.test.ts tests/components/settings/user-profiles-panel.test.tsx`
+  passed: 12 tests.
+- `cd frontend && npm run lint -- src/hooks/use-user-profiles.ts src/components/settings/user-profiles-panel.tsx tests/unit/hooks/use-user-profiles.test.ts tests/components/settings/user-profiles-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/user-profiles-panel.tsx frontend/tests/components/settings/user-profiles-panel.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 90 files, 436 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle R - 提升
+
+Direction:
+
+- Identity/profile data should fail open with explicit error and last-known
+  data, not fail by erasing the visible identity surface.
+- Empty profile states must only mean “there are no profiles,” never “profiles
+  could not load.”
+- Continue checking shared hooks that feed multiple creation flows, because
+  false empty states there cascade into chat, import, and settings workflows.
+
+Non-claims preserved:
+
+- This does not prove live backend user-profile loading.
+- This does not run Playwright E2E or remote CI.
+- This does not change profile create/update/delete/default API behavior.
+
+## 2026-07-04 UI Cycle S - 审视
+
+Questions:
+
+1. Does the character-list hook preserve concrete loading failures instead of
+   flattening them into generic text?
+2. Does the character sidebar distinguish “角色列表加载失败” from “还没有角色”?
+3. Are sidebar action failures, especially delete failures, still swallowed
+   silently?
+
+Findings:
+
+- `useCharacters` already kept the previous in-memory character list on
+  refresh failure, but replaced all failures with `Failed to load characters`.
+- `CharacterSidebar` ignored `error`, so initial load failures rendered the same
+  empty-state path as a real empty character list.
+- Sidebar delete failures were caught silently and only documented as
+  non-critical, leaving the user without a recovery clue.
+
+## 2026-07-04 UI Cycle S - 执行
+
+Changes:
+
+- Preserved concrete API / Error messages in `useCharacters`.
+- Kept the character cache intact on refresh failure so existing visible
+  characters are not erased by a transient list-load failure.
+- Added retryable character-list load failure UI in `CharacterSidebar` when no
+  characters can be loaded.
+- Added a visible stale-list alert when refresh fails while existing characters
+  are still displayed.
+- Removed silent delete failure swallowing in the sidebar and surfaced the
+  concrete delete error.
+- Added accessible labels to the sidebar create/edit/delete icon buttons.
+- Added Chinese and English character-list load-failure copy.
+- Added hook and component tests for initial load failure, refresh failure with
+  existing characters, retry, and concrete delete failure display.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-characters.test.ts tests/components/character-sidebar.test.tsx`
+  passed: 9 tests.
+- `cd frontend && npm run lint -- src/hooks/use-characters.ts src/components/character-sidebar.tsx tests/unit/hooks/use-characters.test.ts tests/components/character-sidebar.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-sidebar.tsx frontend/src/hooks/use-characters.ts`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 91 files, 441 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle S - 提升
+
+Direction:
+
+- Character selection is a root navigation surface for chat; failures there
+  must never masquerade as onboarding empty states.
+- Sidebar actions should expose concrete errors locally even without a toast
+  system, because silent failure makes destructive and setup flows hard to
+  trust.
+- Continue scanning shared social/chat entry hooks that still collapse backend
+  errors into empty lists.
+
+Non-claims preserved:
+
+- This does not prove live backend character loading.
+- This does not run Playwright E2E or remote CI.
+- This does not change character create/update/delete backend API behavior.
+
+## 2026-07-04 UI Cycle T - 审视
+
+Questions:
+
+1. Does the diary date index fail as a visible loading error, or as an empty
+   calendar month?
+2. Does diary entry loading preserve concrete backend error details outside the
+   expected 404 “no entry” case?
+3. Can the diary calendar offer a retry path for the current month without
+   changing diary-generation behavior?
+
+Findings:
+
+- `useDiaryDates` cleared `dates` on request failure and exposed no error, so a
+  date-index outage looked like a month with no diary entries.
+- `useDiaryEntry` correctly treated 404 as “no entry,” but non-404 failures
+  were flattened into a fixed English message.
+- `DiaryCalendar` had no place to render month-load errors or retry the
+  current month.
+
+## 2026-07-04 UI Cycle T - 执行
+
+Changes:
+
+- Added concrete API / Error message preservation for diary entry and diary
+  date loading.
+- Stopped clearing visible diary dates when month refresh fails.
+- Returned `error` from `useDiaryDates` and wired it through the diary page.
+- Added retryable month-load error UI to `DiaryCalendar`, keeping existing
+  date markers visible while the error is shown.
+- Added `alert` semantics to diary entry load failures and supporting Chinese
+  and English diary error copy.
+- Added hook and component tests for concrete entry errors, concrete date-index
+  errors, preserving existing dates after refresh failure, and retrying the
+  current calendar month.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-diary.test.ts tests/components/diary.test.tsx`
+  passed: 19 tests.
+- `cd frontend && npm run lint -- src/hooks/use-diary.ts src/app/social/diary/page.tsx src/components/diary.tsx tests/unit/hooks/use-diary.test.ts tests/components/diary.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/diary.tsx frontend/src/app/social/diary/page.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 91 files, 445 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle T - 提升
+
+Direction:
+
+- Calendar marks are navigation state, not decorative state; failures must
+  preserve the last-known calendar markers and explain why they may be stale.
+- Keep “404 means no diary entry” separate from transport or backend failures,
+  because those lead to different user expectations.
+- Continue auditing social detail surfaces where timeline/calendar data can be
+  mistaken for absence of content.
+
+Non-claims preserved:
+
+- This does not prove live backend diary loading.
+- This does not run Playwright E2E or remote CI.
+- This does not change diary generation or diary backend API behavior.
+
+## 2026-07-04 UI Cycle U - 审视
+
+Questions:
+
+1. Does the social calendar preserve concrete backend failures and existing
+   visible items during month refresh failure?
+2. Does the calendar UI distinguish a load failure from an empty selected day?
+3. Do anniversary create/update/delete failures surface in the dialog instead
+   of escaping through an unhandled event promise?
+
+Findings:
+
+- `useCalendar` preserved existing `items` on refresh failure, but flattened the
+  concrete backend error into `Failed to load calendar`.
+- `AnniversaryCalendar` rendered only a generic load-failed line without alert
+  semantics, retry, or the concrete backend message.
+- Anniversary save/delete handlers had no catch path, so action failures did
+  not produce local UI feedback.
+- The dialog also emitted a Radix accessibility warning because it lacked a
+  description.
+
+## 2026-07-04 UI Cycle U - 执行
+
+Changes:
+
+- Preserved concrete API / Error messages in `useCalendar`.
+- Added calendar load-failure UI with alert semantics, visible backend detail,
+  stale-data copy, and a retry action for the current month.
+- Kept visible calendar items available while month refresh errors are shown.
+- Added explicit action-error handling for anniversary create/update/delete and
+  kept the dialog open on save/delete failure.
+- Added accessible previous/next month labels and day-button date labels.
+- Added dialog descriptions plus Chinese and English calendar error/action copy.
+- Added hook and component tests for concrete load errors, preserving existing
+  items, retrying load failure, and concrete save failure display.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-calendar.test.ts tests/components/anniversary-calendar.test.tsx`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/hooks/use-calendar.ts src/components/anniversary-calendar.tsx tests/unit/hooks/use-calendar.test.ts tests/components/anniversary-calendar.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/anniversary-calendar.tsx frontend/src/hooks/use-calendar.ts`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 92 files, 448 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle U - 提升
+
+Direction:
+
+- Calendar and diary now share the same interaction principle: failed month
+  loads preserve last-known markers/items and expose a retry path.
+- Dialog actions should keep users in-place on failure with the concrete reason
+  visible, especially for date/content editing flows.
+- Continue checking supporting hooks and admin-like settings panes where list
+  failures still clear data or use fixed fallback messages.
+
+Non-claims preserved:
+
+- This does not prove live backend calendar loading.
+- This does not run Playwright E2E or remote CI.
+- This does not change calendar or anniversary backend API behavior.
+
+## 2026-07-04 UI Cycle V - 审视
+
+Questions:
+
+1. Do prompt scheme load failures erase visible schemes or surface a concrete
+   error with retry?
+2. Does the mounted prompt-management dialog keep create/delete failures visible
+   instead of silently ignoring them?
+3. Can the unused prompt-scheme selector be brought to the same error contract
+   so future wiring does not reintroduce silent failure?
+
+Findings:
+
+- `usePromptSchemes` invalidated cache before refresh and cleared schemes on
+  failure, so a prompt-scheme outage could look like an empty selector.
+- `PromptManagementDialog` ignored create and delete failures, leaving users
+  in the dialog with no reason for the failed action.
+- `PromptSchemeSelector` had the same silent create failure path and no visible
+  load error, even though it is not currently mounted.
+
+## 2026-07-04 UI Cycle V - 执行
+
+Changes:
+
+- Added concrete API / Error message preservation to `usePromptSchemes`.
+- Stopped clearing existing prompt schemes when refresh fails, and cached empty
+  successful responses explicitly.
+- Added retryable scheme-load failure UI in `PromptManagementDialog`, while
+  keeping existing schemes visible.
+- Added concrete create/delete failure alerts in `PromptManagementDialog` and
+  kept the create dialog open on failure.
+- Added matching load/create error paths, retry, accessible create label, and
+  dialog description in `PromptSchemeSelector`.
+- Added Chinese and English prompt-scheme load/create/delete copy.
+- Added hook and dialog tests for concrete load errors, preserving existing
+  schemes after refresh failure, retrying load failure, and concrete create
+  failure display.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-prompt-schemes.test.ts tests/components/prompt-management-dialog.test.tsx`
+  passed: 10 tests.
+- `cd frontend && npm run lint -- src/hooks/use-prompt-schemes.ts src/components/prompt-management-dialog.tsx src/components/prompt-scheme-selector.tsx tests/unit/hooks/use-prompt-schemes.test.ts tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/src/components/prompt-scheme-selector.tsx frontend/src/hooks/use-prompt-schemes.ts`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 93 files, 453 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle V - 提升
+
+Direction:
+
+- Prompt scheme selection is configuration state, not optional decoration; list
+  outages must not appear as “no schemes.”
+- Creation dialogs should stay open with a concrete reason on failure so users
+  can edit the input or retry without losing context.
+- Continue applying the same explicit-error contract to memory/table scheme
+  surfaces that still clear data on load failure.
+
+Non-claims preserved:
+
+- This does not prove live backend prompt-scheme loading.
+- This does not run Playwright E2E or remote CI.
+- This does not change prompt scheme or template backend API behavior.
+
+## 2026-07-04 UI Cycle W - 审视
+
+Questions:
+
+1. Do memory table-scheme load failures clear visible schemes or preserve the
+   last-known scheme list?
+2. Does the table-scheme editor distinguish a load failure from a real empty
+   state?
+3. Does the retry action use clear copy instead of a misleading loading label?
+
+Findings:
+
+- `useTableSchemes` caught load failures by setting a fixed error and clearing
+  `schemes`, so a backend outage looked like no table schemes existed.
+- `TableSchemeList` returned a full error state whenever `error` was present,
+  even if existing schemes were still available.
+- The error-state button used the common loading label instead of a retry label.
+
+## 2026-07-04 UI Cycle W - 执行
+
+Changes:
+
+- Added concrete API / Error message preservation to `useTableSchemes`.
+- Stopped clearing existing table schemes when refresh fails.
+- Added retryable empty-load failure UI in `TableSchemeEditor`.
+- Kept visible table schemes rendered while refresh errors are shown above the
+  list.
+- Added alert/status semantics and memory table-scheme retry/load-failure copy.
+- Added hook and component tests for concrete load errors, preserving existing
+  schemes, replacing the false empty state, and retrying load failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-table-scheme.test.ts tests/components/memory/table-scheme-editor.test.tsx`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/hooks/use-table-scheme.ts src/components/memory/table-scheme-editor.tsx tests/unit/hooks/use-table-scheme.test.ts tests/components/memory/table-scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-scheme-editor.tsx frontend/src/hooks/use-table-scheme.ts`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 94 files, 457 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle W - 提升
+
+Direction:
+
+- Memory configuration surfaces should follow the same stable-list contract as
+  prompt schemes, character lists, profiles, diary, and calendar: failure is
+  visible, data is not erased.
+- Empty memory-configuration states must only mean “there are no schemes,” not
+  “the scheme store failed.”
+- Continue checking remaining list hooks that still discard data on failures.
+
+Non-claims preserved:
+
+- This does not prove live backend table-scheme loading.
+- This does not run Playwright E2E or remote CI.
+- This does not change memory table-scheme backend API behavior.
+
+## 2026-07-04 UI Cycle X - 审视
+
+Questions:
+
+1. Do media list and upload failures expose the concrete backend error, or do
+   they collapse into generic messages?
+2. Do file and avatar uploaders tell the user why an oversized file was
+   rejected, or do they silently ignore the selected file?
+3. Can upload failure UI use alert semantics while preserving the existing
+   upload flow and without adding mock success behavior?
+
+Findings:
+
+- `useMediaUpload` and `useMediaList` caught failures with fixed English
+  messages, discarding useful API `detail` text.
+- `FileUploader` showed a generic localized upload failure even when the hook
+  carried a specific failure reason.
+- `FileUploader` and `AvatarUploader` returned early on file-size rejection
+  without visible feedback, making the control appear broken.
+
+## 2026-07-04 UI Cycle X - 执行
+
+Changes:
+
+- Added concrete API / Error / string message preservation to media upload and
+  media list hooks.
+- Kept existing media assets visible when a refresh fails.
+- Added visible oversized-file errors for file uploads and avatar uploads.
+- Replaced the generic file-upload failure line with the concrete failure
+  message and `role="alert"`.
+- Added localized oversized-file copy in English and Chinese.
+- Added hook and component tests for concrete media-list errors, preserving
+  existing media on refresh failure, concrete upload errors, and oversized-file
+  rejection feedback.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-media.test.ts tests/components/file-uploader.test.tsx`
+  passed: 12 tests.
+- `cd frontend && npm run lint -- src/hooks/use-media.ts src/components/file-uploader.tsx src/components/avatar-uploader.tsx tests/unit/hooks/use-media.test.ts tests/components/file-uploader.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/file-uploader.tsx frontend/src/components/avatar-uploader.tsx frontend/src/hooks/use-media.ts`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 95 files, 464 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle X - 提升
+
+Direction:
+
+- Upload surfaces should follow the same explicit-error pattern as schemes,
+  profiles, characters, diary, and calendar: user-visible failures should carry
+  the actionable reason from the real API path when available.
+- Size validation is part of interaction design, not just input filtering; a
+  rejected file selection must explain what happened immediately.
+- Continue with provider/model/settings hooks that still replace real load
+  failures with generic errors or erase visible data.
+
+Non-claims preserved:
+
+- This does not prove live backend media storage, image processing, or file
+  serving behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change media backend API behavior.
+
+## 2026-07-04 UI Cycle Y - 审视
+
+Questions:
+
+1. Do model preset, provider credential, and task-route load failures erase
+   visible settings data?
+2. Does the model preset library distinguish “no presets exist” from “the
+   preset registry failed to load”?
+3. Does task assignment avoid rendering an apparently blank route table when
+   current model routes cannot be loaded?
+
+Findings:
+
+- `useModelPresets` cleared `presets` on load failure, so a refresh outage
+  could hide previously visible presets.
+- `useCredentials` and `useModelProfiles` swallowed load errors and cleared
+  their lists, leaving settings surfaces without a concrete failure reason.
+- `ModelPresetSection` returned a full error-only state even when cached
+  presets were available.
+- `ModelTaskAssignmentSectionV2` had no way to block rendering when model
+  routes failed to load, so missing route data could look like empty or default
+  configuration.
+
+## 2026-07-04 UI Cycle Y - 执行
+
+Changes:
+
+- Added concrete API / Error / string message preservation to model preset,
+  provider credential, and model profile hooks.
+- Stopped clearing model presets, credentials, and model profiles on refresh
+  failure.
+- Updated the model preset library so initial load failure is retryable, while
+  refresh failure keeps existing presets visible with an alert.
+- Updated the active model task assignment UI to block the table when presets
+  or current model routes fail to load with no cached data.
+- Added retryable error UI for the blocked task assignment state.
+- Added hook and component tests for concrete errors, preserved settings data,
+  retryable preset load failure, preserved preset cards, and blocked task-route
+  failure states.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-model-presets.test.ts tests/unit/hooks/use-providers.test.ts tests/components/settings/model-preset-section.test.tsx tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed: 21 tests.
+- `cd frontend && npm run lint -- src/hooks/use-model-presets.ts src/hooks/use-providers.ts src/components/settings/model-preset-section.tsx src/components/settings/model-task-assignment-section-v2.tsx tests/unit/hooks/use-model-presets.test.ts tests/unit/hooks/use-providers.test.ts tests/components/settings/model-preset-section.test.tsx tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-section.tsx frontend/src/components/settings/model-task-assignment-section-v2.tsx frontend/src/hooks/use-model-presets.ts frontend/src/hooks/use-providers.ts`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 96 files, 474 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle Y - 提升
+
+Direction:
+
+- Model settings are trust surfaces: failures must not masquerade as missing
+  configuration, because users may otherwise change routing based on false
+  emptiness.
+- Hooks that feed settings panels should expose concrete error state and keep
+  last-known data unless the backend explicitly returns an empty list.
+- Continue with admin/model preset management and prompt-variable surfaces that
+  still need the same explicit-error and stable-data treatment.
+
+Non-claims preserved:
+
+- This does not prove live provider credential validation or model preset
+  validation behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change model routing backend API behavior.
+
+## 2026-07-04 UI Cycle Z - 审视
+
+Questions:
+
+1. Does the admin model preset source-of-truth page preserve visible presets
+   when refresh fails?
+2. Does an initial admin preset load failure look different from a real empty
+   preset registry?
+3. Should task-default assignment render when the admin preset registry failed
+   to load with no cached presets?
+
+Findings:
+
+- `useAdminModelPresets` cleared `presets` on any load failure, causing refresh
+  outages to erase visible admin preset data.
+- The admin model preset page rendered the empty-state card before showing the
+  load error at the bottom, so a registry failure could look like “no presets.”
+- The task-default assignment section still rendered after an empty load error,
+  passing an empty preset list into downstream configuration UI.
+
+## 2026-07-04 UI Cycle Z - 执行
+
+Changes:
+
+- Added concrete API / Error / string message preservation to
+  `useAdminModelPresets`.
+- Stopped clearing admin presets on refresh failure.
+- Updated the admin model preset page so initial load failures render a
+  retryable alert instead of the empty preset state.
+- Kept existing admin preset cards visible when refresh fails, with a retryable
+  alert above the list.
+- Suppressed task-default assignment rendering when the preset registry failed
+  with no cached data.
+- Added hook and page tests for concrete load errors, preserved admin presets,
+  retryable empty-load failure, and preserved card rendering after refresh
+  failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-admin-model-presets.test.ts tests/components/admin/model-presets-page.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/hooks/use-admin-model-presets.ts src/app/admin/model-presets/page.tsx tests/unit/hooks/use-admin-model-presets.test.ts tests/components/admin/model-presets-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/model-presets/page.tsx frontend/src/hooks/use-admin-model-presets.ts`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 97 files, 478 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle Z - 提升
+
+Direction:
+
+- Admin configuration pages need the same stable-data contract as user settings
+  pages because they define the source data users route against later.
+- A false empty state is especially dangerous in admin flows: it can push users
+  toward unnecessary re-creation or route reassignment.
+- Continue searching for remaining settings hooks that still collapse load
+  errors into empty lists, especially prompt variables and admin/default
+  assignment flows.
+
+Non-claims preserved:
+
+- This does not prove live admin preset create/update/delete/validate behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change admin model preset backend API behavior.
+
+## 2026-07-04 UI Cycle AA - 审视
+
+Questions:
+
+1. Does the prompt variable catalog keep existing variables visible when refresh
+   fails?
+2. Does the variable picker distinguish a catalog load failure from an empty
+   search result?
+3. Can prompt editing recover from variable-catalog failure without losing the
+   current editor context?
+
+Findings:
+
+- `usePromptVariables` stored an `Error` object but cleared `namespaces` on
+  failure, so a transient refresh failure erased available variable groups.
+- `VariablePicker` ignored the hook error and showed only loading, no-results,
+  or variable groups.
+- The picker displayed hardcoded `Loading...` text instead of localized copy.
+
+## 2026-07-04 UI Cycle AA - 执行
+
+Changes:
+
+- Added concrete API / Error / string message preservation to
+  `usePromptVariables`.
+- Stopped clearing variable namespaces on refresh failure.
+- Updated `VariablePicker` so initial load failure shows a retryable alert
+  instead of the no-results state.
+- Kept existing variable namespaces visible when refresh fails, with a
+  retryable alert above the list.
+- Localized variable loading and retry labels.
+- Added hook and component tests for concrete catalog errors, preserving
+  namespaces after refresh failure, retryable picker load failure, and picker
+  recovery after retry.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-prompt-variables.test.ts tests/components/prompts/variable-picker.test.tsx`
+  passed: 8 tests.
+- `cd frontend && npm run lint -- src/hooks/use-prompt-variables.ts src/components/prompts/variable-picker.tsx tests/unit/hooks/use-prompt-variables.test.ts tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/src/hooks/use-prompt-variables.ts`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 98 files, 481 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AA - 提升
+
+Direction:
+
+- Editing support panels should never collapse real load failures into empty
+  search states; empty results should be reserved for actual search/filter
+  misses.
+- Prompt authoring needs recoverable context: variable catalogs, templates, and
+  previews should preserve last-known data while making refresh failures
+  explicit.
+- Continue checking prompt-template operations for silent catches and generic
+  failures in create/update/duplicate/bound-character flows.
+
+Non-claims preserved:
+
+- This does not prove live prompt variable backend behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change prompt variable backend API behavior.
+
+## 2026-07-04 UI Cycle AB - 审视
+
+Questions:
+
+1. Do prompt template list and template detail hooks preserve visible data when
+   refresh fails?
+2. Does the prompt management editor expose selected-template load failures
+   instead of staying in a loading/empty state?
+3. Are template edit and duplicate failures visible, or silently swallowed?
+
+Findings:
+
+- `useTemplates` cleared `templates` on load failure and returned no error
+  state.
+- `useTemplate` swallowed detail-load failures and cleared template state in
+  non-silent refresh paths.
+- `TemplateEditor` rendered loading when `template` was null, so a selected
+  template load failure could look like an endless loading state.
+- Template rename, scope change, duplicate, and settings update handlers caught
+  errors with `// ignore`.
+
+## 2026-07-04 UI Cycle AB - 执行
+
+Changes:
+
+- Added concrete API / Error / string message preservation to prompt template
+  list and detail hooks.
+- Stopped clearing prompt template lists on refresh failure.
+- Kept the current template visible when silent refresh fails.
+- Added retryable selected-template load failure UI to `TemplateEditor`.
+- Added visible alerts for template refresh, update, and duplicate failures.
+- Localized template load/update/duplicate failure copy.
+- Added hook and dialog tests for concrete template errors, preserved templates,
+  preserved selected template after silent refresh failure, and retryable
+  selected-template load failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-prompts.test.ts tests/components/prompt-management-dialog.test.tsx`
+  passed: 17 tests.
+- `cd frontend && npm run lint -- src/hooks/use-prompts.ts src/components/prompt-management-dialog.tsx tests/unit/hooks/use-prompts.test.ts tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/src/hooks/use-prompts.ts`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 98 files, 486 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AB - 提升
+
+Direction:
+
+- Prompt editing flows should treat template data as durable working context:
+  refresh failures should be visible but should not erase what the user was
+  already editing.
+- Silent catches in authoring tools create false confidence; save, duplicate,
+  and refresh failures should be surfaced at the editor boundary.
+- Continue toward remaining operational surfaces where background refreshes or
+  mutations still hide failures from the user.
+
+Non-claims preserved:
+
+- This does not prove live prompt template backend behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change prompt template backend API behavior.
+
+## 2026-07-04 UI Cycle AC - 审视
+
+Questions:
+
+1. Do token usage history and summary hooks preserve existing usage data when a
+   refresh fails?
+2. Does the token usage chart show the concrete failure reason, or only a
+   generic load failure?
+3. Does a failed empty chart state look different from a legitimate “no usage
+   data” state?
+
+Findings:
+
+- Token usage hooks already preserved existing arrays on failure, but replaced
+  real failures with fixed strings.
+- `TokenUsageChart` displayed generic `loadFailed` copy and still rendered the
+  no-data state when there was an error and no data.
+- The chart had no retry action tied to the same 30-day query used on mount.
+
+## 2026-07-04 UI Cycle AC - 执行
+
+Changes:
+
+- Added concrete API / Error / string message preservation to token history and
+  token summary hooks.
+- Added a reusable 30-day fetch callback in `TokenUsageChart` for mount and
+  retry.
+- Replaced the generic chart error line with a retryable alert that shows the
+  concrete error.
+- Prevented the no-data state from rendering while an error is present.
+- Added token hook and chart tests for concrete failures, preserving existing
+  usage data, suppressing false empty states, and retrying the chart load.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-token-usage.test.ts tests/components/token-usage-chart.test.tsx`
+  passed: 15 tests.
+- `cd frontend && npm run lint -- src/hooks/use-token-usage.ts src/components/token-usage-chart.tsx tests/unit/hooks/use-token-usage.test.ts tests/components/token-usage-chart.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/token-usage-chart.tsx frontend/src/hooks/use-token-usage.ts`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 98 files, 489 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AC - 提升
+
+Direction:
+
+- Usage and cost views should never let failed telemetry look like zero usage;
+  a false empty chart can lead users to trust the wrong budget signal.
+- Retry actions should re-run the same query semantics as the initial load, not
+  a nearby but different request.
+- Continue applying the same distinction to backup/import/export status views
+  and other operational telemetry surfaces.
+
+Non-claims preserved:
+
+- This does not prove live token usage backend behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change token usage backend API behavior.
+
+## 2026-07-04 UI Cycle AD - 审视
+
+Questions:
+
+1. Do backup export, restore, and import actions surface concrete failures, or
+   collapse them into generic messages?
+2. Does failed export history show the backend job failure reason alongside the
+   disabled download action?
+3. Can backup refresh failures remain distinct from legitimate empty export or
+   backup history?
+
+Findings:
+
+- `useBackups` already preserves existing backup/export rows and exposes a
+  refresh error when list refresh fails.
+- `BackupManagementView` already shows a refresh alert and suppresses the false
+  empty export state while that refresh error is present.
+- `BackupManagementController` still replaced export-start, restore, and import
+  exceptions with generic strings.
+- Export history rows received `error_message` from the backend but displayed
+  only the generic failed-export label.
+
+## 2026-07-04 UI Cycle AD - 执行
+
+Changes:
+
+- Added one controller-local error resolver that preserves `Error.message` and
+  non-empty string errors before falling back to existing localized messages.
+- Applied that resolver to export start, export download, restore, import, and
+  export polling status failures.
+- Changed failed export history rows to show the actual `error_message` while
+  keeping download disabled until `download_ready` is true.
+- Added backup management tests for concrete export-start, restore, import, and
+  failed-history error visibility.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-backup.test.ts tests/components/backup-management-panel.test.tsx`
+  passed: 2 files, 16 tests.
+- `cd frontend && npm run lint -- src/hooks/use-backup.ts src/components/settings/backup-management-controller.ts src/components/settings/backup-management-view.tsx tests/unit/hooks/use-backup.test.ts tests/components/backup-management-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/backup-management-controller.ts frontend/src/components/settings/backup-management-view.tsx frontend/src/hooks/use-backup.ts`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 98 files, 492 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AD - 提升
+
+Direction:
+
+- Backup, restore, import, and export are trust-critical operations; failed
+  actions should preserve the concrete backend or transport reason rather than
+  asking users to infer what happened.
+- Operational panels should keep four states visually distinct: loading,
+  legitimate empty data, refresh failure with preserved data, and action
+  failure.
+- Continue applying this rule to provider validation, admin maintenance, and
+  other settings surfaces where a generic failure can hide the next corrective
+  action.
+
+Non-claims preserved:
+
+- This does not prove live backup backend behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change backup, restore, import, or export backend API behavior.
+
+## 2026-07-04 UI Cycle AE - 审视
+
+Questions:
+
+1. Do user-facing model preset validation failures preserve the provider or
+   transport error returned by the validation API?
+2. Do admin model preset validation failures preserve API details in the
+   existing toast feedback channel?
+3. Can validation feedback improve without changing credential validation
+   policy, `base_url` safety rules, or success semantics?
+
+Findings:
+
+- Model preset list loading already preserves concrete errors and keeps
+  existing presets visible on refresh failure.
+- User-side `handleValidate` had no action-level error state, so a rejected
+  validation request could disappear instead of explaining why validation did
+  not complete.
+- Admin-side validation caught all errors and replaced them with the generic
+  `validateFailed` toast, while delete already preserved `ApiError` details.
+
+## 2026-07-04 UI Cycle AE - 执行
+
+Changes:
+
+- Added a row-scoped validation error state to `ModelPresetSection` and render
+  the concrete error inside the affected preset card.
+- Added action-error resolution for model preset validation, preserving
+  `Error.message` and non-empty string errors before using the localized
+  fallback.
+- Updated the admin model preset validation catch path to preserve `ApiError`,
+  `Error`, and string details in the existing toast channel.
+- Added tests for user-side validation API rejection and admin-side validation
+  `ApiError` rejection.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/model-preset-section.test.tsx tests/components/admin/model-presets-page.test.tsx tests/unit/hooks/use-model-presets.test.ts tests/unit/hooks/use-admin-model-presets.test.ts`
+  passed: 4 files, 16 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-preset-section.tsx src/app/admin/model-presets/page.tsx tests/components/settings/model-preset-section.test.tsx tests/components/admin/model-presets-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-section.tsx frontend/src/app/admin/model-presets/page.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 98 files, 494 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AE - 提升
+
+Direction:
+
+- Validation is not a binary ornament; when a model credential fails, the
+  interface should preserve the exact provider/API reason so the next action is
+  obvious.
+- User-side settings benefit from row-scoped action errors, while admin pages
+  can keep toast feedback if the message remains concrete and auditable.
+- Continue with adjacent model preset create/update/decrypt actions, where
+  generic failures can still hide whether the issue is a bad key, duplicate
+  preset, invalid endpoint, or backend outage.
+
+Non-claims preserved:
+
+- This does not prove live provider validation behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change model preset backend API behavior or validation policy.
+
+## 2026-07-04 UI Cycle AF - 审视
+
+Questions:
+
+1. Does the model preset dialog preserve concrete errors when decrypting an
+   existing API key fails?
+2. Do create and update failures explain the actual API problem, or collapse
+   duplicate-name, invalid-endpoint, and backend outages into generic copy?
+3. Is dialog-level error feedback exposed as an alert for assistive
+   technologies?
+
+Findings:
+
+- The dialog reset form state cleanly on open and already kept failed saves in
+  the dialog instead of closing it.
+- `handleDecrypt` replaced every decrypt failure with `decryptFailed`.
+- `handleSave` replaced every create/update failure with `createFailed` or
+  `updateFailed`.
+- The visible error line had no alert role, so action failures were less
+  explicit than other settings surfaces.
+
+## 2026-07-04 UI Cycle AF - 执行
+
+Changes:
+
+- Added a dialog-local error resolver that preserves `Error.message` and
+  non-empty string errors before falling back to existing localized copy.
+- Applied that resolver to API key decrypt, create, and update failures.
+- Cleared stale dialog errors before attempting key decrypt.
+- Marked the dialog error line with `role="alert"`.
+- Added tests for concrete update failure and concrete decrypt failure while
+  keeping the dialog open on failed save.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx`
+  passed: 1 file, 3 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-preset-dialog.tsx tests/components/admin/model-preset-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-dialog.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 98 files, 496 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AF - 提升
+
+Direction:
+
+- Credential editing surfaces should never hide whether an operation failed at
+  decrypt, create, update, validation, or refresh; each failure points to a
+  different repair action.
+- Dialogs that keep users in place after a failed save should expose the error
+  as an alert, not a passive line of red text.
+- Continue through admin maintenance and memory tooling actions where toast-only
+  generic failures may still hide the real backend state.
+
+Non-claims preserved:
+
+- This does not prove live key decrypt/create/update backend behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change credential storage, decrypt, or provider validation
+  policy.
+
+## 2026-07-04 UI Cycle AG - 审视
+
+Questions:
+
+1. Do admin error-log maintenance actions preserve concrete backend failures?
+2. Can delete and cleanup failures remain in the existing toast interaction
+   model while still being actionable?
+3. Does the change avoid weakening deletion or retention semantics?
+
+Findings:
+
+- The admin error-log page already supports explicit selected deletion and
+  age-based cleanup.
+- Both maintenance failures were collapsed into fixed strings:
+  `Delete failed` and `Cleanup failed`.
+- Existing tests covered successful delete, cleanup, and detail inspection, but
+  not failed maintenance actions.
+
+## 2026-07-04 UI Cycle AG - 执行
+
+Changes:
+
+- Added an admin-error-page action resolver that preserves `Error.message` and
+  non-empty string errors before using the existing fallback.
+- Applied the resolver to selected error-log deletion and retention cleanup.
+- Added a test covering concrete delete failure and concrete cleanup failure
+  toast messages.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-observability-pages.test.tsx`
+  passed: 1 file, 3 tests.
+- `cd frontend && npm run lint -- src/app/admin/errors/page.tsx tests/components/admin/admin-observability-pages.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/errors/page.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 98 files, 497 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AG - 提升
+
+Direction:
+
+- Admin maintenance actions should preserve exact backend rejection details;
+  operators need to distinguish permission, retention-policy, dependency, and
+  transport failures.
+- Toast-only feedback is acceptable for short maintenance actions when the
+  toast text is concrete and the table state is not mutated on failure.
+- Continue toward memory and table-fill tooling actions, where generated data
+  and apply operations need the same explicit failure boundary.
+
+Non-claims preserved:
+
+- This does not prove live admin delete or cleanup backend behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change admin retention, deletion, or permission semantics.
+
+## 2026-07-04 UI Cycle AH - 审视
+
+Questions:
+
+1. Do manual table-fill generate/apply failures preserve the concrete backend
+   reason?
+2. Does an apply failure stay visible when generated suggestions are still on
+   screen?
+3. Do table-fill scheme refresh failures preserve existing choices instead of
+   creating a false empty state?
+4. Does the table-fill preview contain any obvious UI anti-patterns?
+
+Findings:
+
+- `useTableFill` replaced generate and apply failures with fixed English
+  strings.
+- `useTableFillSchemes` replaced scheme-load failures with a fixed English
+  string and cleared the visible scheme list.
+- `ManualFillTab` only showed the table-fill error when no response existed, so
+  apply failures could disappear while suggestions remained visible.
+- The design detector flagged the existing instruction cards for thick
+  one-sided accent borders.
+
+## 2026-07-04 UI Cycle AH - 执行
+
+Changes:
+
+- Added table-fill hook error resolution for generate, apply, and scheme-load
+  failures.
+- Preserved existing table-fill schemes on refresh failure.
+- Surfaced table-fill scheme load errors in both auto-config and manual-fill
+  tabs.
+- Displayed the concrete table-fill error in an alert and kept it visible even
+  when generated suggestions remain on screen after an apply failure.
+- Preserved concrete auto-fill config save failures in the existing toast.
+- Replaced side-stripe instruction styling with full-border, lightly tinted
+  state surfaces.
+- Added tests for concrete auto-fill config save failure and concrete manual
+  fill apply failure with suggestions still visible.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed: 1 file, 6 tests.
+- `cd frontend && npm run lint -- src/hooks/use-table-fill.ts src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/src/hooks/use-table-fill.ts`
+  returned `[]` after replacing the side-stripe styling.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 98 files, 499 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AH - 提升
+
+Direction:
+
+- Generated-content tools need stronger failure boundaries than passive
+  settings screens: failed generation, failed application, and partial
+  application all imply different recovery steps.
+- Refresh failures should preserve existing scheme choices wherever possible;
+  losing choices makes a transient load failure look like missing configuration.
+- Continue reviewing memory maintenance hooks and background status views for
+  generic fixed-string failures that can hide operational state.
+
+Non-claims preserved:
+
+- This does not prove live table-fill backend behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change table-fill generation, apply, or scheme backend API
+  behavior.
+
+## 2026-07-04 UI Cycle AI - 审视
+
+Questions:
+
+1. Do memory health and rebuild hooks preserve concrete backend failures?
+2. Does a memory health refresh failure erase the last known health state?
+3. Does rebuild active-job lookup still silently swallow endpoint errors?
+4. Are rebuild panel errors exposed as alerts?
+
+Findings:
+
+- `useMemoryHealth` replaced fetch failures with a fixed string and cleared the
+  previous health state.
+- `useMemoryRebuild` replaced estimate, status, start, and cancel failures with
+  fixed strings.
+- `fetchActiveJob` swallowed endpoint errors silently even though absence of an
+  active job is already represented by a successful `null` response.
+- The rebuild panel displayed error text without alert semantics.
+
+## 2026-07-04 UI Cycle AI - 执行
+
+Changes:
+
+- Added concrete error resolution to memory health and memory rebuild hooks.
+- Preserved previous memory health and rebuild estimate data across refresh
+  failures.
+- Replaced silent active-job lookup failure with explicit concrete error state.
+- Added alert semantics to rebuild failed/error messages.
+- Expanded tests for concrete memory health failures, preserving previous
+  health data, concrete estimate failure, active-job failure, start failure,
+  status polling failure, and cancel failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/hooks/use-memory-health.test.ts tests/unit/hooks/use-memory-rebuild.test.ts`
+  passed: 2 files, 11 tests.
+- `cd frontend && npm run lint -- src/hooks/use-memory-health.ts src/hooks/use-memory-rebuild.ts src/components/memory/memory-rebuild-panel.tsx tests/hooks/use-memory-health.test.ts tests/unit/hooks/use-memory-rebuild.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-rebuild-panel.tsx frontend/src/hooks/use-memory-health.ts frontend/src/hooks/use-memory-rebuild.ts`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 98 files, 505 tests.
+- `cd frontend && npm run build` passed; Next.js compiled successfully and
+  generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AI - 提升
+
+Direction:
+
+- Recovery surfaces should preserve the last known good state while making the
+  new failure explicit; clearing the state makes an outage look like missing
+  data.
+- Silent endpoint failures should be reserved for explicitly modeled optional
+  paths. Here, no active job is a successful `null`, so endpoint failure must be
+  visible.
+- Continue checking lower-level memory CRUD hooks where generic fixed errors may
+  still hide which table or operation failed.
+
+Non-claims preserved:
+
+- This does not prove live memory health or rebuild backend behavior.
+- This does not run Playwright E2E or remote CI.
+- This does not change rebuild scheduling, cancellation, or backend API
+  semantics.
+
+## 2026-07-04 UI Cycle AJ - 审视
+
+Questions:
+
+1. Do low-level memory table/search/audit/vector/visibility hooks preserve
+   concrete backend failures?
+2. Does a refresh failure erase already visible memory data and make a
+   temporary backend issue look like an empty state?
+3. Where is an existing UI already wired to an error field but still hides the
+   specific failure reason?
+
+Findings:
+
+- `useMemoryTable`, `useMemorySearch`, `useMemoryAuditLog`, and
+  `useMemoryVisibility` swallowed request failures and cleared lists/configs.
+- `useMemoryVectors` exposed an `error` field, but non-append refresh failure
+  replaced loaded vectors with an empty list and used the fixed string
+  `load_failed`.
+- `MemoryVectorViewer` rendered a generic translated load-failure message even
+  when the hook had a concrete error value available.
+
+## 2026-07-04 UI Cycle AJ - 执行
+
+Changes:
+
+- Added shared memory hook error-message resolution that preserves concrete
+  `Error.message` or string failures before falling back to an explicit default.
+- Added `error` outputs to memory table, search, audit log, and visibility
+  hooks.
+- Changed memory table/search/audit/vector/visibility refresh failures to keep
+  the last loaded data visible instead of clearing it.
+- Updated vector load failure UI to use `role="alert"` and show both the
+  existing failure title and the concrete backend/network error detail.
+- Expanded `use-memory` hook tests to cover table, search, audit log, vectors,
+  and visibility refresh failures with preserved data.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-memory.test.ts`
+  passed: 1 file, 9 tests.
+- `cd frontend && npm run lint -- src/hooks/use-memory.ts src/components/memory/memory-vector-viewer.tsx tests/unit/hooks/use-memory.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-memory.ts frontend/src/components/memory/memory-vector-viewer.tsx`
+  passed with `[]`.
+- `git diff --check -- frontend/src/hooks/use-memory.ts frontend/src/components/memory/memory-vector-viewer.tsx frontend/tests/unit/hooks/use-memory.test.ts`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 98 files, 510 tests.
+- `cd frontend && npm run build`
+  passed.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AJ - 提升
+
+Direction:
+
+- Continue replacing false empty states with explicit failure states while
+  keeping the last trustworthy data visible.
+- Next memory UX pass should decide which table/search/audit/visibility panels
+  should render the new hook-level `error` field directly, and should handle
+  create/update/delete action errors without closing editing context.
+
+Non-claims preserved:
+
+- This does not prove live memory backend behavior.
+- This does not add retries or fallback execution paths.
+- This does not change memory table/search/audit/vector/visibility backend API
+  semantics.
+
+## 2026-07-04 UI Cycle AK - 审视
+
+Questions:
+
+1. Are the new hook-level memory errors actually visible in the table, audit
+   log, visibility, and vector management surfaces?
+2. Do table create/update/delete/status failures close editing context or hide
+   the concrete failure reason?
+3. Does loading during refresh hide previously trustworthy data?
+4. Are the touched memory management surfaces still acceptable under the local
+   design detector?
+
+Findings:
+
+- `MemoryTableView` did not read the new `error` field and did not catch
+  create/update/delete/status failures.
+- A memory table refresh loading state replaced the whole table with loading
+  text even when records were already visible.
+- `MemoryAuditLog` and `MemoryVisibilityConfig` did not read or render the new
+  hook `error` fields.
+- `MemoryAuditLog` used a left-side stripe item style that the detector flags
+  as a side-tab pattern.
+- The memory edit dialog lacked a dialog description, producing an accessibility
+  warning in component tests.
+
+## 2026-07-04 UI Cycle AK - 执行
+
+Changes:
+
+- Added a shared `MemoryInlineError` component for memory management error
+  alerts with a title and concrete detail.
+- Wired memory table, audit log, visibility, and vector panels to render
+  concrete error details.
+- Kept existing table records, audit logs, and visibility rows visible while a
+  refresh error is shown.
+- Added explicit action errors for table save/delete/status changes and
+  visibility save failures.
+- Kept the table edit dialog open after save failure so the user does not lose
+  editing context.
+- Replaced audit log side-stripe rows with bordered repeated rows.
+- Added a screen-reader dialog description for memory record creation/editing.
+- Added English and Chinese memory error titles.
+- Added component tests for preserved memory table rows, table save failure,
+  audit log load failure, and visibility save failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx tests/unit/hooks/use-memory.test.ts`
+  passed: 2 files, 13 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-table-view.tsx src/components/memory/memory-audit-log.tsx src/components/memory/memory-visibility-config.tsx src/components/memory/memory-vector-viewer.tsx src/components/memory/memory-inline-error.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-table-view.tsx frontend/src/components/memory/memory-audit-log.tsx frontend/src/components/memory/memory-visibility-config.tsx frontend/src/components/memory/memory-vector-viewer.tsx frontend/src/components/memory/memory-inline-error.tsx`
+  returned `[]`.
+- `node -e 'JSON.parse(require("fs").readFileSync("frontend/messages/en.json","utf8")); JSON.parse(require("fs").readFileSync("frontend/messages/zh-CN.json","utf8")); console.log("messages ok")'`
+  returned `messages ok`.
+- `git diff --check -- frontend/src/components/memory/memory-table-view.tsx frontend/src/components/memory/memory-audit-log.tsx frontend/src/components/memory/memory-visibility-config.tsx frontend/src/components/memory/memory-vector-viewer.tsx frontend/src/components/memory/memory-inline-error.tsx frontend/tests/components/memory/memory-management-surfaces.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 99 files, 514 tests.
+- First `cd frontend && npm run build` failed because Turbopack could not fetch
+  a Google font from `fonts.gstatic.com`; no code fallback was added.
+- Retried `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AK - 提升
+
+Direction:
+
+- Error surfacing should be end-to-end: hook error state is not complete until
+  the relevant user surface renders it without erasing current context.
+- Keep transient infrastructure failures visible in verification notes rather
+  than masking them with local fallbacks.
+- Continue scanning lower-level management surfaces for actions that close,
+  reset, or imply success before the backend operation is actually confirmed.
+
+Non-claims preserved:
+
+- This does not prove live memory backend behavior.
+- This does not add retries, mock success, or fallback execution paths.
+- This does not change memory backend API semantics.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AL - 审视
+
+Questions:
+
+1. Does memory recall configuration load failure silently fall back to default
+   values?
+2. Could a user accidentally save defaults after the real per-character recall
+   configuration failed to load?
+3. Does recall configuration save failure preserve concrete backend details and
+   keep the edited state available?
+
+Findings:
+
+- `MemoryRecallConfig` caught load failures, reset the form to defaults, and
+  cleared dirty state with no visible error.
+- The initial default values looked editable even when the real character
+  configuration was unavailable.
+- Save failures used a fixed translated toast and did not render the backend
+  error inline.
+
+## 2026-07-04 UI Cycle AL - 执行
+
+Changes:
+
+- Added explicit load and save error state to `MemoryRecallConfig`.
+- Load failure now renders an inline concrete error plus a retry button instead
+  of exposing editable defaults.
+- Successful load is tracked separately, and saving is disabled until a real
+  configuration has loaded.
+- Save failure now preserves dirty edits, shows the concrete backend/network
+  error inline, and sends the concrete detail to toast.
+- Added tests for load failure hiding defaults and save failure preserving the
+  editable configuration.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-recall-config.test.tsx`
+  passed: 1 file, 2 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-recall-config.tsx tests/components/memory/memory-recall-config.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-recall-config.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/components/memory/memory-recall-config.tsx frontend/tests/components/memory/memory-recall-config.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 100 files, 516 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AL - 提升
+
+Direction:
+
+- Configuration pages must not present synthetic defaults as if they came from
+  the server; if loading truth fails, editing should pause until reload succeeds.
+- Preserve the user's pending edits after save failure and surface the concrete
+  reason next to the controls that need attention.
+- Continue scanning settings/config panels for direct API calls that catch
+  failures into generic toasts or empty/default states.
+
+Non-claims preserved:
+
+- This does not prove live character-memory backend behavior.
+- This does not add fallback recall configuration semantics.
+- This does not change recall configuration API behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AM - 审视
+
+Questions:
+
+1. Does the avatar upload trigger expose an accessible action name instead of
+   only relying on the camera icon?
+2. When local file validation rejects an oversized avatar, can the user select
+   the same file again and receive the same clear feedback?
+3. Are upload failures still surfaced concretely without adding a mock success
+   or fallback path?
+
+Findings:
+
+- `AvatarUploader` already surfaced remote upload errors, but the icon-only
+  button had no explicit accessible name.
+- The size-validation early return happened before the hidden file input was
+  reset, so selecting the same oversized file again could fail to fire another
+  change event.
+- The component could make the local validation failure visible while keeping
+  real upload errors from `useMediaUpload()` exposed.
+
+## 2026-07-04 UI Cycle AM - 执行
+
+Changes:
+
+- Added localized `upload.avatarUpload` copy and used it as the avatar upload
+  button's `aria-label`.
+- Added a local oversized-file error using the existing upload message pattern.
+- Wrapped avatar selection handling in `try/finally` so the input value is
+  reset after both local rejection and upload attempts.
+- Extended the file uploader component test to assert that oversized avatar
+  selection clears the file input and that the avatar button is reachable by
+  its accessible name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/file-uploader.test.tsx`
+  passed.
+- `cd frontend && npm run lint -- src/components/avatar-uploader.tsx tests/components/file-uploader.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/avatar-uploader.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 100 files, 516 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AM - 提升
+
+Direction:
+
+- File inputs that reject local validation should still reset their selection
+  value so repeated correction attempts are visible and testable.
+- Icon-only upload controls need explicit action names; visual affordance is
+  not enough for assistive technology.
+- Keep real upload failures exposed at the control instead of replacing them
+  with a silent retry or synthetic success state.
+
+Non-claims preserved:
+
+- This does not prove live media backend upload behavior.
+- This does not change upload API semantics.
+- This does not add retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AN - 审视
+
+Questions:
+
+1. Does the generic file upload drop zone expose button semantics for keyboard
+   and assistive-technology users?
+2. Does rejecting an oversized file reset the hidden input so the same file can
+   be selected again?
+3. Are file preview removal controls named clearly instead of relying on an
+   icon-only `X` button?
+
+Findings:
+
+- `FileUploader` used a clickable `div` for the drop/click upload area, so the
+  control looked interactive but lacked native button semantics.
+- The generic uploader had the same rejected-file input-reset gap as the avatar
+  uploader.
+- `FilePreviewCard` rendered an icon-only remove button without an accessible
+  action name.
+
+## 2026-07-04 UI Cycle AN - 执行
+
+Changes:
+
+- Converted the generic upload drop zone into a real `button` with stable
+  upload action labeling, `aria-busy`, and max-size description.
+- Added input reset in a `try/finally` path after file selection, covering both
+  local validation rejection and upload attempts.
+- Added localized `upload.removeFile` copy and used it on `FilePreviewCard`'s
+  remove button.
+- Extended uploader tests to cover button semantics, rejected-file input reset,
+  backend error visibility, and named preview removal.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/file-uploader.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/file-uploader.tsx tests/components/file-uploader.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/file-uploader.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/components/file-uploader.tsx frontend/tests/components/file-uploader.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 100 files, 517 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AN - 提升
+
+Direction:
+
+- Upload surfaces should use native interactive semantics for click targets
+  that launch file selection, not only pointer handlers.
+- Rejected local validation must leave the control immediately reusable,
+  including retrying the exact same file.
+- Icon-only destructive or removal actions need explicit names at the control
+  level, even when they are visually compact.
+
+Non-claims preserved:
+
+- This does not prove live media backend upload behavior.
+- This does not change upload API semantics.
+- This does not add automatic retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AO - 审视
+
+Questions:
+
+1. Does chat attachment upload surface the concrete backend failure reason, or
+   collapse it into generic copy?
+2. Can the upload hook expose explicit success/failure results without breaking
+   existing callers that still expect `MediaAsset | null`?
+3. Does this improve debugging without adding retry, fallback, or fake success
+   behavior?
+
+Findings:
+
+- `useMediaUpload()` already resolved concrete API errors into hook state, and
+  `FileUploader`/`AvatarUploader` displayed that state.
+- `ChatInput` used only the nullable `upload()` return value, so failed
+  attachment uploads always produced the generic upload toast.
+- The hook could add a result-returning entrypoint while keeping the existing
+  `upload()` wrapper for current callers.
+
+## 2026-07-04 UI Cycle AO - 执行
+
+Changes:
+
+- Added `MediaUploadResult` and `uploadWithResult()` to `useMediaUpload()`,
+  returning either `{ ok: true, asset }` or `{ ok: false, error }`.
+- Kept the existing `upload()` method as a compatibility wrapper around the
+  explicit result API.
+- Updated `ChatInput` attachment uploads to use `uploadWithResult()` and toast
+  the first concrete failure reason.
+- Updated chat input tests to assert concrete upload failure toasts, and added
+  media hook coverage for explicit failure results.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/chat-input.test.tsx tests/unit/hooks/use-media.test.ts`
+  passed: 20 tests.
+- `cd frontend && npm run lint -- src/components/chat/chat-input.tsx src/hooks/use-media.ts tests/components/chat/chat-input.test.tsx tests/unit/hooks/use-media.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/chat-input.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/components/chat/chat-input.tsx frontend/src/hooks/use-media.ts frontend/tests/components/chat/chat-input.test.tsx frontend/tests/unit/hooks/use-media.test.ts`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 100 files, 518 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AO - 提升
+
+Direction:
+
+- Shared hooks that can already identify concrete backend errors should expose
+  those errors to workflows that need immediate user feedback.
+- Nullable success APIs are acceptable for compatibility, but new UI paths
+  should prefer explicit result shapes when a failure reason exists.
+- Toasts for blocked relationship/chat workflows should carry the real failure
+  reason instead of generic wording when the backend provides one.
+
+Non-claims preserved:
+
+- This does not prove live media backend upload behavior.
+- This does not change media upload API semantics.
+- This does not add automatic retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AP - 审视
+
+Questions:
+
+1. Does sticker pack detail refresh failure hide already-visible stickers?
+2. Can the hook keep current pack detail while still exposing the concrete
+   failure reason?
+3. Can the component distinguish "no current pack data" from "current pack
+   remains visible but refresh failed"?
+
+Findings:
+
+- `useStickerPackDetail()` cleared `pack` on refresh failure.
+- `StickerGrid` rendered a full-detail error state whenever `packError` was
+  set, so an existing selected pack disappeared after a failed refresh.
+- The component could compare the loaded pack id with `selectedPackId` to avoid
+  showing stale pack data after switching to another pack.
+
+## 2026-07-04 UI Cycle AP - 执行
+
+Changes:
+
+- Stopped clearing existing sticker pack detail when a refresh fails.
+- Added `currentActivePack` in `StickerGrid` so only the pack matching the
+  current selection can remain visible.
+- Changed detail error rendering so existing current pack content stays visible
+  with a concrete retryable alert above the sticker list.
+- Added hook and component tests for preserving visible sticker detail on
+  refresh failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-stickers.test.ts tests/components/sticker-grid.test.tsx`
+  passed: 14 tests.
+- `cd frontend && npm run lint -- src/hooks/use-stickers.ts src/components/sticker-grid.tsx tests/unit/hooks/use-stickers.test.ts tests/components/sticker-grid.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/hooks/use-stickers.ts frontend/src/components/sticker-grid.tsx frontend/tests/unit/hooks/use-stickers.test.ts frontend/tests/components/sticker-grid.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 100 files, 520 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AP - 提升
+
+Direction:
+
+- Data refresh failures should not erase content the user was already viewing
+  when the content still matches the current selection.
+- Components that preserve visible data must still guard against stale identity
+  when the user switches records or packs.
+- Retryable detail errors should sit near the affected content, not replace the
+  entire workspace when usable data remains.
+
+Non-claims preserved:
+
+- This does not prove live sticker backend behavior.
+- This does not change sticker API semantics.
+- This does not add automatic retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AQ - 审视
+
+Questions:
+
+1. Does sticker search erase useful results when retrying the same query fails?
+2. Can retained results be scoped to the exact query so old results are not
+   shown for a different failed query?
+3. Does the picker still show the concrete search error while preserving usable
+   retained results?
+
+Findings:
+
+- `useStickerSearch()` cleared results for every search failure.
+- Preserving results blindly would be misleading when the failed query differs
+  from the query that produced the current results.
+- `StickerPicker` rendered the search error as a replacement state, so retained
+  results would still be hidden unless the component rendered them under the
+  alert.
+
+## 2026-07-04 UI Cycle AQ - 执行
+
+Changes:
+
+- Added query identity tracking to `useStickerSearch()`.
+- Kept prior results when the same normalized query fails, while clearing stale
+  results when a different query fails.
+- Updated `StickerPicker` so a search error can appear above retained results
+  for the same query.
+- Added hook tests for same-query retention and different-query clearing, plus
+  a picker test for visible retained results under a concrete search error.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-stickers.test.ts tests/components/sticker-picker.test.tsx`
+  passed: 16 tests.
+- `cd frontend && npm run lint -- src/hooks/use-stickers.ts src/components/sticker-picker.tsx tests/unit/hooks/use-stickers.test.ts tests/components/sticker-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-picker.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/hooks/use-stickers.ts frontend/src/components/sticker-picker.tsx frontend/tests/unit/hooks/use-stickers.test.ts frontend/tests/components/sticker-picker.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 100 files, 523 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AQ - 提升
+
+Direction:
+
+- Search result retention should be identity-aware: keep results only when they
+  still correspond to the user's current query.
+- Error states can coexist with useful retained results; replacing the whole
+  surface is only appropriate when no trustworthy matching data remains.
+- Normalized query identity is part of the UI data contract, not just a request
+  formatting detail.
+
+Non-claims preserved:
+
+- This does not prove live sticker search backend behavior.
+- This does not change sticker API semantics.
+- This does not add automatic retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AR - 审视
+
+Questions:
+
+1. Do user-profile create/update/delete/default actions surface concrete API
+   failures, or collapse them into generic copy?
+2. Does a failed profile delete keep the confirmation context open?
+3. Are save failures visible inside the editor dialog rather than only behind
+   the modal surface?
+
+Findings:
+
+- `useUserProfiles()` already preserved existing profiles on refresh failure,
+  so the remaining issue was action-level feedback.
+- `UserProfilesPanel` caught save/delete/default failures with generic
+  translated messages.
+- Delete failure closed the confirmation because `AlertDialogAction` used its
+  default close behavior before the async failure could render in context.
+- `UserProfileEditorDialog` already supported `statusMessage`, but the panel
+  was not passing it.
+
+## 2026-07-04 UI Cycle AR - 执行
+
+Changes:
+
+- Added concrete error resolution for user-profile panel actions.
+- Passed dialog status into `UserProfileEditorDialog` so save failures are
+  visible while the editor remains open.
+- Added delete-dialog error state and kept the confirmation open on delete
+  failure.
+- Prevented the alert-dialog action's default close behavior; successful delete
+  now closes explicitly after the API call succeeds.
+- Added tests for concrete save failure and concrete delete failure with dialog
+  context preserved.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/user-profiles-panel.test.tsx tests/unit/hooks/use-user-profiles.test.ts`
+  passed: 14 tests.
+- `cd frontend && npm run lint -- src/components/settings/user-profiles-panel.tsx tests/components/settings/user-profiles-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/user-profiles-panel.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/components/settings/user-profiles-panel.tsx frontend/tests/components/settings/user-profiles-panel.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 100 files, 525 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AR - 提升
+
+Direction:
+
+- Modal action failures should remain inside the modal context that triggered
+  them; the user should not lose the object or confirmation they were editing.
+- Alert-dialog destructive actions need explicit async close control when the
+  operation can fail.
+- Relationship identity/profile operations should carry backend failure detail
+  because these changes affect conversation context and trust.
+
+Non-claims preserved:
+
+- This does not prove live user-profile backend behavior.
+- This does not change user-profile API semantics.
+- This does not add automatic retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AS - 审视
+
+Questions:
+
+1. Does the preferences/timezone panel preserve concrete load and save failure
+   detail?
+2. Are timezone messages exposed with status/alert semantics rather than plain
+   muted text?
+3. Does the save-failure path preserve the user's draft timezone instead of
+   resetting it to the last saved value?
+
+Findings:
+
+- Timezone loading used `catch {}` and replaced the real reason with
+  `timezoneLoadFailed`.
+- Timezone save failures showed generic copy except for the 422 invalid-timezone
+  branch.
+- The message node had no status or alert role.
+- While testing the save failure path, the unstable test translation mock caused
+  the load effect to rerun and reset the draft value; the test needed a stable
+  translation function to exercise the user path correctly.
+
+## 2026-07-04 UI Cycle AS - 执行
+
+Changes:
+
+- Added concrete preferences error resolution for `ApiError`, `Error`, and
+  string failures.
+- Changed timezone load and save failures to preserve concrete error messages.
+- Kept 422 invalid-timezone semantics while still allowing a concrete server
+  message to surface when present.
+- Changed timezone messages to render as `role="alert"` for errors and
+  `role="status"` for success.
+- Added tests for concrete timezone load failure and concrete timezone save
+  failure while preserving the edited draft value.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/preferences-panel.test.tsx`
+  passed: 3 tests.
+- `cd frontend && npm run lint -- src/components/settings/preferences-panel.tsx tests/components/settings/preferences-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/preferences-panel.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/components/settings/preferences-panel.tsx frontend/tests/components/settings/preferences-panel.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 100 files, 527 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AS - 提升
+
+Direction:
+
+- Routine preferences still deserve concrete failure detail because they affect
+  prompt variables and daily chat context.
+- Success and error messages should use semantic roles so state changes are not
+  only visual.
+- Tests for effects that depend on translation functions should use stable
+  mocks; otherwise rerenders can create false draft-reset behavior.
+
+Non-claims preserved:
+
+- This does not prove live preferences backend behavior.
+- This does not change preferences API semantics.
+- This does not add automatic retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AT - 审视
+
+Questions:
+
+1. Do table-scheme duplicate, delete, and save failures preserve concrete
+   backend/API error detail?
+2. Does a destructive delete failure keep the confirmation context open, or
+   does it close the dialog and force the user to rediscover the target?
+3. Do icon-only table-scheme actions have stable accessible names beyond hover
+   titles?
+
+Findings:
+
+- `TableSchemeList.handleDuplicate` caught all failures and replaced them with
+  generic `createFailed` toast copy.
+- `handleConfirmDelete` caught failures as generic `saveFailed`, then always
+  closed the confirmation in `finally`.
+- `TableSchemeDetail.handleSave` also collapsed all failures into generic
+  `saveFailed`.
+- Duplicate and delete icon buttons had `title` attributes but no explicit
+  `aria-label`, which made their purpose depend on non-semantic hover text.
+
+## 2026-07-04 UI Cycle AT - 执行
+
+Changes:
+
+- Added a local table-scheme editor error resolver for `Error` and string
+  failures, with the existing localized strings only as visible fallbacks.
+- Changed duplicate and save failures to toast the concrete failure message
+  when available.
+- Changed delete confirmation to keep the dialog open on failure, show the
+  concrete error inline with `role="alert"`, and close only after successful
+  deletion.
+- Added explicit async close control to the destructive dialog action via
+  `event.preventDefault()`.
+- Added `aria-busy` and disabled states while deletion is in flight.
+- Added explicit `aria-label` values for duplicate and delete icon buttons.
+- Added focused tests for concrete duplicate failure, delete failure staying
+  open, and concrete save failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx tests/unit/hooks/use-table-scheme.test.ts`
+  passed: 2 files, 9 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-scheme-editor.tsx tests/components/memory/table-scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-scheme-editor.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/components/memory/table-scheme-editor.tsx frontend/tests/components/memory/table-scheme-editor.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 100 files, 530 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AT - 提升
+
+Direction:
+
+- Configuration editors should not hide operation-specific backend reasons;
+  users need exact failure detail to know whether a schema is locked, invalid,
+  or temporarily unavailable.
+- Destructive dialogs should be success-closed, not click-closed, whenever the
+  action is asynchronous and can fail.
+- Icon actions need semantic labels even when visual labels would make the
+  compact editor too dense.
+
+Non-claims preserved:
+
+- This does not prove live table-scheme backend behavior.
+- This does not change table-scheme API semantics.
+- This does not add retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AU - 审视
+
+Questions:
+
+1. Does the fill-scheme editor preserve visible schemes when a refresh fails?
+2. Do create, duplicate, save, reorder, add-block, delete-block, and block-save
+   failures preserve concrete backend/API error detail?
+3. Do scheme and block delete confirmations keep their context open when the
+   asynchronous delete fails?
+
+Findings:
+
+- `SchemeList` returned the full error state whenever `error` was present,
+  which hid previously loaded schemes even though the hook kept them in state.
+- Create, duplicate, scheme save, add-block, block delete, reorder, and block
+  save all used `catch {}` with generic `createFailed` or `saveFailed` toast
+  copy.
+- Scheme delete and block delete closed their confirmation dialogs from
+  `finally`, even when the operation failed.
+- Fill-scheme duplicate/delete and block delete icon buttons used `title`
+  without explicit accessible labels.
+
+## 2026-07-04 UI Cycle AU - 执行
+
+Changes:
+
+- Added a local fill-scheme editor error resolver for `Error` and string
+  failures.
+- Changed fill-scheme load failure rendering to keep visible schemes and show a
+  retryable alert above the list.
+- Added localized `schemeLoadFailed` copy in English and Chinese.
+- Changed create, duplicate, scheme save, add-block, block reorder, and block
+  save failures to surface concrete error messages in toast.
+- Changed scheme delete and block delete dialogs to close only after successful
+  deletion and show concrete inline errors with `role="alert"` on failure.
+- Added explicit async close control, disabled states, and `aria-busy` during
+  delete operations.
+- Added explicit `aria-label` values for duplicate, delete-scheme, and
+  delete-block icon actions.
+- Added focused tests covering visible schemes under refresh failure, concrete
+  create/duplicate/save errors, scheme delete failure staying open, block
+  delete failure staying open, and block save failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/memory/scheme-editor.tsx tests/components/memory/scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/scheme-editor.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/components/memory/scheme-editor.tsx frontend/tests/components/memory/scheme-editor.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 101 files, 537 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AU - 提升
+
+Direction:
+
+- Fill-scheme and table-scheme editors should follow one interaction contract:
+  retain visible configuration on refresh failure, preserve concrete action
+  errors, and close destructive dialogs only after confirmed success.
+- Prompt/block editing is part of the memory trust surface, so failures should
+  remain attached to the exact object being edited instead of becoming generic
+  app-wide noise.
+- Compact editor icon buttons need semantic labels by default; hover titles are
+  not an accessibility contract.
+
+Non-claims preserved:
+
+- This does not prove live fill-scheme backend behavior.
+- This does not change fill-scheme or block API semantics.
+- This does not add retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AV - 审视
+
+Questions:
+
+1. Does the prompt canvas expose preview rendering failures, or does it clear
+   the preview silently?
+2. Do prompt block save, delete, reorder, and batch-toggle failures preserve
+   concrete error detail after rollback?
+3. Are compact prompt-block controls accessible when their visual affordance is
+   icon-only?
+
+Findings:
+
+- Preview refresh failures were caught silently and only cleared the preview.
+- Pending flush and unmount saves swallowed failures, making failed prompt-block
+  writes invisible to callers or logs.
+- Debounced block save, immediate enabled toggles, drag reorder, native-confirm
+  delete, and batch enable/disable all rolled back without explaining why.
+- Add-block failure only preserved `ApiError`, losing plain `Error` and string
+  failures.
+- Expand/collapse, batch actions, drag handle, and block action menu controls
+  were icon-only without explicit accessible names.
+
+## 2026-07-04 UI Cycle AV - 执行
+
+Changes:
+
+- Added a prompt-canvas error resolver for `ApiError`, `Error`, and string
+  failures.
+- Added visible editor-level errors for failed debounced saves, enabled toggles,
+  block reorder, block delete, batch toggle, and pending flush failures.
+- Changed preview refresh failures to show a concrete preview error inside the
+  preview panel instead of silently clearing it.
+- Changed pending flush to reject when a queued save fails; unmount-time pending
+  saves now log the concrete failure instead of swallowing it.
+- Changed add-block failure handling to preserve concrete `Error` and string
+  messages, not only `ApiError`.
+- Added explicit labels for expand/collapse, batch actions, block actions, and
+  drag handles.
+- Added English and Chinese messages for preview, reorder, delete-block, batch,
+  drag, and block-action states.
+- Added focused tests for concrete preview failure, add-block failure, delete
+  rollback failure, and batch update rollback failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed: 2 files, 5 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx src/components/prompts/inline-block-card.tsx src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/src/components/prompts/inline-block-card.tsx frontend/src/components/prompts/prompt-preview.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/components/prompts/prompt-canvas.tsx frontend/src/components/prompts/inline-block-card.tsx frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 102 files, 541 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AV - 提升
+
+Direction:
+
+- Prompt editing needs an explicit rollback contract: rollback is acceptable,
+  but the reason must stay visible so the user can decide whether to retry,
+  edit content, or inspect provider/config state.
+- Preview is part of the editing feedback loop, so preview failures should be
+  treated as first-class editor errors rather than empty preview states.
+- Ref-exposed save flushing should reject on failure; otherwise parent flows can
+  falsely believe pending prompt edits are durable.
+
+Non-claims preserved:
+
+- This does not prove live prompt preview or prompt-block backend behavior.
+- This does not change prompt template/block API semantics.
+- This does not replace the native delete confirmation flow.
+- This does not add retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AW - 审视
+
+Questions:
+
+1. Do vector detail copy failures preserve concrete clipboard error detail?
+2. Does clearing all memory vectors close the destructive confirmation even
+   when the backend delete fails?
+3. Are vector-management destructive states explicit enough for a trust/debug
+   surface?
+
+Findings:
+
+- Vector detail copy failures always surfaced generic `vectorsCopyFailed`
+  toast copy.
+- Clear-all vector failures always surfaced generic `vectorsClearFailed` toast
+  copy.
+- The clear-all confirmation used the default alert-dialog action behavior, so
+  a failed asynchronous clear could close the dialog and lose the operation
+  context.
+
+## 2026-07-04 UI Cycle AW - 执行
+
+Changes:
+
+- Added vector-action error resolution for `Error` and string failures.
+- Changed copy failures to toast the concrete clipboard/write failure when
+  available.
+- Changed clear-all failures to keep the confirmation dialog open and show the
+  concrete failure inline with `role="alert"`.
+- Added explicit async close control for clear-all: the dialog closes only after
+  `clearAll()` succeeds.
+- Added disabled and `aria-busy` state while vector clearing is in flight.
+- Added focused tests for clear-all failure retaining the dialog and copy
+  failure surfacing the concrete clipboard message.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-vector-viewer.test.tsx tests/unit/hooks/use-memory.test.ts`
+  passed: 2 files, 11 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-vector-viewer.tsx tests/components/memory/memory-vector-viewer.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-vector-viewer.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/components/memory/memory-vector-viewer.tsx frontend/tests/components/memory/memory-vector-viewer.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 103 files, 543 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AW - 提升
+
+Direction:
+
+- Memory debugging surfaces should preserve low-level failure reasons because
+  they are used to diagnose trust, retrieval, and storage state.
+- Destructive memory actions should keep confirmation context on failure just
+  like profile, scheme, sticker, and table actions.
+- Clipboard operations are user-visible commands; browser permission failures
+  should not be collapsed into generic copy errors.
+
+Non-claims preserved:
+
+- This does not prove live vector backend clear behavior.
+- This does not change vector API semantics.
+- This does not add retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AX - 审视
+
+Questions:
+
+1. Do administrator user create/delete failures preserve concrete backend or
+   validation error detail?
+2. Does destructive user deletion keep the confirmation context open when the
+   asynchronous request fails?
+3. Are administrator identity forms and action menus accessible enough for a
+   security-sensitive control surface?
+
+Findings:
+
+- The create-user flow collapsed failures into generic `createFailed` copy and
+  could clear operation context after a failed request.
+- The delete-user alert action used default close behavior, so a failed
+  asynchronous delete could close the confirmation and hide the failed target.
+- Role, status, and public-registration operations each had local ad hoc
+  `instanceof Error` handling instead of one page-level action-error resolver.
+- The create-user dialog had no description, which produced a Radix accessibility
+  warning in focused tests.
+- The create-user email, username, and password labels were not associated with
+  stable input ids.
+- The row action icon trigger lacked an accessible name.
+
+## 2026-07-04 UI Cycle AX - 执行
+
+Changes:
+
+- Added `resolveAdminUserActionError` and routed create, delete, role, status,
+  and registration failures through it so concrete `Error` or string details
+  are surfaced.
+- Added inline `role="alert"` failure state for create-user and delete-user
+  flows.
+- Changed failed create-user and delete-user requests to keep their dialogs open
+  until the operation succeeds.
+- Added disabled and `aria-busy` state for submitting create-user and confirming
+  delete-user operations.
+- Added a screen-reader-only dialog description for create-user and stable
+  label/input associations for email, username, and password.
+- Added an accessible label to the row actions menu trigger.
+- Added focused tests for create failure retaining the dialog and delete failure
+  retaining the confirmation.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  passed: 1 file, 3 tests.
+- `cd frontend && npm run lint -- src/app/admin/users/page.tsx tests/components/admin/admin-users-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/users/page.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/app/admin/users/page.tsx frontend/tests/components/admin/admin-users-page.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 103 files, 545 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AX - 提升
+
+Direction:
+
+- Admin identity and security changes need operation-context errors: the user
+  should know which account failed, why it failed, and what state remains open.
+- Destructive async actions should close only after success; otherwise the UI
+  makes a failed backend operation look finished.
+- Dialog descriptions, form label associations, and named icon triggers are a
+  baseline for trustworthy admin surfaces, not optional polish.
+
+Non-claims preserved:
+
+- This does not prove live administrator backend behavior.
+- This does not change administrator API semantics.
+- This does not add retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AY - 审视
+
+Questions:
+
+1. Does the administrator model-preset delete flow preserve the target and
+   backend failure reason after an asynchronous delete fails?
+2. Is the native `confirm()` interaction consistent with the rest of the
+   project's destructive admin and memory-management controls?
+3. Do icon-only edit/delete controls expose accessible names beyond browser
+   tooltip text?
+
+Findings:
+
+- Preset deletion used native `confirm()`, so the UI could only report failure
+  through a toast and could not keep the failed preset context open.
+- Failed deletion already surfaced `ApiError` details, but only in the toast;
+  the page had no inline operation context for the destructive action.
+- The edit and delete icon buttons relied on `title` but did not provide
+  explicit `aria-label` values.
+- Validation had a disabled state but did not expose `aria-busy` while the
+  request was active.
+
+## 2026-07-04 UI Cycle AY - 执行
+
+Changes:
+
+- Replaced native `confirm()` deletion with the project's `AlertDialog`
+  confirmation pattern.
+- Added `deleteTarget` and `deleteError` state so failed deletion keeps the
+  confirmation dialog open and shows the concrete backend reason inline with
+  `role="alert"`.
+- Kept delete dialog close control explicit: cancel/outside close is ignored
+  while deletion is pending, and success closes the dialog.
+- Routed delete failures through the existing `resolveModelPresetActionError`
+  helper and mirrored the concrete message in both dialog and toast.
+- Added `aria-label` values for edit/delete icon buttons and `aria-busy` for
+  validation/delete pending states.
+- Updated the focused admin model-preset test to prove the confirmation remains
+  open with API conflict details after a rejected delete.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-presets-page.test.tsx`
+  passed: 1 file, 4 tests.
+- `cd frontend && npm run lint -- src/app/admin/model-presets/page.tsx tests/components/admin/model-presets-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/model-presets/page.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/app/admin/model-presets/page.tsx frontend/tests/components/admin/model-presets-page.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 103 files, 545 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AY - 提升
+
+Direction:
+
+- Admin provider/model controls need the same destructive-action contract as
+  user, profile, sticker, memory, and scheme management: keep target context
+  visible until the backend confirms success.
+- Native confirmation prompts are too thin for this product's trust surfaces;
+  use explicit, accessible, recoverable in-app confirmations for destructive
+  async work.
+- Icon-only controls should be named by component props, not incidental tooltip
+  behavior.
+
+Non-claims preserved:
+
+- This does not prove live admin model-preset backend behavior.
+- This does not change model-preset API semantics.
+- This does not add retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle AZ - 审视
+
+Questions:
+
+1. Does the memory drawer's inline multi-row delete flow preserve the failed
+   record context when `remove()` rejects?
+2. Is drawer behavior consistent with the hardened destructive-action pattern
+   now used by memory schemes, table schemes, vectors, stickers, profiles, and
+   admin pages?
+3. Can the delete control be operated and understood through an accessible name
+   rather than an unlabeled icon?
+
+Findings:
+
+- `MultiRowEditor.handleConfirmDelete()` awaited `onRemove()` without a local
+  error state, so a rejected delete could surface outside the operation context.
+- The `AlertDialogAction` used default action behavior, so the confirmation
+  could close even though the underlying delete failed.
+- The delete icon button had no explicit accessible name.
+- Existing memory-management tests covered the separate `MemoryTableView`
+  surface, but not the drawer's internal multi-row editor path.
+
+## 2026-07-04 UI Cycle AZ - 执行
+
+Changes:
+
+- Added `resolveMemoryDrawerActionError` so drawer actions surface concrete
+  `Error` or string details before falling back to localized memory delete copy.
+- Added `deletingId` and `deleteError` state to `MultiRowEditor`.
+- Changed the drawer delete confirmation to stay open on rejected deletes and
+  show the concrete failure inline with `role="alert"`.
+- Prevented the alert action's default close behavior until delete success.
+- Disabled cancel/delete controls and exposed `aria-busy` while the delete is
+  pending.
+- Added an accessible label to the per-record delete icon button.
+- Added a focused `MemoryDrawer` test proving rejected row deletion keeps the
+  confirmation open, keeps the record visible, and calls `remove()` with the
+  correct record id.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 1 file, 5 tests.
+- `cd frontend && npm run lint -- src/components/memory-drawer.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-drawer.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/components/memory-drawer.tsx frontend/tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 103 files, 546 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle AZ - 提升
+
+Direction:
+
+- Memory editing surfaces should share one destructive-action contract across
+  drawers, settings panels, and detail viewers: failed writes remain visible
+  where the user initiated them.
+- Internal editor paths need their own tests; similar-looking exported
+  management components do not prove drawer behavior.
+- Icon buttons inside dense memory lists must be named because the list is a
+  repeated operational surface, not decorative chrome.
+
+Non-claims preserved:
+
+- This does not prove live memory-table backend delete behavior.
+- This does not change memory-table API semantics.
+- This does not add retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle BA - 审视
+
+Questions:
+
+1. After drawer delete failures were hardened, do drawer create/update/save
+   failures still escape the local editing context?
+2. Do single-row memory tables and multi-row memory tables share the same
+   concrete failure visibility?
+3. Does status quick-change in a task row expose a failed write instead of
+   silently relying on an unhandled promise?
+
+Findings:
+
+- `SingleRowEditor.handleSave()` awaited create/update without a local error
+  state, so rejected saves could leave the drawer with no visible recovery
+  message.
+- `MultiRowEditor.handleUpdate()` and `handleCreate()` had the same issue.
+- Task status changes called `onUpdate()` directly from the row summary without
+  routing through the editor's saving/error state.
+- The existing memory-management test fixture only exposed a multi-row table,
+  so it could not prove single-row drawer behavior.
+
+## 2026-07-04 UI Cycle BA - 执行
+
+Changes:
+
+- Added local save-error state to `SingleRowEditor` and surfaced concrete
+  save failures beneath the form with `role="alert"`.
+- Added save-error state to `MultiRowEditor` and surfaced create/update/status
+  failures above the row list with `role="alert"`.
+- Routed task status changes through `handleStatusChange()` so failed writes use
+  the same explicit error channel as form saves.
+- Kept single-row and multi-row editors open on rejected saves; they close only
+  after the underlying write succeeds.
+- Cleared stale save errors when opening create/edit/delete flows.
+- Extended the memory-management test fixture with a single-row table and added
+  focused tests for drawer multi-row update failure and single-row save failure.
+- Tightened the visibility-config test query to the `Tasks` row after the
+  fixture gained a second table.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/memory-drawer.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-drawer.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/components/memory-drawer.tsx frontend/tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 103 files, 548 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BA - 提升
+
+Direction:
+
+- Memory drawer edits need the same write-failure contract for create, update,
+  status change, and delete: keep the editor context visible and show the
+  concrete reason.
+- Test fixtures for schema-driven UI should include both single-row and
+  multi-row table shapes; otherwise one half of the drawer can regress unseen.
+- Quick inline controls are still writes. They should share the same explicit
+  pending/error state as larger forms.
+
+Non-claims preserved:
+
+- This does not prove live memory-table backend create/update/status behavior.
+- This does not change memory-table API semantics.
+- This does not add retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
+## 2026-07-04 UI Cycle BB - 审视
+
+Questions:
+
+1. After the memory drawer write paths were hardened, do repeated drawer chrome
+   controls expose clear accessible names?
+2. Is the task status dropdown trigger semantically a button, or only a styled
+   badge acting as a menu trigger?
+3. Do pagination controls communicate previous/next intent without relying on
+   arrow icons?
+
+Findings:
+
+- The drawer close icon button had no explicit accessible name.
+- Task status used a `Badge` span as the dropdown trigger, so the visual control
+  was not a stable button for keyboard and assistive-technology users.
+- Drawer pagination previous/next icon buttons had no explicit accessible names.
+- Existing drawer tests covered failure recovery, but did not lock the names of
+  repeated drawer controls.
+
+## 2026-07-04 UI Cycle BB - 执行
+
+Changes:
+
+- Added localized `closeDrawer`, `changeStatus`, `previousPage`, and `nextPage`
+  memory strings in English and Chinese.
+- Added an `aria-label` to the custom memory drawer close button.
+- Replaced the task status dropdown trigger's bare badge with a real `button`
+  wrapping the same badge, preserving the visual treatment while adding button
+  semantics and a stable accessible name.
+- Added `aria-label` values to memory drawer pagination controls.
+- Added a focused test proving close, status, previous-page, and next-page
+  controls can be found by role/name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 1 file, 8 tests.
+- `cd frontend && npm run lint -- src/components/memory-drawer.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-drawer.tsx`
+  returned `[]`.
+- `git diff --check -- frontend/src/components/memory-drawer.tsx frontend/tests/components/memory/memory-management-surfaces.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 103 files, 549 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BB - 提升
+
+Direction:
+
+- Drawer chrome should be testable by role/name because the memory drawer is a
+  dense repeated-work surface, not a one-off decorative panel.
+- Visual badges can display status, but interactive status changes need real
+  button semantics.
+- Arrow-only pagination should always be named; icon meaning should not be the
+  only channel for navigation.
+
+Non-claims preserved:
+
+- This does not prove live browser screen-reader output.
+- This does not change memory-table API semantics.
+- This does not add retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
@@ -4519,6 +8293,95 @@ Non-claims preserved:
 - This does not prove external storage sign-off.
 - This does not prove Phase 5 decommission.
 - This does not prove Python retirement.
+
+## 2026-07-04 UI Cycle A - 审视
+
+Questions:
+
+1. Does the relationship-first product direction have a local design context that
+   future UI work can reuse?
+2. Which current frontend paths expose incomplete or misleading user actions?
+3. Can the first UI improvement round stay narrow, functional, and fully
+   verified without adding fake success paths?
+
+Findings:
+
+- The repository had `CLAUDE.md` with current product/design direction but no
+  root `PRODUCT.md` for design tooling.
+- The main chat page computed continuation-first empty-state data, but routed
+  the desktop no-conversation state through a simpler generic branch. The richer
+  `ChatOnboardingState` branch already existed but referenced missing
+  translation keys.
+- The social page showed a floating "Post Moment / Soon" action that only
+  triggered a coming-soon toast. It looked like a primary action but could not
+  complete a workflow.
+- The settings mobile panel switcher only exposed featured panels plus backup
+  after entering a settings panel, omitting Preferences and Token Usage from
+  direct switching.
+
+## 2026-07-04 UI Cycle A - 执行
+
+Changes:
+
+- Added root `PRODUCT.md` from existing confirmed BlackBox design context:
+  product register, relationship-first users, purpose, brand personality,
+  anti-references, principles, and accessibility baseline.
+- Added `.impeccable/live/config.json` for the existing Next App Router entry.
+- Rewired `frontend/src/app/page.tsx` to use the richer
+  `ChatOnboardingState` path with latest-conversation preview, character
+  context, and direct resume action.
+- Completed `ChatOnboardingState` states for no character, no conversation, and
+  latest conversation, and added missing Chinese/English copy.
+- Removed the social page's non-functional coming-soon compose FAB, deleted its
+  dead component, and kept the real generate-moment action scoped to selected
+  characters.
+- Changed the settings mobile panel switcher to list all real settings panels
+  and added an accessible label.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/chat-page-views.test.tsx tests/components/contact-list.test.tsx`
+  passed: 23 tests.
+- `cd frontend && npm test -- --run tests/app/social-page.test.tsx tests/components/moments-feed.test.tsx tests/components/social/stories-bar.test.tsx`
+  passed: 11 tests.
+- `cd frontend && npm test -- --run tests/components/settings-workspace.test.tsx`
+  passed: 9 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 85 files / 387 tests.
+- `git diff --check` passed.
+- Local visual smoke with Chrome DevTools and controlled API responses:
+  - desktop chat continuation state rendered "回到最近一段对话", latest title,
+    preview, and "继续对话"; no console errors; screenshot:
+    `/tmp/blackbox-home-desktop.png`.
+  - social default and selected-character states rendered without the
+    coming-soon compose action; selected character exposed "生成动态"; no console
+    errors; screenshots: `/tmp/blackbox-social-mobile.png` and
+    `/tmp/blackbox-social-selected-mobile.png`.
+  - settings mobile panel switcher rendered all panels including 身份人设,
+    语言与日常节奏, 阅读舒适度, AI 行为与模型分工, 用量与 Token 成本, 数据安全与备份;
+    no console errors after controlled API responses; screenshot:
+    `/tmp/blackbox-settings-mobile-clean.png`.
+
+## 2026-07-04 UI Cycle A - 提升
+
+Direction:
+
+- Keep improving surfaces where the visible action can actually complete a
+  user workflow; avoid permanent "coming soon" primary actions.
+- Prefer relationship-continuity states over generic dashboard empty states:
+  show the latest thread, relevant character, profile context, and recovery path
+  whenever those facts exist.
+- On smaller screens, preserve direct access to every real settings area after
+  the user enters a panel; do not make mobile users bounce through overview for
+  routine switching.
+
+Non-claims preserved:
+
+- This is frontend UI/UX work only; it does not prove backend provider success,
+  real LLM generation, or broader E2E provider lanes.
+- The Chrome visual smoke used controlled local API responses for frontend
+  rendering proof; it is not a real backend capability review.
+- No production fallback or mock success path was added to application logic.
 
 ## Cycle 71 - 审视
 
