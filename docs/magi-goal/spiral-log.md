@@ -13699,6 +13699,80 @@ Next questions:
 3. Should sticker search expose the active result query explicitly to the UI for
    clearer loading labels?
 
+## 2026-07-04 UI Cycle HC - 审视
+
+Questions:
+
+1. Can delayed admin error-log detail responses overwrite a newly selected
+   error record in the detail dialog?
+2. Does the detail dialog expose a concrete load failure, or can it fail into an
+   empty dialog?
+3. Can this be fixed without changing admin list filtering, cleanup, or delete
+   semantics?
+
+Findings:
+
+- `useAdminErrorLogDetail(id)` fetched by selected id but did not guard old-id
+  responses before writing detail data.
+- The hook had no detail error state, so a failed detail request could leave the
+  dialog empty after loading completed.
+- The admin error-log page already uses a detail dialog surface where a
+  `role="alert"` message can expose the failure without changing list actions.
+
+## 2026-07-04 UI Cycle HC - 执行
+
+Change:
+
+- Added a request sequence to `useAdminErrorLogDetail` so only the latest
+  selected id can write detail data, loading state, or error state.
+- Cleared old detail data and errors when the selected id changes or closes.
+- Added a concrete detail error string to the hook return value.
+- Rendered detail load failures inside the admin error-log dialog as a
+  destructive `role="alert"` message.
+- Added hook tests for delayed old-id responses and concrete detail failures.
+- Added a page-level test that confirms the dialog shows the detail load
+  failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-admin-error-logs.test.ts tests/components/admin/admin-observability-pages.test.tsx`
+  passed: 2 files, 8 tests.
+- `cd frontend && npm run lint -- src/hooks/use-admin-error-logs.ts src/app/admin/errors/page.tsx tests/unit/hooks/use-admin-error-logs.test.ts tests/components/admin/admin-observability-pages.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-admin-error-logs.ts frontend/src/app/admin/errors/page.tsx frontend/tests/unit/hooks/use-admin-error-logs.test.ts frontend/tests/components/admin/admin-observability-pages.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 120 files, 675 tests.
+
+## 2026-07-04 UI Cycle HC - 提升
+
+Direction:
+
+- Admin detail dialogs should never display stale detail from a previous
+  selected row; selected-record hooks need the same request freshness guard as
+  user-facing chat and settings surfaces.
+- Debug-first behavior in admin pages means failed detail loads should be
+  visible and copyable, not represented as missing content.
+
+Non-claims preserved:
+
+- This does not change admin error-log list filtering, deletion, cleanup,
+  pagination, stats, or backend API semantics.
+- This does not add cancellation; stale detail requests may still finish, but
+  stale completions cannot mutate the active detail dialog.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do admin list hooks need parameter-key freshness guards for fast filter/page
+   changes?
+2. Do model-preset detail or settings dialogs have old selected-record response
+   risks?
+3. Should admin list surfaces expose list-load errors instead of only
+   preserving stale data?
+
 ## Cycle 67 - 审视
 
 Questions:

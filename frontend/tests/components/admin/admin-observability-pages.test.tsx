@@ -228,6 +228,21 @@ describe("Admin observability pages", () => {
     expect(screen.getByText("Traceback")).toBeInTheDocument();
   });
 
+  it("shows the concrete error-log detail load failure", async () => {
+    const user = userEvent.setup();
+    useAdminErrorLogDetailMock.mockReturnValue({
+      data: null,
+      loading: false,
+      error: "error detail store offline",
+    });
+
+    render(<AdminErrorLogsPage />);
+
+    await user.click(within(screen.getByRole("table")).getByRole("button", { name: "admin.errorTable.viewDetail" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("error detail store offline");
+  });
+
   it("names error-log pagination controls", () => {
     useAdminErrorLogsMock.mockReturnValue({
       data: {

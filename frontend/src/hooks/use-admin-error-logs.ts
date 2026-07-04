@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 
 // ── Types ────────────────────────────────────────────────────────
@@ -33,6 +33,16 @@ export interface ErrorLogStats {
   total: number;
   by_level: Record<string, number>;
   last_24h: number;
+}
+
+function resolveAdminErrorLogError(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }
 
 // ── Hooks ────────────────────────────────────────────────────────
@@ -75,24 +85,41 @@ export function useAdminErrorLogs(params: {
 export function useAdminErrorLogDetail(id: string | null) {
   const [data, setData] = useState<ErrorLog | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
   useEffect(() => {
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
     if (!id) {
       setData(null);
+      setError(null);
+      setLoading(false);
       return;
     }
+
+    setData(null);
+    setError(null);
     setLoading(true);
     (async () => {
       try {
         const res = await api<ErrorLog>(`/v1/admin/error-logs/${id}`);
+        if (requestSeqRef.current !== requestSeq) return;
+
         if (res) setData(res);
+      } catch (error) {
+        if (requestSeqRef.current !== requestSeq) return;
+
+        setError(resolveAdminErrorLogError(error, "Failed to load error detail"));
       } finally {
+        if (requestSeqRef.current !== requestSeq) return;
+
         setLoading(false);
       }
     })();
   }, [id]);
 
-  return { data, loading };
+  return { data, loading, error };
 }
 
 export function useAdminErrorStats() {

@@ -45,7 +45,7 @@ export default function AdminErrorLogsPage() {
     path: pathFilter || undefined,
   });
 
-  const { data: detail, loading: detailLoading } = useAdminErrorLogDetail(selectedId);
+  const { data: detail, loading: detailLoading, error: detailError } = useAdminErrorLogDetail(selectedId);
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 0;
 
   const toggleSelect = (id: string) => {
@@ -324,6 +324,10 @@ export default function AdminErrorLogsPage() {
           </DialogHeader>
           {detailLoading ? (
             <Skeleton className="h-32 w-full" />
+          ) : detailError ? (
+            <div role="alert" className="rounded-[1rem] border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              {detailError}
+            </div>
           ) : detail ? (
             <div className="space-y-4 text-sm">
               <div className="rounded-[1rem] bg-paper-muted/35 px-4 py-3 text-xs leading-6 text-muted-foreground">
