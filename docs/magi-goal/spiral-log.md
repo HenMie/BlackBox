@@ -7645,6 +7645,69 @@ Non-claims preserved:
   selection behavior, or delete/create/update flows.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DK - 审视
+
+Questions:
+
+1. Do chat message action tests prove the accessible interaction surface, or
+   are they still coupled to browser `title` attributes?
+2. Does the `MessageList` test double preserve the same action-group semantics
+   that the real `MessageItem` exposes?
+3. Can the test contract be tightened without changing runtime delete,
+   delete-from-here, copy, edit, or regenerate behavior?
+
+Findings:
+
+- `MessageItem` already exposes a `role="group"` named `Message actions` and
+  nameable action buttons, but its tests still queried several actions by
+  `title`.
+- `MessageList` tests also queried delete and delete-from-here by `title`.
+- The local `MessageItem` mock inside `message-list.test.tsx` rendered action
+  buttons directly, so role/name queries could not see the same action-group
+  boundary as the real component.
+
+## 2026-07-04 UI Cycle DK - 执行
+
+Changes:
+
+- Switched `MessageItem` tests from `getByTitle` to role/name queries scoped to
+  the `Message actions` group.
+- Added a small `getMessageActionButton()` helper in `MessageList` tests so
+  delete flows click the same accessible action surface users rely on.
+- Updated the `MessageList` `MessageItem` mock to expose
+  `role="group" aria-label="Message actions"` and named delete action buttons.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/message-item.test.tsx tests/components/chat/message-list.test.tsx`
+  passed: 2 files, 34 tests.
+- `cd frontend && npm run lint -- tests/components/chat/message-item.test.tsx tests/components/chat/message-list.test.tsx`
+  passed.
+- `cd frontend && rg -n "getByTitle|getAllByTitle|queryByTitle" tests/components/chat/message-item.test.tsx tests/components/chat/message-list.test.tsx`
+  returned no matches.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 117 files, 612 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DK - 提升
+
+Direction:
+
+- Chat action tests should bind to the perceivable command surface, not
+  implementation-only title attributes; this catches regressions that would
+  affect keyboard and assistive workflows.
+- Component mocks should preserve semantic boundaries that parent tests depend
+  on, especially named action groups and dialogs.
+
+Non-claims preserved:
+
+- This does not change runtime message action behavior, delete semantics,
+  regeneration behavior, clipboard behavior, chat store behavior, or backend
+  APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

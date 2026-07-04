@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MessageItem } from "@/components/chat/message-item";
 import type { Message, MemoryRecallStep } from "@/stores/chat-store";
@@ -193,10 +193,11 @@ describe("MessageItem", () => {
       />,
     );
 
-    expect(screen.getByTitle("copy")).toBeInTheDocument();
-    expect(screen.getByTitle("edit")).toBeInTheDocument();
-    expect(screen.getByTitle("delete")).toBeInTheDocument();
-    expect(screen.getByTitle("deleteFromHere")).toBeInTheDocument();
+    let actions = screen.getByRole("group", { name: "Message actions" });
+    expect(within(actions).getByRole("button", { name: "copy" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "edit" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "delete" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "deleteFromHere" })).toBeInTheDocument();
 
     unmount();
 
@@ -212,11 +213,12 @@ describe("MessageItem", () => {
       />,
     );
 
-    expect(screen.getByTitle("copy")).toBeInTheDocument();
-    expect(screen.getByTitle("edit")).toBeInTheDocument();
-    expect(screen.getByTitle("regenerate")).toBeInTheDocument();
-    expect(screen.getByTitle("delete")).toBeInTheDocument();
-    expect(screen.getByTitle("deleteFromHere")).toBeInTheDocument();
+    actions = screen.getByRole("group", { name: "Message actions" });
+    expect(within(actions).getByRole("button", { name: "copy" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "edit" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "regenerate" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "delete" })).toBeInTheDocument();
+    expect(within(actions).getByRole("button", { name: "deleteFromHere" })).toBeInTheDocument();
   });
 
   it("edit mode shows textarea", async () => {
@@ -232,7 +234,7 @@ describe("MessageItem", () => {
       />,
     );
 
-    await user.click(screen.getByTitle("edit"));
+    await user.click(screen.getByRole("button", { name: "edit" }));
 
     const textarea = screen.getByRole("textbox");
     expect(textarea).toBeInTheDocument();
@@ -376,11 +378,12 @@ describe("MessageItem", () => {
       />,
     );
 
-    await user.click(screen.getByTitle("delete"));
+    const actions = screen.getByRole("group", { name: "Message actions" });
+    await user.click(within(actions).getByRole("button", { name: "delete" }));
     expect(onDelete).toHaveBeenCalledWith("msg-1");
     expect(onDeleteFromHere).not.toHaveBeenCalled();
 
-    await user.click(screen.getByTitle("deleteFromHere"));
+    await user.click(within(actions).getByRole("button", { name: "deleteFromHere" }));
     expect(onDeleteFromHere).toHaveBeenCalledWith("msg-1");
   });
 
@@ -394,7 +397,7 @@ describe("MessageItem", () => {
 
     render(<MessageItem message={makeMessage({ role: "assistant", content: "copy me" })} conversationId="conv-1" />);
 
-    await user.click(screen.getByTitle("copy"));
+    await user.click(screen.getByRole("button", { name: "copy" }));
 
     expect(writeText).toHaveBeenCalledWith("copy me");
     expect(mockToastError).toHaveBeenCalledWith("clipboard denied");

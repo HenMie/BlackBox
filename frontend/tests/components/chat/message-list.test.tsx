@@ -63,16 +63,24 @@ vi.mock("@/components/chat/message-item", () => ({
       data-continues-from-previous={continuesFromPrevious ? "true" : "false"}
     >
       <span>{message.content}</span>
-      <button type="button" title="delete" onClick={() => onDelete?.(message.id)}>
-        delete
-      </button>
-      <button
-        type="button"
-        title="deleteFromHere"
-        onClick={() => onDeleteFromHere?.(message.id)}
-      >
-        deleteFromHere
-      </button>
+      <div role="group" aria-label="Message actions">
+        <button
+          type="button"
+          aria-label="delete"
+          title="delete"
+          onClick={() => onDelete?.(message.id)}
+        >
+          delete
+        </button>
+        <button
+          type="button"
+          aria-label="deleteFromHere"
+          title="deleteFromHere"
+          onClick={() => onDeleteFromHere?.(message.id)}
+        >
+          deleteFromHere
+        </button>
+      </div>
       {selectMode && (
         <button type="button" title={`toggle-${message.id}`} onClick={() => onToggleSelect?.(message.id)}>
           toggle
@@ -177,6 +185,12 @@ function createDeferred<T>() {
     reject = promiseReject;
   });
   return { promise, resolve, reject };
+}
+
+function getMessageActionButton(name: string, index = 0) {
+  return within(
+    screen.getAllByRole("group", { name: "Message actions" })[index],
+  ).getByRole("button", { name });
 }
 
 describe("MessageList", () => {
@@ -328,7 +342,7 @@ describe("MessageList", () => {
 
     render(<MessageList conversationId="conv-1" />);
 
-    await user.click(screen.getByTitle("delete"));
+    await user.click(getMessageActionButton("delete"));
 
     expect(mockDeleteMessage).not.toHaveBeenCalled();
     expect(screen.getByRole("alertdialog")).toHaveTextContent("Delete target");
@@ -344,7 +358,7 @@ describe("MessageList", () => {
 
     render(<MessageList conversationId="conv-1" />);
 
-    await user.click(screen.getByTitle("delete"));
+    await user.click(getMessageActionButton("delete"));
     const dialog = screen.getByRole("alertdialog");
     await user.click(screen.getAllByRole("button", { name: "delete" }).at(-1)!);
 
@@ -362,7 +376,7 @@ describe("MessageList", () => {
 
     render(<MessageList conversationId="conv-1" />);
 
-    await user.click(screen.getByTitle("delete"));
+    await user.click(getMessageActionButton("delete"));
     const deleteButton = screen.getAllByRole("button", { name: "delete" }).at(-1)!;
     await user.click(deleteButton);
 
@@ -389,7 +403,7 @@ describe("MessageList", () => {
 
     render(<MessageList conversationId="conv-1" />);
 
-    await user.click(screen.getAllByTitle("deleteFromHere")[0]);
+    await user.click(getMessageActionButton("deleteFromHere"));
 
     expect(screen.getByText("deleteSelectedCount")).toBeInTheDocument();
     expect(mockDeleteMessage).not.toHaveBeenCalled();
@@ -437,7 +451,7 @@ describe("MessageList", () => {
     const { rerender } = render(<MessageList conversationId="conv-1" />);
 
     const user = userEvent.setup();
-    await user.click(screen.getAllByTitle("deleteFromHere")[0]);
+    await user.click(getMessageActionButton("deleteFromHere"));
     expect(screen.getByText("deleteSelectedCount")).toBeInTheDocument();
 
     mockMessages = [makeMessage("msg-2", "assistant", "Second")];
@@ -460,7 +474,7 @@ describe("MessageList", () => {
       />,
     );
 
-    await user.click(screen.getByTitle("delete"));
+    await user.click(getMessageActionButton("delete"));
     await user.click(screen.getAllByRole("button", { name: "delete" }).at(-1)!);
 
     await waitFor(() => {
@@ -484,7 +498,7 @@ describe("MessageList", () => {
       />,
     );
 
-    await user.click(screen.getAllByTitle("deleteFromHere")[0]);
+    await user.click(getMessageActionButton("deleteFromHere"));
     await user.click(screen.getAllByRole("button", { name: "delete" }).at(-1)!);
     await user.click(screen.getAllByRole("button", { name: "deleteFromHere" }).at(-1)!);
 
