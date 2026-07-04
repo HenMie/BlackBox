@@ -141,6 +141,51 @@ describe("ConversationProfileSelector", () => {
     });
   });
 
+  it("keeps the current popover open when a previous conversation profile switch finishes", async () => {
+    const user = userEvent.setup();
+    const updateRequest = createDeferred<void>();
+    mockUpdateConversation.mockReturnValueOnce(updateRequest.promise);
+
+    const { rerender } = render(
+      <ConversationProfileSelector
+        conversationId="conv-1"
+        currentProfileId="profile-1"
+        currentProfileName="工作模式"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /工作模式/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: /长期关系记录档案（超长名称测试）/i }));
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole("status")).toHaveTextContent("changingProfile");
+    });
+
+    rerender(
+      <ConversationProfileSelector
+        conversationId="conv-2"
+        currentProfileId="profile-1"
+        currentProfileName="工作模式"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(within(screen.getByRole("dialog")).queryByRole("status")).not.toBeInTheDocument();
+    });
+
+    updateRequest.resolve(undefined);
+    await updateRequest.promise;
+
+    await waitFor(() => {
+      expect(mockUpdateConversation).toHaveBeenCalledWith("conv-1", {
+        user_profile_id: "profile-2",
+      });
+    });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("shows edit action only when a current profile is bound", async () => {
     const user = userEvent.setup();
 

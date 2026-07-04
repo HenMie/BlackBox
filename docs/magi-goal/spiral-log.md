@@ -13099,6 +13099,77 @@ Next questions:
 3. Are pending media uploads clearly bound to the message draft that started
    them?
 
+## 2026-07-04 UI Cycle GU - 审视
+
+Questions:
+
+1. Can a profile-switch request started for one conversation close or update the
+   selector after the visible conversation changes?
+2. Should old profile-switch failures display in the new conversation's
+   selector?
+3. Can the request remain tied to the original conversation while preserving
+   current-conversation failures?
+
+Findings:
+
+- `ConversationProfileSelector` sent the update with the `conversationId` from
+  the click, but success and failure always wrote back to the component's
+  current local state.
+- If the user switched conversations while a profile switch was pending, the
+  old completion could close the new popover or show an old error in the new
+  context.
+- This is a selector-local async completion issue; it does not require changing
+  `updateConversation` or the API.
+
+## 2026-07-04 UI Cycle GU - 执行
+
+Change:
+
+- Added conversation id and request sequence refs inside
+  `ConversationProfileSelector`.
+- Cleared stale saving/error state when the visible conversation/profile
+  context changes.
+- Gated success, failure, and saving-finalization writes so they apply only
+  while the original conversation remains visible.
+- Added a component test proving a delayed profile switch for `conv-1` does not
+  close or error the currently open `conv-2` selector.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-profile-selector.test.tsx`
+  passed: 9 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-profile-selector.tsx tests/components/chat/conversation-profile-selector.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-profile-selector.tsx frontend/tests/components/chat/conversation-profile-selector.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 653 tests.
+
+## 2026-07-04 UI Cycle GU - 提升
+
+Direction:
+
+- Conversation-bound controls should treat async completion as valid only while
+  their initiating conversation remains visible.
+- Keep actual profile update failures visible for the active selector; do not
+  project old-context failures into a new conversation.
+
+Non-claims preserved:
+
+- This does not change profile update API semantics, profile list caching,
+  conversation update behavior, or the profile editor dialog.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do profile editor save completions need the same profile-id guard?
+2. Are memory/profile data hooks protected from stale owner transitions?
+3. Are pending media uploads clearly bound to the message draft that started
+   them?
+
 ## Cycle 67 - 审视
 
 Questions:

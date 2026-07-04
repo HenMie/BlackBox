@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { ApiError } from "@/lib/api";
@@ -48,6 +48,15 @@ export function ConversationProfileSelector({
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const conversationIdRef = useRef(conversationId);
+  const saveRequestSeqRef = useRef(0);
+
+  useEffect(() => {
+    conversationIdRef.current = conversationId;
+    saveRequestSeqRef.current += 1;
+    setSaving(false);
+    setErrorMessage("");
+  }, [conversationId, currentProfileId]);
 
   const currentProfile = currentProfileId
     ? profiles.find((p) => p.id === currentProfileId)
@@ -58,15 +67,31 @@ export function ConversationProfileSelector({
 
   const handleSelect = async (profileId: string) => {
     if (profileId === currentProfileId || saving) return;
+    const requestConversationId = conversationId;
+    const requestSeq = saveRequestSeqRef.current + 1;
+    saveRequestSeqRef.current = requestSeq;
     setErrorMessage("");
     setSaving(true);
     try {
-      await updateConversation(conversationId, { user_profile_id: profileId });
+      await updateConversation(requestConversationId, { user_profile_id: profileId });
+      if (
+        saveRequestSeqRef.current !== requestSeq ||
+        conversationIdRef.current !== requestConversationId
+      ) return;
       setOpen(false);
     } catch (error) {
+      if (
+        saveRequestSeqRef.current !== requestSeq ||
+        conversationIdRef.current !== requestConversationId
+      ) return;
       setErrorMessage(resolveProfileSelectorErrorMessage(error, t("profileChangeFailed")));
     } finally {
-      setSaving(false);
+      if (
+        saveRequestSeqRef.current === requestSeq &&
+        conversationIdRef.current === requestConversationId
+      ) {
+        setSaving(false);
+      }
     }
   };
 
