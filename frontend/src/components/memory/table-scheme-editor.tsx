@@ -826,6 +826,7 @@ function TableDefEditor({
               {t(`tsRule_${ruleKey}`)}
             </Label>
             <Textarea
+              aria-label={`${tableLabel} - ${t(`tsRule_${ruleKey}`)}`}
               value={tableDef.rules[ruleKey]}
               onChange={(e) => updateRules({ [ruleKey]: e.target.value })}
               rows={2}
@@ -841,6 +842,7 @@ function TableDefEditor({
         <div className="space-y-1">
           <Label className="text-xs text-muted-foreground">{t("tsChecks")}</Label>
           <Textarea
+            aria-label={`${tableLabel} - ${t("tsChecks")}`}
             value={tableDef.checks}
             onChange={(e) => update({ checks: e.target.value })}
             rows={2}

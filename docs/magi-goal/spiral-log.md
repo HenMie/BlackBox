@@ -6820,6 +6820,61 @@ Non-claims preserved:
   API payload shapes, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CW - 审视
+
+Questions:
+
+1. Are table rule textareas distinguishable by table and rule type?
+2. Does the checks textarea need the same table context as the rule fields?
+3. Can this be completed without touching rule semantics or persistence?
+
+Findings:
+
+- Expanded table rule fields used separate visible labels for init, insert,
+  update, and delete, but the textareas themselves had no direct accessible
+  names.
+- The checks textarea had the same issue and appears in the same table-level
+  editing context.
+- Existing table-scheme tests covered table metadata and column fields after
+  expansion but not rule/check field semantics.
+
+## 2026-07-04 UI Cycle CW - 执行
+
+Changes:
+
+- Added table-context accessible names to init, insert, update, and delete rule
+  textareas.
+- Added a table-context accessible name to the checks textarea.
+- Extended table-scheme tests to assert each rule/check field by role and name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-scheme-editor.tsx tests/components/memory/table-scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-scheme-editor.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm test -- --run` passed: 115 files, 608 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+
+## 2026-07-04 UI Cycle CW - 提升
+
+Direction:
+
+- Rule editors should carry both object and rule-type context because users are
+  editing behavior, not generic free text.
+- The table-scheme editor now has a consistent naming model across scheme,
+  table, column, rule, and check controls.
+
+Non-claims preserved:
+
+- This does not change rule/check content, rule/check persistence semantics,
+  column editing, table add/remove behavior, API payload shapes, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

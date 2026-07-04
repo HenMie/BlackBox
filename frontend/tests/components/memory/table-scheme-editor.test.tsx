@@ -226,6 +226,11 @@ describe("TableSchemeEditor", () => {
     expect(
       screen.getByRole("textbox", { name: "World - description" }),
     ).toHaveValue("World state");
+    expect(screen.getByRole("textbox", { name: "World - tsRule_init" })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "World - tsRule_insert" })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "World - tsRule_update" })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "World - tsRule_delete" })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: "World - tsChecks" })).toHaveValue("");
   });
 
   it("names column input type selectors with column context", async () => {
