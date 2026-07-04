@@ -633,6 +633,7 @@
     "updateFrequency": "更新频率",
     "updateFrequencyDesc": "每隔多少轮对话自动更新一次",
     "updateFrequencyMessages": "每 {count} 轮",
+    "loadAutoFillConfigError": "自动更新配置加载失败",
     "tableSettings": "表格设置",
     "chatSummariesRequiredHint": "摘要表为系统关键表，自动更新模式下必须启用。",
     "saveAutoFillConfig": "保存配置",

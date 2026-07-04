@@ -36,12 +36,14 @@ export function useAutoFillConfig(characterId: string | null) {
   const [config, setConfig] = useState<AutoFillConfig | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const fetchIdRef = useRef(0);
 
   const refresh = useCallback(async () => {
     if (!characterId) return;
     const fetchId = ++fetchIdRef.current;
     setLoading(true);
+    setError(null);
     try {
       const data = await api<AutoFillConfig | null>(
         `/v1/memory/table-fill/auto-config/${characterId}`
@@ -49,9 +51,9 @@ export function useAutoFillConfig(characterId: string | null) {
       if (fetchId === fetchIdRef.current) {
         setConfig(data);
       }
-    } catch {
+    } catch (error) {
       if (fetchId === fetchIdRef.current) {
-        setConfig(null);
+        setError(resolveAutoFillConfigErrorMessage(error, "Failed to load auto-fill config"));
       }
     } finally {
       if (fetchId === fetchIdRef.current) {
@@ -63,6 +65,7 @@ export function useAutoFillConfig(characterId: string | null) {
   useEffect(() => {
     fetchIdRef.current++;
     setConfig(null);
+    setError(null);
     refresh();
   }, [refresh]);
 
@@ -71,6 +74,7 @@ export function useAutoFillConfig(characterId: string | null) {
       if (!characterId) return;
       setSaving(true);
       try {
+        setError(null);
         const data = await api<AutoFillConfig>(
           `/v1/memory/table-fill/auto-config/${characterId}`,
           {
@@ -87,5 +91,15 @@ export function useAutoFillConfig(characterId: string | null) {
     [characterId]
   );
 
-  return { config, loading, saving, refresh, save };
+  return { config, loading, saving, error, refresh, save };
+}
+
+function resolveAutoFillConfigErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }

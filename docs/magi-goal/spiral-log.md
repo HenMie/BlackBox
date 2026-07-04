@@ -4227,6 +4227,76 @@ Non-claims preserved:
 - This does not add retry, fallback, or mock success behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BF - 审视
+
+Questions:
+
+1. Does auto-fill config loading fail visibly, or does the panel silently fall
+   back to an empty/default config?
+2. Can the panel prevent accidental saving of default values when the real
+   config failed to load?
+3. Can the hook preserve visible config on refresh failure while still exposing
+   the concrete error?
+
+Findings:
+
+- `useAutoFillConfig` swallowed fetch errors and set config to `null`.
+- `TableFillPanel` treated missing config as a default enabled draft, so an
+  initial load failure could look like a blank valid config.
+- Save failures were already surfaced through toast; the missing path was
+  config-load failure.
+
+## 2026-07-04 UI Cycle BF - 执行
+
+Changes:
+
+- Added `error` state and concrete error-message resolution to
+  `useAutoFillConfig`.
+- Stopped clearing existing config on refresh failure; character changes still
+  clear stale config before fetching the new character.
+- Added a retryable alert state when auto-fill config fails to load and no
+  config is available, so the save button is not shown for a blank fallback
+  draft.
+- Added an inline alert while preserving the form when a refresh fails but an
+  older config is still available.
+- Added localized load-failure copy and focused test coverage.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/hooks/use-auto-fill-config.ts src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx`
+  returned `[]`.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  returned `messages json ok`.
+- `git diff --check -- frontend/src/hooks/use-auto-fill-config.ts frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 106 files, 560 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BF - 提升
+
+Direction:
+
+- Configuration panels must not turn load failures into editable default state.
+- Preserve known-good data on refresh errors, but expose the error and a retry
+  path so the user understands state freshness.
+
+Non-claims preserved:
+
+- This does not change auto-fill save payload semantics.
+- This does not change table-fill generation or apply behavior.
+- This does not add retry loops, fallback success, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

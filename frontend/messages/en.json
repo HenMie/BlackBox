@@ -633,6 +633,7 @@
     "updateFrequency": "Update Frequency",
     "updateFrequencyDesc": "How many rounds between each auto-update",
     "updateFrequencyMessages": "Every {count} rounds",
+    "loadAutoFillConfigError": "Failed to load auto-update config",
     "tableSettings": "Table Settings",
     "chatSummariesRequiredHint": "Chat summaries are required and cannot be disabled in auto-fill mode.",
     "saveAutoFillConfig": "Save Config",

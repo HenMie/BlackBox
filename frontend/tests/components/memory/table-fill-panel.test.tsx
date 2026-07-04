@@ -6,12 +6,14 @@ import type { ApplyResult, FillResponse, TableFillScheme } from "@/hooks/use-tab
 import type { TableScheme } from "@/hooks/use-table-scheme";
 
 const saveMock = vi.fn<(body: AutoFillConfigUpsert) => Promise<AutoFillConfig>>();
+const refreshAutoFillConfigMock = vi.fn();
 const generateMock = vi.fn();
 const applyMock = vi.fn();
 const resetMock = vi.fn();
 const toastErrorMock = vi.fn();
 
 let mockConfig: AutoFillConfig | null = null;
+let mockAutoFillConfigError: string | null = null;
 let mockTableFillSchemes: TableFillScheme[] = [];
 let mockTableFillSchemesError: string | null = null;
 let mockTableSchemes: TableScheme[] = [];
@@ -40,7 +42,8 @@ vi.mock("@/hooks/use-auto-fill-config", async (importOriginal) => {
       config: mockConfig,
       loading: false,
       saving: false,
-      refresh: vi.fn(),
+      error: mockAutoFillConfigError,
+      refresh: refreshAutoFillConfigMock,
       save: saveMock,
     }),
   };
@@ -152,6 +155,7 @@ function buildMockFillScheme(): TableFillScheme {
 describe("TableFillPanel", () => {
   beforeEach(() => {
     mockConfig = buildMockConfig();
+    mockAutoFillConfigError = null;
     mockTableSchemes = [buildMockTableScheme()];
     mockTableFillSchemes = [buildMockFillScheme()];
     mockTableFillSchemesError = null;
@@ -166,6 +170,7 @@ describe("TableFillPanel", () => {
       reset: resetMock,
     };
     saveMock.mockReset();
+    refreshAutoFillConfigMock.mockReset();
     generateMock.mockReset();
     applyMock.mockReset();
     resetMock.mockReset();
@@ -186,6 +191,22 @@ describe("TableFillPanel", () => {
 
     const globalSwitch = screen.getAllByRole("switch")[0];
     expect(globalSwitch).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("shows a retryable load failure instead of a blank auto-fill config", async () => {
+    mockConfig = null;
+    mockAutoFillConfigError = "auto-fill config store offline";
+
+    render(<TableFillPanel characterId="char-1" />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("loadAutoFillConfigError");
+    expect(alert).toHaveTextContent("auto-fill config store offline");
+    expect(screen.queryByRole("button", { name: "saveAutoFillConfig" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "retryLoad" }));
+
+    expect(refreshAutoFillConfigMock).toHaveBeenCalledTimes(1);
   });
 
   it("respects server config for global auto-fill switch", async () => {

@@ -189,7 +189,14 @@ export function TableFillPanel({ characterId, conversationId }: TableFillPanelPr
 function AutoFillConfigTab({ characterId }: { characterId: string }) {
   const t = useTranslations("memory");
   const locale = useLocale();
-  const { config, loading, saving, save } = useAutoFillConfig(characterId);
+  const {
+    config,
+    loading,
+    saving,
+    error: configError,
+    refresh,
+    save,
+  } = useAutoFillConfig(characterId);
   const {
     schemes,
     loading: schemesLoading,
@@ -304,8 +311,39 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
     );
   }
 
+  if (configError && !config) {
+    return (
+      <div
+        role="alert"
+        className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"
+      >
+        <p className="font-medium text-destructive">{t("loadAutoFillConfigError")}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{configError}</p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-3"
+          onClick={() => void refresh()}
+        >
+          {t("retryLoad")}
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
+      {configError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm"
+        >
+          <p className="font-medium text-destructive">{t("loadAutoFillConfigError")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{configError}</p>
+        </div>
+      ) : null}
+
       {/* Global enable toggle */}
       <div className="flex items-center justify-between">
         <div className="space-y-0.5">
