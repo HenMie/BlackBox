@@ -12359,6 +12359,70 @@ Next questions:
 3. Which next improvement should shift from title parity to broader workflow
    clarity?
 
+## 2026-07-04 UI Cycle GJ - 审视
+
+Questions:
+
+1. Does the admin model preset validation button expose preset-specific context
+   to mouse users as well as assistive technology?
+2. Is the validation failure path already tested?
+3. Can the change stay outside provider validation semantics?
+
+Findings:
+
+- The validation button displays `validate` but uses `aria-label={t("validateFor", { name })}`
+  for preset-specific context.
+- The same card already gives edit/delete buttons matching title and aria
+  labels, so validate was the remaining inconsistent action.
+- The model presets page test already clicks the validation button and verifies
+  concrete API failure details.
+
+## 2026-07-04 UI Cycle GJ - 执行
+
+Change:
+
+- Added `title={t("validateFor", { name: preset.name })}` to the admin model
+  preset validation button.
+- Strengthened the validation failure test to assert the title before clicking
+  the button.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-presets-page.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/app/admin/model-presets/page.tsx tests/components/admin/model-presets-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/model-presets/page.tsx frontend/tests/components/admin/model-presets-page.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 639 tests.
+
+## 2026-07-04 UI Cycle GJ - 提升
+
+Direction:
+
+- Buttons with visible generic verbs can still benefit from native titles when
+  their accessible names carry object-specific context.
+- Keep the title parity line closed after this pass unless a remaining control
+  has clear operational ambiguity; avoid duplicating date-grid labels just to
+  satisfy a mechanical scan.
+
+Non-claims preserved:
+
+- This does not change provider validation requests, accepted status codes,
+  credential probing, dialog editing, delete behavior, or admin permissions.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which workflow-level clarity issue is more valuable than further title
+   parity now?
+2. Do chat/message state transitions surface enough actionable recovery copy?
+3. Are social detail pages missing any stateful empty/error affordances?
+
 ## Cycle 67 - 审视
 
 Questions:

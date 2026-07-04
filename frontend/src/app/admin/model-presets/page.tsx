@@ -188,6 +188,7 @@ export default function AdminModelPresetsPage() {
                     disabled={validatingId === preset.id}
                     aria-busy={validatingId === preset.id}
                     aria-label={t("validateFor", { name: preset.name })}
+                    title={t("validateFor", { name: preset.name })}
                   >
                     {validatingId === preset.id ? t("validating") : t("validate")}
                   </Button>

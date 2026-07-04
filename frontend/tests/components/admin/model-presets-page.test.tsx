@@ -128,7 +128,10 @@ describe("AdminModelPresetsPage", () => {
 
     render(<AdminModelPresetsPage />);
 
-    await user.click(screen.getByRole("button", { name: "validateFor.Primary" }));
+    const validateButton = screen.getByRole("button", { name: "validateFor.Primary" });
+    expect(validateButton).toHaveAttribute("title", "validateFor.Primary");
+
+    await user.click(validateButton);
 
     await waitFor(() => {
       expect(mocks.toastError).toHaveBeenCalledWith(
