@@ -474,39 +474,46 @@ function TableSchemeDetail({
           <div className="space-y-1.5">
             {tableEntries.map(([key, tableDef]) => {
               const isExpanded = expandedTableKey === key;
+              const tableLabel = resolveDisplayName(tableDef.display_name, key);
+              const toggleTableLabel = t(isExpanded ? "tsCollapseTable" : "tsExpandTable", { name: tableLabel });
+              const tablePanelId = `table-scheme-table-${key}-panel`;
               return (
                 <div key={key} className="rounded-lg border transition-all">
-                  <div
-                    className="flex items-center gap-2 p-2.5 cursor-pointer hover:bg-muted/50 transition-colors"
-                    onClick={() => setExpandedTableKey(isExpanded ? null : key)}
-                  >
-                    {isExpanded ? (
-                      <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                    ) : (
-                      <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                    )}
-                    <span className="text-sm font-medium truncate flex-1">
-                      {tableDef.display_name}
-                    </span>
-                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0">
-                      {tableDef.columns.length} {t("tsColumns")}
-                    </Badge>
-                    {tableDef.single_row && (
-                      <Badge variant="secondary" className="text-[10px] px-1.5 py-0 shrink-0">
-                        {t("tsSingleRow")}
+                  <div className="flex items-center gap-2 p-2.5 transition-colors hover:bg-muted/50">
+                    <button
+                      type="button"
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      onClick={() => setExpandedTableKey(isExpanded ? null : key)}
+                      aria-expanded={isExpanded}
+                      aria-controls={tablePanelId}
+                      aria-label={toggleTableLabel}
+                      title={toggleTableLabel}
+                    >
+                      {isExpanded ? (
+                        <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                      ) : (
+                        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                      )}
+                      <span className="text-sm font-medium truncate flex-1">
+                        {tableLabel}
+                      </span>
+                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0">
+                        {tableDef.columns.length} {t("tsColumns")}
                       </Badge>
-                    )}
+                      {tableDef.single_row && (
+                        <Badge variant="secondary" className="text-[10px] px-1.5 py-0 shrink-0">
+                          {t("tsSingleRow")}
+                        </Badge>
+                      )}
+                    </button>
                     {!isSystem && (
                       <Button
                         variant="ghost"
                         size="icon"
                         className="h-6 w-6 text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
-                        aria-label={t("tsRemoveTable", { name: tableDef.display_name })}
-                        title={t("tsRemoveTable", { name: tableDef.display_name })}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRemoveTable(key);
-                        }}
+                        aria-label={t("tsRemoveTable", { name: tableLabel })}
+                        title={t("tsRemoveTable", { name: tableLabel })}
+                        onClick={() => handleRemoveTable(key)}
                       >
                         <Trash2 className="h-3 w-3" />
                       </Button>
@@ -514,7 +521,7 @@ function TableSchemeDetail({
                   </div>
 
                   {isExpanded && (
-                    <div className="border-t p-3">
+                    <div id={tablePanelId} className="border-t p-3">
                       <TableDefEditor
                         tableKey={key}
                         tableDef={tableDef}
@@ -667,23 +674,32 @@ function TableDefEditor({
         {tableDef.columns.map((col, idx) => {
           const isExpanded = expandedColIdx === idx;
           const columnLabel = col.name || col.key || t("tsUnnamed");
+          const toggleColumnLabel = t(isExpanded ? "tsCollapseColumn" : "tsExpandColumn", { name: columnLabel });
+          const columnPanelId = `table-scheme-column-${tableKey}-${idx}-panel`;
           return (
             <div key={idx} className="rounded-md border">
-              <div
-                className="flex items-center gap-2 p-2 cursor-pointer hover:bg-muted/30 transition-colors"
-                onClick={() => setExpandedColIdx(isExpanded ? null : idx)}
-              >
-                {isExpanded ? (
-                  <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
-                ) : (
-                  <ChevronRight className="h-3 w-3 text-muted-foreground shrink-0" />
-                )}
-                <Badge variant="outline" className="text-[10px] px-1 py-0 shrink-0 font-mono">
-                  {idx}
-                </Badge>
-                <span className="text-xs font-medium truncate flex-1">
-                  {col.name || col.key || `(${t("tsUnnamed")})`}
-                </span>
+              <div className="flex items-center gap-2 p-2 transition-colors hover:bg-muted/30">
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  onClick={() => setExpandedColIdx(isExpanded ? null : idx)}
+                  aria-expanded={isExpanded}
+                  aria-controls={columnPanelId}
+                  aria-label={toggleColumnLabel}
+                  title={toggleColumnLabel}
+                >
+                  {isExpanded ? (
+                    <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3 text-muted-foreground shrink-0" />
+                  )}
+                  <Badge variant="outline" className="text-[10px] px-1 py-0 shrink-0 font-mono">
+                    {idx}
+                  </Badge>
+                  <span className="text-xs font-medium truncate flex-1">
+                    {col.name || col.key || `(${t("tsUnnamed")})`}
+                  </span>
+                </button>
                 {!readOnly && (
                   <Button
                     variant="ghost"
@@ -691,10 +707,7 @@ function TableDefEditor({
                     className="h-5 w-5 text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
                     aria-label={t("tsRemoveColumn", { name: columnLabel })}
                     title={t("tsRemoveColumn", { name: columnLabel })}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removeColumn(idx);
-                    }}
+                    onClick={() => removeColumn(idx)}
                   >
                     <Trash2 className="h-2.5 w-2.5" />
                   </Button>
@@ -702,7 +715,7 @@ function TableDefEditor({
               </div>
 
               {isExpanded && (
-                <div className="border-t p-2.5 space-y-2">
+                <div id={columnPanelId} className="border-t p-2.5 space-y-2">
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
                       <Label className="text-[10px] text-muted-foreground">Key</Label>

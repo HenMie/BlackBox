@@ -10799,6 +10799,72 @@ Next questions:
 2. Can expandable rows expose clear expanded/collapsed state with `aria-expanded`?
 3. Can the next block keep expansion behavior unchanged while improving control semantics?
 
+## 2026-07-04 UI Cycle FL - 审视
+
+Questions:
+
+1. Do table scheme detail rows expose real controls for expanding tables and columns?
+2. Can expanded/collapsed state be discoverable without changing the editor form layout?
+3. Can delete controls remain adjacent actions instead of relying on click propagation stops?
+
+Findings:
+
+- Table definitions and column definitions both used `div onClick` containers
+  for expand/collapse.
+- Each expandable row could also contain a delete icon button, so the row had
+  mixed primary and secondary actions.
+- Existing tests clicked visible table/column text, but did not assert
+  `aria-expanded`, `title`, or target-specific expand/collapse labels.
+
+## 2026-07-04 UI Cycle FL - 执行
+
+Change:
+
+- Added localized table and column expand/collapse labels.
+- Replaced table definition row `div onClick` with a named button carrying
+  `aria-expanded`, `aria-controls`, and `title`.
+- Replaced column definition row `div onClick` with the same button pattern.
+- Kept remove-table and remove-column buttons as sibling controls and removed
+  propagation stops.
+- Reused resolved table labels for visible text and removal labels.
+- Updated table scheme editor tests to assert expand/collapse state, titles,
+  and remove button titles before opening nested editors.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx` passed: 7 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-scheme-editor.tsx tests/components/memory/table-scheme-editor.test.tsx messages/zh-CN.json messages/en.json` passed with ESLint's existing ignored-JSON warnings.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-scheme-editor.tsx frontend/tests/components/memory/table-scheme-editor.test.tsx frontend/messages/zh-CN.json frontend/messages/en.json` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 627 tests.
+
+## 2026-07-04 UI Cycle FL - 提升
+
+Direction:
+
+- Expandable editor rows should use a real button with explicit expanded state
+  and target-specific text; row containers should stay layout-only.
+- Nested destructive actions should remain siblings of the expansion button, so
+  deleting an item cannot accidentally depend on parent click suppression.
+
+Non-claims preserved:
+
+- This does not change table scheme save payloads, add/remove semantics,
+  column form fields, read-only system scheme behavior, backend APIs, or table
+  scheme validation.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. The outer table scheme list still uses a clickable row for entering detail;
+   should it receive the same named edit-button treatment as fill schemes?
+2. Are there remaining column/card rows with nested actions after table schemes?
+3. Can list-row and expansion-row semantics share consistent copy without broad
+   component extraction?
+
 ## Cycle 67 - 审视
 
 Questions:

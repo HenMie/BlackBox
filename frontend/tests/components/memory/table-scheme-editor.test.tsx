@@ -231,7 +231,7 @@ describe("TableSchemeEditor", () => {
     expect(screen.getByRole("button", { name: "backToList" })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "tsRemoveTable:World" }),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("title", "tsRemoveTable:World");
     expect(
       screen.getByRole("textbox", { name: "tsEditScheme - schemeName" }),
     ).toHaveValue("Editable Table Scheme");
@@ -239,11 +239,18 @@ describe("TableSchemeEditor", () => {
       screen.getByRole("textbox", { name: "tsEditScheme - description" }),
     ).toHaveValue("");
 
-    await user.click(screen.getByText("World"));
+    const tableToggle = screen.getByRole("button", { name: "tsExpandTable:World" });
+    expect(tableToggle).toHaveAttribute("aria-expanded", "false");
+    expect(tableToggle).toHaveAttribute("title", "tsExpandTable:World");
+    await user.click(tableToggle);
+    expect(screen.getByRole("button", { name: "tsCollapseTable:World" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
 
     expect(
       screen.getByRole("button", { name: "tsRemoveColumn:Location" }),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("title", "tsRemoveColumn:Location");
     expect(
       screen.getByRole("textbox", { name: "World - tsDisplayName" }),
     ).toHaveValue("World");
@@ -270,8 +277,15 @@ describe("TableSchemeEditor", () => {
     render(<TableSchemeEditor />);
 
     await user.click(screen.getByText("Editable Table Scheme"));
-    await user.click(screen.getByText("World"));
-    await user.click(screen.getByText("Location"));
+    await user.click(screen.getByRole("button", { name: "tsExpandTable:World" }));
+    const columnToggle = screen.getByRole("button", { name: "tsExpandColumn:Location" });
+    expect(columnToggle).toHaveAttribute("aria-expanded", "false");
+    expect(columnToggle).toHaveAttribute("title", "tsExpandColumn:Location");
+    await user.click(columnToggle);
+    expect(screen.getByRole("button", { name: "tsCollapseColumn:Location" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
 
     expect(screen.getByRole("textbox", { name: "Location - Key" })).toHaveValue(
       "location",
