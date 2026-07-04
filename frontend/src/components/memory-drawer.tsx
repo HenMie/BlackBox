@@ -484,7 +484,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
           <div className="min-w-0 flex-1 overflow-y-auto bg-[linear-gradient(180deg,color-mix(in_oklab,var(--paper-strong)_86%,white),var(--paper)_68%)]">
             <div className="p-4 sm:p-5">
               {resolvedActiveView === "ai_fill" ? (
-                <TableFillPanel characterId={characterId} />
+                <TableFillPanel key={`${characterId}:ai_fill`} characterId={characterId} />
               ) : resolvedActiveView === "schemes" ? (
                 <SchemeEditor />
               ) : resolvedActiveView === "table_schemes" ? (

@@ -112,6 +112,23 @@ vi.mock("@/hooks/use-auto-fill-config", () => ({
   }),
 }));
 
+vi.mock("@/components/memory/table-fill-panel", async () => {
+  const { useState } = await import("react");
+  return {
+    TableFillPanel: ({ characterId }: { characterId: string }) => {
+      const [activeTab, setActiveTab] = useState("config");
+      return (
+        <div data-testid="mock-table-fill-panel" data-character-id={characterId}>
+          <button type="button" onClick={() => setActiveTab("fill")}>
+            manualFill
+          </button>
+          <span data-testid="mock-table-fill-tab">{activeTab}</span>
+        </div>
+      );
+    },
+  };
+});
+
 vi.mock("next-intl", () => ({
   useTranslations: () => {
     const t = (key: string, values?: Record<string, unknown>) => {
@@ -406,6 +423,23 @@ describe("memory management surfaces", () => {
 
     expect(screen.queryByText("old drawer table save failed")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "mockSave" })).not.toBeInTheDocument();
+  });
+
+  it("resets drawer table fill panel state after switching characters", async () => {
+    const user = userEvent.setup();
+
+    const { rerender } = render(<MemoryDrawer characterId="char-1" open initialView="ai_fill" />);
+
+    expect(screen.getByTestId("mock-table-fill-panel")).toHaveAttribute("data-character-id", "char-1");
+    expect(screen.getByTestId("mock-table-fill-tab")).toHaveTextContent("config");
+
+    await user.click(screen.getByRole("button", { name: "manualFill" }));
+    expect(screen.getByTestId("mock-table-fill-tab")).toHaveTextContent("fill");
+
+    rerender(<MemoryDrawer characterId="char-2" open initialView="ai_fill" />);
+
+    expect(screen.getByTestId("mock-table-fill-panel")).toHaveAttribute("data-character-id", "char-2");
+    expect(screen.getByTestId("mock-table-fill-tab")).toHaveTextContent("config");
   });
 
   it("keeps the drawer single-row editor visible with the concrete save failure", async () => {

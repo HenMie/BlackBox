@@ -22163,3 +22163,63 @@ Non-claims:
 - This does not change table CRUD APIs or refresh semantics.
 - This does not change standalone `MemoryTableView`, which is not used by the
   drawer path.
+
+## 2026-07-04 UI Cycle IO - 审视
+
+Questions:
+
+1. What happens if the drawer's AI table fill panel is on the manual-fill tab
+   and the drawer switches to another character?
+2. Can old fill-panel local state, selected tables, draft mappings, or generated
+   result state remain attached to the new character context?
+3. Is the fill panel keyed by its edited entity identity, or only by the active
+   drawer view?
+
+Findings:
+
+- `TableFillPanel` owns local tab state, config drafts, manual fill selection,
+  and apply mapping state.
+- `MemoryDrawer` rendered the fill panel without a character-scoped key, so the
+  panel instance could survive character switches.
+- The whole fill workflow is character-scoped; carrying panel-local state across
+  character identity is more confusing than preserving it.
+
+## 2026-07-04 UI Cycle IO - 执行
+
+Changes:
+
+- Included `characterId` in the `TableFillPanel` key inside `MemoryDrawer`.
+- Ensured switching characters remounts the AI table fill panel and resets
+  fill-panel-local workflow state.
+- Added regression coverage using a stateful fill-panel test double to verify
+  that character switches reset the panel rather than only changing props.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 14 tests.
+- `cd frontend && npm run lint -- src/components/memory-drawer.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-drawer.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 722 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IO - 提升
+
+Direction:
+
+- Workflow panels should reset when their owning entity changes, especially
+  when they contain multi-step selection or generated-result state.
+- Component keys should encode entity identity for panels where preserved local
+  state would be misleading.
+
+Non-claims:
+
+- This does not cancel already-sent table-fill generate, apply, or config save
+  requests.
+- This does not change the fill-panel API or table-fill semantics.
+- This does not change direct `TableFillPanel` usage outside the drawer.
