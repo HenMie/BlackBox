@@ -60,7 +60,9 @@ describe("PromptSchemeSelector", () => {
     );
 
     expect(screen.getByRole("combobox", { name: "Prompt scheme" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "character.createScheme" }));
+    const createSchemeButton = screen.getByRole("button", { name: "character.createScheme" });
+    expect(createSchemeButton).toHaveAttribute("title", "character.createScheme");
+    await user.click(createSchemeButton);
     const dialog = screen.getByRole("dialog");
     await user.type(
       within(dialog).getByRole("textbox", { name: "character.schemeName" }),

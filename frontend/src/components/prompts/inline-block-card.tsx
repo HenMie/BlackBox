@@ -148,6 +148,7 @@ function InlineBlockCard({
                   size="icon"
                   className="size-7 shrink-0"
                   aria-label={t("blockActions")}
+                  title={t("blockActions")}
                 >
                   <MoreHorizontal className="size-3.5" />
                 </Button>

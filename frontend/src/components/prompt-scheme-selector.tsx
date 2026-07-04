@@ -157,6 +157,7 @@ export function PromptSchemeSelector({
           onClick={() => handleCreateOpenChange(true)}
           className="shrink-0"
           aria-label={t("createScheme")}
+          title={t("createScheme")}
         >
           <Plus className="size-4" />
         </Button>

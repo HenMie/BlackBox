@@ -9760,6 +9760,62 @@ Non-claims preserved:
   selected-character logic, routing target, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle ET - 审视
+
+Questions:
+
+1. Do prompt editing icon controls expose hover titles matching their accessible
+   names?
+2. Can prompt scheme creation and inline block actions use existing localized
+   strings without adding parallel copy?
+3. Are existing prompt editor tests narrow enough to carry the title contract?
+
+Findings:
+
+- The prompt scheme create button and inline prompt block action menu both used
+  localized `aria-label` values but had no matching `title` attributes.
+- Both controls are compact icon-only entry points in editing workflows, so
+  pointer discovery should match the existing accessibility names.
+- Existing prompt selector and prompt editor control tests already rendered the
+  relevant buttons and could assert titles without adding broad snapshots.
+
+## 2026-07-04 UI Cycle ET - 执行
+
+Changes:
+
+- Added localized `title` values to the prompt scheme create button and inline
+  block actions trigger.
+- Updated prompt selector and prompt editor controls tests to assert the new
+  title/name contract.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-scheme-selector.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files, 3 tests.
+- `cd frontend && npm run lint -- src/components/prompt-scheme-selector.tsx src/components/prompts/inline-block-card.tsx tests/components/prompt-scheme-selector.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-scheme-selector.tsx frontend/src/components/prompts/inline-block-card.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 619 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle ET - 提升
+
+Direction:
+
+- Prompt editing controls should keep icon-only commands discoverable without
+  adding duplicate wording or new translation keys.
+- Focused editor tests are a good place to protect these small interaction
+  contracts because they already know which controls are enabled in edit mode.
+
+Non-claims preserved:
+
+- This does not change prompt scheme creation, template creation, block updates,
+  drag behavior, delete behavior, prompt saving, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
