@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 import { ChatInput } from "@/components/chat/chat-input";
 
@@ -55,6 +55,21 @@ vi.mock("next/dynamic", () => {
     },
   };
 });
+
+vi.mock("next-intl", () => ({
+  useTranslations: () => {
+    const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.name === "string") {
+        return `${key}:${values.name}`;
+      }
+      return key;
+    };
+    t.rich = (key: string) => key;
+    t.raw = (key: string) => key;
+    return t;
+  },
+  useLocale: () => "zh-CN",
+}));
 
 // Mock StickerPicker (it uses dynamic imports internally)
 vi.mock("@/components/sticker-picker", () => ({
@@ -229,6 +244,32 @@ describe("ChatInput", () => {
       expect(mockUpload).toHaveBeenCalledWith(pastedFile);
     });
     expect(await screen.findByText("pasted-note.txt")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "removeAttachment:pasted-note.txt" })).toBeInTheDocument();
+  });
+
+  it("names attachment remove buttons by filename", async () => {
+    mockUpload
+      .mockResolvedValueOnce(createMediaAsset("asset-10", "first.txt", "text/plain"))
+      .mockResolvedValueOnce(createMediaAsset("asset-11", "second.txt", "text/plain"));
+    render(<ChatInput onSend={vi.fn()} />);
+
+    const firstFile = new File(["first"], "first.txt", { type: "text/plain" });
+    const secondFile = new File(["second"], "second.txt", { type: "text/plain" });
+    await triggerPaste({
+      clipboardData: createClipboardData({
+        items: [createFileItem(firstFile), createFileItem(secondFile)],
+      }),
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent);
+
+    expect(await screen.findByText("first.txt")).toBeInTheDocument();
+    expect(await screen.findByText("second.txt")).toBeInTheDocument();
+
+    expect(screen.getByRole("button", { name: "removeAttachment:first.txt" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "removeAttachment:second.txt" }));
+
+    expect(screen.getByText("first.txt")).toBeInTheDocument();
+    expect(screen.queryByText("second.txt")).not.toBeInTheDocument();
   });
 
   it("keeps default paste behavior when clipboard has text and file", async () => {

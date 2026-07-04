@@ -306,6 +306,8 @@
     "uploadFile": "Upload file",
     "uploadingAttachments": "Uploading attachments...",
     "uploadingAttachmentsStatus": "Attachments are uploading. You can send after they finish.",
+    "attachmentFallback": "attachment {index}",
+    "removeAttachment": "Remove attachment {name}",
     "addImage": "Add image",
     "aiReplied": "AI replied: {content}",
     "errorNoModel": "No chat model configured. Please go to Settings to set up a model preset.",

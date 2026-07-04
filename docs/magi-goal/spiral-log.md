@@ -8498,6 +8498,65 @@ Non-claims preserved:
   backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DY - 审视
+
+Questions:
+
+1. Are attachment remove controls distinguishable before a message is sent?
+2. Can the attachment filename already shown in the preview also name the
+   remove button?
+3. Can removing one attachment be tested without changing upload queue or send
+   behavior?
+
+Findings:
+
+- The composer attachment preview displayed filenames or image thumbnails, but
+  every remove button used the generic common `delete` accessible name.
+- Multiple pending attachments can appear side by side, so a generic delete
+  control makes keyboard and screen-reader targeting ambiguous.
+- `chat-input` tests already simulate pasted uploads, making this a narrow
+  place to add filename-specific assertions.
+
+## 2026-07-04 UI Cycle DY - 执行
+
+Changes:
+
+- Reused each attachment filename as the preview alt/text source and as the
+  target for the remove control.
+- Added localized attachment fallback and remove labels for English and
+  Chinese.
+- Added a chat input test that names two remove buttons by filename and verifies
+  removing one attachment leaves the other intact.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/chat-input.test.tsx`
+  passed: 1 file, 12 tests.
+- `cd frontend && npm run lint -- src/components/chat/chat-input.tsx tests/components/chat/chat-input.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/chat-input.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 615 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DY - 提升
+
+Direction:
+
+- Composer controls should name pending assets by the same user-visible target
+  that appears in the preview.
+- Prefer “remove attachment” over generic delete for pre-send assets so the
+  action reads as local composition editing, not persistent record deletion.
+
+Non-claims preserved:
+
+- This does not change paste handling, upload queue ordering, media upload
+  payloads, sticker payloads, send payloads, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

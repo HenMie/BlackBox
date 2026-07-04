@@ -131,7 +131,6 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
   const systemReduceMotion = Boolean(useReducedMotion());
   const shouldReduceMotion = reduceMotionOverride ?? systemReduceMotion;
   const t = useTranslations("chat");
-  const tc = useTranslations("common");
 
   const uploadFiles = useCallback(
     async (files: File[]) => {
@@ -317,46 +316,52 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                 className="overflow-hidden"
               >
                 <div className="flex flex-wrap gap-2 border-b border-white/8 bg-background/24 px-4 py-2.5">
-                  {attachments.map((att, i) => (
-                    <motion.div
-                      key={`${att.asset.id}-${i}`}
-                      layout={!shouldReduceMotion}
-                      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.96, y: 6 }}
-                      animate={shouldReduceMotion ? undefined : { opacity: 1, scale: 1, y: 0 }}
-                      exit={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.96, y: -4 }}
-                      transition={{ duration: 0.2, delay: i * 0.02, ease: MOTION_EASE }}
-                      className="group relative"
-                    >
-                      {att.type === "image" || att.type === "sticker" ? (
-                        <div className="relative h-14 w-14 overflow-hidden rounded-2xl border border-paper-border/24 bg-paper-muted/44">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={getMediaUrl(att.asset.id)}
-                            alt={att.asset.filename}
-                            width={56}
-                            height={56}
-                            loading="lazy"
-                            className="h-full w-full object-cover"
-                          />
-                        </div>
-                      ) : (
-                        <div className="flex h-14 items-center gap-2 rounded-2xl border border-white/8 bg-background/36 px-3 backdrop-blur-sm">
-                          <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
-                          <span className="max-w-[80px] truncate text-xs text-muted-foreground">
-                            {att.asset.filename}
-                          </span>
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => removeAttachment(i)}
-                        aria-label={tc("delete")}
-                        className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow-sm transition-opacity md:opacity-0 md:group-hover:opacity-100"
+                  {attachments.map((att, i) => {
+                    const attachmentName = att.asset.filename.trim() || t("attachmentFallback", { index: i + 1 });
+                    const removeAttachmentLabel = t("removeAttachment", { name: attachmentName });
+
+                    return (
+                      <motion.div
+                        key={`${att.asset.id}-${i}`}
+                        layout={!shouldReduceMotion}
+                        initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.96, y: 6 }}
+                        animate={shouldReduceMotion ? undefined : { opacity: 1, scale: 1, y: 0 }}
+                        exit={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.96, y: -4 }}
+                        transition={{ duration: 0.2, delay: i * 0.02, ease: MOTION_EASE }}
+                        className="group relative"
                       >
-                        <X className="size-3" />
-                      </button>
-                    </motion.div>
-                  ))}
+                        {att.type === "image" || att.type === "sticker" ? (
+                          <div className="relative h-14 w-14 overflow-hidden rounded-2xl border border-paper-border/24 bg-paper-muted/44">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={getMediaUrl(att.asset.id)}
+                              alt={attachmentName}
+                              width={56}
+                              height={56}
+                              loading="lazy"
+                              className="h-full w-full object-cover"
+                            />
+                          </div>
+                        ) : (
+                          <div className="flex h-14 items-center gap-2 rounded-2xl border border-white/8 bg-background/36 px-3 backdrop-blur-sm">
+                            <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
+                            <span className="max-w-[80px] truncate text-xs text-muted-foreground">
+                              {attachmentName}
+                            </span>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removeAttachment(i)}
+                          aria-label={removeAttachmentLabel}
+                          title={removeAttachmentLabel}
+                          className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow-sm transition-opacity md:opacity-0 md:group-hover:opacity-100"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </motion.div>
+                    );
+                  })}
                 </div>
               </motion.div>
             )}
