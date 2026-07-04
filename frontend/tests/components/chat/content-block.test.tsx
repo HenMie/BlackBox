@@ -100,9 +100,11 @@ describe("ContentBlock", () => {
       />,
     );
 
-    await user.click(
-      screen.getByRole("button", { name: "dismissTableFillSuggestion" }),
-    );
+    const dismissButton = screen.getByRole("button", {
+      name: "dismissTableFillSuggestion",
+    });
+    expect(dismissButton).toHaveAttribute("title", "dismissTableFillSuggestion");
+    await user.click(dismissButton);
 
     expect(onClearPendingEdits).toHaveBeenCalledWith("msg-1");
   });

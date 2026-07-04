@@ -227,6 +227,7 @@ function ParamConfigPanel({
           type="button"
           onClick={onBack}
           aria-label={t("variables.backToVariables")}
+          title={t("variables.backToVariables")}
           className="text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" />

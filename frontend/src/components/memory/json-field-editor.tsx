@@ -64,36 +64,42 @@ export function JsonFieldEditor({ value, onChange, disabled }: JsonFieldEditorPr
 
   return (
     <div className="space-y-2">
-      {entries.map(([key, val], index) => (
-        <div key={index} className="flex items-center gap-2">
-          <Input
-            value={key}
-            onChange={(e) => handleKeyChange(key, e.target.value)}
-            aria-label={`${t("key")} - ${key || index + 1}`}
-            placeholder={t("key")}
-            className="flex-1 font-mono text-xs"
-            disabled={disabled}
-          />
-          <Input
-            value={val}
-            onChange={(e) => handleValueChange(key, e.target.value)}
-            aria-label={`${t("value")} - ${key || index + 1}`}
-            placeholder={t("value")}
-            className="flex-1 font-mono text-xs"
-            disabled={disabled}
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            onClick={() => handleRemove(key)}
-            disabled={disabled}
-            aria-label={`${t("removeProperty")} - ${key || index + 1}`}
-          >
-            <Trash2 className="h-3 w-3 text-destructive" aria-hidden="true" />
-          </Button>
-        </div>
-      ))}
+      {entries.map(([key, val], index) => {
+        const fieldLabel = key || index + 1;
+        const removeLabel = `${t("removeProperty")} - ${fieldLabel}`;
+
+        return (
+          <div key={index} className="flex items-center gap-2">
+            <Input
+              value={key}
+              onChange={(e) => handleKeyChange(key, e.target.value)}
+              aria-label={`${t("key")} - ${fieldLabel}`}
+              placeholder={t("key")}
+              className="flex-1 font-mono text-xs"
+              disabled={disabled}
+            />
+            <Input
+              value={val}
+              onChange={(e) => handleValueChange(key, e.target.value)}
+              aria-label={`${t("value")} - ${fieldLabel}`}
+              placeholder={t("value")}
+              className="flex-1 font-mono text-xs"
+              disabled={disabled}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => handleRemove(key)}
+              disabled={disabled}
+              aria-label={removeLabel}
+              title={removeLabel}
+            >
+              <Trash2 className="h-3 w-3 text-destructive" aria-hidden="true" />
+            </Button>
+          </div>
+        );
+      })}
       {keyError ? (
         <p role="alert" className="text-xs text-destructive">
           {keyError}

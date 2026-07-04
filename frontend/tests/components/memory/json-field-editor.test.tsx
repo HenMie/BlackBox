@@ -19,7 +19,7 @@ describe("JsonFieldEditor", () => {
     expect(screen.getByRole("textbox", { name: "value - second" })).toHaveValue("2");
     expect(
       screen.getByRole("button", { name: "removeProperty - first" }),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("title", "removeProperty - first");
 
     fireEvent.change(screen.getByRole("textbox", { name: "key - first" }), {
       target: { value: "renamed" },

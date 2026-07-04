@@ -9874,6 +9874,64 @@ Non-claims preserved:
   behavior, panel layout state, streaming, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EV - 审视
+
+Questions:
+
+1. Do small dismiss/back/remove editing controls expose hover titles matching
+   their accessible names?
+2. Can target-specific JSON property remove labels be shared between
+   `aria-label` and `title`?
+3. Do existing focused tests cover the relevant controls without changing edit
+   behavior?
+
+Findings:
+
+- The table-fill suggestion dismiss button, variable detail back button, and
+  JSON property remove button had accessible names but no matching titles.
+- The JSON editor was repeating the property suffix inline for key, value, and
+  remove labels, making the remove title easier to drift if added separately.
+- Existing tests already clicked or located all three controls.
+
+## 2026-07-04 UI Cycle EV - 执行
+
+Changes:
+
+- Added localized titles to the table-fill suggestion dismiss button and
+  variable detail back button.
+- Refactored JSON field rows to compute the field label and remove label once,
+  then reuse the remove label for both `aria-label` and `title`.
+- Updated content block, variable picker, and JSON field editor tests to assert
+  the title contracts.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/content-block.test.tsx tests/components/prompts/variable-picker.test.tsx tests/components/memory/json-field-editor.test.tsx`
+  passed: 3 files, 10 tests.
+- `cd frontend && npm run lint -- src/components/chat/content-block.tsx src/components/prompts/variable-picker.tsx src/components/memory/json-field-editor.tsx tests/components/chat/content-block.test.tsx tests/components/prompts/variable-picker.test.tsx tests/components/memory/json-field-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/content-block.tsx frontend/src/components/prompts/variable-picker.tsx frontend/src/components/memory/json-field-editor.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 621 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle EV - 提升
+
+Direction:
+
+- Tiny editing controls should not rely on icon shape alone; the same action
+  label should serve keyboard, screen-reader, and pointer users.
+- Target-specific labels should be computed once per row when the same semantic
+  label drives multiple attributes.
+
+Non-claims preserved:
+
+- This does not change table-fill preview behavior, variable insertion,
+  JSON key/value editing, remove semantics, persistence, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

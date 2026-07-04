@@ -98,6 +98,6 @@ describe("VariablePicker", () => {
 
     expect(
       screen.getByRole("button", { name: "variables.backToVariables" }),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("title", "variables.backToVariables");
   });
 });
