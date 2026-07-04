@@ -118,6 +118,60 @@ describe("useCalendar", () => {
     expect(result.current.error).toBe("calendar refresh unavailable");
   });
 
+  it("characterId 变化时清理旧事项和错误", async () => {
+    server.use(
+      http.get("/api/v1/calendar/:characterId", ({ request }) => {
+        const url = new URL(request.url);
+        const month = Number(url.searchParams.get("month"));
+        if (month === 2) {
+          return HttpResponse.json(
+            { detail: "calendar refresh unavailable" },
+            { status: 503 },
+          );
+        }
+        return HttpResponse.json({
+          year: 2026,
+          month,
+          items: [
+            {
+              type: "anniversary",
+              code: "anniversary:evt-1",
+              title: "相识纪念",
+              date: "2026-01-03",
+              note: "第一次约会",
+            },
+          ],
+        });
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ characterId }: { characterId: string | null }) => useCalendar(characterId),
+      { initialProps: { characterId: CHARACTER_ID } },
+    );
+
+    await act(async () => {
+      await result.current.refreshMonth(2026, 1);
+    });
+
+    await act(async () => {
+      await result.current.refreshMonth(2026, 2);
+    });
+
+    expect(result.current.items[0]?.title).toBe("相识纪念");
+    expect(result.current.error).toBe("calendar refresh unavailable");
+
+    rerender({ characterId: "00000000-0000-0000-0000-000000000003" });
+
+    await waitFor(() => {
+      expect(result.current.items).toEqual([]);
+    });
+    expect(result.current.anniversaries).toEqual([]);
+    expect(result.current.festivals).toEqual([]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
   it("characterId 为空时的行为符合预期", async () => {
     const { result } = renderHook(() => useCalendar(null));
 

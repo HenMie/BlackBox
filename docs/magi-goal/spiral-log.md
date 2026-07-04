@@ -12621,6 +12621,69 @@ Next questions:
 3. Are chat/profile-related hooks leaking stale errors across conversation or
    profile switches?
 
+## 2026-07-04 UI Cycle GN - 审视
+
+Questions:
+
+1. Does `useCalendar` reset items/errors when `characterId` changes?
+2. Can same-character refresh failures keep visible items while cross-character
+   navigation clears stale context?
+3. Which derived values need coverage after reset?
+
+Findings:
+
+- `useCalendar` cleared items only when `refreshMonth` was called with no
+  `characterId`, not when the hook received a different `characterId`.
+- Existing tests prove same-character refresh failures preserve visible items.
+- A new rerender test can prove `items`, `anniversaries`, `festivals`, `error`,
+  and `loading` reset after the owner context changes.
+
+## 2026-07-04 UI Cycle GN - 执行
+
+Change:
+
+- Added a `useEffect` reset keyed by `characterId` in `useCalendar`.
+- Reset items, error, and loading state when the calendar owner changes.
+- Added a hook test that preserves visible items during same-character refresh
+  failure, then clears all calendar state after switching character context.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-calendar.test.ts`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/hooks/use-calendar.ts tests/unit/hooks/use-calendar.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-calendar.ts frontend/tests/unit/hooks/use-calendar.test.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 642 tests.
+
+## 2026-07-04 UI Cycle GN - 提升
+
+Direction:
+
+- Calendar state follows the same owner-context rule as diary state: preserve
+  same-context visible data on refresh failures, clear on owner changes.
+- Derived collections need explicit reset assertions so UI panels do not render
+  stale anniversaries or festivals after context switches.
+
+Non-claims preserved:
+
+- This does not change calendar API endpoints, mutation payloads,
+  same-character refresh failure preservation, anniversary CRUD behavior, or
+  festival visibility filtering.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Should social feed generation errors clear on selected-character changes?
+2. Do chat/profile hooks need the same context ownership audit?
+3. Are any hook resets racing with in-flight requests in a way that needs
+   request identity guards?
+
 ## Cycle 67 - 审视
 
 Questions:

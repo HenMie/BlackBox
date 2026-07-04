@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 
 export interface CalendarItem {
@@ -50,6 +50,12 @@ export function useCalendar(characterId: string | null) {
   const [items, setItems] = useState<CalendarItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setItems([]);
+    setError(null);
+    setLoading(false);
+  }, [characterId]);
 
   const anniversaries = useMemo(
     () => items.filter((item) => item.type === "anniversary"),
