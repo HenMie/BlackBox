@@ -5675,6 +5675,64 @@ Non-claims preserved:
   event decoding.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CC - 审视
+
+Questions:
+
+1. When chat sending or regeneration fails through SSE, does the user see the
+   concrete upstream failure or a generic send failure?
+2. Can the stream error display improve without changing SSE parsing, auth
+   retry, event handling, or close behavior?
+3. Should empty or non-Error callback values still use the existing safe
+   fallback copy?
+
+Findings:
+
+- `sendMessage()` and `regenerateMessage()` received `onError(error)` from the
+  SSE client but ignored the actual error value.
+- Users would see only `Message send failed`, even when the transport had
+  already preserved a concrete provider, gateway, or stream failure message.
+- The store already had `resolveStoreErrorMessage()`, so this could be fixed
+  without adding a parallel formatter.
+
+## 2026-07-04 UI Cycle CC - 执行
+
+Changes:
+
+- Routed SSE `onError(error)` through the existing chat store error resolver in
+  `sendMessage()`.
+- Applied the same concrete error handling to `regenerateMessage()`.
+- Added focused tests for send and regenerate stream failures.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/stores/chat-store.test.ts`
+  passed: 1 file, 25 tests.
+- `cd frontend && npm run lint -- src/stores/chat-store.ts tests/unit/stores/chat-store.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/stores/chat-store.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 110 files, 588 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CC - 提升
+
+Direction:
+
+- Stream failure messages should stay concrete from transport to visible chat
+  state; preserving detail in the SSE layer is not enough if the store erases
+  it.
+- Reuse one store-level error resolver so fallback behavior remains consistent
+  across loading, refresh, send, and regenerate paths.
+
+Non-claims preserved:
+
+- This does not change SSE success parsing, auth refresh, retry behavior,
+  close handling, optimistic message creation, or streaming event handling.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

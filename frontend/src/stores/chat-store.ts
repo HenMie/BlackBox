@@ -471,9 +471,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       {
         lastEventId: get().lastEventId || undefined,
         onEvent: (event) => handleSSEEvent(event, set, get),
-        onError: () => {
+        onError: (error) => {
           if (safetyTimer) clearTimeout(safetyTimer);
-          set({ sending: false, error: ERROR_SEND_MESSAGE });
+          set({
+            sending: false,
+            error: resolveStoreErrorMessage(error, ERROR_SEND_MESSAGE),
+          });
         },
         onClose: () => {
           if (safetyTimer) clearTimeout(safetyTimer);
@@ -510,9 +513,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       {},
       {
         onEvent: (event) => handleSSEEvent(event, set, get),
-        onError: () => {
+        onError: (error) => {
           if (safetyTimer) clearTimeout(safetyTimer);
-          set({ sending: false, error: ERROR_SEND_MESSAGE });
+          set({
+            sending: false,
+            error: resolveStoreErrorMessage(error, ERROR_SEND_MESSAGE),
+          });
         },
         onClose: () => {
           if (safetyTimer) clearTimeout(safetyTimer);

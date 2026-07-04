@@ -162,6 +162,22 @@ describe("useChatStore", () => {
     expect(state.messages[state.messages.length - 1].content).toBe("Hello");
   });
 
+  it("sendMessage exposes concrete stream failures", async () => {
+    const controller = new AbortController();
+    mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+      options.onError?.(new Error("provider stream rejected"));
+      return controller;
+    });
+
+    useChatStore.setState({ currentConversationId: "conv-1" });
+
+    await useChatStore.getState().sendMessage({ content: "Hello" });
+
+    const state = useChatStore.getState();
+    expect(state.sending).toBe(false);
+    expect(state.error).toBe("provider stream rejected");
+  });
+
   it("sendMessage does nothing when no conversation is selected", async () => {
     useChatStore.setState({ currentConversationId: null });
 
@@ -640,6 +656,22 @@ describe("useChatStore", () => {
     expect(state.messages).toHaveLength(1);
     expect(state.messages[0].id).toBe("msg-current");
     expect(state.error).toBe("latest refresh unavailable");
+  });
+
+  it("regenerateMessage exposes concrete stream failures", async () => {
+    const controller = new AbortController();
+    mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+      options.onError?.(new Error("regeneration stream rejected"));
+      return controller;
+    });
+
+    useChatStore.setState({ currentConversationId: "conv-1" });
+
+    await useChatStore.getState().regenerateMessage("msg-1");
+
+    const state = useChatStore.getState();
+    expect(state.sending).toBe(false);
+    expect(state.error).toBe("regeneration stream rejected");
   });
 
   it("handleSSEEvent for thinking_chunk appends to streamingThinking", () => {
