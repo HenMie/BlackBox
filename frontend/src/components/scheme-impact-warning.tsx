@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -36,32 +36,41 @@ export function SchemeImpactWarning({
     Array<{ id: string; name: string; avatar_url: string | null }>
   >([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
-  const loadCharacters = async () => {
+  const loadCharacters = useCallback(async () => {
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+    const requestSchemeId = schemeId;
+    const requestCharacterId = currentCharacterId;
     try {
-      const chars = await fetchSchemeBoundCharacters(schemeId);
-      setOtherCharacters(chars.filter((c) => c.id !== currentCharacterId));
+      const chars = await fetchSchemeBoundCharacters(requestSchemeId);
+      if (requestSeqRef.current !== requestSeq) return;
+      setOtherCharacters(chars.filter((c) => c.id !== requestCharacterId));
       setLoadError(null);
     } catch (error) {
+      if (requestSeqRef.current !== requestSeq) return;
       setLoadError(resolveImpactError(error, impactLoadFailedText));
     }
-  };
+  }, [currentCharacterId, impactLoadFailedText, schemeId]);
 
   useEffect(() => {
-    let cancelled = false;
-    fetchSchemeBoundCharacters(schemeId).then((chars) => {
-      if (cancelled) return;
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+    const requestSchemeId = schemeId;
+    const requestCharacterId = currentCharacterId;
+    fetchSchemeBoundCharacters(requestSchemeId).then((chars) => {
+      if (requestSeqRef.current !== requestSeq) return;
       setOtherCharacters(
-        chars.filter((c) => c.id !== currentCharacterId)
+        chars.filter((c) => c.id !== requestCharacterId)
       );
       setLoadError(null);
     }).catch((error) => {
-      if (!cancelled) {
-        setLoadError(resolveImpactError(error, impactLoadFailedText));
-      }
+      if (requestSeqRef.current !== requestSeq) return;
+      setLoadError(resolveImpactError(error, impactLoadFailedText));
     });
     return () => {
-      cancelled = true;
+      requestSeqRef.current += 1;
     };
   }, [schemeId, currentCharacterId, impactLoadFailedText]);
 

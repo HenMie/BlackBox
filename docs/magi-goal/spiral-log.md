@@ -22345,3 +22345,61 @@ Non-claims:
   allowing navigation to reach them correctly.
 - This does not remove the app-level drawer key; it makes the component safe on
   its own as well.
+
+## 2026-07-04 UI Cycle IR - 审视
+
+Questions:
+
+1. What happens if scheme impact loading fails, the user retries, and the scheme
+   changes before that retry completes?
+2. Can an old retry result show the wrong bound-character warning for a newer
+   scheme?
+3. Are initial load and retry using the same ownership model?
+
+Findings:
+
+- The initial effect used a cancellation flag, but the retry button called a
+  separate `loadCharacters` path without stale-result ownership checks.
+- A stale retry success could overwrite the visible impact warning after
+  `schemeId` changed.
+- The warning is a trust surface for prompt scheme edits; stale impact data is
+  worse than an empty warning because it looks authoritative.
+
+## 2026-07-04 UI Cycle IR - 执行
+
+Changes:
+
+- Added request sequencing to `SchemeImpactWarning`.
+- Applied the sequence guard to both initial scheme impact loading and manual
+  retry loading.
+- Captured request-time scheme and current-character ids before awaiting.
+- Added regression coverage for a retry completing after the scheme changes.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/scheme-impact-warning.test.tsx`
+  passed: 2 tests.
+- `cd frontend && npm run lint -- src/components/scheme-impact-warning.tsx tests/components/scheme-impact-warning.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/scheme-impact-warning.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 725 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IR - 提升
+
+Direction:
+
+- Retry paths need the same stale-result ownership as initial loads; otherwise
+  the manual recovery path can be less safe than the automatic path.
+- Impact and warning components should bias toward current, explicit state
+  because users make irreversible edits from those warnings.
+
+Non-claims:
+
+- This does not cancel already-sent scheme impact requests.
+- This does not change the impact API or which characters are considered bound.
+- This does not add loading spinners or retry throttling.

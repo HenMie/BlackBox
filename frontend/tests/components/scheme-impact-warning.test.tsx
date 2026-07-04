@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SchemeImpactWarning } from "@/components/scheme-impact-warning";
@@ -12,6 +12,16 @@ const fetchSchemeBoundCharactersMock = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/use-prompt-schemes", () => ({
   fetchSchemeBoundCharacters: fetchSchemeBoundCharactersMock,
 }));
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 describe("SchemeImpactWarning", () => {
   beforeEach(() => {
@@ -40,5 +50,39 @@ describe("SchemeImpactWarning", () => {
       expect(screen.getByText("Other Character")).toBeInTheDocument();
     });
     expect(fetchSchemeBoundCharactersMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores stale retry completions after the scheme changes", async () => {
+    const user = userEvent.setup();
+    const staleRetry = createDeferred<Array<{ id: string; name: string; avatar_url: string | null }>>();
+    fetchSchemeBoundCharactersMock
+      .mockRejectedValueOnce(new Error("scheme bindings offline"))
+      .mockReturnValueOnce(staleRetry.promise)
+      .mockResolvedValueOnce([
+        { id: "current", name: "Current", avatar_url: null },
+        { id: "new-other", name: "New Scheme Character", avatar_url: null },
+      ]);
+
+    const { rerender } = render(
+      <SchemeImpactWarning schemeId="scheme-1" currentCharacterId="current" />,
+    );
+
+    await screen.findByRole("alert");
+    await user.click(screen.getByRole("button", { name: "character.retryLoad" }));
+
+    rerender(<SchemeImpactWarning schemeId="scheme-2" currentCharacterId="current" />);
+
+    expect(await screen.findByText("New Scheme Character")).toBeInTheDocument();
+
+    await act(async () => {
+      staleRetry.resolve([
+        { id: "current", name: "Current", avatar_url: null },
+        { id: "old-other", name: "Old Scheme Character", avatar_url: null },
+      ]);
+      await staleRetry.promise;
+    });
+
+    expect(screen.getByText("New Scheme Character")).toBeInTheDocument();
+    expect(screen.queryByText("Old Scheme Character")).not.toBeInTheDocument();
   });
 });
