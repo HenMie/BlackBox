@@ -337,6 +337,8 @@ function SwitcherItem({
   return (
     <button
       type="button"
+      title={displayName}
+      aria-current={isCurrent ? "true" : undefined}
       className={`flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left transition-colors duration-200 hover:bg-accent/50 ${isCurrent ? "bg-accent" : ""} ${isArchived ? "opacity-60" : ""}`}
       onClick={onSelect}
     >

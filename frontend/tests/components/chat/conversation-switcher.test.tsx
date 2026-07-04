@@ -109,7 +109,12 @@ describe("ConversationSwitcher", () => {
     await openSwitcher();
 
     expect(mockApi).toHaveBeenCalledWith("/v1/conversations?character_id=char-1&status_filter=all");
-    expect(await screen.findByRole("button", { name: /Personal.*Alice/i })).toBeInTheDocument();
+    const currentConversation = await screen.findByRole("button", { name: /Work.*Alice/i });
+    expect(currentConversation).toHaveAttribute("aria-current", "true");
+    expect(currentConversation).toHaveAttribute("title", "Work\u2192Alice");
+    const otherConversation = await screen.findByRole("button", { name: /Personal.*Alice/i });
+    expect(otherConversation).not.toHaveAttribute("aria-current");
+    expect(otherConversation).toHaveAttribute("title", "Personal\u2192Alice");
   });
 
   it("shows the concrete load failure in the popover", async () => {

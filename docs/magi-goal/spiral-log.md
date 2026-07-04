@@ -10401,6 +10401,57 @@ Next questions:
 2. Are there icon-only popover triggers whose title and visible tooltip drift from the action they perform?
 3. Can the next small block keep the same targeted plus full frontend verification cadence?
 
+## 2026-07-04 UI Cycle FE - 审视
+
+Questions:
+
+1. Does the conversation switcher expose the current conversation as semantic state, not only as a dot and background color?
+2. Do conversation entries provide a stable title for compact or truncated display names?
+3. Can this be improved without changing switch confirmation, creation, profile selection, or failure handling?
+
+Findings:
+
+- The switcher trigger already exposed `openSwitcher` as both accessible name and title.
+- Conversation rows used a visual dot/background for the current conversation, but did not expose current state with `aria-current`.
+- Conversation rows did not provide a native title for the resolved display name.
+
+## 2026-07-04 UI Cycle FE - 执行
+
+Change:
+
+- Added `title={displayName}` to conversation switcher row buttons.
+- Added `aria-current="true"` only on the current conversation row.
+- Extended the switcher trigger/load test to assert current-row semantics and row titles for both current and non-current conversations.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-switcher.test.tsx` passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-switcher.tsx tests/components/chat/conversation-switcher.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-switcher.tsx frontend/tests/components/chat/conversation-switcher.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 625 tests.
+
+## 2026-07-04 UI Cycle FE - 提升
+
+Direction:
+
+- Treat current-selection state as a first-class semantic contract in chat-adjacent popovers.
+- Keep compact row titles focused on the resolved human label; keep volatile counts/times visible but out of the hover title.
+
+Non-claims preserved:
+
+- This does not change conversation loading, switching, creation, profile selection, persistence, backend APIs, or confirmation behavior.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which compact selector still uses visual active state without a semantic state attribute?
+2. Are there profile or character pickers where long display names need native titles?
+3. Can the next change keep the same narrow component-test surface plus full frontend verification cadence?
+
 ## Cycle 67 - 审视
 
 Questions:
