@@ -136,7 +136,7 @@ describe("MomentCard", () => {
     expect(screen.getByText("Nice post!")).toBeInTheDocument();
   });
 
-  it("names the image preview dialog", async () => {
+  it("names the image preview dialog and close action", async () => {
     const user = userEvent.setup();
     const moment = makeMoment({
       media: [
@@ -152,7 +152,16 @@ describe("MomentCard", () => {
 
     await user.click(screen.getByRole("button", { name: "This is a test moment" }));
 
-    expect(await screen.findByRole("dialog", { name: "imagePreview" })).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: "imagePreview" });
+    expect(dialog).toBeInTheDocument();
+
+    const closeButton = screen.getByRole("button", { name: "close" });
+    expect(closeButton).toHaveAttribute("title", "close");
+    await user.click(closeButton);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "imagePreview" })).not.toBeInTheDocument();
+    });
   });
 
   it("surfaces comment failures without clearing the draft", async () => {

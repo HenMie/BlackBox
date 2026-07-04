@@ -11456,6 +11456,69 @@ Next questions:
    containment rather than refactored?
 3. Are any hover-revealed destructive controls still hidden from keyboard focus?
 
+## 2026-07-04 UI Cycle FV - 审视
+
+Questions:
+
+1. Is the remaining `MomentCard` propagation stop a nested-card action issue or
+   modal containment?
+2. Does the image preview provide a visible, named close action beyond backdrop
+   click and Escape?
+3. Can the test prove both the dialog name and the close action without changing
+   image-open behavior?
+
+Findings:
+
+- The remaining `MomentCard` stop is on the preview image inside a modal overlay,
+  where it prevents image clicks from closing the dialog.
+- The preview dialog had `aria-label={t("imagePreview")}`, backdrop click close,
+  and Escape close, but no explicit close button.
+- The existing test only asserted the dialog name after opening the preview.
+
+## 2026-07-04 UI Cycle FV - 执行
+
+Change:
+
+- Added a visible icon close button to the moment image preview overlay using
+  the existing common `close` label.
+- Preserved backdrop click close, Escape close, image click containment, and
+  preview-open behavior.
+- Strengthened the preview test to assert the close button title/name and that
+  clicking it dismisses the dialog.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/moment-card.test.tsx` passed: 7 tests.
+- `cd frontend && npm run lint -- src/components/moment-card.tsx tests/components/moment-card.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/moment-card.tsx frontend/tests/components/moment-card.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 630 tests.
+
+## 2026-07-04 UI Cycle FV - 提升
+
+Direction:
+
+- Image previews should not rely only on invisible conventions such as backdrop
+  click; provide a named close control even when Escape/backdrop remain.
+- Keep modal-image `stopPropagation()` as explicit containment unless a full
+  dialog primitive replaces the overlay.
+
+Non-claims preserved:
+
+- This does not change moment fetch, like/comment APIs, comment refresh timing,
+  media URL generation, or image grid layout.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Should the shared `image-lightbox` get the same explicit close affordance?
+2. Are variable-picker wheel stops documented enough as scroll containment?
+3. Is the background comment refresh failure path too silent for the
+   debug-first policy?
+
 ## Cycle 67 - 审视
 
 Questions:

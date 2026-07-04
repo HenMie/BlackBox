@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useTranslations } from "next-intl";
-import { Heart, MessageCircle } from "lucide-react";
+import { Heart, MessageCircle, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -41,12 +41,14 @@ export function MomentCard({
   className,
 }: MomentCardProps) {
   const t = useTranslations("moments");
+  const tc = useTranslations("common");
   const displayName = moment.character_name || t("defaultCharacterName");
   const liked = moment.user_liked;
   const likeCount = moment.like_count;
   const comments = moment.interactions.filter((i) => i.interaction_type === "comment");
   const likeLabel = t("likes", { count: likeCount });
   const commentToggleLabel = t("viewAllComments", { count: comments.length });
+  const closePreviewLabel = tc("close");
   const commentSummary = comments.length > 0
     ? t("commentsSummary", { count: comments.length })
     : t("addComment");
@@ -335,6 +337,15 @@ export function MomentCard({
               }}
               ref={(el) => el?.focus()}
             >
+              <button
+                type="button"
+                aria-label={closePreviewLabel}
+                title={closePreviewLabel}
+                onClick={() => setLightboxImg(null)}
+                className="absolute right-4 top-4 inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white shadow-lg outline-none transition-colors hover:bg-black/62 focus-visible:ring-2 focus-visible:ring-white/75 focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+              >
+                <X className="size-5" />
+              </button>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={lightboxImg}
