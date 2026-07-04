@@ -128,6 +128,24 @@ function characterWithAutoFeatures(): Character {
   };
 }
 
+function characterWithIdentity(id: string, name: string): Character {
+  return {
+    ...mockCharacter,
+    id,
+    name,
+  };
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 // ── Tests ───────────────────────────────────────────────────
 
 describe("CharacterSettingsPanel", () => {
@@ -184,6 +202,56 @@ describe("CharacterSettingsPanel", () => {
     await user.click(screen.getByRole("button", { name: "character.retryLoad" }));
 
     await findLoadedNameInput();
+  });
+
+  it("ignores stale character loads after switching characters", async () => {
+    vi.useRealTimers();
+    const firstLoad = createDeferred<Character>();
+    const secondLoad = createDeferred<Character>();
+    mockApi
+      .mockReturnValueOnce(firstLoad.promise)
+      .mockReturnValueOnce(secondLoad.promise);
+
+    const { rerender } = render(
+      <CharacterSettingsPanel
+        characterId="char-old"
+        onClose={onClose}
+      />
+    );
+
+    await waitFor(() => {
+      expect(mockApi).toHaveBeenCalledWith("/v1/characters/char-old");
+    });
+
+    rerender(
+      <CharacterSettingsPanel
+        characterId="char-new"
+        onClose={onClose}
+      />
+    );
+
+    await waitFor(() => {
+      expect(mockApi).toHaveBeenCalledWith("/v1/characters/char-new");
+    });
+
+    await act(async () => {
+      secondLoad.resolve(characterWithIdentity("char-new", "New Character"));
+      await secondLoad.promise;
+    });
+
+    expect(screen.getByRole("textbox", { name: "common.name" })).toHaveValue(
+      "New Character",
+    );
+
+    await act(async () => {
+      firstLoad.resolve(characterWithIdentity("char-old", "Old Character"));
+      await firstLoad.promise;
+    });
+
+    expect(screen.getByRole("textbox", { name: "common.name" })).toHaveValue(
+      "New Character",
+    );
+    expect(screen.queryByDisplayValue("Old Character")).not.toBeInTheDocument();
   });
 
   it("calls onClose when close button is clicked", async () => {

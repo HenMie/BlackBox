@@ -100,7 +100,10 @@ export function CharacterSettingsPanel({
 
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const successMsgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const characterIdRef = useRef(characterId);
+  const loadRequestSeqRef = useRef(0);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  characterIdRef.current = characterId;
 
   // Dialog state for complex settings
   const [schemesDialogOpen, setSchemesDialogOpen] = useState(false);
@@ -112,10 +115,19 @@ export function CharacterSettingsPanel({
 
   // ── Fetch character data ──────────────────────────────────
   const fetchCharacter = useCallback(async () => {
+    const requestCharacterId = characterId;
+    const requestSeq = loadRequestSeqRef.current + 1;
+    loadRequestSeqRef.current = requestSeq;
+    const isCurrentLoadRequest = () => (
+      loadRequestSeqRef.current === requestSeq &&
+      characterIdRef.current === requestCharacterId
+    );
+
     try {
       setLoading(true);
       setLoadError("");
-      const data = await api<Character>(`/v1/characters/${characterId}`);
+      const data = await api<Character>(`/v1/characters/${requestCharacterId}`);
+      if (!isCurrentLoadRequest()) return;
       setCharacter(data);
       setLoadError("");
       setName(data.name);
@@ -132,12 +144,15 @@ export function CharacterSettingsPanel({
       setMomentEnabled(data.moment_enabled ?? true);
       setMomentAutoRule(normalizeMomentAutoRule(data.moment_auto_rule));
     } catch (error) {
+      if (!isCurrentLoadRequest()) return;
       setCharacter(null);
       setLoadError(
         resolveCharacterSettingsErrorMessage(error, loadFailedText),
       );
     } finally {
-      setLoading(false);
+      if (isCurrentLoadRequest()) {
+        setLoading(false);
+      }
     }
   }, [characterId, loadFailedText]);
 

@@ -21684,3 +21684,61 @@ Non-claims:
 - This does not cancel already-sent preview requests.
 - This does not change the preview API contract.
 - This does not change the preview debounce interval.
+
+## 2026-07-04 UI Cycle IG - 审视
+
+Questions:
+
+1. What happens if a user switches the character settings panel from one
+   character to another while the first load is still pending?
+2. Can the slower first load overwrite the newly selected character's form?
+3. Does the retry/load error path still expose current failures clearly?
+
+Findings:
+
+- `CharacterSettingsPanel` fetched by `characterId`, but load completion did not
+  verify that the response still belonged to the visible character.
+- A stale success could rewrite the name and feature settings after a newer
+  character had already loaded.
+- A stale failure could also replace the current panel with an unrelated load
+  error.
+
+## 2026-07-04 UI Cycle IG - 执行
+
+Changes:
+
+- Added character load request sequencing.
+- Tracked the current `characterId` in a ref for completion-time ownership
+  checks.
+- Guarded stale load success, failure, and loading-state cleanup paths.
+- Added a regression test where the new character loads before the old
+  character response resolves.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx`
+  passed: 9 tests.
+- `cd frontend && npm run lint -- src/components/character-settings-panel.tsx tests/components/character-settings-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-settings-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 713 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IG - 提升
+
+Direction:
+
+- Settings panels that can switch entity identity need load-response ownership,
+  not only effect dependency correctness.
+- Current failures should remain visible, but stale failures from a previous
+  entity should not evict the active panel.
+
+Non-claims:
+
+- This does not cancel already-sent character load requests.
+- This does not change character save behavior.
+- This does not alter the settings panel layout or copy.
