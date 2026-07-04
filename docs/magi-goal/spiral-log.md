@@ -12231,6 +12231,70 @@ Next questions:
 3. Which compact icon-only control has the most user impact after social
    navigation?
 
+## 2026-07-04 UI Cycle GH - 审视
+
+Questions:
+
+1. Which remaining compact controls carry meaningful operations rather than
+   low-value date-cell labels?
+2. Is the Prompt Canvas batch action trigger already covered by behavior tests?
+3. Can title parity be added without touching dropdown menu semantics?
+
+Findings:
+
+- The Prompt Canvas batch action trigger is an icon-only `DropdownMenuTrigger`
+  with `aria-label={t("batchActions")}` but no matching title.
+- The existing Prompt Canvas test clicks that trigger and exercises the batch
+  update failure path, so it can assert the native title before opening the
+  menu.
+- Date-grid buttons in diary/calendar still expose date labels but are lower
+  priority because a title would mostly duplicate the same date string.
+
+## 2026-07-04 UI Cycle GH - 执行
+
+Change:
+
+- Added `title={t("batchActions")}` to the Prompt Canvas batch action trigger.
+- Strengthened the batch update failure test to assert the trigger title before
+  opening the dropdown.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 639 tests.
+
+## 2026-07-04 UI Cycle GH - 提升
+
+Direction:
+
+- Dropdown trigger parity is a low-risk accessibility polish when the trigger is
+  already an icon-only operational control.
+- Keep prioritizing controls that start user actions over buttons whose names
+  are already visible or whose titles would duplicate structured grid labels.
+
+Non-claims preserved:
+
+- This does not change Prompt Canvas block ordering, save/flush behavior,
+  dropdown menu item labels, batch update payloads, or error handling.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Should model preset pricing help icons get native titles to match their
+   tooltip labels?
+2. Are admin validation buttons already sufficiently visible because they have
+   text labels?
+3. Which compact setting control still has user-impacting hover ambiguity?
+
 ## Cycle 67 - 审视
 
 Questions:

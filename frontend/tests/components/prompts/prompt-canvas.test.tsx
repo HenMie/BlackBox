@@ -134,7 +134,10 @@ describe("PromptCanvas", () => {
 
     render(<PromptCanvas template={makeTemplate([promptBlock])} onRefresh={onRefresh} />);
 
-    await user.click(screen.getByRole("button", { name: "batchActions" }));
+    const batchActionsButton = screen.getByRole("button", { name: "batchActions" });
+    expect(batchActionsButton).toHaveAttribute("title", "batchActions");
+
+    await user.click(batchActionsButton);
     await user.click(await screen.findByRole("menuitem", { name: "enableAll" }));
 
     await waitFor(() => {

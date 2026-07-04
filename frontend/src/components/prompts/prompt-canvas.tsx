@@ -426,6 +426,7 @@ const PromptCanvas = forwardRef<
                         variant="ghost"
                         size="sm"
                         aria-label={t("batchActions")}
+                        title={t("batchActions")}
                       >
                         <MoreHorizontal className="size-3.5" />
                       </Button>
