@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import LoginPage from "@/app/auth/login/page";
@@ -48,5 +49,21 @@ describe("LoginPage", () => {
     expect(
       screen.getByText("registrationStatusUnavailableNotice"),
     ).toBeInTheDocument();
+  });
+
+  it("titles the password visibility toggle as its state changes", async () => {
+    const user = userEvent.setup();
+
+    render(<LoginPage />);
+
+    const showButton = screen.getByRole("button", { name: "showPassword" });
+    expect(showButton).toHaveAttribute("title", "showPassword");
+
+    await user.click(showButton);
+
+    expect(screen.getByRole("button", { name: "hidePassword" })).toHaveAttribute(
+      "title",
+      "hidePassword",
+    );
   });
 });

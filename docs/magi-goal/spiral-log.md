@@ -9932,6 +9932,65 @@ Non-claims preserved:
   JSON key/value editing, remove semantics, persistence, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EW - 审视
+
+Questions:
+
+1. Do authentication password visibility controls expose the same action name to
+   keyboard, screen-reader, and pointer users?
+2. Can the visible hint, accessible name, and hover title share one local label
+   so the toggle state cannot drift?
+3. Can this be fixed without touching authentication submission or registration
+   availability logic?
+
+Findings:
+
+- The login and register password visibility buttons had accessible names and
+  nearby visible state text, but no hover titles.
+- Both pages repeated the show/hide translation inline, making it easy for a
+  new title to diverge from the visible hint.
+- Existing auth page tests covered registration/login availability behavior but
+  did not cover the password visibility toggle state labels.
+
+## 2026-07-04 UI Cycle EW - 执行
+
+Changes:
+
+- Added a shared `passwordToggleLabel` on the login page and reused it for the
+  visible hint, `aria-label`, and `title`.
+- Added the same shared toggle label on the register page.
+- Added focused tests that assert the password visibility button title before
+  and after toggling on both authentication pages.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/auth/login-page.test.tsx tests/components/auth/register-page.test.tsx`
+  passed: 2 files, 7 tests.
+- `cd frontend && npm run lint -- src/app/auth/login/page.tsx src/app/auth/register/page.tsx tests/components/auth/login-page.test.tsx tests/components/auth/register-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/auth/login/page.tsx frontend/src/app/auth/register/page.tsx frontend/tests/components/auth/login-page.test.tsx frontend/tests/components/auth/register-page.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 623 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EW - 提升
+
+Direction:
+
+- Stateful icon controls should derive visible hints, accessible names, and
+  hover titles from a single label in each render path.
+- Authentication entry points should keep micro-interactions consistent because
+  they are the first trust surface for new and returning users.
+
+Non-claims preserved:
+
+- This does not change login, registration, token storage, routing, password
+  requirements, registration availability, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

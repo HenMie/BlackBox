@@ -96,6 +96,7 @@ export default function RegisterPage() {
     : allowPublicRegistration === false
       ? t("authStatusClosed")
       : t("authStatusOpen");
+  const passwordToggleLabel = showPassword ? t("hidePassword") : t("showPassword");
 
   return (
     <MotionConfig reducedMotion="user">
@@ -201,7 +202,7 @@ export default function RegisterPage() {
                     <Label htmlFor="password" className="text-sm font-medium text-foreground/90">
                       {t("password")}
                     </Label>
-                    <span className="text-xs text-muted-foreground">{showPassword ? t("hidePassword") : t("showPassword")}</span>
+                    <span className="text-xs text-muted-foreground">{passwordToggleLabel}</span>
                   </div>
                   <div className="relative">
                     <Input
@@ -220,7 +221,8 @@ export default function RegisterPage() {
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-2 text-muted-foreground transition-colors hover:bg-gold-soft hover:text-foreground"
-                      aria-label={showPassword ? t("hidePassword") : t("showPassword")}
+                      aria-label={passwordToggleLabel}
+                      title={passwordToggleLabel}
                     >
                       {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                     </button>
