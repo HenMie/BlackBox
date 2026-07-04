@@ -25,7 +25,7 @@ async function reportError(payload: {
   if (!token) return;
 
   try {
-    await fetch(`${API_BASE}${ERROR_REPORT_PATH}`, {
+    const res = await fetch(`${API_BASE}${ERROR_REPORT_PATH}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -33,8 +33,11 @@ async function reportError(payload: {
       },
       body: JSON.stringify(payload),
     });
-  } catch {
-    // Silently swallow -- never block on report failure
+    if (!res.ok) {
+      console.error("[api] Failed to report error:", `HTTP ${res.status}`);
+    }
+  } catch (error) {
+    console.error("[api] Failed to report error:", error);
   }
 }
 
@@ -160,12 +163,12 @@ async function ensureOkResponse(
   const message = await getErrorMessage(res);
 
   if (res.status >= 500 && !path.includes(ERROR_REPORT_PATH)) {
-    reportError({
+    void reportError({
       level: "error",
       message: `API ${res.status}: ${message}`,
       path: path,
       context: { method: fetchOptions.method || "GET" },
-    }).catch(() => {});
+    });
   }
 
   throw new ApiError(res.status, message);

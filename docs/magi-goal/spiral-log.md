@@ -5733,6 +5733,67 @@ Non-claims preserved:
   close handling, optimistic message creation, or streaming event handling.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CD - 审视
+
+Questions:
+
+1. If frontend error reporting fails, does the app leave any diagnostic signal
+   for developers or operators?
+2. Can crash reporting failures become explicit without blocking the original
+   user-facing recovery flow?
+3. Should reporting endpoint non-2xx responses be treated as visible
+   diagnostics instead of quiet success?
+
+Findings:
+
+- API 5xx requests trigger `reportError()`, but the reporting fetch failure was
+  swallowed by an empty catch.
+- React `ErrorBoundary` sent crash reports but ignored both rejected fetches and
+  non-OK responses.
+- The user still needs the original request or render failure to surface first;
+  reporting failure should be diagnostic, not a replacement error path.
+
+## 2026-07-04 UI Cycle CD - 执行
+
+Changes:
+
+- Made API error-report submission failures log explicit diagnostic output.
+- Reported non-OK error-report responses with their HTTP status.
+- Applied the same explicit diagnostics to React `ErrorBoundary` crash report
+  submission.
+- Added focused tests for API reporting failure and ErrorBoundary crash-report
+  failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/lib/api.test.ts tests/components/error-boundary.test.tsx`
+  passed: 2 files, 12 tests.
+- `cd frontend && npm run lint -- src/lib/api.ts src/components/error-boundary.tsx tests/unit/lib/api.test.ts tests/components/error-boundary.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/error-boundary.tsx frontend/src/lib/api.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 111 files, 590 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CD - 提升
+
+Direction:
+
+- Error-reporting utilities should never silently erase their own failures; the
+  app can keep the user recovery path calm while still exposing diagnostics.
+- Non-blocking telemetry-like work should handle expected network failure
+  explicitly and let unexpected implementation failures surface.
+
+Non-claims preserved:
+
+- This does not block API requests or React fallback rendering on error-report
+  submission.
+- This does not change auth refresh, API success semantics, ErrorBoundary
+  fallback UI, or backend report schema.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

@@ -190,6 +190,37 @@ describe("api", () => {
     });
   });
 
+  it("reports diagnostic output when error reporting fails", async () => {
+    localStorage.setItem("blackbox_access_token", "report-token");
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const reportFailure = new Error("report endpoint down");
+
+    (globalThis.fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "server broken" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockRejectedValueOnce(reportFailure);
+
+    await expect(api("/v1/server-error")).rejects.toMatchObject({
+      status: 500,
+      message: "server broken",
+    });
+
+    await vi.waitFor(() => {
+      expect(consoleError).toHaveBeenCalledWith(
+        "[api] Failed to report error:",
+        reportFailure,
+      );
+    });
+
+    consoleError.mockRestore();
+  });
+
   it("returns undefined on 204 response", async () => {
     // Need a 204 that is ok. But wait: 204 is ok status (2xx), so res.ok = true
     // and the function checks res.status === 204 AFTER the ok check.

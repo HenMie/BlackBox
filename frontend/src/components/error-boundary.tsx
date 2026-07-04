@@ -26,7 +26,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
     const token = getAccessToken();
     if (!token) return;
 
-    fetch(`${API_BASE}/v1/error-reports`, {
+    void fetch(`${API_BASE}/v1/error-reports`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -43,7 +43,21 @@ export class ErrorBoundary extends React.Component<Props, State> {
         path: typeof window !== "undefined" ? window.location.pathname : null,
         context: { source: "error_boundary" },
       }),
-    }).catch(() => {});
+    })
+      .then((res) => {
+        if (!res.ok) {
+          console.error(
+            "[error-boundary] Failed to report React render crash:",
+            `HTTP ${res.status}`,
+          );
+        }
+      })
+      .catch((error) => {
+        console.error(
+          "[error-boundary] Failed to report React render crash:",
+          error,
+        );
+      });
   }
 
   render() {
