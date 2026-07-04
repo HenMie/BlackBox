@@ -250,7 +250,7 @@ function ModelTaskAssignmentRow({
           <div className="flex-1 space-y-1">
             <Label className="text-xs">{t("selectPreset")}</Label>
             <Select value={selectedPresetId} onValueChange={setSelectedPresetId}>
-              <SelectTrigger>
+              <SelectTrigger aria-label={`${label} - ${t("selectPreset")}`}>
                 <SelectValue placeholder={tc("select")} />
               </SelectTrigger>
               <SelectContent>

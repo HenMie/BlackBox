@@ -256,7 +256,10 @@ function DesktopTableView({
               </div>
 
               <Select value={selectedValue} onValueChange={(value) => handleChange(task.key, value)}>
-                <SelectTrigger className={cn("w-full min-w-[240px]", isDirty && "ring-2 ring-primary/40")}>
+                <SelectTrigger
+                  className={cn("w-full min-w-[240px]", isDirty && "ring-2 ring-primary/40")}
+                  aria-label={`${t(`taskTypes.${task.translationKey}`)} - ${t("selectPreset")}`}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -427,7 +430,10 @@ function MobileTaskRow({
 
       <div className="flex gap-2">
         <Select value={selectedValue} onValueChange={setSelectedValue}>
-          <SelectTrigger className={cn("flex-1", isDirty && "ring-2 ring-primary/40")}>
+          <SelectTrigger
+            className={cn("flex-1", isDirty && "ring-2 ring-primary/40")}
+            aria-label={`${t(`taskTypes.${task.translationKey}`)} - ${t("selectPreset")}`}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

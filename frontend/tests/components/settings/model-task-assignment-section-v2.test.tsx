@@ -94,6 +94,21 @@ describe("ModelTaskAssignmentSectionV2", () => {
     expect(screen.getByText("groupDescriptions.memorySystem")).toBeInTheDocument();
   });
 
+  it("names task preset selectors with task context", () => {
+    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+
+    expect(
+      screen.getAllByRole("combobox", {
+        name: "taskTypes.main_chat - selectPreset",
+      }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getByRole("combobox", {
+        name: "taskTypes.embedding - selectPreset",
+      }),
+    ).toBeInTheDocument();
+  });
+
   it("blocks the assignment table when model profile loading fails with no cached profiles", async () => {
     const user = userEvent.setup();
     mocks.profiles = [];

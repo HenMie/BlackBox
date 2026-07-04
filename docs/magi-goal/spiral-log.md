@@ -6298,6 +6298,64 @@ Non-claims preserved:
   key decrypt behavior, validation semantics, submit payloads, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CN - 审视
+
+Questions:
+
+1. Do task-level model assignment selectors expose names that distinguish one
+   task from another?
+2. Can old and V2 assignment surfaces share the same naming pattern?
+3. Can this improve keyboard and assistive-technology navigation without
+   changing assignment save semantics?
+
+Findings:
+
+- The legacy assignment row and the V2 desktop/mobile assignment rows rendered
+  task preset selectors without explicit accessible names.
+- A generic `selectPreset` name would still be ambiguous because the page can
+  render multiple task selectors at once.
+- The task type label already provides the needed context, so each selector can
+  be named as `{task label} - selectPreset`.
+
+## 2026-07-04 UI Cycle CN - 执行
+
+Changes:
+
+- Added task-context accessible names to legacy task assignment selectors.
+- Added the same task-context names to V2 desktop table selectors and mobile
+  grouped task selectors.
+- Updated tests to query the legacy embedding selector by name and added a V2
+  test for task-context selector names.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/model-task-assignment-section.test.tsx tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed: 2 files, 8 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-task-assignment-section.tsx src/components/settings/model-task-assignment-section-v2.tsx tests/components/settings/model-task-assignment-section.test.tsx tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-task-assignment-section.tsx frontend/src/components/settings/model-task-assignment-section-v2.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 114 files, 603 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CN - 提升
+
+Direction:
+
+- Repeated settings controls should include the row entity in their accessible
+  name; otherwise a list of comboboxes becomes indistinguishable.
+- Responsive duplicate surfaces should share naming semantics so desktop and
+  mobile task assignment stay equivalent.
+
+Non-claims preserved:
+
+- This does not change preset filtering, follow-admin behavior, dirty state,
+  batch save semantics, individual save semantics, warning copy, responsive
+  visibility, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

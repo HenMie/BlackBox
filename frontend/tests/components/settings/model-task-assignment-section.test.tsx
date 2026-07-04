@@ -96,7 +96,11 @@ describe("ModelTaskAssignmentSection", () => {
 
     const card = getTaskCard("taskTypes.embedding");
     expect(within(card).getByText(/followingAdmin/)).toBeInTheDocument();
-    expect(within(card).getByRole("combobox")).toHaveTextContent("followAdmin");
+    expect(
+      within(card).getByRole("combobox", {
+        name: "taskTypes.embedding - selectPreset",
+      }),
+    ).toHaveTextContent("followAdmin");
   });
 
   it("saves follow-admin mode explicitly", async () => {
@@ -123,7 +127,9 @@ describe("ModelTaskAssignmentSection", () => {
     render(<ModelTaskAssignmentSection presetsVersion={0} />);
 
     const card = getTaskCard("taskTypes.embedding");
-    const combo = within(card).getByRole("combobox");
+    const combo = within(card).getByRole("combobox", {
+      name: "taskTypes.embedding - selectPreset",
+    });
     await user.click(combo);
     await user.click(await screen.findByRole("option", { name: "followAdmin" }));
     await user.click(within(card).getByRole("button", { name: "save" }));
@@ -160,7 +166,11 @@ describe("ModelTaskAssignmentSection", () => {
     render(<ModelTaskAssignmentSection presetsVersion={0} />);
 
     const card = getTaskCard("taskTypes.embedding");
-    await user.click(within(card).getByRole("combobox"));
+    await user.click(
+      within(card).getByRole("combobox", {
+        name: "taskTypes.embedding - selectPreset",
+      }),
+    );
 
     const option = await screen.findByRole("option", { name: "followAdmin" });
     expect(option).toHaveAttribute("data-disabled");
