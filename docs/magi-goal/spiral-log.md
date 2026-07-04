@@ -21864,3 +21864,66 @@ Non-claims:
 - This does not cancel already-sent conversation-list requests.
 - This does not change import file parsing or upload API behavior.
 - This does not add stale import completion guards for already-started uploads.
+
+## 2026-07-04 UI Cycle IJ - 审视
+
+Questions:
+
+1. What happens if a chat import upload completes after the user switches to a
+   different character?
+2. Can a stale upload completion show success or failure in the new character's
+   import panel?
+3. Can a stale successful upload trigger an old-character conversation refresh
+   that leaves the new panel loading?
+
+Findings:
+
+- Upload completion had no character ownership check.
+- The success path refreshed conversations after import; if invoked from a stale
+  upload, that refresh could target the old character while the panel now shows
+  another character.
+- Switching characters should invalidate in-flight import UI ownership and clear
+  the new panel's busy state without claiming to cancel already-sent requests.
+
+## 2026-07-04 UI Cycle IJ - 执行
+
+Changes:
+
+- Added import request sequencing and current-character ownership checks.
+- Invalidated active import ownership and cleared import busy state when the
+  character changes.
+- Bound new-conversation creation to the captured request character id.
+- Guarded stale import success, failure, and final loading cleanup paths.
+- Prevented stale conversation refresh calls from mutating load state after a
+  character switch.
+- Added regression coverage for stale successful import completion after
+  switching characters.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed: 7 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 717 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IJ - 提升
+
+Direction:
+
+- Multi-step actions need ownership checks between each awaited step, not just
+  at the final state update.
+- A stale completion should not trigger follow-up refreshes that were only valid
+  in the old entity context.
+
+Non-claims:
+
+- This does not cancel already-sent import requests.
+- This does not roll back a conversation created before a character switch.
+- This does not change accepted import formats or parsing semantics.

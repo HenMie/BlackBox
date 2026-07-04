@@ -173,6 +173,54 @@ describe("ChatImportSection", () => {
     });
   });
 
+  it("ignores stale import completions after switching characters", async () => {
+    const pendingImport = createDeferred<{ imported_count: number; skipped_count: number }>();
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path === "/v1/conversations?character_id=char-old") {
+        return Promise.resolve([]);
+      }
+      if (path === "/v1/conversations?character_id=char-new") {
+        return Promise.resolve([]);
+      }
+      if (path === "/v1/conversations" && options?.method === "POST") {
+        return Promise.resolve({ id: "conv-old-created" });
+      }
+      if (path === "/v1/conversations/conv-old-created/import?format=sillytavern") {
+        return pendingImport.promise;
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    const { container, rerender } = renderSection("char-old");
+
+    await screen.findByText("importNoConversations");
+
+    uploadChatFile(container);
+
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith(
+        "/v1/conversations/conv-old-created/import?format=sillytavern",
+        expect.objectContaining({
+          method: "POST",
+          body: expect.any(FormData),
+        }),
+      );
+    });
+
+    rerender(<ChatImportSection characterId="char-new" />);
+
+    await screen.findByText("importNoConversations");
+    expect(screen.getByRole("button", { name: "importSelectFile" })).not.toBeDisabled();
+
+    await act(async () => {
+      pendingImport.resolve({ imported_count: 1, skipped_count: 0 });
+      await pendingImport.promise;
+    });
+
+    expect(screen.queryByText("importSuccess")).not.toBeInTheDocument();
+    expect(screen.queryByText("importLoadingConversations")).not.toBeInTheDocument();
+  });
+
   it("blocks new-conversation import when no user profile is available", async () => {
     mockProfiles = [];
     apiMock.mockResolvedValueOnce([]);

@@ -56,11 +56,13 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const characterIdRef = useRef(characterId);
   const conversationsRequestSeqRef = useRef(0);
+  const importRequestSeqRef = useRef(0);
   characterIdRef.current = characterId;
   const targetId = targetState.characterId === characterId ? targetState.targetId : NEW_CONVERSATION;
 
   const fetchConversations = useCallback(async () => {
     const requestCharacterId = characterId;
+    if (characterIdRef.current !== requestCharacterId) return;
     const requestSeq = conversationsRequestSeqRef.current + 1;
     conversationsRequestSeqRef.current = requestSeq;
     const isCurrentConversationsRequest = () => (
@@ -94,6 +96,8 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
   }, [fetchConversations]);
 
   useEffect(() => {
+    importRequestSeqRef.current += 1;
+    setImporting(false);
     setResult(null);
   }, [characterId]);
 
@@ -102,6 +106,14 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
     if (!file) return;
     // Reset file input so the same file can be re-selected
     e.target.value = "";
+
+    const requestCharacterId = characterId;
+    const requestSeq = importRequestSeqRef.current + 1;
+    importRequestSeqRef.current = requestSeq;
+    const isCurrentImportRequest = () => (
+      importRequestSeqRef.current === requestSeq &&
+      characterIdRef.current === requestCharacterId
+    );
 
     setImporting(true);
     setResult(null);
@@ -122,13 +134,15 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
         const created = await api<{ id: string }>("/v1/conversations", {
           method: "POST",
           body: JSON.stringify({
-            character_id: characterId,
+            character_id: requestCharacterId,
             user_profile_id: defaultProfile.id,
           }),
         });
+        if (!isCurrentImportRequest()) return;
         convId = created.id;
       }
 
+      if (!isCurrentImportRequest()) return;
       const formData = new FormData();
       formData.append("file", file);
 
@@ -137,19 +151,23 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
         { method: "POST", body: formData }
       );
 
+      if (!isCurrentImportRequest()) return;
       setResult({
         type: "success",
         text: t("importSuccess", { count: res.imported_count, skipped: res.skipped_count }),
       });
       void fetchConversations();
     } catch (err) {
+      if (!isCurrentImportRequest()) return;
       const detail = resolveChatImportErrorMessage(err, "");
       setResult({
         type: "error",
         text: detail ? `${t("importFailed")}: ${detail}` : t("importFailed"),
       });
     } finally {
-      setImporting(false);
+      if (isCurrentImportRequest()) {
+        setImporting(false);
+      }
     }
   };
 
