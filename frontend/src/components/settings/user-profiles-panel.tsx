@@ -320,10 +320,13 @@ function ProfileCard({
   onDelete: () => void;
 }) {
   const t = useTranslations("userProfile");
+  const profileName = profile.username.trim() || t("notProvided");
   const canDelete = !profile.is_default && profilesCount > 1 && bindCount === 0;
+  const editTitle = t("editProfileFor", { name: profileName });
+  const setDefaultTitle = t("setDefaultFor", { name: profileName });
   const deleteTitle = canDelete
-    ? t("deleteProfile")
-    : t("cannotDeleteBound", { count: bindCount });
+    ? t("deleteProfileFor", { name: profileName })
+    : t("cannotDeleteBoundFor", { name: profileName, count: bindCount });
   const avatarFallback = profile.username.trim().charAt(0).toUpperCase() || "?";
 
   return (
@@ -393,7 +396,8 @@ function ProfileCard({
                   event.stopPropagation();
                   onEdit();
                 }}
-                title={t("editProfile")}
+                title={editTitle}
+                aria-label={editTitle}
               >
                 <Pencil className="size-3.5" />
               </Button>
@@ -406,7 +410,8 @@ function ProfileCard({
                     event.stopPropagation();
                     onSetDefault();
                   }}
-                  title={t("setDefault")}
+                  title={setDefaultTitle}
+                  aria-label={setDefaultTitle}
                 >
                   <Star className="size-3.5" />
                 </Button>

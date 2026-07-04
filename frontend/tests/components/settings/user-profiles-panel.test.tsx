@@ -18,6 +18,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next-intl", () => ({
   useTranslations: (namespace: string) => (key: string, values?: Record<string, unknown>) => {
+    if (values && "name" in values && "count" in values) {
+      return `${namespace}.${key}.${String(values.name)}.${String(values.count)}`;
+    }
     if (values && "count" in values) {
       return `${namespace}.${key}.${String(values.count)}`;
     }
@@ -172,7 +175,7 @@ describe("UserProfilesPanel", () => {
 
     render(<UserProfilesPanel />);
 
-    await user.click(screen.getAllByRole("button", { name: "userProfile.deleteProfile" })[0]);
+    await user.click(screen.getByRole("button", { name: "userProfile.deleteProfileFor.Avery" }));
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "common.confirm" }));
 
@@ -218,8 +221,16 @@ describe("UserProfilesPanel", () => {
     expect(screen.getByText("2024-02-03")).toBeInTheDocument();
     expect(screen.getByText("userProfile.boundCount.1")).toBeInTheDocument();
     expect(screen.getAllByText("2024-02-03")).toHaveLength(1);
+    expect(
+      screen.getByRole("button", { name: "userProfile.editProfileFor.Avery" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "userProfile.setDefaultFor.Avery" }),
+    ).toBeInTheDocument();
 
-    const deleteButton = screen.getByRole("button", { name: "userProfile.cannotDeleteBound.1" });
+    const deleteButton = screen.getByRole("button", {
+      name: "userProfile.cannotDeleteBoundFor.Avery.1",
+    });
     expect(deleteButton).toBeDisabled();
   });
 });

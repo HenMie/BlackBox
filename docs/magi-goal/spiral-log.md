@@ -9047,6 +9047,73 @@ Non-claims preserved:
   removal semantics, drawer behavior, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EH - 审视
+
+Questions:
+
+1. Do user profile card edit, default, and delete actions identify which profile
+   they affect?
+2. Does a disabled destructive action explain both the target profile and the
+   reason it cannot proceed?
+3. Can the card action labels become target-aware without changing profile
+   create, edit, default, delete, or binding behavior?
+
+Findings:
+
+- Profile cards displayed the role name visually, but edit and set-default icon
+  buttons still used generic accessible names and titles.
+- The delete button used a generic destructive label when available and a
+  count-only disabled reason when blocked by conversation bindings.
+- The delete failure test entered the flow through a generic profile delete
+  button, so it did not protect target-aware card actions.
+
+## 2026-07-04 UI Cycle EH - 执行
+
+Changes:
+
+- Added profile display-name based action labels for edit, set-default, delete,
+  and bound-profile delete blockers.
+- Changed profile card icon button accessible names and titles to include the
+  concrete profile name.
+- Updated user profile panel tests to expose `{name}` plus `{count}`
+  interpolation and assert target-aware edit, set-default, delete, and disabled
+  bound-delete controls.
+- Stabilized the anniversary calendar test fixture in a separate commit after
+  full frontend testing exposed a midnight-sensitive hard-coded date.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/user-profiles-panel.test.tsx`
+  passed: 1 file, 5 tests.
+- `cd frontend && npm run lint -- src/components/settings/user-profiles-panel.tsx tests/components/settings/user-profiles-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/user-profiles-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm test -- --run tests/components/anniversary-calendar.test.tsx`
+  passed after the test-fixture stabilization: 1 file, 2 tests.
+- `cd frontend && npm run lint -- tests/components/anniversary-calendar.test.tsx`
+  passed before committing the separate test fix.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 617 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EH - 提升
+
+Direction:
+
+- Profile-card actions should be understandable without relying on visual row
+  proximity because repeated cards can share the same compact action cluster.
+- Disabled destructive controls should state both the target and blocker so the
+  user can recover without guessing which profile is constrained.
+
+Non-claims preserved:
+
+- This does not change profile create, edit, default, delete execution, delete
+  dialog copy, binding rules, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
