@@ -40,6 +40,17 @@ export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOpt
     if (!enabled || !messageId || currentState.isDone) return;
 
     let cancelled = false;
+    const markConnectionError = () => {
+      if (cancelled) return;
+      setState((prev) => {
+        const nextState =
+          prev.messageId === messageId ? prev : createInitialState(messageId);
+        if (nextState.hasError) {
+          return nextState;
+        }
+        return { ...nextState, hasError: true };
+      });
+    };
 
     (async () => {
       try {
@@ -77,16 +88,7 @@ export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOpt
             },
             onError: () => {
               // SSE connection failed — non-fatal, UI just won't show live progress
-              if (!cancelled) {
-                setState((prev) => {
-                  const nextState =
-                    prev.messageId === messageId ? prev : createInitialState(messageId);
-                  if (nextState.hasError) {
-                    return nextState;
-                  }
-                  return { ...nextState, hasError: true };
-                });
-              }
+              markConnectionError();
             },
             onClose: () => {
               // Stream closed (server side done or timeout)
@@ -99,7 +101,7 @@ export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOpt
           controller.abort();
         }
       } catch {
-        // Connection setup failed
+        markConnectionError();
       }
     })();
 

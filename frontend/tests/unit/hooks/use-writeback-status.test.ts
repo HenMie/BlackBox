@@ -178,6 +178,22 @@ describe("useWritebackStatus", () => {
     expect(result.current.hasError).toBe(true);
   });
 
+  it("sets hasError when SSE subscription setup rejects", async () => {
+    subscribeSSEMock.mockRejectedValueOnce(new Error("subscription setup failed"));
+
+    const { result } = renderHook(() =>
+      useWritebackStatus({ messageId: "msg-reject", enabled: true }),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.hasError).toBe(true);
+    expect(result.current.steps).toHaveLength(0);
+  });
+
   it("does not subscribe when disabled", async () => {
     renderHook(() =>
       useWritebackStatus({ messageId: "msg-disabled", enabled: false }),

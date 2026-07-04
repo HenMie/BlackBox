@@ -4709,6 +4709,71 @@ Non-claims preserved:
 - This does not add fallback success or automatic retry loops.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BM - 审视
+
+Questions:
+
+1. Does memory writeback progress show an error when SSE subscription setup
+   fails before event handlers are installed?
+2. Can setup failure reuse the existing `hasError` surface rather than adding a
+   parallel state?
+3. Can the hook avoid silent degradation without changing writeback API
+   behavior?
+
+Findings:
+
+- `useWritebackStatus` already set `hasError` when the active SSE connection
+  called `onError`.
+- If `subscribeSSE(...)` itself rejected during setup, the outer `catch` was
+  empty, so the UI would show neither live progress nor an error marker.
+- The hook already has a state-preserving error update pattern, so setup
+  failure can share that path.
+
+## 2026-07-04 UI Cycle BM - 执行
+
+Changes:
+
+- Added a local `markConnectionError` helper inside the writeback status effect.
+- Reused it for both stream `onError` and subscription setup rejection.
+- Added a hook test proving setup rejection sets `hasError` while leaving steps
+  empty.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-writeback-status.test.ts`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/hooks/use-writeback-status.ts tests/unit/hooks/use-writeback-status.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-writeback-status.ts`
+  returned `[]`.
+- `git diff --check -- frontend/src/hooks/use-writeback-status.ts frontend/tests/unit/hooks/use-writeback-status.test.ts`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 107 files, 568 tests.
+- `cd frontend && npm run build`
+  passed; Next generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BM - 提升
+
+Direction:
+
+- Streaming progress hooks should surface setup failure and stream failure
+  through the same visible state unless the product deliberately distinguishes
+  them.
+- Continue scanning remaining empty catches for user-facing status loss; leave
+  telemetry-only failures documented and isolated.
+
+Non-claims preserved:
+
+- This does not change memory writeback backend behavior.
+- This does not change SSE parsing or retry semantics.
+- This does not add fallback success or automatic retry loops.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
