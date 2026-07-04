@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,6 +35,9 @@ function stringMapToContent(map: Record<string, string>): Record<string, unknown
 
 export function EventForm({ record, onSave, onCancel, saving = false }: MemoryFormProps) {
   const t = useTranslations("memory");
+  const titleId = useId();
+  const eventDateId = useId();
+  const descriptionId = useId();
   const [title, setTitle] = useState(record?.title ?? "");
   const [eventDate, setEventDate] = useState(toDatetimeLocal(record?.event_date));
   const [description, setDescription] = useState(record?.description ?? "");
@@ -55,24 +58,27 @@ export function EventForm({ record, onSave, onCancel, saving = false }: MemoryFo
     <MemoryFormBase onSave={handleSave} onCancel={onCancel} saving={saving}>
       <div className="space-y-3">
         <div className="space-y-1.5">
-          <Label>{t("title")} *</Label>
+          <Label htmlFor={titleId}>{t("title")} *</Label>
           <Input
+            id={titleId}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             required
           />
         </div>
         <div className="space-y-1.5">
-          <Label>{t("eventDate")}</Label>
+          <Label htmlFor={eventDateId}>{t("eventDate")}</Label>
           <Input
+            id={eventDateId}
             type="datetime-local"
             value={eventDate}
             onChange={(e) => setEventDate(e.target.value)}
           />
         </div>
         <div className="space-y-1.5">
-          <Label>{t("description")}</Label>
+          <Label htmlFor={descriptionId}>{t("description")}</Label>
           <Textarea
+            id={descriptionId}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={3}

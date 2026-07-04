@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -42,6 +42,8 @@ function stringMapToContent(map: Record<string, string>): Record<string, unknown
 
 export function TaskForm({ record, onSave, onCancel, saving = false }: MemoryFormProps) {
   const t = useTranslations("memory");
+  const titleId = useId();
+  const statusPresetId = useId();
   const [title, setTitle] = useState(record?.title ?? "");
   const [status, setStatus] = useState(record?.status ?? "pending");
   const [content, setContent] = useState<Record<string, string>>(
@@ -60,17 +62,22 @@ export function TaskForm({ record, onSave, onCancel, saving = false }: MemoryFor
     <MemoryFormBase onSave={handleSave} onCancel={onCancel} saving={saving}>
       <div className="space-y-3">
         <div className="space-y-1.5">
-          <Label>{t("title")} *</Label>
+          <Label htmlFor={titleId}>{t("title")} *</Label>
           <Input
+            id={titleId}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             required
           />
         </div>
         <div className="space-y-1.5">
-          <Label>{t("status")}</Label>
+          <Label htmlFor={statusPresetId}>{t("status")}</Label>
           <Select value={status} onValueChange={setStatus}>
-            <SelectTrigger className="w-full" aria-label={t("statusPreset")}>
+            <SelectTrigger
+              id={statusPresetId}
+              className="w-full"
+              aria-label={t("statusPreset")}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

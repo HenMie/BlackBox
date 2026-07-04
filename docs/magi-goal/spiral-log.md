@@ -11850,6 +11850,73 @@ Next questions:
 3. Should the remaining propagation stops be documented as accepted modal/scroll
    containment in a small audit note?
 
+## 2026-07-04 UI Cycle GB - 审视
+
+Questions:
+
+1. Which memory form fields still rely on visual labels without a real
+   label-control association?
+2. Can the fix improve keyboard and assistive-tech navigation without changing
+   memory record payloads?
+3. Should JSON extension fields be included in this pass, or left to their
+   existing dedicated editor labels?
+
+Findings:
+
+- `CharacterForm`, `EventForm`, `ChatSummaryForm`, `WorldAnchorForm`, and
+  `TaskForm` had visible labels next to direct text/date controls, but those
+  labels were not bound with `htmlFor/id`.
+- `JsonFieldEditor` already names its key, value, remove, and add controls, so
+  the outer `content` label is a section label rather than a single input
+  target.
+- Existing coverage only asserted `TaskForm` status control names, leaving the
+  other direct memory form fields unverified.
+
+## 2026-07-04 UI Cycle GB - 执行
+
+Change:
+
+- Added `useId()` generated ids and `Label htmlFor` bindings for direct memory
+  form fields in character, event, chat summary, world anchor, and task forms.
+- Kept task status preset and custom status controls independently named.
+- Expanded `task-form.test.tsx` into a broader memory-form accessibility
+  regression suite covering character, event, chat summary, world anchor, and
+  task form labels.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/task-form.test.tsx` passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/memory/forms/character-form.tsx src/components/memory/forms/event-form.tsx src/components/memory/forms/chat-summary-form.tsx src/components/memory/forms/world-anchor-form.tsx src/components/memory/forms/task-form.tsx tests/components/memory/task-form.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/forms/character-form.tsx frontend/src/components/memory/forms/event-form.tsx frontend/src/components/memory/forms/chat-summary-form.tsx frontend/src/components/memory/forms/world-anchor-form.tsx frontend/src/components/memory/forms/task-form.tsx frontend/tests/components/memory/task-form.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 638 tests.
+
+## 2026-07-04 UI Cycle GB - 提升
+
+Direction:
+
+- Memory forms should be testable by the same labels users see, especially for
+  repeated drawer/table editing surfaces.
+- Composite editors should expose their internal controls directly rather than
+  pretending an outer section label targets a single field.
+
+Non-claims preserved:
+
+- This does not change memory record schemas, save payloads, form validation,
+  JSON extension editing, status option behavior, or drawer/table routing.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which memory drawer or table actions still have visible text but no stable
+   tooltip/title for repeated-row context?
+2. Are chat message inline edit controls named well enough during edit mode?
+3. Should required-field asterisks be hidden from accessible names in a later
+   copy/a11y polish pass?
+
 ## Cycle 67 - 审视
 
 Questions:

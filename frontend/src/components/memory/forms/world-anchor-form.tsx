@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -33,6 +33,7 @@ function stringMapToContent(map: Record<string, string>): Record<string, unknown
 
 export function WorldAnchorForm({ record, onSave, onCancel, saving = false }: MemoryFormProps) {
   const t = useTranslations("memory");
+  const recentLifeTrackId = useId();
   const [recentLifeTrack, setRecentLifeTrack] = useState(record?.recent_life_track ?? "");
   const [content, setContent] = useState<Record<string, string>>(
     recordContentToStringMap(record?.content)
@@ -49,8 +50,9 @@ export function WorldAnchorForm({ record, onSave, onCancel, saving = false }: Me
     <MemoryFormBase onSave={handleSave} onCancel={onCancel} saving={saving}>
       <div className="space-y-3">
         <div className="space-y-1.5">
-          <Label>{t("recentLifeTrack")}</Label>
+          <Label htmlFor={recentLifeTrackId}>{t("recentLifeTrack")}</Label>
           <Textarea
+            id={recentLifeTrackId}
             value={recentLifeTrack}
             onChange={(e) => setRecentLifeTrack(e.target.value)}
             rows={4}

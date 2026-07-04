@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -34,6 +34,10 @@ function stringMapToContent(map: Record<string, string>): Record<string, unknown
 
 export function CharacterForm({ record, onSave, onCancel, saving = false }: MemoryFormProps) {
   const t = useTranslations("memory");
+  const nameId = useId();
+  const relationshipId = useId();
+  const descriptionId = useId();
+  const recentDynamicsId = useId();
   const [name, setName] = useState(record?.name ?? "");
   const [relationship, setRelationship] = useState(record?.relationship ?? "");
   const [description, setDescription] = useState(record?.description ?? "");
@@ -56,31 +60,35 @@ export function CharacterForm({ record, onSave, onCancel, saving = false }: Memo
     <MemoryFormBase onSave={handleSave} onCancel={onCancel} saving={saving}>
       <div className="space-y-3">
         <div className="space-y-1.5">
-          <Label>{t("name")} *</Label>
+          <Label htmlFor={nameId}>{t("name")} *</Label>
           <Input
+            id={nameId}
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
           />
         </div>
         <div className="space-y-1.5">
-          <Label>{t("relationship")}</Label>
+          <Label htmlFor={relationshipId}>{t("relationship")}</Label>
           <Input
+            id={relationshipId}
             value={relationship}
             onChange={(e) => setRelationship(e.target.value)}
           />
         </div>
         <div className="space-y-1.5">
-          <Label>{t("description")}</Label>
+          <Label htmlFor={descriptionId}>{t("description")}</Label>
           <Textarea
+            id={descriptionId}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
           />
         </div>
         <div className="space-y-1.5">
-          <Label>{t("recentDynamics")}</Label>
+          <Label htmlFor={recentDynamicsId}>{t("recentDynamics")}</Label>
           <Textarea
+            id={recentDynamicsId}
             value={recentDynamics}
             onChange={(e) => setRecentDynamics(e.target.value)}
             rows={3}

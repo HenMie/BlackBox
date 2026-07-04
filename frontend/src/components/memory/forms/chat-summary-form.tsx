@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,6 +35,8 @@ function stringMapToContent(map: Record<string, string>): Record<string, unknown
 
 export function ChatSummaryForm({ record, onSave, onCancel, saving = false }: MemoryFormProps) {
   const t = useTranslations("memory");
+  const summaryId = useId();
+  const sourceDateId = useId();
   const [summary, setSummary] = useState(record?.summary ?? "");
   const [sourceDate, setSourceDate] = useState(toDatetimeLocal(record?.source_date));
   const [content, setContent] = useState<Record<string, string>>(
@@ -53,8 +55,9 @@ export function ChatSummaryForm({ record, onSave, onCancel, saving = false }: Me
     <MemoryFormBase onSave={handleSave} onCancel={onCancel} saving={saving}>
       <div className="space-y-3">
         <div className="space-y-1.5">
-          <Label>{t("summary")} *</Label>
+          <Label htmlFor={summaryId}>{t("summary")} *</Label>
           <Textarea
+            id={summaryId}
             value={summary}
             onChange={(e) => setSummary(e.target.value)}
             rows={4}
@@ -62,8 +65,9 @@ export function ChatSummaryForm({ record, onSave, onCancel, saving = false }: Me
           />
         </div>
         <div className="space-y-1.5">
-          <Label>{t("sourceDate")}</Label>
+          <Label htmlFor={sourceDateId}>{t("sourceDate")}</Label>
           <Input
+            id={sourceDateId}
             type="datetime-local"
             value={sourceDate}
             onChange={(e) => setSourceDate(e.target.value)}
