@@ -176,7 +176,7 @@ function InlineBlockCard({
                   onValueChange={(v) => onUpdate(block.id, { role: v })}
                   disabled={readOnly}
                 >
-                  <SelectTrigger className="h-8 text-xs">
+                  <SelectTrigger className="h-8 text-xs" aria-label={t("fields.role")}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

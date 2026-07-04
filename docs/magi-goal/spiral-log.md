@@ -8012,6 +8012,66 @@ Non-claims preserved:
   record loading, save/delete flows, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DQ - 审视
+
+Questions:
+
+1. Can the compact prompt-editor selectors be named without relying on adjacent
+   visual labels?
+2. Are there direct tests for `EditorHeader` and `InlineBlockCard`, or do we
+   need a focused component test?
+3. Can drag/model hooks be isolated in tests without adding fake production
+   behavior?
+
+Findings:
+
+- `EditorHeader` had unnamed Select triggers for scope, model preset, and
+  reasoning effort.
+- `InlineBlockCard` had an unnamed role selector in expanded block settings.
+- Existing prompt tests covered canvas-level behavior but not these compact
+  control names, so a small component test with mocked hooks was the narrowest
+  verification surface.
+
+## 2026-07-04 UI Cycle DQ - 执行
+
+Changes:
+
+- Added explicit `aria-label` values for prompt template scope, model preset,
+  reasoning effort, and inline block role selectors.
+- Added `prompt-editor-controls.test.tsx` to verify those comboboxes by role
+  and accessible name.
+- Mocked model-preset and sortable hooks only inside the test, keeping runtime
+  component logic unchanged.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 2 files, 6 tests.
+- `cd frontend && npm run lint -- src/components/prompts/editor-header.tsx src/components/prompts/inline-block-card.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/editor-header.tsx frontend/src/components/prompts/inline-block-card.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 614 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DQ - 提升
+
+Direction:
+
+- Compact editor controls need their own names because their visible labels can
+  be hard to associate programmatically in dense toolbars.
+- When a component has no direct test, add the smallest component-level test
+  around the accessibility contract instead of widening unrelated canvas tests.
+
+Non-claims preserved:
+
+- This does not change prompt save debounce behavior, model filtering, drag and
+  drop behavior, block updates, preview behavior, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

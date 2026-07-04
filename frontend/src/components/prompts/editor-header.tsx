@@ -144,7 +144,7 @@ export function EditorHeader({
 
         {/* Scope selector */}
         <Select value={template.scope} onValueChange={onScopeChange} disabled={readOnly}>
-          <SelectTrigger className="h-7 w-auto text-xs">
+          <SelectTrigger className="h-7 w-auto text-xs" aria-label={t("scope")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -209,7 +209,7 @@ export function EditorHeader({
               })
             }
           >
-            <SelectTrigger className="h-7 w-40 text-xs">
+            <SelectTrigger className="h-7 w-40 text-xs" aria-label={t("editor.modelPreset")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -294,7 +294,7 @@ export function EditorHeader({
               })
             }
           >
-            <SelectTrigger className="h-7 w-24 text-xs">
+            <SelectTrigger className="h-7 w-24 text-xs" aria-label={t("editor.reasoningEffort")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

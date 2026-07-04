@@ -1,0 +1,113 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { EditorHeader } from "@/components/prompts/editor-header";
+import { InlineBlockCard } from "@/components/prompts/inline-block-card";
+import type { PromptBlock, TemplateWithBlocks } from "@/hooks/use-prompts";
+
+vi.mock("next-intl", () => ({
+  useTranslations: () => {
+    const t = (key: string) => key;
+    t.rich = (key: string) => key;
+    t.raw = () => ({ chat: "Chat", diary: "Diary", moment: "Moment" });
+    return t;
+  },
+  useLocale: () => "zh-CN",
+}));
+
+vi.mock("@/hooks/use-model-presets", () => ({
+  filterPresetsByType: (presets: Array<Record<string, unknown>>) => presets,
+  useModelPresets: () => ({
+    presets: [
+      {
+        id: "preset-1",
+        name: "Warm Model",
+        model_name: "gpt-test",
+        preset_type: "text",
+      },
+    ],
+  }),
+}));
+
+vi.mock("@dnd-kit/sortable", () => ({
+  useSortable: () => ({
+    attributes: {},
+    listeners: {},
+    setNodeRef: vi.fn(),
+    transform: null,
+    transition: undefined,
+    isDragging: false,
+  }),
+}));
+
+vi.mock("@dnd-kit/utilities", () => ({
+  CSS: {
+    Transform: {
+      toString: () => undefined,
+    },
+  },
+}));
+
+const template: TemplateWithBlocks = {
+  id: "template-1",
+  user_id: "user-1",
+  character_id: null,
+  name: "Warm Chat",
+  scope: "chat",
+  is_default: false,
+  model_preset_id: null,
+  temperature: 0.7,
+  top_p: 1,
+  max_tokens: 1024,
+  reasoning_effort: null,
+  enable_thinking: false,
+  bound_character_count: 0,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  blocks: [],
+};
+
+const block: PromptBlock = {
+  id: "block-1",
+  template_id: "template-1",
+  role: "system",
+  title: "Opening",
+  content: "Set a warm tone.",
+  enabled: true,
+  order_no: 0,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
+
+describe("prompt editor controls", () => {
+  it("names editor header select controls", () => {
+    render(
+      <EditorHeader
+        template={template}
+        boundCharacters={[]}
+        onNameChange={vi.fn()}
+        onScopeChange={vi.fn()}
+        onDuplicate={vi.fn()}
+        onTemplateUpdate={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "scope" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "editor.modelPreset" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "editor.reasoningEffort" })).toBeInTheDocument();
+  });
+
+  it("names inline block role selector", () => {
+    render(
+      <InlineBlockCard
+        block={block}
+        expanded
+        onToggleExpand={vi.fn()}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        saveStatus="idle"
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "fields.role" })).toBeInTheDocument();
+  });
+});
