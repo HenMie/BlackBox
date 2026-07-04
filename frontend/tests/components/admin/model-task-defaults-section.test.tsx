@@ -41,6 +41,16 @@ function getTaskRow(label: string) {
   return row;
 }
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("ModelTaskDefaultsSection", () => {
   beforeEach(() => {
     mocks.defaults = [
@@ -63,6 +73,8 @@ describe("ModelTaskDefaultsSection", () => {
 
   it("saves admin default assignment for a task", async () => {
     const user = userEvent.setup();
+    const saveRequest = createDeferred<unknown>();
+    mocks.save.mockReturnValueOnce(saveRequest.promise);
 
     render(
       <ModelTaskDefaultsSection
@@ -92,6 +104,11 @@ describe("ModelTaskDefaultsSection", () => {
     await user.click(within(row).getByRole("combobox"));
     await user.click(await screen.findByRole("option", { name: /Embed Default/ }));
     await user.click(within(row).getByRole("button", { name: "save" }));
+
+    const savingButton = await within(row).findByRole("button", { name: "saving" });
+    expect(savingButton).toHaveAttribute("aria-busy", "true");
+
+    saveRequest.resolve(undefined);
 
     await waitFor(() => {
       expect(mocks.save).toHaveBeenCalledWith("embedding", "preset-embed");

@@ -7403,6 +7403,68 @@ Non-claims preserved:
   assignment payloads, responsive visibility classes, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DG - 审视
+
+Questions:
+
+1. Do settings save buttons expose a meaningful saving state to users and
+   assistive technology?
+2. Are any pending-save buttons still named only by `...` instead of the
+   localized common saving copy?
+3. Can this be fixed without changing save payloads, disabled conditions, or
+   settings layout?
+
+Findings:
+
+- Preferences, model task assignment, model task assignment V2, and admin model
+  task default save buttons used `saving ? "..." : tc("save")`.
+- The project already has `common.saving` translations in English and Chinese,
+  so the missing state was a component wiring issue rather than a localization
+  gap.
+- Pending save state was visually terse and did not expose an explicit busy
+  state on the button.
+
+## 2026-07-04 UI Cycle DG - 执行
+
+Changes:
+
+- Replaced pending save button text from `...` to `tc("saving")` in
+  preferences, model assignment, model assignment V2 desktop/mobile, and admin
+  model task defaults.
+- Added `aria-busy={saving}` to the same save buttons while preserving existing
+  disabled conditions and click handlers.
+- Extended existing component tests with deferred save promises so the pending
+  state is asserted before the request resolves or rejects.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/preferences-panel.test.tsx tests/components/settings/model-task-assignment-section.test.tsx tests/components/settings/model-task-assignment-section-v2.test.tsx tests/components/admin/model-task-defaults-section.test.tsx`
+  passed: 4 files, 14 tests.
+- `cd frontend && npm run lint -- src/components/settings/preferences-panel.tsx src/components/settings/model-task-assignment-section.tsx src/components/settings/model-task-assignment-section-v2.tsx src/components/admin/model-task-defaults-section.tsx tests/components/settings/preferences-panel.test.tsx tests/components/settings/model-task-assignment-section.test.tsx tests/components/settings/model-task-assignment-section-v2.test.tsx tests/components/admin/model-task-defaults-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/preferences-panel.tsx frontend/src/components/settings/model-task-assignment-section.tsx frontend/src/components/settings/model-task-assignment-section-v2.tsx frontend/src/components/admin/model-task-defaults-section.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 116 files, 611 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DG - 提升
+
+Direction:
+
+- Loading controls should keep their accessible name meaningful while busy;
+  punctuation-only states make the interface harder to trust and test.
+- Existing shared common copy should be the first choice for recurring UI states
+  so settings, admin, and profile surfaces stay consistent.
+
+Non-claims preserved:
+
+- This does not change save API payloads, request sequencing, disabled
+  conditions, layout, or model/preset filtering.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

@@ -172,8 +172,9 @@ export function PreferencesPanel() {
                 size="sm"
                 onClick={handleSaveTimezone}
                 disabled={loading || saving || draftTimezone === timezone}
+                aria-busy={saving}
               >
-                {saving ? "..." : tc("save")}
+                {saving ? tc("saving") : tc("save")}
               </Button>
               {message ? (
                 <p

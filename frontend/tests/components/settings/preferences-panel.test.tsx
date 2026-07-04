@@ -33,6 +33,16 @@ vi.mock("@/lib/api", () => ({
 
 import { PreferencesPanel } from "@/components/settings/preferences-panel";
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("PreferencesPanel", () => {
   beforeEach(() => {
     mocks.theme = "system";
@@ -64,9 +74,10 @@ describe("PreferencesPanel", () => {
 
   it("shows the concrete timezone save failure", async () => {
     const user = userEvent.setup();
+    const saveRequest = createDeferred<unknown>();
     mocks.api
       .mockResolvedValueOnce({ timezone: "UTC" })
-      .mockRejectedValueOnce(new Error("timezone write denied"));
+      .mockReturnValueOnce(saveRequest.promise);
 
     render(<PreferencesPanel />);
 
@@ -75,6 +86,11 @@ describe("PreferencesPanel", () => {
     await user.clear(input);
     await user.type(input, "Europe/London");
     await user.click(screen.getByRole("button", { name: "save" }));
+
+    const savingButton = await screen.findByRole("button", { name: "saving" });
+    expect(savingButton).toHaveAttribute("aria-busy", "true");
+
+    saveRequest.reject(new Error("timezone write denied"));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "timezone write denied",

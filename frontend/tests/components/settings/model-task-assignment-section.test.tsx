@@ -48,6 +48,16 @@ function getTaskCard(label: string) {
   return card;
 }
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("ModelTaskAssignmentSection", () => {
   beforeEach(() => {
     mocks.profiles = [];
@@ -105,6 +115,7 @@ describe("ModelTaskAssignmentSection", () => {
 
   it("saves follow-admin mode explicitly", async () => {
     const user = userEvent.setup();
+    const saveRequest = createDeferred<unknown>();
     mocks.profiles = [
       {
         id: "profile-embed",
@@ -123,6 +134,7 @@ describe("ModelTaskAssignmentSection", () => {
         updated_at: "2026-01-01T00:00:00Z",
       },
     ];
+    mocks.api.mockReturnValueOnce(saveRequest.promise);
 
     render(<ModelTaskAssignmentSection presetsVersion={0} />);
 
@@ -133,6 +145,11 @@ describe("ModelTaskAssignmentSection", () => {
     await user.click(combo);
     await user.click(await screen.findByRole("option", { name: "followAdmin" }));
     await user.click(within(card).getByRole("button", { name: "save" }));
+
+    const savingButton = await within(card).findByRole("button", { name: "saving" });
+    expect(savingButton).toHaveAttribute("aria-busy", "true");
+
+    saveRequest.resolve(undefined);
 
     await waitFor(() => {
       expect(mocks.api).toHaveBeenCalledWith("/v1/settings/models/embedding", {

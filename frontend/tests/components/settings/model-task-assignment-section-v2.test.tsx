@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   presetsError: "",
   refreshProfiles: vi.fn(),
   refreshPresets: vi.fn(),
+  api: vi.fn(),
 }));
 
 vi.mock("@/hooks/use-providers", () => ({
@@ -35,7 +36,27 @@ vi.mock("@/hooks/use-model-presets", () => ({
   }),
 }));
 
+vi.mock("@/lib/api", () => ({
+  ApiError: class ApiError extends Error {
+    constructor(message: string) {
+      super(message);
+      this.name = "ApiError";
+    }
+  },
+  api: (...args: unknown[]) => mocks.api(...args),
+}));
+
 import { ModelTaskAssignmentSectionV2 } from "@/components/settings/model-task-assignment-section-v2";
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 describe("ModelTaskAssignmentSectionV2", () => {
   beforeEach(() => {
@@ -73,6 +94,7 @@ describe("ModelTaskAssignmentSectionV2", () => {
     mocks.presetsError = "";
     mocks.refreshProfiles.mockReset();
     mocks.refreshPresets.mockReset();
+    mocks.api.mockReset().mockResolvedValue(undefined);
   });
 
   it("renders workspace copy and task descriptions", () => {
@@ -108,6 +130,35 @@ describe("ModelTaskAssignmentSectionV2", () => {
         name: "taskTypes.embedding - selectPreset",
       }),
     ).toBeInTheDocument();
+  });
+
+  it("names the bulk save pending state", async () => {
+    const user = userEvent.setup();
+    const saveRequest = createDeferred<unknown>();
+    mocks.api.mockReturnValueOnce(saveRequest.promise);
+
+    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+
+    const desktopRegion = screen.getByRole("region", { name: "bulkReviewTitle" });
+    await user.click(
+      within(desktopRegion).getByRole("combobox", {
+        name: "taskTypes.main_chat - selectPreset",
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: /Chat Default/ }));
+    await user.click(within(desktopRegion).getByRole("button", { name: "save (1)" }));
+
+    const savingButton = await within(desktopRegion).findByRole("button", { name: "saving" });
+    expect(savingButton).toHaveAttribute("aria-busy", "true");
+
+    saveRequest.resolve(undefined);
+
+    await waitFor(() => {
+      expect(mocks.api).toHaveBeenCalledWith("/v1/settings/models/main_chat", {
+        method: "PATCH",
+        body: JSON.stringify({ assignment_mode: "custom", model_preset_id: "preset-text" }),
+      });
+    });
   });
 
   it("blocks the assignment table when model profile loading fails with no cached profiles", async () => {

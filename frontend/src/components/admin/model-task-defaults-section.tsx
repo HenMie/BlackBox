@@ -193,8 +193,9 @@ function AdminTaskDefaultRow({
           size="sm"
           onClick={handleSave}
           disabled={saving || !dirty || selectedPresetId === UNSELECTED_VALUE}
+          aria-busy={saving}
         >
-          {saving ? "..." : tc("save")}
+          {saving ? tc("saving") : tc("save")}
         </Button>
       </div>
       {presets.length === 0 ? (

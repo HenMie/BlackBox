@@ -218,8 +218,13 @@ function DesktopTableView({
           <p className="text-sm font-medium text-foreground">{t("bulkReviewTitle")}</p>
           <p className="text-xs text-muted-foreground">{t("bulkReviewDesc")}</p>
         </div>
-        <Button size="sm" onClick={handleSaveAll} disabled={saving || changes.size === 0}>
-          {saving ? "..." : changes.size > 0 ? `${tc("save")} (${changes.size})` : tc("save")}
+        <Button
+          size="sm"
+          onClick={handleSaveAll}
+          disabled={saving || changes.size === 0}
+          aria-busy={saving}
+        >
+          {saving ? tc("saving") : changes.size > 0 ? `${tc("save")} (${changes.size})` : tc("save")}
         </Button>
       </div>
 
@@ -445,8 +450,8 @@ function MobileTaskRow({
             ))}
           </SelectContent>
         </Select>
-        <Button size="sm" onClick={handleSave} disabled={saving || !isDirty}>
-          {saving ? "..." : tc("save")}
+        <Button size="sm" onClick={handleSave} disabled={saving || !isDirty} aria-busy={saving}>
+          {saving ? tc("saving") : tc("save")}
         </Button>
       </div>
 

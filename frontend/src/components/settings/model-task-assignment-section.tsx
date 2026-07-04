@@ -286,8 +286,9 @@ function ModelTaskAssignmentRow({
               selectedPresetId === LEGACY_CUSTOM_VALUE ||
               (isFollowingAdmin && !isAdminDefaultConfigured)
             }
+            aria-busy={saving}
           >
-            {saving ? "..." : tc("save")}
+            {saving ? tc("saving") : tc("save")}
           </Button>
         </div>
         {isFollowingAdmin && !isAdminDefaultConfigured ? (
