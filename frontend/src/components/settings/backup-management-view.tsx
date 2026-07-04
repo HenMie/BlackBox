@@ -13,11 +13,13 @@ import {
   Upload,
 } from "lucide-react";
 import type { BackupInfo, ExportHistoryItem } from "@/hooks/use-backup";
+import type { BackupActionMessage } from "@/components/settings/backup-management-controller";
 import { SettingsPanelCard, SettingsPanelIntro } from "@/components/settings/settings-panel-layout";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,7 +32,7 @@ import {
 } from "@/components/ui/alert-dialog";
 
 export interface BackupManagementViewProps {
-  actionMsg: string;
+  actionMsg: BackupActionMessage | null;
   activeExportJobId: string | null;
   backups: BackupInfo[];
   busy: boolean;
@@ -187,7 +189,7 @@ function ManualExportSection({
   onExport,
   refreshError,
 }: {
-  actionMsg: string;
+  actionMsg: BackupActionMessage | null;
   activeExportJobId: string | null;
   busy: boolean;
   downloadBusyId: string | null;
@@ -217,8 +219,17 @@ function ManualExportSection({
       }
     >
       {actionMsg ? (
-        <div className="rounded-lg border border-border/60 bg-background/92 px-4 py-3 text-sm leading-6 text-muted-foreground">
-          {actionMsg}
+        <div
+          role={actionMsg.type === "error" ? "alert" : "status"}
+          aria-live={actionMsg.type === "error" ? "assertive" : "polite"}
+          className={cn(
+            "rounded-lg border px-4 py-3 text-sm leading-6",
+            actionMsg.type === "error"
+              ? "border-destructive/20 bg-destructive/10 text-destructive"
+              : "border-border/60 bg-background/92 text-muted-foreground",
+          )}
+        >
+          {actionMsg.text}
         </div>
       ) : null}
 

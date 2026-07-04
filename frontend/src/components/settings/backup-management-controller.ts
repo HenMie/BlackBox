@@ -6,6 +6,11 @@ import { useBackups, type ExportHistoryItem } from "@/hooks/use-backup";
 
 export const EXPORT_POLL_INTERVAL_MS = 1500;
 
+export type BackupActionMessage = Readonly<{
+  type: "success" | "error";
+  text: string;
+}>;
+
 export function useBackupManagementController() {
   const {
     backups,
@@ -19,7 +24,7 @@ export function useBackupManagementController() {
     downloadExport,
     importData,
   } = useBackups();
-  const [actionMsg, setActionMsg] = useState("");
+  const [actionMsg, setActionMsg] = useState<BackupActionMessage | null>(null);
   const [busy, setBusy] = useState(false);
   const [downloadBusyId, setDownloadBusyId] = useState<string | null>(null);
   const [activeExportJobId, setActiveExportJobId] = useState<string | null>(null);
@@ -94,7 +99,7 @@ function createBackupController({
   pendingImport: File | null;
   refresh: () => Promise<void>;
   restore: (filename: string) => Promise<{ message: string }>;
-  setActionMsg: (message: string) => void;
+  setActionMsg: (message: BackupActionMessage | null) => void;
   setBusy: (value: boolean) => void;
   setConfirmAction: (value: { type: "restore" | "import"; filename?: string } | null) => void;
   setDownloadBusyId: (value: string | null) => void;
@@ -143,7 +148,7 @@ function createExportActions({
 }: {
   downloadExport: (jobId: string, filename?: string | null) => Promise<void>;
   refresh: () => Promise<void>;
-  setActionMsg: (message: string) => void;
+  setActionMsg: (message: BackupActionMessage | null) => void;
   setBusy: (value: boolean) => void;
   setDownloadBusyId: (value: string | null) => void;
   setActiveExportJobId: (value: string | null) => void;
@@ -153,37 +158,46 @@ function createExportActions({
   return {
     async handleExport() {
       setBusy(true);
-      setActionMsg("");
+      setActionMsg(null);
       try {
         const result = await startExport();
-        setActionMsg(t("exportStarted", { jobId: result.job_id }));
+        setActionMsg({
+          type: "success",
+          text: t("exportStarted", { jobId: result.job_id }),
+        });
         setActiveExportJobId(result.job_id);
         await refresh();
       } catch (error) {
-        setActionMsg(resolveBackupActionError(error, t("exportFailed")));
+        setActionMsg({
+          type: "error",
+          text: resolveBackupActionError(error, t("exportFailed")),
+        });
       } finally {
         setBusy(false);
       }
     },
     async handleDownload(item: ExportHistoryItem) {
       setDownloadBusyId(item.job_id);
-      setActionMsg("");
+      setActionMsg(null);
       try {
         await downloadExport(item.job_id, item.filename);
-        setActionMsg(t("downloadStarted"));
+        setActionMsg({ type: "success", text: t("downloadStarted") });
       } catch (error) {
-        setActionMsg(resolveBackupActionError(error, t("downloadFailed")));
+        setActionMsg({
+          type: "error",
+          text: resolveBackupActionError(error, t("downloadFailed")),
+        });
       } finally {
         setDownloadBusyId(null);
       }
     },
     async handleExportCompleted() {
-      setActionMsg(t("exportReady"));
+      setActionMsg({ type: "success", text: t("exportReady") });
       setActiveExportJobId(null);
       await refresh();
     },
     async handleExportFailed(message: string | null) {
-      setActionMsg(message || t("exportFailed"));
+      setActionMsg({ type: "error", text: message || t("exportFailed") });
       setActiveExportJobId(null);
       await refresh();
     },
@@ -205,7 +219,7 @@ function createImportRestoreActions({
   pendingImport: File | null;
   refresh: () => Promise<void>;
   restore: (filename: string) => Promise<{ message: string }>;
-  setActionMsg: (message: string) => void;
+  setActionMsg: (message: BackupActionMessage | null) => void;
   setBusy: (value: boolean) => void;
   setConfirmAction: (value: { type: "restore" | "import"; filename?: string } | null) => void;
   setPendingImport: (file: File | null) => void;
@@ -225,23 +239,29 @@ function createImportRestoreActions({
     async handleConfirm(confirmAction: { type: "restore" | "import"; filename?: string } | null) {
       if (!confirmAction) return;
       setBusy(true);
-      setActionMsg("");
+      setActionMsg(null);
       setConfirmAction(null);
       try {
         if (confirmAction.type === "restore" && confirmAction.filename) {
           const result = await restore(confirmAction.filename);
-          setActionMsg(result.message);
+          setActionMsg({ type: "success", text: result.message });
           await refresh();
         } else {
           if (!pendingImport) return;
           const result = await importData(pendingImport);
-          setActionMsg(formatImportMessage(result.message, result.warnings));
+          setActionMsg({
+            type: "success",
+            text: formatImportMessage(result.message, result.warnings),
+          });
           setPendingImport(null);
           await refresh();
         }
       } catch (error) {
         const fallback = confirmAction.type === "restore" ? t("restoreFailed") : t("importFailed");
-        setActionMsg(resolveBackupActionError(error, fallback));
+        setActionMsg({
+          type: "error",
+          text: resolveBackupActionError(error, fallback),
+        });
       } finally {
         setBusy(false);
       }

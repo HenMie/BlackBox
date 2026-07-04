@@ -22915,3 +22915,59 @@ Non-claims:
 - This does not change display-preference save timing or retry behavior.
 - This does not add fallback translations for provider errors.
 - This does not change theme, font-scale, or timestamp setting semantics.
+
+## 2026-07-04 UI Cycle JB - 审视
+
+Questions:
+
+1. Can backup action results distinguish success from failure in the UI layer?
+2. Are failed export/import/restore/download actions announced as alerts?
+3. Do successful backup actions remain polite status updates?
+
+Findings:
+
+- Backup export, download, restore, and import flows all wrote into one
+  untyped `actionMsg` string.
+- The view rendered that message as ordinary helper text, so failure messages
+  could not receive alert semantics.
+- Existing tests verified concrete messages but not their success/error roles.
+
+## 2026-07-04 UI Cycle JB - 执行
+
+Changes:
+
+- Replaced the bare backup action string with a typed
+  `{ type: "success" | "error", text }` message.
+- Rendered error action messages as `role="alert"` and success messages as
+  `role="status"`.
+- Updated backup management tests to assert semantic roles for export, restore,
+  import, and download outcomes.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/backup-management-panel.test.tsx`
+  passed: 10 tests.
+- `cd frontend && npm run lint -- src/components/settings/backup-management-controller.ts src/components/settings/backup-management-view.tsx tests/components/backup-management-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/backup-management-view.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 736 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JB - 提升
+
+Direction:
+
+- Recovery workflows should carry success/error semantics from controller to
+  view, not infer them from text.
+- Backup status messaging should make failures loud while keeping successful
+  background actions calm.
+
+Non-claims:
+
+- This does not change backup, import, restore, download, or polling APIs.
+- This does not change confirmation flow or archive file handling.
+- This does not add retry or fallback behavior.

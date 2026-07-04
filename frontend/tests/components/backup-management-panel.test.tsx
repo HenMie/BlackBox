@@ -151,7 +151,9 @@ describe("BackupManagementPanel", () => {
 
     exportRequest.reject(new Error("export queue offline"));
 
-    expect(await screen.findByText("export queue offline")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "export queue offline",
+    );
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -173,7 +175,7 @@ describe("BackupManagementPanel", () => {
       expect(restore).toHaveBeenCalledWith("2026-03-11.tar.gz");
       expect(refresh).toHaveBeenCalled();
     });
-    expect(screen.getByText("restored ok")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("restored ok");
   });
 
   it("shows the concrete restore failure after confirmation", async () => {
@@ -189,7 +191,9 @@ describe("BackupManagementPanel", () => {
     await waitFor(() => {
       expect(restore).toHaveBeenCalledWith("2026-03-11.tar.gz");
     });
-    expect(await screen.findByText("restore staging failed")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "restore staging failed",
+    );
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -217,7 +221,9 @@ describe("BackupManagementPanel", () => {
       expect(importData).toHaveBeenCalledWith(expect.objectContaining({ name: "archive.tgz" }));
       expect(refresh).toHaveBeenCalled();
     });
-    expect(screen.getByText("imported ok warn one warn two")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "imported ok warn one warn two",
+    );
   });
 
   it("shows the concrete import failure after confirmation", async () => {
@@ -236,7 +242,9 @@ describe("BackupManagementPanel", () => {
     await waitFor(() => {
       expect(importData).toHaveBeenCalledWith(expect.objectContaining({ name: "archive.tgz" }));
     });
-    expect(await screen.findByText("import archive rejected")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "import archive rejected",
+    );
     expect(refresh).not.toHaveBeenCalled();
   });
 
@@ -282,6 +290,7 @@ describe("BackupManagementPanel", () => {
     });
 
     expect(downloadExport).toHaveBeenCalledWith("job-ok", "job-ok.tar.gz");
+    expect(screen.getByRole("status")).toHaveTextContent("settings.downloadStarted");
   });
   it("shows an explicit alert when refresh fails instead of empty-state fallback", () => {
     vi.useRealTimers();
