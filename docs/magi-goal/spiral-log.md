@@ -8742,6 +8742,70 @@ Non-claims preserved:
   APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EC - 审视
+
+Questions:
+
+1. Do fill-scheme list action buttons identify which scheme they duplicate or
+   delete?
+2. Does block deletion identify the specific prompt block before the destructive
+   action runs?
+3. Can confirmation copy become more concrete without changing the delete
+   execution path or swallowing backend errors?
+
+Findings:
+
+- Fill-scheme rows showed scheme names visually, but duplicate and delete icon
+  buttons used generic accessible names.
+- Prompt block rows showed block titles visually, but the destructive icon used
+  the generic `deleteBlock` label.
+- Both delete confirmation dialogs used generic descriptions, so assistive
+  technology users had to infer the target from the previous control.
+
+## 2026-07-04 UI Cycle EC - 执行
+
+Changes:
+
+- Added a shared display-name resolver for scheme and block action targets.
+- Changed fill-scheme duplicate and delete buttons to use target-aware
+  accessible names and titles.
+- Changed block delete buttons to use target-aware accessible names and titles.
+- Updated scheme and block delete confirmation copy to include the concrete
+  scheme or block name.
+- Added English and Chinese message keys for the new target-aware labels.
+- Updated `SchemeEditor` tests to assert target-aware duplicate/delete buttons
+  and confirmation descriptions.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  passed: 1 file, 10 tests.
+- `cd frontend && npm run lint -- src/components/memory/scheme-editor.tsx tests/components/memory/scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/scheme-editor.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 616 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EC - 提升
+
+Direction:
+
+- Icon actions inside named list rows should carry the row target in their
+  accessible name, even when the visual row already shows that target.
+- Destructive confirmations should repeat the target object so keyboard and
+  screen-reader flows do not depend on spatial context.
+
+Non-claims preserved:
+
+- This does not change fill-scheme create, duplicate, delete, block reorder, or
+  backend API behavior.
+- This does not change table-scheme editor behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

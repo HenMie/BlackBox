@@ -24,6 +24,21 @@ vi.mock("sonner", () => ({
   toast: toastMocks,
 }));
 
+vi.mock("next-intl", () => ({
+  useTranslations: () => {
+    const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.name === "string") {
+        return `${key}:${values.name}`;
+      }
+      return key;
+    };
+    t.rich = (key: string) => key;
+    t.raw = (key: string) => key;
+    return t;
+  },
+  useLocale: () => "zh-CN",
+}));
+
 vi.mock("@/hooks/use-table-fill", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/use-table-fill")>();
   return {
@@ -137,7 +152,11 @@ describe("SchemeEditor", () => {
     render(<SchemeEditor />);
 
     const refreshCallsBeforeDuplicate = refresh.mock.calls.length;
-    await user.click(screen.getByRole("button", { name: "duplicateScheme" }));
+    await user.click(
+      screen.getByRole("button", {
+        name: "duplicateSchemeFor:Editable Fill Scheme",
+      })
+    );
 
     await waitFor(() => {
       expect(toastMocks.error).toHaveBeenCalledWith("duplicate fill scheme denied");
@@ -155,8 +174,11 @@ describe("SchemeEditor", () => {
 
     render(<SchemeEditor />);
 
-    await user.click(screen.getByRole("button", { name: "deleteScheme" }));
+    await user.click(
+      screen.getByRole("button", { name: "deleteSchemeFor:Editable Fill Scheme" })
+    );
     const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("schemeDeleteConfirmFor:Editable Fill Scheme");
     const refreshCallsBeforeDelete = refresh.mock.calls.length;
 
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
@@ -253,8 +275,11 @@ describe("SchemeEditor", () => {
     render(<SchemeEditor />);
 
     await user.click(screen.getByText("Editable Fill Scheme"));
-    await user.click(screen.getByRole("button", { name: "deleteBlock" }));
+    await user.click(
+      screen.getByRole("button", { name: "deleteBlockFor:Greeting Block" })
+    );
     const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("deleteBlockConfirmFor:Greeting Block");
     const refreshCallsBeforeDelete = refresh.mock.calls.length;
 
     await user.click(within(dialog).getByRole("button", { name: "delete" }));

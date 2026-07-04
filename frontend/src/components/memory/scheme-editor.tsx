@@ -63,6 +63,11 @@ function resolveSchemeEditorErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+function resolveDisplayName(value: string | null | undefined, fallback: string) {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : fallback;
+}
+
 /* ── Main Component ─────────────────────────────────────── */
 
 export function SchemeEditor() {
@@ -120,6 +125,13 @@ function SchemeList({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const pendingDeleteScheme = pendingDeleteId
+    ? schemes.find((scheme) => scheme.id === pendingDeleteId) ?? null
+    : null;
+  const pendingDeleteSchemeName = resolveDisplayName(
+    pendingDeleteScheme?.name,
+    tc("untitled"),
+  );
 
   async function handleCreate() {
     setCreating(true);
@@ -204,61 +216,64 @@ function SchemeList({
         </div>
       ) : (
         <div className="space-y-2">
-          {schemes.map((scheme) => (
-            <div
-              key={scheme.id}
-              className="rounded-lg border transition-colors hover:bg-muted/50 cursor-pointer"
-              onClick={() => onEdit(scheme.id)}
-            >
-              <div className="flex items-center gap-3 p-3">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium truncate">{scheme.name}</span>
-                    {scheme.is_default && (
-                      <Badge variant="secondary" className="text-[10px] px-1.5 py-0 gap-1">
-                        <Lock className="h-2.5 w-2.5" />
-                        {t("defaultScheme")}
-                      </Badge>
-                    )}
+          {schemes.map((scheme) => {
+            const schemeName = resolveDisplayName(scheme.name, tc("untitled"));
+            return (
+              <div
+                key={scheme.id}
+                className="rounded-lg border transition-colors hover:bg-muted/50 cursor-pointer"
+                onClick={() => onEdit(scheme.id)}
+              >
+                <div className="flex items-center gap-3 p-3">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium truncate">{scheme.name}</span>
+                      {scheme.is_default && (
+                        <Badge variant="secondary" className="text-[10px] px-1.5 py-0 gap-1">
+                          <Lock className="h-2.5 w-2.5" />
+                          {t("defaultScheme")}
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {t("schemeBlockCount", { count: scheme.blocks.length })}
+                    </p>
                   </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {t("schemeBlockCount", { count: scheme.blocks.length })}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDuplicate(scheme.id);
-                    }}
-                    aria-label={t("duplicateScheme")}
-                    title={t("duplicateScheme")}
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                  </Button>
-                  {!scheme.is_default && (
+                  <div className="flex items-center gap-1 shrink-0">
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive cursor-pointer"
+                      className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setDeleteError("");
-                        setPendingDeleteId(scheme.id);
+                        handleDuplicate(scheme.id);
                       }}
-                      aria-label={t("deleteScheme")}
-                      title={t("deleteScheme")}
+                      aria-label={t("duplicateSchemeFor", { name: schemeName })}
+                      title={t("duplicateSchemeFor", { name: schemeName })}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Copy className="h-3.5 w-3.5" />
                     </Button>
-                  )}
+                    {!scheme.is_default && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 text-muted-foreground hover:text-destructive cursor-pointer"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteError("");
+                          setPendingDeleteId(scheme.id);
+                        }}
+                        aria-label={t("deleteSchemeFor", { name: schemeName })}
+                        title={t("deleteSchemeFor", { name: schemeName })}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -291,7 +306,9 @@ function SchemeList({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("schemeDeleteConfirm")}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {t("schemeDeleteConfirmFor", { name: pendingDeleteSchemeName })}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError ? (
             <p
@@ -485,6 +502,13 @@ function BlocksEditor({
   const [deletingBlock, setDeletingBlock] = useState(false);
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const pendingDeleteBlock = pendingDeleteBlockId
+    ? blocks.find((block) => block.id === pendingDeleteBlockId) ?? null
+    : null;
+  const pendingDeleteBlockTitle = resolveDisplayName(
+    pendingDeleteBlock?.title,
+    tc("untitled"),
+  );
 
   async function handleAddBlock() {
     setAddingBlock(true);
@@ -570,6 +594,7 @@ function BlocksEditor({
         <div className="space-y-1.5">
           {blocks.map((block, idx) => {
             const isExpanded = expandedId === block.id;
+            const blockTitle = resolveDisplayName(block.title, tc("untitled"));
             return (
               <div
                 key={block.id}
@@ -598,7 +623,7 @@ function BlocksEditor({
                   <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0">
                     {roleLabels[block.role] ?? block.role}
                   </Badge>
-                  <span className="text-sm truncate flex-1">{block.title || "(untitled)"}</span>
+                  <span className="text-sm truncate flex-1">{blockTitle}</span>
                   {!block.enabled && (
                     <Badge variant="secondary" className="text-[10px] px-1.5 py-0">OFF</Badge>
                   )}
@@ -612,7 +637,8 @@ function BlocksEditor({
                         setDeleteBlockError("");
                         setPendingDeleteBlockId(block.id);
                       }}
-                      aria-label={t("deleteBlock")}
+                      aria-label={t("deleteBlockFor", { name: blockTitle })}
+                      title={t("deleteBlockFor", { name: blockTitle })}
                     >
                       <Trash2 className="h-3 w-3" />
                     </Button>
@@ -661,7 +687,9 @@ function BlocksEditor({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("deleteBlockConfirm")}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {t("deleteBlockConfirmFor", { name: pendingDeleteBlockTitle })}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteBlockError ? (
             <p
