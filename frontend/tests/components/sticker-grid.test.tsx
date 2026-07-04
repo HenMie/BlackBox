@@ -234,6 +234,7 @@ describe("StickerGrid", () => {
     await user.click(screen.getByRole("button", { name: "createPack" }));
 
     const createButton = screen.getByRole("button", { name: "createPack" });
+    expect(createButton).toHaveAttribute("title", "createPack");
     expect(createButton).toBeDisabled();
     await user.click(createButton);
     expect(createPackMock).toHaveBeenCalledTimes(1);
@@ -246,6 +247,26 @@ describe("StickerGrid", () => {
       );
     });
     expect(createButton).not.toBeDisabled();
+  });
+
+  it("titles pack selection and pack header actions", async () => {
+    const user = userEvent.setup();
+
+    render(<StickerGrid />);
+
+    const packButton = screen.getByRole("button", { name: "旅行贴纸" });
+    expect(packButton).toHaveAttribute("title", "旅行贴纸");
+
+    await user.click(packButton);
+
+    expect(screen.getByRole("button", { name: "renamePack" })).toHaveAttribute(
+      "title",
+      "renamePack",
+    );
+    expect(screen.getByRole("button", { name: "addSticker" })).toHaveAttribute(
+      "title",
+      "addSticker",
+    );
   });
 
   it("shows pack loading errors with a retry action", async () => {

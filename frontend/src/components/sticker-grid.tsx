@@ -82,6 +82,9 @@ export function StickerGrid() {
   const { pack: activePack, loading: packLoading, error: packError, addSticker, deleteSticker, refresh: refreshActivePack } =
     useStickerPackDetail(selectedPackId);
   const currentActivePack = activePack?.id === selectedPackId ? activePack : null;
+  const createPackLabel = t("createPack");
+  const renamePackLabel = t("renamePack");
+  const addStickerLabel = t("addSticker");
 
   async function handleCreatePack() {
     if (!newPackName.trim() || creatingPack) return;
@@ -191,7 +194,8 @@ export function StickerGrid() {
               onClick={() => void handleCreatePack()}
               disabled={creatingPack || !newPackName.trim()}
               aria-busy={creatingPack}
-              aria-label={t("createPack")}
+              aria-label={createPackLabel}
+              title={createPackLabel}
               className="shrink-0"
             >
               <Plus className="size-4" />
@@ -235,6 +239,7 @@ export function StickerGrid() {
                   role="button"
                   tabIndex={0}
                   aria-label={packName}
+                  title={packName}
                   aria-pressed={selectedPackId === pack.id}
                   onClick={() => setSelectedPackId(pack.id)}
                   onKeyDown={(e) => {
@@ -292,13 +297,22 @@ export function StickerGrid() {
             <div className="paper-divider flex items-center justify-between gap-3 border-b border-paper-border/50 pb-3">
               <h3 className="text-lg font-semibold">{currentActivePack.name}</h3>
               <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={handleOpenRenamePack}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleOpenRenamePack}
+                  title={renamePackLabel}
+                >
                   <Pencil className="size-4" />
-                  {t("renamePack")}
+                  {renamePackLabel}
                 </Button>
-                <Button size="sm" onClick={() => setAddStickerOpen(true)}>
+                <Button
+                  size="sm"
+                  onClick={() => setAddStickerOpen(true)}
+                  title={addStickerLabel}
+                >
                   <Plus className="size-4" />
-                  {t("addSticker")}
+                  {addStickerLabel}
                 </Button>
               </div>
             </div>

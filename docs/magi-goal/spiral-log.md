@@ -10244,6 +10244,65 @@ Non-claims preserved:
   admin authorization, mobile header behavior, shell layout, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle FB - 审视
+
+Questions:
+
+1. Do sticker pack creation, pack selection, rename, and add-sticker controls
+   expose native hover titles matching their visible or accessible names?
+2. Can the same label source drive title and visible button text without
+   changing pack/sticker operations?
+3. Do existing tests cover the busy/failure paths while allowing focused title
+   assertions?
+
+Findings:
+
+- The sticker pack create icon button had an accessible name but no `title`.
+- Pack list rows used `role="button"` with `aria-label`, but did not expose the
+  pack name as a native title for pointer users.
+- The rename-pack and add-sticker header buttons had visible text but no native
+  titles.
+
+## 2026-07-04 UI Cycle FB - 执行
+
+Changes:
+
+- Added shared labels for create pack, rename pack, and add sticker actions.
+- Reused the create-pack label for `aria-label` and `title` on the icon button.
+- Added native titles to selectable pack rows using their resolved display name.
+- Added native titles to rename-pack and add-sticker header buttons.
+- Added focused tests for create button title, pack row title, and pack header
+  action titles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  passed: 1 file, 8 tests.
+- `cd frontend && npm run lint -- src/components/sticker-grid.tsx tests/components/sticker-grid.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx frontend/tests/components/sticker-grid.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 624 tests.
+
+## 2026-07-04 UI Cycle FB - 提升
+
+Direction:
+
+- Management surfaces with dense action clusters should promote the same label
+  to visible text, accessible names, and native titles.
+- Stateful create/delete flows should keep failure-path tests while adding small
+  semantic assertions next to existing interaction tests.
+
+Non-claims preserved:
+
+- This does not change pack creation, pack selection, rename submission,
+  sticker upload, delete behavior, retry behavior, persistence, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
