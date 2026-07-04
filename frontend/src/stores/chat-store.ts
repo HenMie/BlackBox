@@ -9,6 +9,7 @@ const ERROR_LOAD_CONVERSATIONS = "Failed to load conversations";
 const ERROR_LOAD_MESSAGES = "Failed to load messages";
 const ERROR_LOAD_OLDER_MESSAGES = "Failed to load older messages";
 const ERROR_SEND_MESSAGE = "Message send failed";
+const ERROR_REFRESH_MESSAGES = "Failed to refresh messages";
 const INITIAL_MESSAGES_LIMIT = 10;
 const PAGE_MESSAGES_LIMIT = 30;
 
@@ -411,6 +412,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             olderMessages.length > 0
               ? (olderMessages[0]?.created_at ?? data.next_cursor)
               : data.next_cursor,
+          error: null,
           promptInspectData: { ...s.promptInspectData, ...extracted },
         };
       });
@@ -422,8 +424,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       Promise.all(
         uniqueParentIds.map(parentId => get().getBranches(conversationId, parentId))
       ).catch(() => {});
-    } catch {
-      // Silent fail
+    } catch (error) {
+      set({ error: resolveStoreErrorMessage(error, ERROR_REFRESH_MESSAGES) });
     }
   },
 

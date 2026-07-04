@@ -580,6 +580,37 @@ describe("useChatStore", () => {
     expect(state.messages[0].id).toBe("msg-old");
     expect(state.messages[1].id).toBe("msg-recent");
     expect(state.messages[2].id).toBe("msg-new");
+    expect(state.error).toBeNull();
+  });
+
+  it("reloadLatestMessages exposes concrete failures without clearing current messages", async () => {
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [
+        {
+          id: "msg-current",
+          conversation_id: "conv-1",
+          parent_id: null,
+          regen_group_id: null,
+          role: "assistant" as const,
+          content: "Current reply",
+          is_active: true,
+          is_deleted: false,
+          metadata: null,
+          media: [],
+          created_at: "2026-01-02T00:00:00Z",
+        },
+      ],
+      error: null,
+    });
+    mockedApi.mockRejectedValueOnce(new Error("latest refresh unavailable"));
+
+    await useChatStore.getState().reloadLatestMessages("conv-1");
+
+    const state = useChatStore.getState();
+    expect(state.messages).toHaveLength(1);
+    expect(state.messages[0].id).toBe("msg-current");
+    expect(state.error).toBe("latest refresh unavailable");
   });
 
   it("handleSSEEvent for thinking_chunk appends to streamingThinking", () => {

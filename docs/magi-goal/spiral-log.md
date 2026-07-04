@@ -4503,6 +4503,74 @@ Non-claims preserved:
 - This does not add fallback success, retry loops, or mock success paths.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BJ - 审视
+
+Questions:
+
+1. After SSE send/regenerate closes, does the final message refresh fail
+   visibly if the latest-message request fails?
+2. Can the store preserve already-visible messages while exposing the refresh
+   failure?
+3. Can this remove a silent catch without adding automatic retry, fallback
+   success, or mocked consistency?
+
+Findings:
+
+- `reloadLatestMessages` fetched the latest page after send/regenerate close,
+  but its `catch` block intentionally swallowed all failures.
+- A refresh failure could leave optimistic/streaming-local state visible with no
+  explanation that final server reconciliation failed.
+- The existing chat `error` state already renders through `MessageList`, so no
+  new UI surface is needed for this narrow failure.
+
+## 2026-07-04 UI Cycle BJ - 执行
+
+Changes:
+
+- Added a refresh-specific fallback error constant for latest-message reloads.
+- `reloadLatestMessages` now sets a concrete chat error on failure instead of
+  silently swallowing the exception.
+- Successful latest-message refresh clears the chat error while preserving the
+  existing merge behavior for older loaded messages.
+- Added a store test proving refresh failures keep current messages and expose
+  the concrete failure text.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/stores/chat-store.test.ts`
+  passed: 1 file, 22 tests.
+- `cd frontend && npm run lint -- src/stores/chat-store.ts tests/unit/stores/chat-store.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/stores/chat-store.ts`
+  returned `[]`.
+- `git diff --check -- frontend/src/stores/chat-store.ts frontend/tests/unit/stores/chat-store.test.ts`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 106 files, 565 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BJ - 提升
+
+Direction:
+
+- Post-stream reconciliation is part of chat trust: if the server refresh fails,
+  users need a visible reason rather than a locally stale transcript.
+- Continue auditing `.catch(() => {})` only where the failure affects user state;
+  truly telemetry-only failures should be documented instead of blended into
+  product recovery paths.
+
+Non-claims preserved:
+
+- This does not change SSE event semantics.
+- This does not add automatic retries or fallback success.
+- This does not change branch prefetch behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
