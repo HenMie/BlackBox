@@ -1443,7 +1443,9 @@
     "sidebar": {
       "title": "模板列表",
       "empty": "暂无模板",
-      "searchPlaceholder": "搜索模板..."
+      "searchPlaceholder": "搜索模板...",
+      "selectTemplateFor": "选择模板 {name}",
+      "templateActionsFor": "模板 {name} 的操作"
     },
     "defaultTemplate": "默认模板",
     "defaultTemplateReadonly": "默认模板不可编辑，可复制后修改",

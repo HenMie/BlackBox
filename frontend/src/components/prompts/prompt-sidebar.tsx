@@ -76,72 +76,76 @@ function SidebarContent({
           {[...templates].sort((a, b) => {
             if (a.is_default !== b.is_default) return a.is_default ? -1 : 1;
             return 0;
-          }).map((tpl) => (
-            <div
-              key={tpl.id}
-              className={cn(
-                "group flex items-center gap-2 rounded-md px-2 py-2 cursor-pointer text-sm transition-colors",
-                selectedId === tpl.id
-                  ? "bg-accent text-accent-foreground"
-                  : "hover:bg-muted"
-              )}
-              onClick={() => {
-                onSelect(tpl.id);
-                onItemClick?.();
-              }}
-            >
-              <span className="flex-1 truncate">{tpl.name}</span>
-              {tpl.is_default && (
-                <Lock className="size-3 text-muted-foreground shrink-0" />
-              )}
-              <Badge variant="outline" className="text-[10px] shrink-0">
-                {t(`scopes.${tpl.scope}`)}
-              </Badge>
-              {tpl.bound_character_count > 0 && (
-                <span className="flex items-center gap-0.5 text-[10px] text-muted-foreground shrink-0">
-                  <Users className="size-3" />
-                  {tpl.bound_character_count}
-                </span>
-              )}
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  asChild
-                  onClick={(e) => e.stopPropagation()}
+          }).map((tpl) => {
+            const selectTemplateLabel = ts("selectTemplateFor", { name: tpl.name });
+            const templateActionsLabel = ts("templateActionsFor", { name: tpl.name });
+
+            return (
+              <div
+                key={tpl.id}
+                className={cn(
+                  "group flex items-center gap-2 rounded-md px-2 py-2 text-sm transition-colors",
+                  selectedId === tpl.id
+                    ? "bg-accent text-accent-foreground"
+                    : "hover:bg-muted"
+                )}
+              >
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  onClick={() => {
+                    onSelect(tpl.id);
+                    onItemClick?.();
+                  }}
+                  aria-current={selectedId === tpl.id ? "true" : undefined}
+                  aria-label={selectTemplateLabel}
+                  title={selectTemplateLabel}
                 >
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="size-6 p-0 opacity-0 group-hover:opacity-100 shrink-0"
-                  >
-                    <MoreHorizontal className="size-3.5" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDuplicate(tpl.id);
-                    }}
-                  >
-                    <Copy className="size-3.5 mr-2" />
-                    {t("duplicate")}
-                  </DropdownMenuItem>
-                  {!tpl.is_default && (
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDelete(tpl.id);
-                      }}
-                    >
-                      <Trash2 className="size-3.5 mr-2" />
-                      {tc("delete")}
-                    </DropdownMenuItem>
+                  <span className="min-w-0 flex-1 truncate">{tpl.name}</span>
+                  {tpl.is_default && (
+                    <Lock className="size-3 shrink-0 text-muted-foreground" />
                   )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          ))}
+                  <Badge variant="outline" className="shrink-0 text-[10px]">
+                    {t(`scopes.${tpl.scope}`)}
+                  </Badge>
+                  {tpl.bound_character_count > 0 && (
+                    <span className="flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground">
+                      <Users className="size-3" />
+                      {tpl.bound_character_count}
+                    </span>
+                  )}
+                </button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="size-6 shrink-0 p-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                      aria-label={templateActionsLabel}
+                      title={templateActionsLabel}
+                    >
+                      <MoreHorizontal className="size-3.5" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={() => onDuplicate(tpl.id)}>
+                      <Copy className="mr-2 size-3.5" />
+                      {t("duplicate")}
+                    </DropdownMenuItem>
+                    {!tpl.is_default && (
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onClick={() => onDelete(tpl.id)}
+                      >
+                        <Trash2 className="mr-2 size-3.5" />
+                        {tc("delete")}
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            );
+          })}
         </div>
       </ScrollArea>
     </div>

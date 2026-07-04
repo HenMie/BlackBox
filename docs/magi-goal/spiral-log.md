@@ -11133,6 +11133,71 @@ Next questions:
 3. Are social feed cards still relying on text-only or card-level primary
    actions?
 
+## 2026-07-04 UI Cycle FQ - 审视
+
+Questions:
+
+1. Does the prompt template sidebar still use a whole-row click target for
+   selecting templates?
+2. Can template selection and template actions be exposed as sibling named
+   controls without hiding actions from keyboard users?
+3. Can a focused component test cover select, duplicate, and delete entry
+   points without over-mocking the full prompt editor?
+
+Findings:
+
+- `PromptSidebar` used a clickable row container for template selection.
+- The row also contained a dropdown action trigger and menu items that needed
+  propagation stops.
+- The action trigger had no specific accessible name or title and was hidden
+  until hover, which made keyboard discovery weaker.
+
+## 2026-07-04 UI Cycle FQ - 执行
+
+Change:
+
+- Converted the template row body into a named selection button with
+  `selectTemplateFor`, `title`, and `aria-current` for the selected template.
+- Kept the overflow action menu as a sibling button with
+  `templateActionsFor` label and title.
+- Made the action trigger visible on keyboard focus and while its menu is open.
+- Removed propagation stops from the trigger and menu items.
+- Added a focused `PromptSidebar` test for selection, duplicate, and delete
+  controls, and verified the existing prompt management dialog tests.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-sidebar.test.tsx tests/components/prompt-management-dialog.test.tsx` passed: 10 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-sidebar.tsx tests/components/prompts/prompt-sidebar.test.tsx tests/components/prompt-management-dialog.test.tsx messages/zh-CN.json messages/en.json` passed with ESLint's existing ignored-JSON warnings.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-sidebar.tsx frontend/tests/components/prompts/prompt-sidebar.test.tsx frontend/messages/zh-CN.json frontend/messages/en.json` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 630 tests.
+
+## 2026-07-04 UI Cycle FQ - 提升
+
+Direction:
+
+- Sidebar rows should distinguish primary navigation/selection from secondary
+  actions, even when the visual composition remains one compact row.
+- Hidden hover affordances need keyboard-visible states or explicit always-on
+  mobile behavior.
+
+Non-claims preserved:
+
+- This does not change prompt template CRUD APIs, prompt scheme bindings,
+  prompt canvas editing, mobile sheet state, or backend prompt behavior.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Should the character sidebar use the same named primary/action split?
+2. Which remaining action cards still rely on propagation stops after prompt
+   sidebar cleanup?
+3. Are any hover-only controls still invisible during keyboard traversal?
+
 ## Cycle 67 - 审视
 
 Questions:

@@ -1443,7 +1443,9 @@
     "sidebar": {
       "title": "Templates",
       "empty": "No templates",
-      "searchPlaceholder": "Search templates..."
+      "searchPlaceholder": "Search templates...",
+      "selectTemplateFor": "Select template {name}",
+      "templateActionsFor": "Template actions for {name}"
     },
     "defaultTemplate": "Default Template",
     "defaultTemplateReadonly": "Default templates are read-only. Duplicate to customize.",
