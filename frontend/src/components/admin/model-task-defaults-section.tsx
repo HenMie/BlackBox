@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ApiError } from "@/lib/api";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -125,17 +125,24 @@ function AdminTaskDefaultRow({
 }) {
   const t = useTranslations("admin.modelPresets");
   const tc = useTranslations("common");
-  const [selectedPresetId, setSelectedPresetId] = useState<string>(
-    current?.model_preset_id ?? UNSELECTED_VALUE,
-  );
+  const currentPresetId = current?.model_preset_id ?? UNSELECTED_VALUE;
+  const [selectedPresetId, setSelectedPresetId] = useState<string>(currentPresetId);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const currentPresetIdRef = useRef(currentPresetId);
 
   useEffect(() => {
-    setSelectedPresetId(current?.model_preset_id ?? UNSELECTED_VALUE);
-  }, [current?.model_preset_id]);
+    setSelectedPresetId((previousSelectedPresetId) => {
+      const previousCurrentPresetId = currentPresetIdRef.current;
+      currentPresetIdRef.current = currentPresetId;
+      if (previousSelectedPresetId !== previousCurrentPresetId) {
+        return previousSelectedPresetId;
+      }
+      return currentPresetId;
+    });
+  }, [currentPresetId]);
 
-  const dirty = selectedPresetId !== (current?.model_preset_id ?? UNSELECTED_VALUE);
+  const dirty = selectedPresetId !== currentPresetId;
 
   async function handleSave() {
     if (selectedPresetId === UNSELECTED_VALUE) {
@@ -204,7 +211,7 @@ function AdminTaskDefaultRow({
       {presets.length === 0 ? (
         <p className="mt-2 text-xs text-muted-foreground">{t("noMatchingPresets")}</p>
       ) : null}
-      {error ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="mt-2 text-xs text-destructive">{error}</p> : null}
     </div>
   );
 }

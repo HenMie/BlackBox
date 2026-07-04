@@ -14306,6 +14306,80 @@ Next questions:
 3. Should dirty mobile rows show a stronger unsaved marker after a background
    refresh preserves local intent?
 
+## 2026-07-04 UI Cycle HK - 审视
+
+Questions:
+
+1. Can admin task-default rows lose a newer local selection when an older save
+   refreshes the saved default?
+2. Do admin defaults need the same prop-to-state sync boundary as user model
+   assignments?
+3. Can default-save errors become more explicit for assistive technology
+   without changing save semantics?
+
+Findings:
+
+- `AdminTaskDefaultRow` synchronized `selectedPresetId` directly from
+  `current.model_preset_id` on every server-current change.
+- During an in-flight save, a user could change the row to another preset; when
+  the old save refreshed the default, the unconditional sync could overwrite
+  the newer local choice.
+- Row errors were visible text but did not use `role="alert"`.
+
+## 2026-07-04 UI Cycle HK - 执行
+
+Change:
+
+- Added a `currentPresetIdRef` to admin task-default rows.
+- Changed server-current synchronization to update local selection only when
+  the user has not diverged from the previous server value.
+- Reused the preserved-dirty-row pattern from user model assignment for admin
+  defaults.
+- Added `role="alert"` to row-level save errors.
+- Added a regression test that saves Embed Default, changes the row to Embed
+  Backup before the save resolves, simulates a server refresh to Embed Default,
+  and verifies Embed Backup remains selected and saveable.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-task-defaults-section.test.tsx`
+  passed: 1 file, 3 tests.
+- `cd frontend && npm run lint -- src/components/admin/model-task-defaults-section.tsx tests/components/admin/model-task-defaults-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/admin/model-task-defaults-section.tsx frontend/tests/components/admin/model-task-defaults-section.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 689 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle HK - 提升
+
+Direction:
+
+- Admin defaults are high-leverage configuration: losing a newer selection can
+  misroute many downstream tasks, so local intent preservation matters here as
+  much as in user settings.
+- The previous-current ref rule is now consistent across user assignment rows
+  and admin default rows.
+- Row-level errors should be announced explicitly because save failures affect
+  operational routing, not just decorative state.
+
+Non-claims preserved:
+
+- This does not change admin default API semantics, task coverage, user
+  assignment behavior, provider routing, or preset validation.
+- This does not add request cancellation; stale admin default saves may still
+  finish, but their refresh cannot overwrite a newer row selection.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which other settings dialogs still use unconditional prop-to-state sync?
+2. Do user profile create/edit dialogs preserve local edits across background
+   profile refreshes?
+3. Are destructive confirmation targets guarded against stale target mutation?
+
 ## Cycle 67 - 审视
 
 Questions:

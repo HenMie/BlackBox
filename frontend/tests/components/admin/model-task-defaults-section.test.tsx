@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -117,6 +117,103 @@ describe("ModelTaskDefaultsSection", () => {
     await waitFor(() => {
       expect(mocks.save).toHaveBeenCalledWith("embedding", "preset-embed");
     });
+  });
+
+  it("preserves a new default selection while an earlier save refreshes", async () => {
+    const user = userEvent.setup();
+    const saveRequest = createDeferred<unknown>();
+    mocks.save.mockReturnValueOnce(saveRequest.promise);
+    const presets = [
+      {
+        id: "preset-embed",
+        name: "Embed Default",
+        provider: "openai",
+        base_url: null,
+        key_hint: null,
+        model_name: "text-embedding-3-large",
+        preset_type: "embedding",
+        input_price_per_million: 0,
+        cache_write_input_price_per_million: 0,
+        cache_read_input_price_per_million: 0,
+        output_price_per_million: 0,
+        is_valid: true,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+      {
+        id: "preset-embed-backup",
+        name: "Embed Backup",
+        provider: "gemini",
+        base_url: null,
+        key_hint: null,
+        model_name: "text-embedding-004",
+        preset_type: "embedding",
+        input_price_per_million: 0,
+        cache_write_input_price_per_million: 0,
+        cache_read_input_price_per_million: 0,
+        output_price_per_million: 0,
+        is_valid: true,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+
+    const { rerender } = render(
+      <ModelTaskDefaultsSection presets={presets} presetsVersion={0} />,
+    );
+
+    const row = getTaskRow("taskTypes.embedding");
+    await user.click(
+      within(row).getByRole("combobox", {
+        name: "taskTypes.embedding - selectPreset",
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: /Embed Default/ }));
+    await user.click(within(row).getByRole("button", { name: "save" }));
+
+    expect(await within(row).findByRole("button", { name: "saving" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+
+    await user.click(
+      within(row).getByRole("combobox", {
+        name: "taskTypes.embedding - selectPreset",
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: /Embed Backup/ }));
+
+    await act(async () => {
+      saveRequest.resolve(undefined);
+      await saveRequest.promise;
+      await Promise.resolve();
+    });
+
+    mocks.defaults = [
+      {
+        id: "default-embedding",
+        task_type: "embedding",
+        model_preset_id: "preset-embed",
+        preset_name: "Embed Default",
+        provider: "openai",
+        model_name: "text-embedding-3-large",
+        preset_type: "embedding",
+        is_configured: true,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+
+    rerender(<ModelTaskDefaultsSection presets={presets} presetsVersion={0} />);
+
+    const refreshedRow = getTaskRow("taskTypes.embedding");
+    expect(
+      within(refreshedRow).getByRole("combobox", {
+        name: "taskTypes.embedding - selectPreset",
+      }),
+    ).toHaveTextContent("Embed Backup");
+    expect(within(refreshedRow).getByRole("button", { name: "save" })).toBeEnabled();
+    expect(mocks.save).toHaveBeenCalledWith("embedding", "preset-embed");
   });
 
   it("does not render a clear-default option", async () => {
