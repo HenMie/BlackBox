@@ -132,6 +132,25 @@ describe("MomentCard", () => {
     expect(screen.getByText("Nice post!")).toBeInTheDocument();
   });
 
+  it("names the image preview dialog", async () => {
+    const user = userEvent.setup();
+    const moment = makeMoment({
+      media: [
+        {
+          id: "media-1",
+          media_asset_id: "asset-1",
+          display_order: 0,
+        },
+      ],
+    });
+
+    render(<MomentCard moment={moment} {...defaultProps} />);
+
+    await user.click(screen.getByRole("button", { name: "This is a test moment" }));
+
+    expect(await screen.findByRole("dialog", { name: "imagePreview" })).toBeInTheDocument();
+  });
+
   it("surfaces comment failures without clearing the draft", async () => {
     const user = userEvent.setup();
     const onComment = vi.fn().mockRejectedValueOnce(new Error("Comment moderation failed"));

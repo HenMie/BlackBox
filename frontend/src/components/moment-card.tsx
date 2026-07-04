@@ -322,7 +322,7 @@ export function MomentCard({
               transition={{ duration: 0.2 }}
               role="dialog"
               aria-modal="true"
-              aria-label="Image preview"
+              aria-label={t("imagePreview")}
               tabIndex={-1}
               className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm focus:outline-none"
               onClick={() => setLightboxImg(null)}

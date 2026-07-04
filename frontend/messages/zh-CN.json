@@ -894,6 +894,7 @@
     "addComment": "添加评论...",
     "post": "发布",
     "interactionFailed": "互动失败，请重试",
+    "imagePreview": "图片预览",
     "timeJustNow": "刚刚",
     "timeMinutes": "{count} 分钟前",
     "timeHours": "{count} 小时前",

@@ -894,6 +894,7 @@
     "addComment": "Add a comment...",
     "post": "Post",
     "interactionFailed": "Interaction failed. Please try again.",
+    "imagePreview": "Image preview",
     "timeJustNow": "just now",
     "timeMinutes": "{count}m",
     "timeHours": "{count}h",

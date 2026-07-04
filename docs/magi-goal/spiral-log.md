@@ -9236,6 +9236,64 @@ Non-claims preserved:
   diary entry rendering, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EK - 审视
+
+Questions:
+
+1. Does the moment image preview dialog use localized product copy rather than
+   hard-coded English?
+2. Can the lightbox dialog be named without changing thumbnail click behavior,
+   image URLs, or double-tap like behavior?
+3. Does the MomentCard test cover the image-preview dialog name?
+
+Findings:
+
+- `MomentCard` used `aria-label="Image preview"` directly inside a localized
+  social component.
+- Thumbnail buttons already had an accessible name from the image alt text, so
+  the gap was specifically the opened lightbox dialog.
+- The existing MomentCard tests covered content, likes, comments, and errors,
+  but not the image preview dialog.
+
+## 2026-07-04 UI Cycle EK - 执行
+
+Changes:
+
+- Added `imagePreview` messages under the `moments` namespace in English and
+  Chinese.
+- Changed the lightbox dialog label to `t("imagePreview")`.
+- Added a MomentCard test that renders media, opens the preview, and asserts the
+  localized dialog name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/moment-card.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/moment-card.tsx tests/components/moment-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/moment-card.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 618 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EK - 提升
+
+Direction:
+
+- Dialog names should be localized wherever the surrounding feature is
+  localized; hard-coded English in modal chrome breaks the consumer app tone.
+- Media surfaces need at least one regression test for the opened state, not
+  only the thumbnail state.
+
+Non-claims preserved:
+
+- This does not change media URL resolution, thumbnail rendering, image
+  loading, lightbox dismissal behavior, like/comment execution, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
