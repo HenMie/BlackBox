@@ -11392,6 +11392,70 @@ Next questions:
    unchanged?
 3. Which hover-only controls remain after sidebar/profile cleanup?
 
+## 2026-07-04 UI Cycle FU - 审视
+
+Questions:
+
+1. Does `StickerGrid` still embed a delete button inside a selectable pack row?
+2. Can pack selection and pack deletion become sibling controls without changing
+   the delete confirmation flow?
+3. Which remaining propagation stops are legitimate overlay or scroll
+   containment after the sticker row fix?
+
+Findings:
+
+- The pack list used a `div role="button"` with a nested delete `Button`.
+- Delete relied on `stopPropagation()` to avoid also selecting the pack.
+- Tests queried the delete button through the selectable row, which encoded the
+  nested-interaction structure instead of the user-facing action contract.
+
+## 2026-07-04 UI Cycle FU - 执行
+
+Change:
+
+- Replaced the selectable pack row with a plain visual wrapper containing a
+  dedicated pack selection button and a sibling delete button.
+- Preserved selected styling, `aria-pressed`, titles, delete confirmation, and
+  active-pack reset behavior.
+- Updated tests to query the delete action by its own accessible name and assert
+  its title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx` passed: 8 tests.
+- `cd frontend && npm run lint -- src/components/sticker-grid.tsx tests/components/sticker-grid.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx frontend/tests/components/sticker-grid.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 630 tests.
+- `rg -n "stopPropagation\\(" frontend/src/components frontend/src/app -g '*.tsx'`
+  now shows only `image-lightbox`, `variable-picker`, and `moment-card`.
+
+## 2026-07-04 UI Cycle FU - 提升
+
+Direction:
+
+- Pack rows now follow a cleaner list pattern: one explicit selection control and
+  one explicit destructive action, with no nested interactive target.
+- Tests should continue to query actions by their own user-facing names rather
+  than through implementation containers.
+
+Non-claims preserved:
+
+- This does not change sticker pack API calls, create/rename/delete payloads,
+  active-pack fetch behavior, sticker upload, auto-tagging, or sticker deletion.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Is `moment-card` image preview the last real card-level click containment
+   issue, or is it equivalent to lightbox overlay containment?
+2. Should the remaining `image-lightbox` stops be documented as modal
+   containment rather than refactored?
+3. Are any hover-revealed destructive controls still hidden from keyboard focus?
+
 ## Cycle 67 - 审视
 
 Questions:

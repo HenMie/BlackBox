@@ -171,8 +171,8 @@ describe("StickerGrid", () => {
     await user.click(screen.getByRole("button", { name: "旅行贴纸" }));
     expect(screen.getByRole("heading", { name: "旅行贴纸" })).toBeInTheDocument();
 
-    const row = screen.getByRole("button", { name: "旅行贴纸" });
-    const deleteTrigger = within(row).getByRole("button", { name: "deletePackFor:旅行贴纸" });
+    const deleteTrigger = screen.getByRole("button", { name: "deletePackFor:旅行贴纸" });
+    expect(deleteTrigger).toHaveAttribute("title", "deletePackFor:旅行贴纸");
 
     await user.click(deleteTrigger);
     const dialog = await screen.findByRole("alertdialog");
@@ -191,8 +191,7 @@ describe("StickerGrid", () => {
     render(<StickerGrid />);
 
     await user.click(screen.getByRole("button", { name: "旅行贴纸" }));
-    const row = screen.getByRole("button", { name: "旅行贴纸" });
-    await user.click(within(row).getByRole("button", { name: "deletePackFor:旅行贴纸" }));
+    await user.click(screen.getByRole("button", { name: "deletePackFor:旅行贴纸" }));
 
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "delete" }));

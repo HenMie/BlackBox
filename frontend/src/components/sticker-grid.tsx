@@ -236,38 +236,34 @@ export function StickerGrid() {
               return (
                 <div
                   key={pack.id}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={packName}
-                  title={packName}
-                  aria-pressed={selectedPackId === pack.id}
-                  onClick={() => setSelectedPackId(pack.id)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setSelectedPackId(pack.id);
-                    }
-                  }}
-                  className={`group flex items-center gap-2 rounded-[1.15rem] border px-3 py-2 text-left text-sm transition-colors ${
+                  className={`group flex items-center gap-1 rounded-[1.15rem] border p-1 text-left text-sm transition-colors ${
                     selectedPackId === pack.id
                       ? "border-paper-border/70 bg-[linear-gradient(135deg,oklch(1_0_0/0.42),transparent_26%),var(--paper-strong)] text-foreground shadow-[0_14px_28px_oklch(0.27_0.018_50/0.08)]"
                       : "border-transparent bg-paper/38 text-muted-foreground hover:bg-paper-muted/60 hover:text-foreground"
                   }`}
                 >
-                  <Package className="size-4 shrink-0" />
-                  <span className="flex-1 truncate">{packName}</span>
+                  <button
+                    type="button"
+                    aria-label={packName}
+                    title={packName}
+                    aria-pressed={selectedPackId === pack.id}
+                    onClick={() => setSelectedPackId(pack.id)}
+                    className="flex min-w-0 flex-1 items-center gap-2 rounded-[0.9rem] px-2 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                  >
+                    <Package className="size-4 shrink-0" />
+                    <span className="flex-1 truncate">{packName}</span>
+                  </button>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon-xs"
-                    onClick={(e) => {
-                      e.stopPropagation();
+                    onClick={() => {
                       setDeletePackError("");
                       setPendingDeletePack({ id: pack.id, name: packName });
                     }}
                     aria-label={deletePackLabel}
                     title={deletePackLabel}
-                    className="md:opacity-0 md:group-hover:opacity-100"
+                    className="shrink-0 md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100"
                   >
                     <Trash2 className="size-3" />
                   </Button>
