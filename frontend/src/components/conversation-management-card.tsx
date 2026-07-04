@@ -496,7 +496,6 @@ function ConversationItem({
               if (e.key === "Escape") onRenameCancel();
             }}
             onBlur={onRenameConfirm}
-            onClick={(e) => e.stopPropagation()}
             className="h-7 text-sm flex-1 min-w-0"
             disabled={isRenameSaving}
             aria-busy={isRenameSaving}
@@ -545,8 +544,7 @@ function ConversationItem({
             className="size-7"
             aria-label={renameLabel}
             disabled={actionsDisabled}
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={() => {
               onRenameStart();
             }}
             title={renameLabel}
@@ -560,8 +558,7 @@ function ConversationItem({
             aria-label={archiveLabel}
             disabled={actionsDisabled}
             aria-busy={isArchiveToggling}
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={() => {
               onArchiveToggle();
             }}
             title={archiveLabel}
@@ -578,8 +575,7 @@ function ConversationItem({
             className="size-7 text-destructive hover:text-destructive"
             aria-label={deleteLabel}
             disabled={actionsDisabled}
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={() => {
               onDelete();
             }}
             title={deleteLabel}

@@ -11260,6 +11260,71 @@ Next questions:
    treatment?
 3. Which remaining stops are legitimate modal/lightbox containment?
 
+## 2026-07-04 UI Cycle FS - 审视
+
+Questions:
+
+1. Does conversation management still need propagation stops after navigation
+   was moved to a title button?
+2. Can rename/archive/delete remain explicit sibling actions without parent row
+   click coupling?
+3. Can tests assert labels and titles for these action buttons while preserving
+   existing failure behavior coverage?
+
+Findings:
+
+- `ConversationItem` has no parent card click handler; navigation is isolated
+  in the title button.
+- Rename input and rename/archive/delete buttons still carried obsolete
+  propagation stops.
+- Tests already covered rename failure, delete failure, and switch failure; they
+  only needed stronger button title assertions for the action controls.
+
+## 2026-07-04 UI Cycle FS - 执行
+
+Change:
+
+- Removed obsolete propagation stops from the rename input and
+  rename/archive/delete buttons.
+- Left navigation, disabled states, archive busy state, and destructive styling
+  unchanged.
+- Strengthened tests to assert rename/archive/delete action titles match their
+  accessible names.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx` passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx frontend/tests/components/conversation-management-card.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 630 tests.
+
+## 2026-07-04 UI Cycle FS - 提升
+
+Direction:
+
+- When a card has a dedicated navigation button, sibling action buttons should
+  be plain actions without propagation choreography.
+- Keep the tests centered on observable user contracts: accessible name, title,
+  busy/disabled behavior, and concrete failure messages.
+
+Non-claims preserved:
+
+- This does not change conversation API paths, rename/archive/delete payloads,
+  switch confirmation behavior, profile selection, or backend chat state.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do settings user profile rows still have parent click patterns with nested
+   action buttons?
+2. Are sticker or moment cards using card-level clicks that should be split?
+3. Which remaining propagation stops are only modal/lightbox containment and can
+   be left alone?
+
 ## Cycle 67 - 审视
 
 Questions:

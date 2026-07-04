@@ -217,7 +217,10 @@ describe("ConversationManagementCard", () => {
     renderCard();
     await screen.findByText("Thread One");
 
-    await user.click(screen.getByRole("button", { name: "renameConversation:Thread One" }));
+    const renameButton = screen.getByRole("button", { name: "renameConversation:Thread One" });
+    expect(renameButton).toHaveAttribute("title", "renameConversation:Thread One");
+
+    await user.click(renameButton);
     const input = screen.getByRole("textbox", { name: "renameTitle" });
     expect(input).toHaveValue("Thread One");
     await user.clear(input);
@@ -255,8 +258,13 @@ describe("ConversationManagementCard", () => {
     renderCard();
     await screen.findByText("Thread One");
 
-    expect(screen.getByRole("button", { name: "archiveConversation:Thread One" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "deleteConversation:Thread One" }));
+    expect(
+      screen.getByRole("button", { name: "archiveConversation:Thread One" }),
+    ).toHaveAttribute("title", "archiveConversation:Thread One");
+    const deleteButton = screen.getByRole("button", { name: "deleteConversation:Thread One" });
+    expect(deleteButton).toHaveAttribute("title", "deleteConversation:Thread One");
+
+    await user.click(deleteButton);
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("deleteConfirmFor:Thread One");
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
