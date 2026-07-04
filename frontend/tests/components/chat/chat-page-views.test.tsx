@@ -164,6 +164,29 @@ function buildDesktopProps(
   };
 }
 
+const contactMessages = {
+  onboardingEyebrow: "Relationship entry",
+  noCharacters: "Create a character first",
+  noCharactersDesc: "Create your first character, then continue by opening a conversation.",
+  createCharacterAction: "Create first character",
+  createCharacterHint: "After creating a character, choose a profile and open the first conversation.",
+  noConversations: "No conversations yet",
+  noConversationsDesc: "Create the first conversation for a character before you start chatting.",
+  createCharacter: "Create character",
+  firstConversationHint: "Start from the new conversation action beside a character.",
+  recentConversationBadge: "Recently updated",
+  resumeConversationTitle: "Return to the latest conversation",
+  resumeConversationDesc: "Keep the existing tone, memory, and identity context.",
+  resumeConversationAction: "Continue conversation",
+  resumingConversation: "Opening...",
+  resumeConversationFallback: "No messages yet. Open it and write the first line.",
+  newChat: "New Chat",
+} as const;
+
+const tc = ((key: keyof typeof contactMessages) => contactMessages[key] ?? key) as ComponentProps<
+  typeof ChatOnboardingState
+>["tc"];
+
 describe("Chat page views", () => {
   it("forwards memory health refresh to desktop message list", () => {
     const onMemoryHealthRefresh = vi.fn();
@@ -236,7 +259,7 @@ describe("Chat page views", () => {
   it("uses softened accent surfaces for the no-character onboarding state", () => {
     const { container } = render(
       <ChatOnboardingState
-        tc={((key: string) => key) as ComponentProps<typeof ChatOnboardingState>["tc"]}
+        tc={tc}
         hasCharacters={false}
         onCreateCharacter={vi.fn()}
       />
@@ -246,6 +269,82 @@ describe("Chat page views", () => {
 
     expect(iconShell?.className).toContain("bg-[color:var(--theme-shell-accent-soft)]");
     expect(iconShell?.className).toContain("text-[color:var(--theme-shell-accent)]");
+  });
+
+  it("renders the first-conversation recovery state when characters exist without conversations", async () => {
+    const user = userEvent.setup();
+    const onCreateCharacter = vi.fn();
+
+    render(
+      <ChatOnboardingState
+        tc={tc}
+        hasCharacters
+        latestConversation={null}
+        onCreateCharacter={onCreateCharacter}
+      />,
+    );
+
+    expect(screen.getByText("Relationship entry")).toBeInTheDocument();
+    expect(screen.getByText("No conversations yet")).toBeInTheDocument();
+    expect(
+      screen.getByText("Create the first conversation for a character before you start chatting."),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create character" }));
+
+    expect(onCreateCharacter).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders latest conversation context and resumes it from onboarding", async () => {
+    const user = userEvent.setup();
+    const onResumeLatestConversation = vi.fn();
+
+    render(
+      <ChatOnboardingState
+        tc={tc}
+        hasCharacters
+        latestConversation={{
+          ...mockConversation,
+          title: "Evening check-in",
+          last_message_content: "See you after dinner.",
+        }}
+        latestConversationCharacter={mockCharacter}
+        onResumeLatestConversation={onResumeLatestConversation}
+      />,
+    );
+
+    expect(screen.getByText("Recently updated")).toBeInTheDocument();
+    expect(screen.getByText("Return to the latest conversation")).toBeInTheDocument();
+    expect(screen.getByText("Evening check-in")).toBeInTheDocument();
+    expect(screen.getByText("Alice")).toBeInTheDocument();
+    expect(screen.getByText("See you after dinner.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Continue conversation" }));
+
+    expect(onResumeLatestConversation).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows resume failure and disables the latest conversation action while opening", () => {
+    render(
+      <ChatOnboardingState
+        tc={tc}
+        hasCharacters
+        latestConversation={{
+          ...mockConversation,
+          title: "Evening check-in",
+          last_message_content: "See you after dinner.",
+        }}
+        latestConversationCharacter={mockCharacter}
+        resumeError="resume denied"
+        resumingLatestConversation
+        onResumeLatestConversation={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("resume denied");
+    const button = screen.getByRole("button", { name: "Opening..." });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-busy", "true");
   });
 
   it("keeps trust surfaces in the desktop header without repeating the user profile name", () => {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MessageList } from "@/components/chat/message-list";
 import type { Message, ImageJobState, MemoryStatus } from "@/stores/chat-store";
@@ -94,6 +94,7 @@ let mockStreamingThinking = "";
 let mockImageJobs: Record<string, ImageJobState> = {};
 let mockMemoryStatus: MemoryStatus = { updatedAt: null };
 let mockProfiles: Array<{ id: string; name: string; avatar_url: string | null }> = [];
+let mockStoreError: string | null = null;
 const mockDeleteMessage = vi.fn();
 const mockDeleteMessagesFrom = vi.fn();
 const mockOpenMemoryRebuild = vi.fn();
@@ -133,7 +134,7 @@ vi.mock("@/stores/chat-store", () => ({
       promptInspectData: {},
       memoryStatus: mockMemoryStatus,
       streamingThinking: mockStreamingThinking,
-      error: null,
+      error: mockStoreError,
       loadOlderMessages: vi.fn(),
       hasOlderMessages: false,
       loadingOlder: false,
@@ -163,6 +164,16 @@ function makeMessage(id: string, role: "user" | "assistant", content: string): M
   };
 }
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve;
+    reject = promiseReject;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("MessageList", () => {
   beforeEach(() => {
     mockMessages = [];
@@ -172,6 +183,7 @@ describe("MessageList", () => {
     mockImageJobs = {};
     mockMemoryStatus = { updatedAt: null };
     mockProfiles = [];
+    mockStoreError = null;
     mockDeleteMessage.mockReset();
     mockDeleteMessagesFrom.mockReset();
     mockOpenMemoryRebuild.mockReset();
@@ -316,6 +328,49 @@ describe("MessageList", () => {
     expect(mockDeleteMessagesFrom).not.toHaveBeenCalled();
   });
 
+  it("keeps delete confirmation open and shows the concrete delete failure", async () => {
+    const user = userEvent.setup();
+    mockMessages = [makeMessage("msg-1", "assistant", "Delete target")];
+    mockDeleteMessage.mockRejectedValueOnce(new Error("delete denied"));
+
+    render(<MessageList conversationId="conv-1" />);
+
+    await user.click(screen.getByTitle("delete"));
+    const dialog = screen.getByRole("alertdialog");
+    await user.click(screen.getAllByRole("button", { name: "delete" }).at(-1)!);
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert")).toHaveTextContent("delete denied");
+    });
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("marks single delete busy and blocks duplicate submissions", async () => {
+    const user = userEvent.setup();
+    const deleteRequest = createDeferred<void>();
+    mockMessages = [makeMessage("msg-1", "assistant", "Delete target")];
+    mockDeleteMessage.mockReturnValueOnce(deleteRequest.promise);
+
+    render(<MessageList conversationId="conv-1" />);
+
+    await user.click(screen.getByTitle("delete"));
+    const deleteButton = screen.getAllByRole("button", { name: "delete" }).at(-1)!;
+    await user.click(deleteButton);
+
+    await waitFor(() => {
+      expect(deleteButton).toHaveTextContent("deletingMessages");
+      expect(deleteButton).toBeDisabled();
+    });
+    await user.click(deleteButton);
+    expect(mockDeleteMessage).toHaveBeenCalledTimes(1);
+
+    deleteRequest.resolve(undefined);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+  });
+
   it("enters explicit range delete mode from secondary action", async () => {
     const user = userEvent.setup();
     mockMessages = [
@@ -334,6 +389,16 @@ describe("MessageList", () => {
     await user.click(screen.getAllByRole("button", { name: "delete" }).at(-1)!);
     await user.click(screen.getAllByRole("button", { name: "deleteFromHere" }).at(-1)!);
     expect(mockDeleteMessagesFrom).toHaveBeenCalledWith("msg-1");
+  });
+
+  it("renders chat store errors as alerts with settings recovery when actionable", () => {
+    mockMessages = [makeMessage("msg-1", "assistant", "Hello")];
+    mockStoreError = "No model configured for main_chat";
+
+    render(<MessageList conversationId="conv-1" />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("errorNoModel");
+    expect(screen.getByRole("link", { name: "goToSettings" })).toHaveAttribute("href", "/settings");
   });
 
 

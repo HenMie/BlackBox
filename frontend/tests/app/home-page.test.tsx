@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -141,16 +141,35 @@ vi.mock("@/components/contact-list", () => ({
 }));
 
 vi.mock("@/components/chat/chat-page-views", () => ({
-  ChatOnboardingState: ({ title, description, actionLabel, onAction }: {
-    title: string;
-    description: string;
-    actionLabel?: string;
-    onAction?: () => void;
+  ChatOnboardingState: ({
+    tc,
+    latestConversation,
+    resumeError,
+    resumingLatestConversation,
+    onResumeLatestConversation,
+  }: {
+    tc: (key: string) => string;
+    latestConversation: { title?: string | null } | null;
+    resumeError?: string;
+    resumingLatestConversation?: boolean;
+    onResumeLatestConversation?: () => void;
   }) => (
     <div>
-      <h2>{title}</h2>
-      <p>{description}</p>
-      {actionLabel ? <button onClick={onAction}>{actionLabel}</button> : null}
+      <h2>{tc("resumeConversationTitle")}</h2>
+      <p>{tc("resumeConversationDesc")}</p>
+      {latestConversation?.title ? <span>{latestConversation.title}</span> : null}
+      {resumeError ? <p role="alert">{resumeError}</p> : null}
+      {onResumeLatestConversation ? (
+        <button
+          disabled={resumingLatestConversation}
+          aria-busy={resumingLatestConversation}
+          onClick={onResumeLatestConversation}
+        >
+          {resumingLatestConversation
+            ? tc("resumingConversation")
+            : tc("resumeConversationAction")}
+        </button>
+      ) : null}
     </div>
   ),
   DesktopChatView: () => <div>desktop-chat</div>,
@@ -180,11 +199,26 @@ describe("Home page archive onboarding", () => {
     const user = userEvent.setup();
     render(<Home />);
 
-    expect(screen.getByRole("heading", { name: "contacts.continueArchiveTitle" })).toBeInTheDocument();
-    expect(screen.getByText("contacts.continueArchiveDesc")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "contacts.resumeConversationTitle" })).toBeInTheDocument();
+    expect(screen.getByText("contacts.resumeConversationDesc")).toBeInTheDocument();
+    expect(screen.getByText("Latest conversation")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "contacts.continueArchiveAction" }));
+    await user.click(screen.getByRole("button", { name: "contacts.resumeConversationAction" }));
 
+    expect(chatStoreState.selectConversation).toHaveBeenCalledWith("conv-2");
+  });
+
+  it("shows a concrete resume failure when the latest conversation cannot be opened", async () => {
+    const user = userEvent.setup();
+    chatStoreState.selectConversation.mockRejectedValueOnce(new Error("resume denied"));
+
+    render(<Home />);
+
+    await user.click(screen.getByRole("button", { name: "contacts.resumeConversationAction" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("resume denied");
+    });
     expect(chatStoreState.selectConversation).toHaveBeenCalledWith("conv-2");
   });
 });

@@ -3,7 +3,7 @@
 import { useState, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { useChatStore, type Conversation } from "@/stores/chat-store";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useUserProfiles } from "@/hooks/use-user-profiles";
@@ -40,6 +40,19 @@ interface ConversationSwitcherProps {
   currentConversationId: string;
 }
 
+function resolveSwitcherErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function ConversationSwitcher({
   characterId,
   characterName,
@@ -55,19 +68,28 @@ export function ConversationSwitcher({
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [switchTarget, setSwitchTarget] = useState<string | null>(null);
   const [showProfileSelect, setShowProfileSelect] = useState(false);
+  const [loadingConversations, setLoadingConversations] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [creatingConversation, setCreatingConversation] = useState(false);
+  const [switchingConversation, setSwitchingConversation] = useState(false);
   const defaultProfile = profiles.find((p) => p.is_default) ?? profiles[0];
   const [selectedProfileId, setSelectedProfileId] = useState<string>(defaultProfile?.id ?? "");
 
   const loadConversations = useCallback(async () => {
+    setLoadingConversations(true);
+    setErrorMessage("");
+    setConversations([]);
     try {
       const data = await api<Conversation[]>(
         `/v1/conversations?character_id=${characterId}&status_filter=all`,
       );
       setConversations(data);
-    } catch {
-      // silent
+    } catch (error) {
+      setErrorMessage(resolveSwitcherErrorMessage(error, t("loadFailed")));
+    } finally {
+      setLoadingConversations(false);
     }
-  }, [characterId]);
+  }, [characterId, t]);
 
   const handleSelect = (convId: string) => {
     setOpen(false);
@@ -76,32 +98,47 @@ export function ConversationSwitcher({
     }
   };
 
-  const handleSwitchConfirm = () => {
-    if (switchTarget) {
-      selectConversation(switchTarget);
+  const handleSwitchConfirm = async () => {
+    if (!switchTarget || switchingConversation) return;
+    setErrorMessage("");
+    setSwitchingConversation(true);
+    try {
+      await selectConversation(switchTarget);
+      setSwitchTarget(null);
+    } catch (error) {
+      setErrorMessage(resolveSwitcherErrorMessage(error, t("switchFailed")));
+    } finally {
+      setSwitchingConversation(false);
     }
-    setSwitchTarget(null);
   };
 
   const handleNewClick = () => {
+    setErrorMessage("");
     setShowProfileSelect(true);
   };
 
   const handleCreateConversation = async () => {
-    if (!selectedProfileId) return;
+    if (!selectedProfileId || creatingConversation) return;
 
-    setOpen(false);
-    setShowProfileSelect(false);
+    setErrorMessage("");
+    setCreatingConversation(true);
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, "0");
     const title = `${characterName} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    let createdConversationId: string | null = null;
     try {
       const conv = await createConversation(characterId, title, selectedProfileId);
-      selectConversation(conv.id);
-    } catch {
-      // silent – store layer handles error logging
+      createdConversationId = conv.id;
+      await selectConversation(conv.id);
+      setOpen(false);
+      setShowProfileSelect(false);
+      setSelectedProfileId(defaultProfile?.id ?? "");
+    } catch (error) {
+      const fallback = createdConversationId ? t("switchFailed") : t("createFailed");
+      setErrorMessage(resolveSwitcherErrorMessage(error, fallback));
+    } finally {
+      setCreatingConversation(false);
     }
-    setSelectedProfileId(defaultProfile?.id ?? "");
   };
 
   const activeConvs = conversations.filter((c) => c.status === "active");
@@ -117,6 +154,8 @@ export function ConversationSwitcher({
             void loadConversations();
             setShowProfileSelect(false);
             setSelectedProfileId(defaultProfile?.id ?? "");
+          } else {
+            setErrorMessage("");
           }
         }}
       >
@@ -124,6 +163,7 @@ export function ConversationSwitcher({
           <button
             className="group flex items-center gap-1 cursor-pointer"
             type="button"
+            aria-label={t("openSwitcher")}
           >
             <ChevronDown className="size-3 opacity-50 transition-opacity group-hover:opacity-100" />
           </button>
@@ -133,9 +173,18 @@ export function ConversationSwitcher({
           align="start"
           sideOffset={8}
         >
+          {errorMessage ? (
+            <p role="alert" className="mx-1 mb-1 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {errorMessage}
+            </p>
+          ) : null}
           <ScrollArea className="max-h-64">
             <div className="space-y-0.5">
-              {activeConvs.map((conv) => (
+              {loadingConversations ? (
+                <div role="status" className="px-3 py-2 text-center text-xs text-muted-foreground">
+                  {t("loadingConversations")}
+                </div>
+              ) : activeConvs.map((conv) => (
                 <SwitcherItem
                   key={conv.id}
                   conv={conv}
@@ -168,7 +217,7 @@ export function ConversationSwitcher({
                 </>
               )}
 
-              {conversations.length === 0 && (
+              {!loadingConversations && conversations.length === 0 && !errorMessage && (
                 <div className="px-3 py-2 text-center text-xs text-muted-foreground">
                   {t("noConversations")}
                 </div>
@@ -185,7 +234,7 @@ export function ConversationSwitcher({
                 value={selectedProfileId}
                 onValueChange={setSelectedProfileId}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger aria-label={t("selectProfile")} className="h-8 text-xs">
                   <SelectValue placeholder={t("selectProfile")} />
                 </SelectTrigger>
                 <SelectContent>
@@ -201,10 +250,11 @@ export function ConversationSwitcher({
                   size="sm"
                   className="flex-1 h-7 text-xs"
                   onClick={handleCreateConversation}
-                  disabled={!selectedProfileId}
+                  disabled={!selectedProfileId || creatingConversation}
+                  aria-busy={creatingConversation}
                 >
                   <Plus className="size-3 mr-1" />
-                  {t("newConversation")}
+                  {creatingConversation ? t("creatingConversation") : t("newConversation")}
                 </Button>
                 <Link href="/settings?panel=profile" className="text-xs text-primary hover:underline shrink-0">
                   {t("createProfile")}
@@ -237,8 +287,20 @@ export function ConversationSwitcher({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleSwitchConfirm}>
-              {t("switchAction")}
+            {errorMessage ? (
+              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {errorMessage}
+              </p>
+            ) : null}
+            <AlertDialogAction
+              disabled={switchingConversation}
+              aria-busy={switchingConversation}
+              onClick={(event) => {
+                event.preventDefault();
+                void handleSwitchConfirm();
+              }}
+            >
+              {switchingConversation ? t("switchingConversation") : t("switchAction")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

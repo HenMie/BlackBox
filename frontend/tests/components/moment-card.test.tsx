@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MomentCard } from "@/components/moment-card";
 import type { Moment } from "@/hooks/use-moments";
@@ -75,6 +75,33 @@ describe("MomentCard", () => {
     expect(onLike).toHaveBeenCalledWith("moment-1");
   });
 
+  it("surfaces like failures and blocks duplicate likes while pending", async () => {
+    const user = userEvent.setup();
+    let rejectLike!: (reason?: unknown) => void;
+    const pendingLike = new Promise<boolean>((_resolve, reject) => {
+      rejectLike = reject;
+    });
+    const onLike = vi.fn().mockReturnValueOnce(pendingLike);
+
+    render(<MomentCard moment={makeMoment()} onLike={onLike} onComment={defaultProps.onComment} />);
+
+    const likeButton = screen.getByRole("button", { name: "likes" });
+    await user.click(likeButton);
+
+    expect(likeButton).toBeDisabled();
+    expect(likeButton).toHaveAttribute("aria-busy", "true");
+
+    await user.click(likeButton);
+    expect(onLike).toHaveBeenCalledTimes(1);
+
+    rejectLike(new Error("Like service unavailable"));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Like service unavailable");
+    });
+    expect(likeButton).not.toBeDisabled();
+  });
+
   it("shows comment input when comment icon is clicked", async () => {
     const user = userEvent.setup();
     const moment = makeMoment({
@@ -103,5 +130,22 @@ describe("MomentCard", () => {
 
     // The existing comment should also be visible
     expect(screen.getByText("Nice post!")).toBeInTheDocument();
+  });
+
+  it("surfaces comment failures without clearing the draft", async () => {
+    const user = userEvent.setup();
+    const onComment = vi.fn().mockRejectedValueOnce(new Error("Comment moderation failed"));
+
+    render(<MomentCard moment={makeMoment()} onLike={defaultProps.onLike} onComment={onComment} />);
+
+    await user.click(screen.getByRole("button", { name: "viewAllComments" }));
+    const commentInput = screen.getByPlaceholderText("addComment");
+    await user.type(commentInput, "Please keep this comment");
+    await user.click(screen.getByRole("button", { name: "post" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Comment moderation failed");
+    });
+    expect(commentInput).toHaveValue("Please keep this comment");
   });
 });

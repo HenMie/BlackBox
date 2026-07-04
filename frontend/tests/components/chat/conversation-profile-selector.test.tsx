@@ -1,10 +1,20 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConversationProfileSelector } from "@/components/chat/conversation-profile-selector";
 
 const mockUpdateConversation = vi.fn();
 let mockProfiles: Array<{ id: string; username: string; avatar_url: string | null; is_default?: boolean }> = [];
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve;
+    reject = promiseReject;
+  });
+  return { promise, resolve, reject };
+}
 
 vi.mock("@/hooks/use-user-profiles", () => ({
   useUserProfiles: () => ({ profiles: mockProfiles, loading: false, refresh: vi.fn() }),
@@ -69,6 +79,60 @@ describe("ConversationProfileSelector", () => {
 
     expect(mockUpdateConversation).toHaveBeenCalledWith("conv-1", {
       user_profile_id: "profile-2",
+    });
+  });
+
+  it("keeps the popover open and shows the concrete profile switch failure", async () => {
+    const user = userEvent.setup();
+    mockUpdateConversation.mockRejectedValueOnce(new Error("profile switch denied"));
+
+    render(
+      <ConversationProfileSelector
+        conversationId="conv-1"
+        currentProfileId="profile-1"
+        currentProfileName="工作模式"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /工作模式/i }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: /长期关系记录档案（超长名称测试）/i }));
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert")).toHaveTextContent("profile switch denied");
+    });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("marks profile switching busy and blocks duplicate submissions", async () => {
+    const user = userEvent.setup();
+    const updateRequest = createDeferred<void>();
+    mockUpdateConversation.mockReturnValueOnce(updateRequest.promise);
+
+    render(
+      <ConversationProfileSelector
+        conversationId="conv-1"
+        currentProfileId="profile-1"
+        currentProfileName="工作模式"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /工作模式/i }));
+    const dialog = await screen.findByRole("dialog");
+    const option = within(dialog).getByRole("button", { name: /长期关系记录档案（超长名称测试）/i });
+    await user.click(option);
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole("status")).toHaveTextContent("changingProfile");
+      expect(option).toBeDisabled();
+    });
+    await user.click(option);
+    expect(mockUpdateConversation).toHaveBeenCalledTimes(1);
+
+    updateRequest.resolve(undefined);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
   });
 

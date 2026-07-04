@@ -1,0 +1,161 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ConversationSwitcher } from "@/components/chat/conversation-switcher";
+import type { Conversation } from "@/stores/chat-store";
+
+const mockApi = vi.hoisted(() => vi.fn());
+const mockSelectConversation = vi.hoisted(() => vi.fn());
+const mockCreateConversation = vi.hoisted(() => vi.fn());
+
+let mockProfiles: Array<{ id: string; username: string; avatar_url: string | null; is_default?: boolean }> = [];
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return {
+    ...actual,
+    api: mockApi,
+  };
+});
+
+vi.mock("@/hooks/use-relative-time", () => ({
+  useRelativeTime: () => "recently",
+}));
+
+vi.mock("@/hooks/use-user-profiles", () => ({
+  useUserProfiles: () => ({ profiles: mockProfiles, loading: false, refresh: vi.fn() }),
+}));
+
+vi.mock("@/stores/chat-store", () => ({
+  useChatStore: (selector: (s: Record<string, unknown>) => unknown) =>
+    selector({
+      selectConversation: mockSelectConversation,
+      createConversation: mockCreateConversation,
+    }),
+}));
+
+const mockConversations: Conversation[] = [
+  {
+    id: "conv-1",
+    character_id: "char-1",
+    title: "Current thread",
+    status: "active",
+    last_message_content: null,
+    message_count: 4,
+    user_profile_id: "profile-1",
+    user_profile_name: "Work",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-02-01T12:00:00Z",
+  },
+  {
+    id: "conv-2",
+    character_id: "char-1",
+    title: "Other thread",
+    status: "active",
+    last_message_content: null,
+    message_count: 2,
+    user_profile_id: "profile-2",
+    user_profile_name: "Personal",
+    created_at: "2026-01-02T00:00:00Z",
+    updated_at: "2026-02-02T12:00:00Z",
+  },
+];
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve;
+    reject = promiseReject;
+  });
+  return { promise, resolve, reject };
+}
+
+function renderSwitcher() {
+  render(
+    <ConversationSwitcher
+      characterId="char-1"
+      characterName="Alice"
+      currentConversationId="conv-1"
+    />,
+  );
+}
+
+async function openSwitcher() {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "openSwitcher" }));
+  return user;
+}
+
+describe("ConversationSwitcher", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockProfiles = [
+      { id: "profile-1", username: "Work", avatar_url: null, is_default: true },
+      { id: "profile-2", username: "Personal", avatar_url: null },
+    ];
+    mockApi.mockResolvedValue([...mockConversations]);
+    mockSelectConversation.mockResolvedValue(undefined);
+    mockCreateConversation.mockResolvedValue({ id: "conv-new" });
+  });
+
+  it("loads conversations from the accessible switcher trigger", async () => {
+    renderSwitcher();
+
+    await openSwitcher();
+
+    expect(mockApi).toHaveBeenCalledWith("/v1/conversations?character_id=char-1&status_filter=all");
+    expect(await screen.findByRole("button", { name: /Personal.*Alice/i })).toBeInTheDocument();
+  });
+
+  it("shows the concrete load failure in the popover", async () => {
+    mockApi.mockRejectedValueOnce(new Error("conversation list denied"));
+    renderSwitcher();
+
+    await openSwitcher();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("conversation list denied");
+    expect(screen.queryByText("noConversations")).not.toBeInTheDocument();
+  });
+
+  it("keeps the confirm dialog open and shows the concrete switch failure", async () => {
+    mockSelectConversation.mockRejectedValueOnce(new Error("switch refused"));
+    renderSwitcher();
+
+    const user = await openSwitcher();
+    await user.click(await screen.findByRole("button", { name: /Personal.*Alice/i }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "switchAction" }));
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert")).toHaveTextContent("switch refused");
+    });
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(mockSelectConversation).toHaveBeenCalledWith("conv-2");
+  });
+
+  it("marks creation busy, blocks duplicates, and keeps the selector open on failure", async () => {
+    const createRequest = createDeferred<{ id: string }>();
+    mockCreateConversation.mockReturnValueOnce(createRequest.promise);
+    renderSwitcher();
+
+    const user = await openSwitcher();
+    await user.click(screen.getByRole("button", { name: "newConversation" }));
+    const createButton = screen.getByRole("button", { name: "newConversation" });
+    await user.click(createButton);
+
+    await waitFor(() => {
+      expect(createButton).toHaveTextContent("creatingConversation");
+      expect(createButton).toBeDisabled();
+    });
+    await user.click(createButton);
+    expect(mockCreateConversation).toHaveBeenCalledTimes(1);
+
+    createRequest.reject(new Error("create refused"));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("create refused");
+    });
+    expect(screen.getByRole("combobox", { name: "selectProfile" })).toBeInTheDocument();
+  });
+});

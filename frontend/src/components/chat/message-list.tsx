@@ -5,6 +5,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslations } from "next-intl";
 import { AlertCircle, Loader2, MessageSquareDashed, Settings } from "lucide-react";
 import Link from "next/link";
+import { ApiError } from "@/lib/api";
 import { useChatStore } from "@/stores/chat-store";
 import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { MessageItem } from "./message-item";
@@ -28,6 +29,19 @@ interface MessageListProps {
   userProfileId?: string | null;
   userProfileName?: string | null;
   onMemoryHealthRefresh?: () => Promise<unknown>;
+}
+
+function resolveMessageListErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
 }
 
 export function MessageList({
@@ -84,6 +98,8 @@ export function MessageList({
     | { mode: "range"; anchorId: string; count: number }
     | null
   >(null);
+  const [deletingMessages, setDeletingMessages] = useState(false);
+  const [deleteActionError, setDeleteActionError] = useState("");
   const selectMode = selectAnchorId !== null;
 
   // 只显示活跃且未删除的消息
@@ -106,9 +122,11 @@ export function MessageList({
 
   const clearPendingDelete = useCallback(() => {
     setPendingDelete(null);
+    setDeleteActionError("");
   }, []);
 
   const handleDeleteClick = useCallback((messageId: string) => {
+    setDeleteActionError("");
     setPendingDelete({ mode: "single", anchorId: messageId });
   }, []);
 
@@ -142,6 +160,7 @@ export function MessageList({
 
   const handleConfirmDelete = useCallback(() => {
     if (!selectAnchorId) return;
+    setDeleteActionError("");
     setPendingDelete({
       mode: "range",
       anchorId: selectAnchorId,
@@ -150,23 +169,31 @@ export function MessageList({
   }, [selectAnchorId, selectedIds.size]);
 
   const handleExecuteDelete = useCallback(async () => {
-    if (!pendingDelete) return;
+    if (!pendingDelete || deletingMessages) return;
 
-    if (pendingDelete.mode === "single") {
-      await deleteMessage(pendingDelete.anchorId);
-      await onMemoryHealthRefresh?.();
-      if (selectAnchorId === pendingDelete.anchorId) {
-        setSelectAnchorId(null);
+    setDeleteActionError("");
+    setDeletingMessages(true);
+    try {
+      if (pendingDelete.mode === "single") {
+        await deleteMessage(pendingDelete.anchorId);
+        await onMemoryHealthRefresh?.();
+        if (selectAnchorId === pendingDelete.anchorId) {
+          setSelectAnchorId(null);
+        }
+        setPendingDelete(null);
+        return;
       }
-      setPendingDelete(null);
-      return;
-    }
 
-    await deleteMessagesFrom(pendingDelete.anchorId);
-    await onMemoryHealthRefresh?.();
-    setSelectAnchorId(null);
-    setPendingDelete(null);
-  }, [deleteMessage, deleteMessagesFrom, onMemoryHealthRefresh, pendingDelete, selectAnchorId]);
+      await deleteMessagesFrom(pendingDelete.anchorId);
+      await onMemoryHealthRefresh?.();
+      setSelectAnchorId(null);
+      setPendingDelete(null);
+    } catch (error) {
+      setDeleteActionError(resolveMessageListErrorMessage(error, t("deleteFailed")));
+    } finally {
+      setDeletingMessages(false);
+    }
+  }, [deleteMessage, deleteMessagesFrom, deletingMessages, onMemoryHealthRefresh, pendingDelete, selectAnchorId, t]);
 
   useEffect(() => {
     if (!selectAnchorId) return;
@@ -227,7 +254,6 @@ export function MessageList({
   const prevScrollMetricsRef = useRef({ count: 0, scrollHeight: 0 });
   const scrollAnimationFrameRef = useRef<number | null>(null);
 
-  // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: displayMessages.length,
     getScrollElement: () => parentRef.current,
@@ -516,16 +542,26 @@ export function MessageList({
                 ? `${t("deleteSelectedCount", { count: pendingDelete.count })} · ${t("deleteFromHere")}`
                 : pendingDeleteMessage?.content?.trim() || tc("delete")}
             </AlertDialogDescription>
+            {deleteActionError ? (
+              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                {deleteActionError}
+              </p>
+            ) : null}
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
               className="border border-destructive/40 bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={() => {
+              disabled={deletingMessages}
+              aria-busy={deletingMessages}
+              onClick={(event) => {
+                event.preventDefault();
                 void handleExecuteDelete();
               }}
             >
-              {pendingDelete?.mode === "range" ? t("deleteFromHere") : tc("delete")}
+              {deletingMessages
+                ? t("deletingMessages")
+                : pendingDelete?.mode === "range" ? t("deleteFromHere") : tc("delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -555,7 +591,7 @@ function ChatErrorBanner({
   }
 
   return (
-    <div className="mx-4 my-3 flex flex-col gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+    <div role="alert" className="mx-4 my-3 flex flex-col gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
       <div className="flex items-start gap-2.5">
         <AlertCircle className="mt-0.5 size-4 shrink-0" />
         <span>{message}</span>

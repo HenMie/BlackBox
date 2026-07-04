@@ -4,7 +4,8 @@ import { MomentsFeed } from "@/components/moments-feed";
 import type { Moment } from "@/hooks/use-moments";
 
 vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => (key: string, values?: { message?: string }) =>
+    key === "errorDetail" && values?.message ? `${key}:${values.message}` : key,
   useLocale: () => "en",
 }));
 
@@ -179,13 +180,29 @@ describe("MomentsFeed", () => {
     mockFeedState = {
       moments: [],
       loading: false,
-      error: "Something went wrong",
+      error: "Storage is temporarily unavailable",
       hasMore: false,
     };
 
     render(<MomentsFeed characterMap={characterMap} />);
 
-    expect(screen.getByText("loadFailed")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("loadFailed");
+    expect(screen.getByRole("alert")).toHaveTextContent("errorDetail");
+    expect(screen.getByRole("alert")).toHaveTextContent("Storage is temporarily unavailable");
     expect(screen.getByRole("button", { name: "retry" })).toBeInTheDocument();
+  });
+
+  it("uses a feed-loading label when loading more moments", () => {
+    mockFeedState = {
+      moments: [makeMoment("m1", "First moment content")],
+      loading: true,
+      error: null,
+      hasMore: true,
+    };
+
+    render(<MomentsFeed characterMap={characterMap} />);
+
+    expect(screen.getByText("loadingMore")).toBeInTheDocument();
+    expect(screen.queryByText("generating")).not.toBeInTheDocument();
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -125,35 +125,35 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const { upload, uploading } = useMediaUpload();
+  const uploadStatusId = useId();
+  const { uploadWithResult, uploading } = useMediaUpload();
   const sendRef = useRef<() => void>(() => {});
   const systemReduceMotion = Boolean(useReducedMotion());
   const shouldReduceMotion = reduceMotionOverride ?? systemReduceMotion;
   const t = useTranslations("chat");
   const tc = useTranslations("common");
-  const tu = useTranslations("upload");
 
   const uploadFiles = useCallback(
     async (files: File[]) => {
       if (files.length === 0) return;
 
-      let hasFailure = false;
+      const failureMessages: string[] = [];
       for (const file of files) {
-        const asset = await upload(file);
-        if (!asset) {
-          hasFailure = true;
+        const result = await uploadWithResult(file);
+        if (!result.ok) {
+          failureMessages.push(result.error);
           continue;
         }
 
-        const type = resolveAttachmentType(asset.mime_type);
-        setAttachments((prev) => [...prev, { asset, type }]);
+        const type = resolveAttachmentType(result.asset.mime_type);
+        setAttachments((prev) => [...prev, { asset: result.asset, type }]);
       }
 
-      if (hasFailure) {
-        toast.error(tu("uploadFailed"));
+      if (failureMessages.length > 0) {
+        toast.error(failureMessages[0]);
       }
     },
-    [tu, upload],
+    [uploadWithResult],
   );
 
   const enqueueUpload = useCallback(
@@ -386,7 +386,9 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                   <button
                     type="button"
                     disabled={disabled || isUploadingFiles}
-                    aria-label={t("uploadFile")}
+                    aria-label={isUploadingFiles ? t("uploadingAttachments") : t("uploadFile")}
+                    aria-busy={isUploadingFiles}
+                    title={isUploadingFiles ? t("uploadingAttachments") : t("uploadFile")}
                     className="flex size-9 items-center justify-center rounded-full bg-background/58 text-muted-foreground transition-[background-color,color,transform,opacity] duration-200 hover:bg-background/78 hover:text-foreground active:scale-95 disabled:opacity-50"
                   >
                     {isUploadingFiles ? (
@@ -460,8 +462,18 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
               )}
             </div>
 
-            {/* Spacer */}
-            <div className="flex-1" />
+            <div className="min-w-0 flex-1 px-2">
+              {isUploadingFiles ? (
+                <p
+                  id={uploadStatusId}
+                  role="status"
+                  aria-live="polite"
+                  className="truncate text-xs text-muted-foreground"
+                >
+                  {t("uploadingAttachmentsStatus")}
+                </p>
+              ) : null}
+            </div>
 
             {/* Right: Send */}
             <motion.button
@@ -470,6 +482,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
               onClick={handleSend}
               disabled={disabled || isUploadingFiles || !hasContent}
               aria-label={t("send")}
+              aria-describedby={isUploadingFiles ? uploadStatusId : undefined}
               animate={
                 shouldReduceMotion
                   ? undefined

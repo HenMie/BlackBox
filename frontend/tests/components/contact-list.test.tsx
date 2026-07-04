@@ -141,6 +141,16 @@ const mockSelectConversation = vi.fn();
 const mockCreateConversation = vi.fn();
 const mockLoadConversations = vi.fn().mockResolvedValue(undefined);
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve;
+    reject = promiseReject;
+  });
+  return { promise, resolve, reject };
+}
+
 vi.mock("@/stores/chat-store", () => ({
   useChatStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({
@@ -192,6 +202,28 @@ describe("ContactList", () => {
 
     expect(mockSelectConversation).toHaveBeenCalledWith("conv-1");
     expect(onSelect).toHaveBeenCalledWith("conv-1");
+  });
+
+  it("shows the concrete load failure when conversations cannot be loaded", async () => {
+    mockLoadConversations.mockRejectedValueOnce(new Error("Conversation index unavailable"));
+
+    await renderContactList();
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Conversation index unavailable");
+    });
+  });
+
+  it("shows the concrete select failure when opening a conversation fails", async () => {
+    const user = userEvent.setup();
+    mockSelectConversation.mockRejectedValueOnce(new Error("Conversation disappeared"));
+
+    await renderContactList();
+    await user.click(screen.getByTestId("conversation-item-conv-1"));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Conversation disappeared");
+    });
   });
 
   it("keeps the character row focused on the AI name only", async () => {
@@ -277,6 +309,53 @@ describe("ContactList", () => {
       "profile-2",
     );
     expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
+  });
+
+  it("keeps the profile selector open and shows the concrete create failure", async () => {
+    const user = userEvent.setup();
+    mockProfiles = [
+      { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
+    ];
+    mockCreateConversation.mockRejectedValueOnce(new Error("Profile mismatch"));
+
+    await renderContactList();
+
+    await user.click(screen.getByTestId("new-conversation-row-char-1"));
+    await user.click(screen.getAllByRole("button", { name: "newChat" })[1]);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Profile mismatch");
+    });
+    expect(screen.getByRole("combobox", { name: "selectProfile" })).toBeInTheDocument();
+  });
+
+  it("marks conversation creation busy and blocks duplicate submissions", async () => {
+    const user = userEvent.setup();
+    const createRequest = createDeferred<{ id: string }>();
+    mockProfiles = [
+      { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
+    ];
+    mockCreateConversation.mockReturnValueOnce(createRequest.promise);
+    mockSelectConversation.mockResolvedValue(undefined);
+
+    await renderContactList();
+
+    await user.click(screen.getByTestId("new-conversation-row-char-1"));
+    const createButton = screen.getAllByRole("button", { name: "newChat" })[1];
+    await user.click(createButton);
+
+    await waitFor(() => {
+      expect(createButton).toHaveTextContent("creatingConversation");
+      expect(createButton).toBeDisabled();
+    });
+    await user.click(createButton);
+    expect(mockCreateConversation).toHaveBeenCalledTimes(1);
+
+    createRequest.resolve({ id: "conv-new" });
+
+    await waitFor(() => {
+      expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
+    });
   });
 
   it("keeps search filtering scoped to grouped character and profile rows", async () => {

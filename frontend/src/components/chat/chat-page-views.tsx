@@ -308,6 +308,8 @@ export function ChatOnboardingState({
   hasCharacters,
   latestConversation,
   latestConversationCharacter,
+  resumeError,
+  resumingLatestConversation = false,
   onResumeLatestConversation,
   onCreateCharacter,
 }: {
@@ -319,6 +321,8 @@ export function ChatOnboardingState({
   hasCharacters?: boolean;
   latestConversation?: Conversation | null;
   latestConversationCharacter?: Character | undefined;
+  resumeError?: string;
+  resumingLatestConversation?: boolean;
   onResumeLatestConversation?: () => void | Promise<void>;
   onCreateCharacter?: () => void;
 }) {
@@ -392,10 +396,53 @@ export function ChatOnboardingState({
     );
   }
 
+  if (!latestConversation) {
+    return (
+      <div className="flex flex-1 items-center justify-center px-6 py-10">
+        <div className="w-full max-w-xl rounded-[2rem] border border-white/10 bg-background/66 p-8 shadow-[0_28px_72px_-44px_rgba(15,23,42,0.3)] backdrop-blur-2xl">
+          <div className="flex flex-col items-start gap-6 text-left sm:flex-row sm:items-center">
+            <div className="flex h-16 w-16 items-center justify-center rounded-3xl border border-white/8 bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]">
+              <MessageSquare className="size-7" />
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground/80">
+                {tc("onboardingEyebrow")}
+              </p>
+              <div className="space-y-1">
+                <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+                  {tc("noConversations")}
+                </h2>
+                <p className="max-w-md text-sm leading-6 text-muted-foreground">
+                  {tc("noConversationsDesc")}
+                </p>
+              </div>
+            </div>
+          </div>
+          {onCreateCharacter ? (
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+              <Button
+                variant="outline"
+                size="lg"
+                className="h-11 rounded-full px-5"
+                onClick={onCreateCharacter}
+              >
+                <Plus className="mr-2 size-4" />
+                {tc("createCharacter")}
+              </Button>
+              <p className="text-sm text-muted-foreground">
+                {tc("firstConversationHint")}
+              </p>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   const resumeTitle = tc("resumeConversationTitle");
   const resumeDescription = tc("resumeConversationDesc");
-  const conversationLabel = latestConversation?.title || latestConversation?.user_profile_name || tc("newChat");
-  const preview = latestConversation?.last_message_content || tc("resumeConversationFallback");
+  const conversationLabel = latestConversation.title || latestConversation.user_profile_name || tc("newChat");
+  const preview = latestConversation.last_message_content || tc("resumeConversationFallback");
 
   return (
     <div className="flex flex-1 items-center justify-center px-6 py-10">
@@ -414,13 +461,20 @@ export function ChatOnboardingState({
           <Button
             size="lg"
             className="h-11 rounded-full px-5"
+            disabled={resumingLatestConversation}
+            aria-busy={resumingLatestConversation}
             onClick={() => void onResumeLatestConversation?.()}
-            disabled={!latestConversation}
           >
             <MessageSquare className="mr-2 size-4" />
-            {tc("resumeConversationAction")}
+            {resumingLatestConversation ? tc("resumingConversation") : tc("resumeConversationAction")}
           </Button>
         </div>
+
+        {resumeError ? (
+          <p role="alert" className="mt-5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            {resumeError}
+          </p>
+        ) : null}
 
         <div className="mt-8 rounded-[1.5rem] border border-white/8 bg-background/42 p-5 backdrop-blur-xl">
           <div className="flex items-start gap-4">

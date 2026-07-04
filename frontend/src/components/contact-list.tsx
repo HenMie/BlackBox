@@ -34,6 +34,19 @@ interface ContactListProps {
   className?: string;
 }
 
+function resolveContactErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function ContactList({
   characters,
   refreshCharacters,
@@ -56,8 +69,11 @@ export function ContactList({
   const [charDialogOpen, setCharDialogOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadingError, setLoadingError] = useState("");
   const [hasAnimated, setHasAnimated] = useState(false);
   const [conversationError, setConversationError] = useState("");
+  const [creatingConversation, setCreatingConversation] = useState(false);
+  const [selectingConversationId, setSelectingConversationId] = useState<string | null>(null);
 
   const [collapsedOverrides, setCollapsedOverrides] = useState<Record<string, boolean>>({});
   // Track which character is showing the profile selector for new conversation
@@ -66,18 +82,28 @@ export function ContactList({
 
   useEffect(() => {
     let animationTimer: ReturnType<typeof setTimeout> | null = null;
-    loadConversations().finally(() => {
-      setLoading(false);
-      animationTimer = setTimeout(() => {
-        setHasAnimated(true);
-      }, 500);
-    });
+    let cancelled = false;
+    setLoading(true);
+    setLoadingError("");
+    loadConversations()
+      .catch((error) => {
+        if (cancelled) return;
+        setLoadingError(resolveContactErrorMessage(error, t("loadConversationsFailed")));
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setLoading(false);
+        animationTimer = setTimeout(() => {
+          setHasAnimated(true);
+        }, 500);
+      });
     return () => {
+      cancelled = true;
       if (animationTimer) {
         clearTimeout(animationTimer);
       }
     };
-  }, [loadConversations]);
+  }, [loadConversations, t]);
 
   // Build character lookup
   const charMap = useMemo(() => {
@@ -165,16 +191,26 @@ export function ContactList({
 
   const handleSelectConv = useCallback(
     async (convId: string) => {
-      await selectConversation(convId);
-      onSelectConversation?.(convId);
+      if (selectingConversationId) return;
+      setConversationError("");
+      setSelectingConversationId(convId);
+      try {
+        await selectConversation(convId);
+        onSelectConversation?.(convId);
+      } catch (error) {
+        setConversationError(resolveContactErrorMessage(error, t("selectConversationFailed")));
+      } finally {
+        setSelectingConversationId(null);
+      }
     },
-    [selectConversation, onSelectConversation]
+    [selectConversation, onSelectConversation, selectingConversationId, t]
   );
 
   const handleNewConversation = useCallback(
     async (characterId: string, profileId: string) => {
-      if (!profileId) return;
+      if (!profileId || creatingConversation) return;
       setConversationError("");
+      setCreatingConversation(true);
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, "0");
       const charName = charMap.get(characterId)?.name ?? "";
@@ -191,15 +227,15 @@ export function ContactList({
         }));
         await selectConversation(conv.id);
         onSelectConversation?.(conv.id);
+        setCreatingForCharId(null);
+        setSelectedProfileId(defaultProfile?.id ?? "");
       } catch (error) {
-        setConversationError(
-          error instanceof ApiError ? error.message || t("newConversationFailed") : t("newConversationFailed")
-        );
+        setConversationError(resolveContactErrorMessage(error, t("newConversationFailed")));
+      } finally {
+        setCreatingConversation(false);
       }
-      setCreatingForCharId(null);
-      setSelectedProfileId(defaultProfile?.id ?? "");
     },
-    [charMap, createConversation, selectConversation, onSelectConversation, defaultProfile?.id, t]
+    [charMap, createConversation, creatingConversation, selectConversation, onSelectConversation, defaultProfile?.id, t]
   );
 
   const handleNewChat = useCallback(
@@ -216,6 +252,8 @@ export function ContactList({
     setCreatingForCharId(characterId);
     setSelectedProfileId(defaultProfile?.id ?? "");
   }, [defaultProfile?.id]);
+
+  const contactError = conversationError || loadingError;
 
   return (
     <div className={cn("flex h-full flex-col", className)}>
@@ -254,10 +292,10 @@ export function ContactList({
           />
         </div>
       </div>
-      {conversationError ? (
+      {contactError ? (
         <div className="px-4 pb-2">
-          <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            {conversationError}
+          <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            {contactError}
           </p>
         </div>
       ) : null}
@@ -385,6 +423,7 @@ export function ContactList({
                                 noMessageLabel={t("lastMessage")}
                                 profiles={profiles}
                                 reduceMotion={shouldReduceMotion}
+                                isSelecting={conv.id === selectingConversationId}
                                 onSelect={handleSelectConv}
                               />
                             ))}
@@ -421,10 +460,11 @@ export function ContactList({
                                 variant="ghost"
                                 className="h-9 rounded-full bg-background/64 px-3 text-xs font-medium text-primary hover:bg-background/78"
                                 onClick={() => handleNewConversation(item.character.id, selectedProfileId)}
-                                disabled={!selectedProfileId}
+                                disabled={!selectedProfileId || creatingConversation}
+                                aria-busy={creatingConversation}
                               >
                                 <Plus className="mr-1 size-3" />
-                                {t("newChat")}
+                                {creatingConversation ? t("creatingConversation") : t("newChat")}
                               </Button>
                             </div>
                           ) : (
@@ -488,6 +528,7 @@ function ConversationSubItem({
   noMessageLabel,
   profiles,
   reduceMotion,
+  isSelecting,
   onSelect,
 }: {
   conv: Conversation;
@@ -496,7 +537,8 @@ function ConversationSubItem({
   noMessageLabel: string;
   profiles: { id: string; username: string; avatar_url: string | null }[];
   reduceMotion: boolean;
-  onSelect: (id: string) => void;
+  isSelecting: boolean;
+  onSelect: (id: string) => Promise<void> | void;
 }) {
   const timeLabel = useRelativeTime(conv.updated_at);
   const profile = conv.user_profile_id
@@ -508,7 +550,11 @@ function ConversationSubItem({
   return (
     <button
       type="button"
-      onClick={() => onSelect(conv.id)}
+      onClick={() => {
+        void onSelect(conv.id);
+      }}
+      disabled={isSelecting}
+      aria-busy={isSelecting}
       data-testid={`conversation-item-${conv.id}`}
       style={
         isActive
@@ -522,6 +568,7 @@ function ConversationSubItem({
         "flex min-h-10 w-full items-start gap-2.5 rounded-[0.95rem] px-3 py-2.5 text-left transition-[background-color,box-shadow] cursor-pointer",
         "hover:bg-background/26 active:bg-background/36",
         isActive && "bg-background/60 backdrop-blur-sm",
+        isSelecting && "cursor-wait opacity-75",
       )}
     >
       {/* Profile avatar */}

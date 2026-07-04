@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
+import { ApiError } from "@/lib/api";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { ConversationProfileEditor } from "@/components/chat/conversation-profile-editor";
@@ -43,6 +44,19 @@ const MemoryDrawer = dynamic(
   { ssr: false },
 );
 
+function resolveHomeConversationErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export default function Home() {
   const t = useTranslations("chat");
   const tc = useTranslations("contacts");
@@ -73,6 +87,8 @@ export default function Home() {
   const [autoCollapsed, setAutoCollapsed] = useState(false);
   const [isMediumScreen, setIsMediumScreen] = useState(false);
   const [isNarrowDesktop, setIsNarrowDesktop] = useState(false);
+  const [resumeConversationError, setResumeConversationError] = useState("");
+  const [resumingLatestConversation, setResumingLatestConversation] = useState(false);
   const authed = useAuthGuard();
 
   useEffect(() => {
@@ -100,7 +116,6 @@ export default function Home() {
   const resolvedCurrentProfileName = currentUserProfile?.username ?? currentConv?.user_profile_name ?? null;
   const { health: memoryHealth, loading: memoryHealthLoading, error: memoryHealthError, fetchHealth } = useMemoryHealth(currentConv?.character_id ?? null);
   const hasCharacters = characters.length > 0;
-  const hasConversations = conversations.length > 0;
 
   const latestConversation = useMemo(() => {
     if (conversations.length === 0) return null;
@@ -109,16 +124,10 @@ export default function Home() {
     )[0] ?? null;
   }, [conversations]);
 
-  const emptyStateTitle = !hasCharacters
-    ? tc("noCharacters")
-    : hasConversations
-      ? tc("continueArchiveTitle")
-      : tc("noConversations");
-  const emptyStateDescription = !hasCharacters
-    ? tc("noCharactersDesc")
-    : hasConversations
-      ? tc("continueArchiveDesc")
-      : tc("noConversationsDesc");
+  const latestConversationCharacter = useMemo(() => {
+    if (!latestConversation) return undefined;
+    return characters.find((character) => character.id === latestConversation.character_id);
+  }, [characters, latestConversation]);
 
   useEffect(() => {
     const mqMedium = window.matchMedia("(max-width: 1023px)");
@@ -209,11 +218,23 @@ export default function Home() {
 
   if (!authed) return null;
 
-  const handleSelectConversation = async (conversationId?: string) => {
-    if (conversationId) {
-      await selectConversation(conversationId);
-    }
+  const handleContactConversationSelected = () => {
+    setResumeConversationError("");
     setMobileShowChat(true);
+  };
+
+  const handleResumeLatestConversation = async () => {
+    if (!latestConversation || resumingLatestConversation) return;
+    setResumeConversationError("");
+    setResumingLatestConversation(true);
+    try {
+      await selectConversation(latestConversation.id);
+      setMobileShowChat(true);
+    } catch (error) {
+      setResumeConversationError(resolveHomeConversationErrorMessage(error, tc("selectConversationFailed")));
+    } finally {
+      setResumingLatestConversation(false);
+    }
   };
 
   const handleMobileBack = () => {
@@ -239,7 +260,7 @@ export default function Home() {
           <ContactList
             characters={characters}
             refreshCharacters={refreshCharacters}
-            onSelectConversation={handleSelectConversation}
+            onSelectConversation={handleContactConversationSelected}
             onEditCharacter={openCharacterSettings}
           />
         }
@@ -322,22 +343,18 @@ export default function Home() {
               />
             ) : (
               <ChatOnboardingState
-                title={emptyStateTitle}
-                description={emptyStateDescription}
-                actionLabel={
-                  !hasCharacters
-                    ? tc("createCharacter")
-                    : hasConversations
-                      ? tc("continueArchiveAction")
-                      : undefined
+                tc={tc}
+                hasCharacters={hasCharacters}
+                latestConversation={latestConversation}
+                latestConversationCharacter={latestConversationCharacter}
+                resumeError={resumeConversationError}
+                resumingLatestConversation={resumingLatestConversation}
+                onResumeLatestConversation={
+                  latestConversation
+                    ? handleResumeLatestConversation
+                    : undefined
                 }
-                onAction={
-                  !hasCharacters
-                    ? () => setCreateCharacterOpen(true)
-                    : latestConversation
-                      ? () => handleSelectConversation(latestConversation.id)
-                      : undefined
-                }
+                onCreateCharacter={() => setCreateCharacterOpen(true)}
               />
             )}
           </div>

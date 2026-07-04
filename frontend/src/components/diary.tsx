@@ -9,9 +9,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 interface DiaryCalendarProps {
   diaryDates: string[];
+  loading?: boolean;
+  error?: string | null;
   selectedDate: string | null;
   onSelectDate: (date: string) => void;
   onMonthChange: (year: number, month: number) => void;
+  onRetryMonth?: (year: number, month: number) => void;
 }
 
 function getDaysInMonth(year: number, month: number): number {
@@ -28,9 +31,12 @@ function formatDate(year: number, month: number, day: number): string {
 
 export function DiaryCalendar({
   diaryDates,
+  loading = false,
+  error = null,
   selectedDate,
   onSelectDate,
   onMonthChange,
+  onRetryMonth,
 }: DiaryCalendarProps) {
   const today = useMemo(() => new Date(), []);
   const [year, setYear] = useState(today.getFullYear());
@@ -154,11 +160,28 @@ export function DiaryCalendar({
         </div>
         <div className="paper-note flex items-center justify-between rounded-[1.15rem] px-3 py-2 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-2"><span className="size-2 rounded-full bg-primary/75" />{t("selectDate")}</span>
-          <span>{todayStr}</span>
+          <span aria-busy={loading}>{loading ? t("loadingDates") : todayStr}</span>
         </div>
+        {error ? (
+          <div role="alert" className="space-y-2 rounded-[1rem] border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <p className="font-medium">{error}</p>
+            <p className="text-muted-foreground">{t("datesLoadFailed")}</p>
+            {onRetryMonth ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 rounded-lg bg-background/80 text-xs"
+                onClick={() => onRetryMonth(year, month)}
+              >
+                {t("retryLoad")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
-      <div className="mb-3 grid grid-cols-7 gap-1 text-center text-[11px] font-medium tracking-[0.08em] text-muted-foreground/90">
+      <div className="mb-3 grid grid-cols-7 gap-1 text-center text-[11px] font-medium tracking-[0.08em] text-muted-foreground/90" aria-busy={loading}>
         {weekdays.map((w: string) => (
           <div key={w} className="py-1">
             {w}
@@ -254,7 +277,10 @@ export function DiaryEntryView({
           <div className="flex h-16 w-16 items-center justify-center rounded-[1.4rem] bg-destructive/10 text-destructive">
             <Sparkles className="size-7" />
           </div>
-          <p className="text-sm leading-7 text-destructive">{error}</p>
+          <div className="space-y-1">
+            <p role="alert" className="text-sm leading-7 text-destructive">{error}</p>
+            <p className="text-xs leading-6 text-muted-foreground">{t("entryLoadFailed")}</p>
+          </div>
         </div>
       </section>
     );

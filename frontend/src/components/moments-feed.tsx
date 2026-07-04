@@ -33,6 +33,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
   const contextDescription = selectedCharacter
     ? ts("feedContextSelected", { name: selectedCharacter.name })
     : ts("feedContextAll");
+  const errorMessage = error?.trim() ?? "";
 
   const handleLike = useCallback(async (momentId: string) => {
     const liked = await toggleLike(momentId);
@@ -121,11 +122,19 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
       <div className="flex flex-1 flex-col overflow-y-auto">
         {renderContextHeader()}
         <div className="flex flex-1 items-center justify-center px-4 py-8 md:px-6">
-          <div className="social-feed-state-card w-full max-w-lg rounded-[28px] bg-card/95 p-8 text-center backdrop-blur-sm">
+          <div
+            role="alert"
+            className="social-feed-state-card w-full max-w-lg rounded-[28px] bg-card/95 p-8 text-center backdrop-blur-sm"
+          >
             <div className="mx-auto mb-4 inline-flex size-16 items-center justify-center rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
               <Sparkles className="size-8" />
             </div>
             <h3 className="text-lg font-semibold text-foreground">{t("loadFailed")}</h3>
+            {errorMessage ? (
+              <p className="mt-2 rounded-2xl border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm leading-6 text-destructive">
+                {t("errorDetail", { message: errorMessage })}
+              </p>
+            ) : null}
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               {characterId
                 ? ts("emptyStateHintSelected", { name: selectedCharacter?.name ?? ts("moments") })
@@ -210,7 +219,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
             <div className="py-4 text-center text-sm text-muted-foreground">
               <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--theme-shell-accent-border)] bg-card/95 px-4 py-2">
                 <Loader2 className="size-4 animate-spin text-[color:var(--theme-shell-accent)]" />
-                <span>{ts("generating")}</span>
+                <span>{t("loadingMore")}</span>
               </div>
             </div>
           ) : null}

@@ -89,6 +89,27 @@ describe("DiaryCalendar", () => {
 
     expect(onSelectDate).toHaveBeenCalledWith("2026-02-10");
   });
+
+  it("shows a retryable month-load error without hiding existing diary dates", async () => {
+    const user = userEvent.setup();
+    const onRetryMonth = vi.fn();
+
+    render(
+      <DiaryCalendar
+        {...defaultProps}
+        error="diary date index offline"
+        onRetryMonth={onRetryMonth}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("diary date index offline");
+    expect(screen.getByRole("alert")).toHaveTextContent("datesLoadFailed");
+    expect(screen.getByRole("button", { name: "2026-02-05" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+
+    expect(onRetryMonth).toHaveBeenCalledWith(2026, 2);
+  });
 });
 
 describe("DiaryEntryView", () => {
@@ -122,7 +143,7 @@ describe("DiaryEntryView", () => {
       <DiaryEntryView entry={null} loading={false} error="Failed to load diary entry" selectedDate="2026-02-15" />,
     );
 
-    expect(screen.getByText("Failed to load diary entry")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Failed to load diary entry");
   });
 
   it("shows placeholder when no entry and no date selected", () => {

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { useChatStore, type Conversation } from "@/stores/chat-store";
 import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,6 +36,22 @@ interface ConversationManagementCardProps {
   characterName: string;
 }
 
+function resolveConversationManagementErrorMessage(
+  error: unknown,
+  fallback: string,
+) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function ConversationManagementCard({
   characterId,
   characterName,
@@ -49,29 +65,47 @@ export function ConversationManagementCard({
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  const [savingRenameId, setSavingRenameId] = useState<string | null>(null);
+  const [creatingConversation, setCreatingConversation] = useState(false);
+  const [archivingId, setArchivingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [deletingConversation, setDeletingConversation] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [navigateId, setNavigateId] = useState<string | null>(null);
+  const [switchingConversation, setSwitchingConversation] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const loadFailedText = t("loadFailed");
 
   const loadConversations = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    setActionError(null);
     try {
       const data = await api<Conversation[]>(
         `/v1/conversations?character_id=${characterId}&status_filter=all`,
       );
       setConversations(data);
-    } catch {
-      // silent
+    } catch (error) {
+      setConversations([]);
+      setLoadError(
+        resolveConversationManagementErrorMessage(error, loadFailedText),
+      );
     } finally {
       setLoading(false);
     }
-  }, [characterId]);
+  }, [characterId, loadFailedText]);
 
   useEffect(() => {
     loadConversations();
   }, [loadConversations]);
 
   const handleCreate = async () => {
+    if (creatingConversation) return;
+
     const defaultProfile = profiles.find((p) => p.is_default) ?? profiles[0];
     if (!defaultProfile) {
       toast.error(tProfile("noProfiles"));
@@ -80,6 +114,8 @@ export function ConversationManagementCard({
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, "0");
     const title = `${characterName} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    setActionError(null);
+    setCreatingConversation(true);
     try {
       const conv = await api<Conversation>("/v1/conversations", {
         method: "POST",
@@ -90,32 +126,58 @@ export function ConversationManagementCard({
         }),
       });
       setConversations((prev) => [conv, ...prev]);
-    } catch {
-      toast.error(tc("createFailed"));
+    } catch (error) {
+      setActionError(
+        resolveConversationManagementErrorMessage(error, t("createFailed")),
+      );
+    } finally {
+      setCreatingConversation(false);
     }
   };
 
   const handleRename = async (id: string) => {
-    if (!renameValue.trim()) {
+    if (savingRenameId) return;
+
+    const trimmedTitle = renameValue.trim();
+    if (!trimmedTitle) {
       setRenamingId(null);
+      setRenameValue("");
       return;
     }
+    const currentTitle = conversations.find((c) => c.id === id)?.title ?? "";
+    if (trimmedTitle === currentTitle) {
+      setRenamingId(null);
+      setRenameValue("");
+      return;
+    }
+
+    setActionError(null);
+    setSavingRenameId(id);
     try {
       const updated = await api<Conversation>(`/v1/conversations/${id}`, {
         method: "PATCH",
-        body: JSON.stringify({ title: renameValue.trim() }),
+        body: JSON.stringify({ title: trimmedTitle }),
       });
       setConversations((prev) =>
         prev.map((c) => (c.id === id ? { ...c, ...updated } : c)),
       );
-    } catch {
-      toast.error(t("renameFailed"));
+      setRenamingId(null);
+      setRenameValue("");
+    } catch (error) {
+      setActionError(
+        resolveConversationManagementErrorMessage(error, t("renameFailed")),
+      );
+    } finally {
+      setSavingRenameId(null);
     }
-    setRenamingId(null);
   };
 
   const handleArchiveToggle = async (conv: Conversation) => {
+    if (archivingId) return;
+
     const newStatus = conv.status === "archived" ? "active" : "archived";
+    setActionError(null);
+    setArchivingId(conv.id);
     try {
       const updated = await api<Conversation>(`/v1/conversations/${conv.id}`, {
         method: "PATCH",
@@ -127,33 +189,58 @@ export function ConversationManagementCard({
       toast.success(
         newStatus === "archived" ? t("archiveSuccess") : t("unarchiveSuccess"),
       );
-    } catch {
-      toast.error(tc("saveFailed"));
+    } catch (error) {
+      setActionError(
+        resolveConversationManagementErrorMessage(
+          error,
+          newStatus === "archived" ? t("archiveFailed") : t("unarchiveFailed"),
+        ),
+      );
+    } finally {
+      setArchivingId(null);
     }
   };
 
   const handleDelete = async () => {
-    if (!deleteId) return;
+    if (!deleteId || deletingConversation) return;
+
+    setDeleteError(null);
+    setDeletingConversation(true);
     try {
       await api(`/v1/conversations/${deleteId}`, { method: "DELETE" });
       setConversations((prev) => prev.filter((c) => c.id !== deleteId));
       toast.success(t("deleteSuccess"));
-    } catch {
-      toast.error(t("deleteFailed"));
+      setDeleteId(null);
+    } catch (error) {
+      setDeleteError(
+        resolveConversationManagementErrorMessage(error, t("deleteFailed")),
+      );
+    } finally {
+      setDeletingConversation(false);
     }
-    setDeleteId(null);
   };
 
   const handleNavigate = (convId: string) => {
+    setSwitchError(null);
     setNavigateId(convId);
   };
 
-  const handleNavigateConfirm = () => {
-    if (navigateId) {
-      selectConversation(navigateId);
+  const handleNavigateConfirm = async () => {
+    if (!navigateId || switchingConversation) return;
+
+    setSwitchError(null);
+    setSwitchingConversation(true);
+    try {
+      await selectConversation(navigateId);
       router.push("/");
+      setNavigateId(null);
+    } catch (error) {
+      setSwitchError(
+        resolveConversationManagementErrorMessage(error, t("switchFailed")),
+      );
+    } finally {
+      setSwitchingConversation(false);
     }
-    setNavigateId(null);
   };
 
   const activeConvs = conversations.filter((c) => c.status === "active");
@@ -166,12 +253,23 @@ export function ConversationManagementCard({
           <CardTitle className="text-base font-semibold">
             {t("title")}
           </CardTitle>
-          <Button variant="outline" size="sm" onClick={handleCreate}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void handleCreate()}
+            disabled={creatingConversation}
+            aria-busy={creatingConversation}
+          >
             <Plus className="mr-1.5 size-4" />
-            {t("newConversation")}
+            {creatingConversation ? t("creatingConversation") : t("newConversation")}
           </Button>
         </CardHeader>
         <CardContent>
+          {actionError && (
+            <p role="alert" className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {actionError}
+            </p>
+          )}
           {loading ? (
             <div className="space-y-3">
               {[1, 2].map((i) => (
@@ -180,6 +278,22 @@ export function ConversationManagementCard({
                   className="h-16 rounded-md bg-muted animate-pulse"
                 />
               ))}
+            </div>
+          ) : loadError ? (
+            <div
+              role="alert"
+              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-3 text-sm text-destructive"
+            >
+              <p>{loadError}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                onClick={() => void loadConversations()}
+              >
+                {t("retryLoad")}
+              </Button>
             </div>
           ) : conversations.length === 0 ? (
             <EmptyState
@@ -196,16 +310,27 @@ export function ConversationManagementCard({
                     key={conv.id}
                     conv={conv}
                     isRenaming={renamingId === conv.id}
+                    isRenameSaving={savingRenameId === conv.id}
+                    isArchiveToggling={archivingId === conv.id}
                     renameValue={renameValue}
                     onRenameStart={() => {
+                      setActionError(null);
                       setRenamingId(conv.id);
                       setRenameValue(conv.title || "");
                     }}
                     onRenameChange={setRenameValue}
-                    onRenameConfirm={() => handleRename(conv.id)}
-                    onRenameCancel={() => setRenamingId(null)}
-                    onArchiveToggle={() => handleArchiveToggle(conv)}
-                    onDelete={() => setDeleteId(conv.id)}
+                    onRenameConfirm={() => void handleRename(conv.id)}
+                    onRenameCancel={() => {
+                      if (savingRenameId !== conv.id) {
+                        setRenamingId(null);
+                        setRenameValue("");
+                      }
+                    }}
+                    onArchiveToggle={() => void handleArchiveToggle(conv)}
+                    onDelete={() => {
+                      setDeleteError(null);
+                      setDeleteId(conv.id);
+                    }}
                     onNavigate={() => handleNavigate(conv.id)}
                     t={t}
                   />
@@ -218,7 +343,12 @@ export function ConversationManagementCard({
 
       <AlertDialog
         open={!!deleteId}
-        onOpenChange={(open) => !open && setDeleteId(null)}
+        onOpenChange={(open) => {
+          if (!open && !deletingConversation) {
+            setDeleteId(null);
+            setDeleteError(null);
+          }
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -227,13 +357,25 @@ export function ConversationManagementCard({
               {t("deleteConfirm")}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {deleteError && (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {deleteError}
+            </p>
+          )}
           <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel disabled={deletingConversation}>
+              {tc("cancel")}
+            </AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleDelete}
+              onClick={(event) => {
+                event.preventDefault();
+                void handleDelete();
+              }}
+              disabled={deletingConversation}
+              aria-busy={deletingConversation}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {tc("delete")}
+              {deletingConversation ? t("deletingConversation") : tc("delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -241,7 +383,12 @@ export function ConversationManagementCard({
 
       <AlertDialog
         open={!!navigateId}
-        onOpenChange={(open) => !open && setNavigateId(null)}
+        onOpenChange={(open) => {
+          if (!open && !switchingConversation) {
+            setNavigateId(null);
+            setSwitchError(null);
+          }
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -250,10 +397,24 @@ export function ConversationManagementCard({
               {t("switchConfirm")}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {switchError && (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {switchError}
+            </p>
+          )}
           <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleNavigateConfirm}>
-              {t("switchAction")}
+            <AlertDialogCancel disabled={switchingConversation}>
+              {tc("cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void handleNavigateConfirm();
+              }}
+              disabled={switchingConversation}
+              aria-busy={switchingConversation}
+            >
+              {switchingConversation ? t("switchingConversation") : t("switchAction")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -267,6 +428,8 @@ export function ConversationManagementCard({
 interface ConversationItemProps {
   conv: Conversation;
   isRenaming: boolean;
+  isRenameSaving: boolean;
+  isArchiveToggling: boolean;
   renameValue: string;
   onRenameStart: () => void;
   onRenameChange: (v: string) => void;
@@ -281,6 +444,8 @@ interface ConversationItemProps {
 function ConversationItem({
   conv,
   isRenaming,
+  isRenameSaving,
+  isArchiveToggling,
   renameValue,
   onRenameStart,
   onRenameChange,
@@ -292,11 +457,18 @@ function ConversationItem({
   t,
 }: ConversationItemProps) {
   const isArchived = conv.status === "archived";
+  const actionsDisabled = isRenameSaving || isArchiveToggling;
+
+  const handleNavigate = () => {
+    if (!isRenaming && !actionsDisabled) {
+      onNavigate();
+    }
+  };
 
   return (
     <div
-      className={`rounded-md border px-3 py-2.5 overflow-hidden transition-colors duration-200 cursor-pointer hover:bg-accent/50 ${isArchived ? "opacity-60" : ""}`}
-      onClick={onNavigate}
+      className={`rounded-md border px-3 py-2.5 overflow-hidden transition-colors duration-200 hover:bg-accent/50 ${isRenaming || actionsDisabled ? "cursor-default" : "cursor-pointer"} ${isArchived ? "opacity-60" : ""}`}
+      onClick={handleNavigate}
     >
       {/* Row 1: Title + meta */}
       <div className="flex items-center gap-2 min-w-0">
@@ -311,6 +483,8 @@ function ConversationItem({
             onBlur={onRenameConfirm}
             onClick={(e) => e.stopPropagation()}
             className="h-7 text-sm flex-1 min-w-0"
+            disabled={isRenameSaving}
+            aria-busy={isRenameSaving}
             autoFocus
           />
         ) : (
@@ -346,6 +520,8 @@ function ConversationItem({
             variant="ghost"
             size="icon"
             className="size-7"
+            aria-label={t("rename")}
+            disabled={actionsDisabled}
             onClick={(e) => {
               e.stopPropagation();
               onRenameStart();
@@ -358,6 +534,9 @@ function ConversationItem({
             variant="ghost"
             size="icon"
             className="size-7"
+            aria-label={isArchived ? t("unarchive") : t("archive")}
+            disabled={actionsDisabled}
+            aria-busy={isArchiveToggling}
             onClick={(e) => {
               e.stopPropagation();
               onArchiveToggle();
@@ -374,6 +553,8 @@ function ConversationItem({
             variant="ghost"
             size="icon"
             className="size-7 text-destructive hover:text-destructive"
+            aria-label={t("delete")}
+            disabled={actionsDisabled}
             onClick={(e) => {
               e.stopPropagation();
               onDelete();

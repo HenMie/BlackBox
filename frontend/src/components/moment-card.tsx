@@ -21,6 +21,18 @@ interface MomentCardProps {
   className?: string;
 }
 
+function resolveInteractionErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+
+  return fallback;
+}
+
 export function MomentCard({
   moment,
   onLike,
@@ -38,7 +50,9 @@ export function MomentCard({
     : t("addComment");
   const [commentText, setCommentText] = useState("");
   const [showComments, setShowComments] = useState(false);
+  const [liking, setLiking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showHeart, setShowHeart] = useState(false);
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
 
@@ -56,8 +70,18 @@ export function MomentCard({
   }, []);
 
   const handleLike = useCallback(async () => {
-    await onLike(moment.id);
-  }, [moment.id, onLike]);
+    if (liking) return;
+
+    setActionError(null);
+    setLiking(true);
+    try {
+      await onLike(moment.id);
+    } catch (error) {
+      setActionError(resolveInteractionErrorMessage(error, t("interactionFailed")));
+    } finally {
+      setLiking(false);
+    }
+  }, [liking, moment.id, onLike, t]);
 
   const handleDoubleTap = useCallback(() => {
     if (!liked) {
@@ -81,6 +105,8 @@ export function MomentCard({
 
   const handleComment = useCallback(async () => {
     if (!commentText.trim() || submitting) return;
+
+    setActionError(null);
     setSubmitting(true);
     try {
       await onComment(moment.id, commentText.trim());
@@ -95,10 +121,12 @@ export function MomentCard({
           }
         }, 5000);
       }
+    } catch (error) {
+      setActionError(resolveInteractionErrorMessage(error, t("interactionFailed")));
     } finally {
       setSubmitting(false);
     }
-  }, [moment.id, commentText, submitting, onComment, onInteractionsRefresh]);
+  }, [moment.id, commentText, submitting, onComment, onInteractionsRefresh, t]);
 
   const timeStr = useRelativeTime(moment.published_at);
 
@@ -187,10 +215,12 @@ export function MomentCard({
             <button
               type="button"
               onClick={handleLike}
+              disabled={liking}
+              aria-busy={liking}
               aria-label={liked ? t("likes", { count: likeCount }) : t("likes", { count: 0 })}
               aria-pressed={liked}
               className={cn(
-                "inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13px] transition-colors cursor-pointer",
+                "inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13px] transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60",
                 liked
                   ? "border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]"
                   : "border-border/55 bg-background/84 text-muted-foreground hover:bg-muted/55 hover:text-foreground",
@@ -218,6 +248,15 @@ export function MomentCard({
             </button>
           </div>
 
+          {actionError ? (
+            <p
+              role="alert"
+              className="mt-3 rounded-2xl border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm leading-6 text-destructive"
+            >
+              {actionError}
+            </p>
+          ) : null}
+
           <AnimatePresence>
             {showComments && (
               <motion.div
@@ -240,7 +279,10 @@ export function MomentCard({
                   <div className="flex items-center gap-2 pt-1">
                     <Input
                       value={commentText}
-                      onChange={(e) => setCommentText(e.target.value)}
+                      onChange={(e) => {
+                        setCommentText(e.target.value);
+                        if (actionError) setActionError(null);
+                      }}
                       placeholder={t("addComment")}
                       maxLength={2000}
                       className="ui-paper-input h-9 rounded-full border border-transparent bg-background/82 px-3 text-sm shadow-none focus-visible:border-border/55 focus-visible:ring-0"
@@ -258,6 +300,7 @@ export function MomentCard({
                         className="h-8 shrink-0 rounded-full px-3 text-[13px] font-medium text-primary hover:bg-muted/55"
                         onClick={handleComment}
                         disabled={submitting}
+                        aria-busy={submitting}
                       >
                         {t("post")}
                       </Button>

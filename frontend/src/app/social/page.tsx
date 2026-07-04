@@ -8,7 +8,6 @@ import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { MomentsFeed } from "@/components/moments-feed";
 import { StoriesBar } from "@/components/social/stories-bar";
-import { FabCompose } from "@/components/social/fab-compose";
 import { GenerateMomentButton } from "@/components/social/generate-moment-button";
 import { useCharacters } from "@/hooks/use-characters";
 import { Button } from "@/components/ui/button";
@@ -123,7 +122,6 @@ export default function SocialPage() {
           characterMap={characterMap}
         />
 
-        <FabCompose />
         <GenerateMomentButton
           characterId={selectedCharacterId}
           onGenerated={handleGenerated}

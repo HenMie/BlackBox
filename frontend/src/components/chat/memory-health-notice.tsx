@@ -40,6 +40,9 @@ export function MemoryHealthNotice({
 
   return (
     <div
+      role={error ? "alert" : "status"}
+      aria-live={error ? "assertive" : "polite"}
+      aria-busy={loading}
       className={cn(
         "mx-3 mt-3 rounded-[1rem] border px-4 py-3 text-sm shadow-none",
         health?.is_stale
@@ -65,9 +68,10 @@ export function MemoryHealthNotice({
               </div>
             )}
             {error && (
-              <p className="text-xs text-muted-foreground">
-                {t("memoryHealthFetchError")}
-              </p>
+              <div className="space-y-1 text-xs text-muted-foreground">
+                <p>{t("memoryHealthFetchError")}</p>
+                <p>{t("memoryHealthFetchErrorDetail", { detail: error })}</p>
+              </div>
             )}
           </div>
         </div>

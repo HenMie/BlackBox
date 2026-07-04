@@ -5,11 +5,23 @@ import { Sparkles, Loader2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 
 interface GenerateMomentButtonProps {
   characterId: string | null;
   onGenerated: () => void;
+}
+
+function resolveGenerationErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+
+  return fallback;
 }
 
 export function GenerateMomentButton({ characterId, onGenerated }: GenerateMomentButtonProps) {
@@ -26,8 +38,8 @@ export function GenerateMomentButton({ characterId, onGenerated }: GenerateMomen
       });
       toast.success(t("generateSuccess"));
       onGenerated();
-    } catch {
-      toast.error(t("generateFailed"));
+    } catch (error) {
+      toast.error(resolveGenerationErrorMessage(error, t("generateFailed")));
     } finally {
       setGenerating(false);
     }

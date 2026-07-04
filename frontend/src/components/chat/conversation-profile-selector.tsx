@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
+import { ApiError } from "@/lib/api";
 import { useChatStore } from "@/stores/chat-store";
 import { useUserProfiles } from "@/hooks/use-user-profiles";
 import {
@@ -21,6 +22,19 @@ interface ConversationProfileSelectorProps {
   onEditProfile?: (profileId: string) => void;
 }
 
+function resolveProfileSelectorErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function ConversationProfileSelector({
   conversationId,
   currentProfileId,
@@ -33,6 +47,7 @@ export function ConversationProfileSelector({
 
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
 
   const currentProfile = currentProfileId
     ? profiles.find((p) => p.id === currentProfileId)
@@ -42,12 +57,15 @@ export function ConversationProfileSelector({
 
   const handleSelect = async (profileId: string) => {
     if (profileId === currentProfileId || saving) return;
+    setErrorMessage("");
     setSaving(true);
     try {
       await updateConversation(conversationId, { user_profile_id: profileId });
+      setOpen(false);
+    } catch (error) {
+      setErrorMessage(resolveProfileSelectorErrorMessage(error, t("profileChangeFailed")));
     } finally {
       setSaving(false);
-      setOpen(false);
     }
   };
 
@@ -58,11 +76,20 @@ export function ConversationProfileSelector({
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (!nextOpen) {
+          setErrorMessage("");
+        }
+      }}
+    >
       <PopoverTrigger asChild>
         <button
           type="button"
           disabled={saving}
+          aria-busy={saving}
           className="group inline-flex h-8 max-w-[7.5rem] items-center gap-1.5 rounded-full border border-transparent bg-background/28 pl-1 pr-1.5 text-left text-foreground/82 backdrop-blur-xl transition-[border-color,background-color,color] duration-200 hover:border-white/8 hover:bg-background/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-wait disabled:opacity-80 sm:max-w-[8.5rem] md:max-w-[10rem]"
           title={t("changeProfile")}
         >
@@ -85,6 +112,16 @@ export function ConversationProfileSelector({
         align="end"
         sideOffset={8}
       >
+        {saving ? (
+          <p role="status" className="px-2.5 py-2 text-xs text-muted-foreground">
+            {t("changingProfile")}
+          </p>
+        ) : null}
+        {errorMessage ? (
+          <p role="alert" className="mb-1 rounded-[0.8rem] border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
+            {errorMessage}
+          </p>
+        ) : null}
         <div className="max-h-56 overflow-y-auto overflow-x-hidden">
           {profiles.map((p) => {
             const isSelected = p.id === currentProfileId;
@@ -93,6 +130,7 @@ export function ConversationProfileSelector({
                 key={p.id}
                 type="button"
                 disabled={saving}
+                aria-busy={saving}
                 aria-pressed={isSelected}
                 onClick={() => handleSelect(p.id)}
                 className={cn(

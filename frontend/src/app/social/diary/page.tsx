@@ -33,7 +33,7 @@ export default function DiaryPage() {
   );
 
   const { entry, loading: entryLoading, error: entryError, fetchEntry } = useDiaryEntry(selectedCharacterId);
-  const { dates, fetchDates } = useDiaryDates(selectedCharacterId);
+  const { dates, loading: datesLoading, error: datesError, fetchDates } = useDiaryDates(selectedCharacterId);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
   const handleSelectDate = useCallback(
@@ -108,9 +108,12 @@ export default function DiaryPage() {
             <div className="w-full shrink-0 lg:w-[19rem]">
               <DiaryCalendar
                 diaryDates={dates}
+                loading={datesLoading}
+                error={datesError}
                 selectedDate={selectedDate}
                 onSelectDate={handleSelectDate}
                 onMonthChange={handleMonthChange}
+                onRetryMonth={handleMonthChange}
               />
             </div>
             <DiaryEntryView

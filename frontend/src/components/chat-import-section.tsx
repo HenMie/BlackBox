@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Upload } from "lucide-react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,27 +28,47 @@ interface ImportResult {
 
 const NEW_CONVERSATION = "__new__";
 
+function resolveChatImportErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.message.trim()) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  return fallback;
+}
+
 export function ChatImportSection({ characterId }: { characterId: string }) {
   const t = useTranslations("character");
   const tProfile = useTranslations("userProfile");
+  const loadConversationsFailedText = t("importLoadConversationsFailed");
   const { profiles } = useUserProfiles();
   const [format, setFormat] = useState<"sillytavern" | "lobehub">("sillytavern");
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  const [loadingConversations, setLoadingConversations] = useState(false);
+  const [conversationLoadError, setConversationLoadError] = useState<string | null>(null);
   const [targetId, setTargetId] = useState(NEW_CONVERSATION);
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const fetchConversations = useCallback(async () => {
+    setLoadingConversations(true);
+    setConversationLoadError(null);
     try {
       const data = await api<ConversationItem[]>(
         `/v1/conversations?character_id=${characterId}`
       );
       setConversations(data);
-    } catch {
+    } catch (error) {
       setConversations([]);
+      setConversationLoadError(
+        resolveChatImportErrorMessage(error, loadConversationsFailedText),
+      );
+    } finally {
+      setLoadingConversations(false);
     }
-  }, [characterId]);
+  }, [characterId, loadConversationsFailedText]);
 
   useEffect(() => {
     fetchConversations();
@@ -98,12 +118,12 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
         type: "success",
         text: t("importSuccess", { count: res.imported_count, skipped: res.skipped_count }),
       });
-      // Refresh conversation list after successful import
-      fetchConversations();
+      void fetchConversations();
     } catch (err) {
+      const detail = resolveChatImportErrorMessage(err, "");
       setResult({
         type: "error",
-        text: `${t("importFailed")}: ${err instanceof Error ? err.message : String(err)}`,
+        text: detail ? `${t("importFailed")}: ${detail}` : t("importFailed"),
       });
     } finally {
       setImporting(false);
@@ -137,7 +157,26 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
         {/* Target conversation */}
         <div className="space-y-1">
           <Label>{t("importTarget")}</Label>
-          {conversations.length === 0 ? (
+          {conversationLoadError ? (
+            <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <p>{conversationLoadError}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                disabled={loadingConversations}
+                aria-busy={loadingConversations}
+                onClick={fetchConversations}
+              >
+                {t("retryLoad")}
+              </Button>
+            </div>
+          ) : loadingConversations ? (
+            <p role="status" aria-busy="true" className="text-xs text-muted-foreground">
+              {t("importLoadingConversations")}
+            </p>
+          ) : conversations.length === 0 ? (
             <p className="text-xs text-muted-foreground">{t("importNoConversations")}</p>
           ) : (
             <Select value={targetId} onValueChange={setTargetId}>
@@ -165,9 +204,11 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
           onChange={handleFileChange}
         />
         <Button
+          type="button"
           variant="outline"
           className="w-full"
           disabled={importing}
+          aria-busy={importing}
           onClick={() => fileRef.current?.click()}
         >
           <Upload className="size-4 mr-2" />
@@ -175,7 +216,11 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
         </Button>
 
         {result && (
-          <p className={`text-sm ${result.type === "success" ? "text-green-600" : "text-destructive"}`}>
+          <p
+            role={result.type === "error" ? "alert" : "status"}
+            aria-live="polite"
+            className={`text-sm ${result.type === "success" ? "text-green-600" : "text-destructive"}`}
+          >
             {result.text}
           </p>
         )}

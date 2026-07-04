@@ -38,6 +38,7 @@ describe("MemoryHealthNotice", () => {
     expect(screen.getByText("memoryHealthStaleTitle")).toBeInTheDocument();
     expect(screen.getByText("worldAnchor")).toBeInTheDocument();
     expect(screen.getByText("chatSummaries")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "false");
     expect(container.firstChild).toHaveClass("bg-paper/86");
   });
 
@@ -55,6 +56,8 @@ describe("MemoryHealthNotice", () => {
     );
 
     expect(screen.getByText("memoryHealthFetchError")).toBeInTheDocument();
+    expect(screen.getByText("memoryHealthFetchErrorDetail")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveAttribute("aria-busy", "true");
 
     await user.click(screen.getByRole("button", { name: "openMemoryRebuild" }));
     expect(onOpenRebuild).toHaveBeenCalledTimes(1);

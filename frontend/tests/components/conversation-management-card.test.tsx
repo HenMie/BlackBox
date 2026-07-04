@@ -1,0 +1,274 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ConversationManagementCard } from "@/components/conversation-management-card";
+import type { Conversation } from "@/stores/chat-store";
+
+const apiMock = vi.hoisted(() => vi.fn());
+const toastSuccessMock = vi.hoisted(() => vi.fn());
+const toastErrorMock = vi.hoisted(() => vi.fn());
+const selectConversationMock = vi.hoisted(() => vi.fn());
+const routerPushMock = vi.hoisted(() => vi.fn());
+
+let mockProfiles: Array<{
+  id: string;
+  username: string;
+  avatar_url: string | null;
+  is_default?: boolean;
+}> = [];
+
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return {
+    ...actual,
+    api: apiMock,
+  };
+});
+
+vi.mock("sonner", () => ({
+  toast: {
+    success: toastSuccessMock,
+    error: toastErrorMock,
+  },
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: routerPushMock }),
+}));
+
+vi.mock("@/hooks/use-user-profiles", () => ({
+  useUserProfiles: () => ({
+    profiles: mockProfiles,
+    loading: false,
+    refresh: vi.fn(),
+  }),
+}));
+
+vi.mock("@/stores/chat-store", () => ({
+  useChatStore: (selector: (s: Record<string, unknown>) => unknown) =>
+    selector({
+      selectConversation: selectConversationMock,
+    }),
+}));
+
+const conversation: Conversation = {
+  id: "conv-1",
+  character_id: "char-1",
+  title: "Thread One",
+  status: "active",
+  last_message_content: "Latest message",
+  message_count: 3,
+  user_profile_id: "profile-1",
+  user_profile_name: "Default",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-02-01T12:00:00Z",
+};
+
+function cloneConversation(overrides: Partial<Conversation> = {}): Conversation {
+  return { ...conversation, ...overrides };
+}
+
+function setupDefaultApi() {
+  apiMock.mockImplementation((path: string, options?: RequestInit) => {
+    if (path.startsWith("/v1/conversations?")) {
+      return Promise.resolve([cloneConversation()]);
+    }
+
+    if (path === "/v1/conversations" && options?.method === "POST") {
+      return Promise.resolve(
+        cloneConversation({
+          id: "conv-new",
+          title: "Alice 2026-02-01 12:00",
+          message_count: 0,
+          last_message_content: null,
+        }),
+      );
+    }
+
+    if (path === "/v1/conversations/conv-1" && options?.method === "PATCH") {
+      const body = JSON.parse(String(options.body)) as Partial<Conversation>;
+      return Promise.resolve(cloneConversation(body));
+    }
+
+    if (path === "/v1/conversations/conv-1" && options?.method === "DELETE") {
+      return Promise.resolve(undefined);
+    }
+
+    throw new Error(`Unexpected API call: ${path}`);
+  });
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((promiseResolve, promiseReject) => {
+    resolve = promiseResolve;
+    reject = promiseReject;
+  });
+  return { promise, resolve, reject };
+}
+
+function renderCard() {
+  render(
+    <ConversationManagementCard
+      characterId="char-1"
+      characterName="Alice"
+    />,
+  );
+}
+
+describe("ConversationManagementCard", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockProfiles = [
+      {
+        id: "profile-1",
+        username: "Default",
+        avatar_url: null,
+        is_default: true,
+      },
+    ];
+    selectConversationMock.mockResolvedValue(undefined);
+    setupDefaultApi();
+  });
+
+  it("shows a concrete load failure and lets the user retry", async () => {
+    const user = userEvent.setup();
+    apiMock.mockRejectedValueOnce(new Error("conversation index offline"));
+
+    renderCard();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "conversation index offline",
+    );
+
+    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+
+    expect(await screen.findByText("Thread One")).toBeInTheDocument();
+  });
+
+  it("marks creation busy, blocks duplicate creates, and surfaces the concrete failure", async () => {
+    const user = userEvent.setup();
+    const createRequest = createDeferred<Conversation>();
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path.startsWith("/v1/conversations?")) {
+        return Promise.resolve([cloneConversation()]);
+      }
+      if (path === "/v1/conversations" && options?.method === "POST") {
+        return createRequest.promise;
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    renderCard();
+    await screen.findByText("Thread One");
+
+    await user.click(screen.getByRole("button", { name: "newConversation" }));
+    const createButton = screen.getByRole("button", {
+      name: "creatingConversation",
+    });
+
+    expect(createButton).toBeDisabled();
+    await user.click(createButton);
+    expect(
+      apiMock.mock.calls.filter((call) => call[0] === "/v1/conversations"),
+    ).toHaveLength(1);
+
+    createRequest.reject(new Error("profile quota exceeded"));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "profile quota exceeded",
+      );
+    });
+    expect(
+      screen.getByRole("button", { name: "newConversation" }),
+    ).not.toBeDisabled();
+  });
+
+  it("keeps rename input open and avoids duplicate PATCH while saving", async () => {
+    const user = userEvent.setup();
+    const renameRequest = createDeferred<Conversation>();
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path.startsWith("/v1/conversations?")) {
+        return Promise.resolve([cloneConversation()]);
+      }
+      if (path === "/v1/conversations/conv-1" && options?.method === "PATCH") {
+        return renameRequest.promise;
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    renderCard();
+    await screen.findByText("Thread One");
+
+    await user.click(screen.getByRole("button", { name: "rename" }));
+    const input = screen.getByDisplayValue("Thread One");
+    await user.clear(input);
+    await user.type(input, "Better thread{Enter}");
+    await user.keyboard("{Enter}");
+
+    expect(
+      apiMock.mock.calls.filter(
+        (call) =>
+          call[0] === "/v1/conversations/conv-1" &&
+          call[1]?.method === "PATCH",
+      ),
+    ).toHaveLength(1);
+
+    renameRequest.reject(new Error("title is locked"));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("title is locked");
+    });
+    expect(screen.getByDisplayValue("Better thread")).toBeInTheDocument();
+  });
+
+  it("keeps the delete confirmation open when deletion fails", async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path.startsWith("/v1/conversations?")) {
+        return Promise.resolve([cloneConversation()]);
+      }
+      if (path === "/v1/conversations/conv-1" && options?.method === "DELETE") {
+        return Promise.reject(new Error("delete refused"));
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    renderCard();
+    await screen.findByText("Thread One");
+
+    await user.click(screen.getByRole("button", { name: "delete" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "delete refused",
+      );
+    });
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("keeps the switch confirmation open when selecting a conversation fails", async () => {
+    const user = userEvent.setup();
+    selectConversationMock.mockRejectedValueOnce(new Error("messages missing"));
+
+    renderCard();
+    await user.click(await screen.findByText("Thread One"));
+
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "switchAction" }),
+    );
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "messages missing",
+      );
+    });
+    expect(routerPushMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+});

@@ -11,6 +11,7 @@ type EditorOptions = {
 
 const mockUpload = vi.hoisted(() => vi.fn());
 const mockToastError = vi.hoisted(() => vi.fn());
+const mockMediaUploadState = vi.hoisted(() => ({ uploading: false }));
 let latestEditorOptions: EditorOptions | null = null;
 type ClipboardItemMock = {
   kind: "file" | "string";
@@ -69,8 +70,24 @@ vi.mock("sonner", () => ({
 // Mock useMediaUpload
 vi.mock("@/hooks/use-media", () => ({
   useMediaUpload: () => ({
-    upload: mockUpload,
-    uploading: false,
+    upload: async (file: File) => {
+      const result = await mockUpload(file);
+      if (result && typeof result === "object" && "ok" in result) {
+        return result.ok ? result.asset : null;
+      }
+      return result;
+    },
+    uploadWithResult: async (file: File) => {
+      const result = await mockUpload(file);
+      if (result && typeof result === "object" && "ok" in result) {
+        return result;
+      }
+      if (result) {
+        return { ok: true, asset: result };
+      }
+      return { ok: false, error: "upload failed in test" };
+    },
+    uploading: mockMediaUploadState.uploading,
   }),
   getMediaUrl: (id: string) => `/api/v1/media/${id}`,
 }));
@@ -135,6 +152,7 @@ describe("ChatInput", () => {
     latestEditorOptions = null;
     mockUpload.mockReset();
     mockToastError.mockReset();
+    mockMediaUploadState.uploading = false;
   });
 
   it("renders the Tiptap editor area", () => {
@@ -161,6 +179,23 @@ describe("ChatInput", () => {
 
     const fileInput = document.querySelector('input[type="file"]');
     expect(fileInput).toBeInTheDocument();
+  });
+
+  it("explains why sending is unavailable while attachments upload", () => {
+    mockMediaUploadState.uploading = true;
+
+    render(<ChatInput onSend={vi.fn()} />);
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("uploadingAttachmentsStatus");
+
+    const attachButton = screen.getByRole("button", { name: "uploadingAttachments" });
+    expect(attachButton).toBeDisabled();
+    expect(attachButton).toHaveAttribute("aria-busy", "true");
+
+    const sendButton = screen.getByRole("button", { name: "send" });
+    expect(sendButton).toBeDisabled();
+    expect(sendButton).toHaveAttribute("aria-describedby", status.id);
   });
 
   it("shows the sticker picker trigger", async () => {
@@ -219,8 +254,11 @@ describe("ChatInput", () => {
     });
   });
 
-  it("shows toast error when pasted file upload fails", async () => {
-    mockUpload.mockResolvedValueOnce(null);
+  it("shows the concrete toast error when pasted file upload fails", async () => {
+    mockUpload.mockResolvedValueOnce({
+      ok: false,
+      error: "media upload rejected",
+    });
     render(<ChatInput onSend={vi.fn()} />);
 
     const pastedFile = new File(["bad"], "failed.txt", { type: "text/plain" });
@@ -236,7 +274,7 @@ describe("ChatInput", () => {
       expect(mockUpload).toHaveBeenCalledWith(pastedFile);
     });
     await waitFor(() => {
-      expect(mockToastError).toHaveBeenCalledWith("uploadFailed");
+      expect(mockToastError).toHaveBeenCalledWith("media upload rejected");
     });
   });
 
