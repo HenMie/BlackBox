@@ -397,7 +397,7 @@ describe("MessageItem", () => {
     await user.click(screen.getByTitle("copy"));
 
     expect(writeText).toHaveBeenCalledWith("copy me");
-    expect(mockToastError).toHaveBeenCalledWith("copyFailed");
+    expect(mockToastError).toHaveBeenCalledWith("clipboard denied");
     vi.unstubAllGlobals();
   });
 

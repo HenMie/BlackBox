@@ -5276,6 +5276,62 @@ Non-claims preserved:
 - This does not add offline/PWA behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BV - 审视
+
+Questions:
+
+1. Does chat message copy failure preserve the browser-provided reason?
+2. Can unsupported clipboard API and rejected clipboard writes stay distinct?
+3. Can the copy interaction stay visually unchanged while improving
+   diagnosability?
+
+Findings:
+
+- `MessageItem` already surfaced copy failure through a toast, but rejected
+  clipboard writes always collapsed to the generic `copyFailed` key.
+- The browser often provides a useful permission or policy error, and dropping
+  it makes clipboard failures harder to debug.
+- Existing message item tests already cover rejected clipboard writes.
+
+## 2026-07-04 UI Cycle BV - 执行
+
+Changes:
+
+- Added a small copy-error resolver that preserves non-empty `Error.message`
+  and string rejection reasons.
+- Kept the generic copy failure message for unsupported clipboard APIs or
+  empty rejection reasons.
+- Updated the clipboard rejection test to assert the concrete browser error.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/message-item.test.tsx`
+  passed: 1 file, 18 tests.
+- `cd frontend && npm run lint -- src/components/chat/message-item.tsx tests/components/chat/message-item.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/message-item.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 108 files, 578 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BV - 提升
+
+Direction:
+
+- Toast failures should preserve concrete runtime reasons whenever the platform
+  supplies them; generic translated copy is the fallback, not the first
+  response.
+- Continue treating small chat actions as trust surfaces: copy, edit, delete,
+  regenerate, and branch navigation should each fail loudly and specifically.
+
+Non-claims preserved:
+
+- This does not change clipboard success behavior or copied-state timing.
+- This does not change message rendering, editing, deletion, or regeneration.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

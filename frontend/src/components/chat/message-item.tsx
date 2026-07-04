@@ -82,6 +82,16 @@ function getAvatarFallback(displayName: string | undefined, defaultFallback: str
   return firstChar.toUpperCase();
 }
 
+function resolveCopyErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export const MessageItem = memo(function MessageItem({
   message,
   isNew,
@@ -153,8 +163,8 @@ export const MessageItem = memo(function MessageItem({
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
       })
-      .catch(() => {
-        toast.error(tc("copyFailed"));
+      .catch((error) => {
+        toast.error(resolveCopyErrorMessage(error, tc("copyFailed")));
       });
   }
 
