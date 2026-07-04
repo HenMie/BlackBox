@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Eye, EyeOff } from "lucide-react";
 import {
@@ -105,11 +105,17 @@ export function ModelPresetDialog({
   const [outputPrice, setOutputPrice] = useState("0");
   const [showKey, setShowKey] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [decrypting, setDecrypting] = useState(false);
   const [error, setError] = useState("");
   const [decrypted, setDecrypted] = useState(false);
+  const operationSeqRef = useRef(0);
 
   useEffect(() => {
+    operationSeqRef.current += 1;
+    setSaving(false);
+    setDecrypting(false);
     if (!open) {
+      setError("");
       return;
     }
 
@@ -211,14 +217,25 @@ export function ModelPresetDialog({
       return;
     }
 
+    const operationSeq = operationSeqRef.current + 1;
+    operationSeqRef.current = operationSeq;
     setError("");
+    setDecrypting(true);
     try {
       const result = await decryptAdminPresetKey(preset.id);
+      if (operationSeqRef.current !== operationSeq) return;
+
       setApiKey(result.api_key);
       setShowKey(true);
       setDecrypted(true);
     } catch (error) {
+      if (operationSeqRef.current !== operationSeq) return;
+
       setError(resolveModelPresetDialogError(error, t("decryptFailed")));
+    } finally {
+      if (operationSeqRef.current !== operationSeq) return;
+
+      setDecrypting(false);
     }
   }
 
@@ -245,6 +262,8 @@ export function ModelPresetDialog({
       return;
     }
 
+    const operationSeq = operationSeqRef.current + 1;
+    operationSeqRef.current = operationSeq;
     setError("");
     setSaving(true);
 
@@ -293,11 +312,17 @@ export function ModelPresetDialog({
         await createAdminModelPreset(body);
       }
 
+      if (operationSeqRef.current !== operationSeq) return;
+
       onSaved();
       onOpenChange(false);
     } catch (error) {
+      if (operationSeqRef.current !== operationSeq) return;
+
       setError(resolveModelPresetDialogError(error, preset ? t("updateFailed") : t("createFailed")));
     } finally {
+      if (operationSeqRef.current !== operationSeq) return;
+
       setSaving(false);
     }
   }
@@ -377,6 +402,8 @@ export function ModelPresetDialog({
                 type="button"
                 variant="ghost"
                 size="icon"
+                disabled={saving || decrypting}
+                aria-busy={decrypting}
                 onClick={
                   isEdit && !decrypted
                     ? handleDecrypt
@@ -451,7 +478,7 @@ export function ModelPresetDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSave} disabled={saving || !canSave}>

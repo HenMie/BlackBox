@@ -14076,6 +14076,84 @@ Next questions:
 3. Should validation controls show per-row pending history if concurrent
    validation becomes a supported workflow?
 
+## 2026-07-04 UI Cycle HH - 审视
+
+Questions:
+
+1. Can a delayed decrypted API key from preset A populate the form after the
+   user has switched the edit dialog to preset B?
+2. Can a delayed save failure from an old preset close or pollute the dialog for
+   the currently edited preset?
+3. Can the dialog make these lifecycle transitions explicit without hiding real
+   decrypt/save failures for the active preset?
+
+Findings:
+
+- `ModelPresetDialog` reset form fields when `open` or `preset` changed, but
+  in-flight decrypt and save requests were not tied to that same lifecycle.
+- A delayed decrypt result could set `apiKey`, `showKey`, and `decrypted` after
+  the dialog had moved on to another preset, which is a sensitive-secret
+  leakage risk.
+- A delayed save result could still call `onSaved()` / `onOpenChange(false)` or
+  surface an old error after the active preset changed.
+
+## 2026-07-04 UI Cycle HH - 执行
+
+Change:
+
+- Added an operation sequence ref to `ModelPresetDialog` and invalidated
+  in-flight operations whenever the dialog target changes or closes.
+- Guarded decrypt success/error/cleanup so only the current dialog target may
+  reveal a key or show a decrypt failure.
+- Guarded save success/error/cleanup so stale save completions cannot close the
+  active dialog or attach an old error to the current preset.
+- Added explicit decrypt busy state on the key action button and disabled
+  cancel/key actions while save/decrypt operations are active.
+- Added tests for a delayed decrypt result after switching presets and a
+  delayed save failure after switching presets.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-preset-dialog.tsx tests/components/admin/model-preset-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-dialog.tsx frontend/tests/components/admin/model-preset-dialog.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 686 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle HH - 提升
+
+Direction:
+
+- Dialog-local secret reveal must be scoped to the exact preset being edited,
+  because a stale success here is more damaging than a stale list refresh.
+- Save/decrypt lifecycle state should reset on target change, not only on
+  request completion, so the visible dialog always reflects the current target.
+- Keep active decrypt/save failures visible; stale completions are ignored only
+  after the user has moved to a different dialog target.
+
+Non-claims preserved:
+
+- This does not change admin decrypt API semantics, provider credential
+  storage, preset create/update request bodies, validation behavior, or backend
+  routing.
+- This does not add cancellation; stale decrypt/save requests may still finish,
+  but stale completions cannot mutate the active dialog.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do admin preset delete confirmations need the same target freshness guard if
+   a deletion is followed by a list refresh or target switch?
+2. Are model task assignment save flows correctly scoped to the latest selected
+   preset for each task?
+3. Should long-running secret reveal controls expose a clearer spinner icon
+   state in addition to `aria-busy`?
+
 ## Cycle 67 - 审视
 
 Questions:

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -32,6 +32,24 @@ const preset = {
   created_at: "2026-02-01T00:00:00Z",
   updated_at: "2026-02-01T00:00:00Z",
 } as const;
+
+const backupPreset = {
+  ...preset,
+  id: "preset-2",
+  name: "Secondary",
+  key_hint: "sk-...5678",
+  model_name: "gpt-5.3",
+} as const;
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 describe("ModelPresetDialog", () => {
   beforeEach(() => {
@@ -127,6 +145,92 @@ describe("ModelPresetDialog", () => {
       expect(mocks.decrypt).toHaveBeenCalledWith("preset-1");
       expect(screen.getByRole("alert")).toHaveTextContent("key vault unavailable");
     });
+  });
+
+  it("ignores a delayed decrypt result after switching presets", async () => {
+    const user = userEvent.setup();
+    const decryptRequest = createDeferred<{ id: string; api_key: string }>();
+    mocks.decrypt.mockReturnValueOnce(decryptRequest.promise);
+    const onOpenChange = vi.fn();
+    const onSaved = vi.fn();
+
+    const { rerender } = render(
+      <ModelPresetDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        preset={preset}
+        onSaved={onSaved}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "decryptKey" }));
+    expect(screen.getByRole("button", { name: "decryptKey" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+
+    rerender(
+      <ModelPresetDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        preset={backupPreset}
+        onSaved={onSaved}
+      />,
+    );
+
+    await act(async () => {
+      decryptRequest.resolve({ id: "preset-1", api_key: "sk-old-secret" });
+      await decryptRequest.promise;
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("textbox", { name: "name" })).toHaveValue("Secondary");
+    expect(screen.getByLabelText("apiKey")).toHaveValue("");
+    expect(screen.queryByDisplayValue("sk-old-secret")).not.toBeInTheDocument();
+  });
+
+  it("ignores a delayed save failure after switching presets", async () => {
+    const user = userEvent.setup();
+    const updateRequest = createDeferred<void>();
+    mocks.update.mockReturnValueOnce(updateRequest.promise);
+    const onOpenChange = vi.fn();
+    const onSaved = vi.fn();
+
+    const { rerender } = render(
+      <ModelPresetDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        preset={preset}
+        onSaved={onSaved}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "save" }));
+    expect(await screen.findByRole("button", { name: "saving" })).toBeDisabled();
+
+    rerender(
+      <ModelPresetDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        preset={backupPreset}
+        onSaved={onSaved}
+      />,
+    );
+
+    await act(async () => {
+      updateRequest.reject(new Error("stale update failed"));
+      try {
+        await updateRequest.promise;
+      } catch {
+        // The component handles the rejection; the test only flushes it.
+      }
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("textbox", { name: "name" })).toHaveValue("Secondary");
+    expect(screen.queryByText("stale update failed")).not.toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 
   it("names provider model and type selectors", () => {
