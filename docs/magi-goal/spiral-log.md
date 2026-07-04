@@ -13773,6 +13773,79 @@ Next questions:
 3. Should admin list surfaces expose list-load errors instead of only
    preserving stale data?
 
+## 2026-07-04 UI Cycle HD - 审视
+
+Questions:
+
+1. Can delayed admin user-list responses overwrite the current role/search/page
+   filter result?
+2. Can delayed admin audit-log responses overwrite the current action/page
+   filter result?
+3. Can delayed admin error-log list responses overwrite the current
+   level/source/path/page filter result?
+
+Findings:
+
+- `useAdminUsers`, `useAdminAuditLogs`, and `useAdminErrorLogs` all fetched by
+  parameter sets but wrote list data and loading state without checking that the
+  completing response still matched the current parameters.
+- These pages are operational/debugging surfaces, so showing a stale list after
+  fast filter changes can send the administrator toward the wrong record.
+- Existing tests mocked these hooks at the component layer and did not exercise
+  hook-level request races.
+
+## 2026-07-04 UI Cycle HD - 执行
+
+Change:
+
+- Added stable parameter keys and request sequences to `useAdminUsers`.
+- Added stable parameter keys and request sequences to `useAdminAuditLogs`.
+- Added stable parameter keys and request sequences to `useAdminErrorLogs`.
+- Guarded list-data and loading-state writes so only the latest matching
+  parameter set can update the active list hook.
+- Added hook tests for delayed old-filter responses in admin users, audit logs,
+  and error logs.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-admin.test.ts tests/unit/hooks/use-admin-error-logs.test.ts`
+  passed: 2 files, 5 tests.
+- `cd frontend && npm run lint -- src/hooks/use-admin.ts src/hooks/use-admin-error-logs.ts tests/unit/hooks/use-admin.test.ts tests/unit/hooks/use-admin-error-logs.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-admin.ts frontend/src/hooks/use-admin-error-logs.ts frontend/tests/unit/hooks/use-admin.test.ts frontend/tests/unit/hooks/use-admin-error-logs.test.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 678 tests.
+
+## 2026-07-04 UI Cycle HD - 提升
+
+Direction:
+
+- Admin list hooks now follow the same active-parameter rule as selected-detail
+  hooks: old responses can complete, but cannot rewrite the current filter
+  result or loading state.
+- Hook-level tests are the right level for this class of list race because page
+  tests intentionally mock the data hooks.
+
+Non-claims preserved:
+
+- This does not change admin backend API semantics, list filtering semantics,
+  pagination controls, user mutations, error cleanup, or audit formatting.
+- This does not add cancellation; stale list requests may still finish, but
+  stale completions cannot mutate active admin list state.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Should admin list hooks expose concrete list-load errors instead of silent
+   failure with previous data?
+2. Do user/profile/settings list hooks outside admin need the same
+   active-parameter guard?
+3. Are there remaining shared caches where stale completions can write the cache
+   after a fast context switch?
+
 ## Cycle 67 - 审视
 
 Questions:

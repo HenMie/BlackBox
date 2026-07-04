@@ -58,8 +58,23 @@ export function useAdminErrorLogs(params: {
 }) {
   const [data, setData] = useState<ErrorLogListResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const paramsKey = JSON.stringify([
+    params.page ?? null,
+    params.per_page ?? null,
+    params.level ?? null,
+    params.source ?? null,
+    params.path ?? null,
+    params.start_date ?? null,
+    params.end_date ?? null,
+  ]);
+  const latestParamsKeyRef = useRef(paramsKey);
+  const requestSeqRef = useRef(0);
+  latestParamsKeyRef.current = paramsKey;
 
   const fetch = useCallback(async () => {
+    const requestParamsKey = paramsKey;
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
     setLoading(true);
     try {
       const qs = new URLSearchParams();
@@ -71,11 +86,24 @@ export function useAdminErrorLogs(params: {
       if (params.start_date) qs.set("start_date", params.start_date);
       if (params.end_date) qs.set("end_date", params.end_date);
       const res = await api<ErrorLogListResponse>(`/v1/admin/error-logs?${qs}`);
+      if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
+
       if (res) setData(res);
     } finally {
+      if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
+
       setLoading(false);
     }
-  }, [params.page, params.per_page, params.level, params.source, params.path, params.start_date, params.end_date]);
+  }, [
+    params.page,
+    params.per_page,
+    params.level,
+    params.source,
+    params.path,
+    params.start_date,
+    params.end_date,
+    paramsKey,
+  ]);
 
   useEffect(() => { fetch(); }, [fetch]);
 

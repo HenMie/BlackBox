@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 
 // ── Types ────────────────────────────────────────────────────────
@@ -68,8 +68,21 @@ export function useAdminUsers(params: {
 }) {
   const [data, setData] = useState<AdminUserListResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const paramsKey = JSON.stringify([
+    params.page ?? null,
+    params.per_page ?? null,
+    params.search ?? null,
+    params.role ?? null,
+    params.status ?? null,
+  ]);
+  const latestParamsKeyRef = useRef(paramsKey);
+  const requestSeqRef = useRef(0);
+  latestParamsKeyRef.current = paramsKey;
 
   const fetch = useCallback(async () => {
+    const requestParamsKey = paramsKey;
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
     setLoading(true);
     try {
       const qs = new URLSearchParams();
@@ -79,11 +92,15 @@ export function useAdminUsers(params: {
       if (params.role) qs.set("role", params.role);
       if (params.status) qs.set("status", params.status);
       const res = await api<AdminUserListResponse>(`/v1/admin/users?${qs}`);
+      if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
+
       if (res) setData(res);
     } finally {
+      if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
+
       setLoading(false);
     }
-  }, [params.page, params.per_page, params.search, params.role, params.status]);
+  }, [params.page, params.per_page, params.search, params.role, params.status, paramsKey]);
 
   useEffect(() => { fetch(); }, [fetch]);
 
@@ -97,8 +114,19 @@ export function useAdminAuditLogs(params: {
 }) {
   const [data, setData] = useState<AdminAuditLogListResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const paramsKey = JSON.stringify([
+    params.page ?? null,
+    params.per_page ?? null,
+    params.action ?? null,
+  ]);
+  const latestParamsKeyRef = useRef(paramsKey);
+  const requestSeqRef = useRef(0);
+  latestParamsKeyRef.current = paramsKey;
 
   const fetch = useCallback(async () => {
+    const requestParamsKey = paramsKey;
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
     setLoading(true);
     try {
       const qs = new URLSearchParams();
@@ -106,11 +134,15 @@ export function useAdminAuditLogs(params: {
       if (params.per_page) qs.set("per_page", String(params.per_page));
       if (params.action) qs.set("action", params.action);
       const res = await api<AdminAuditLogListResponse>(`/v1/admin/audit-logs?${qs}`);
+      if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
+
       if (res) setData(res);
     } finally {
+      if (latestParamsKeyRef.current !== requestParamsKey || requestSeqRef.current !== requestSeq) return;
+
       setLoading(false);
     }
-  }, [params.page, params.per_page, params.action]);
+  }, [params.page, params.per_page, params.action, paramsKey]);
 
   useEffect(() => { fetch(); }, [fetch]);
 

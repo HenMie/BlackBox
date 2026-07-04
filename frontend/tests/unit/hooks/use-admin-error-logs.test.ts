@@ -1,7 +1,11 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { useAdminErrorLogDetail, type ErrorLog } from "@/hooks/use-admin-error-logs";
+import {
+  useAdminErrorLogDetail,
+  useAdminErrorLogs,
+  type ErrorLog,
+} from "@/hooks/use-admin-error-logs";
 import { server } from "../../mocks/server";
 
 function createDeferred<T>() {
@@ -102,5 +106,78 @@ describe("useAdminErrorLogDetail", () => {
 
     expect(result.current.data).toBeNull();
     expect(result.current.error).toBe("error detail store offline");
+  });
+});
+
+describe("useAdminErrorLogs", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("blackbox_access_token", "test-token");
+  });
+
+  it("ignores delayed list responses from previous filters", async () => {
+    const backendResponse = createDeferred<{
+      items: ErrorLog[];
+      total: number;
+      page: number;
+      per_page: number;
+    }>();
+    const frontendResponse = createDeferred<{
+      items: ErrorLog[];
+      total: number;
+      page: number;
+      per_page: number;
+    }>();
+    const requestedSources: Array<string | null> = [];
+
+    server.use(
+      http.get("/api/v1/admin/error-logs", ({ request }) => {
+        const source = new URL(request.url).searchParams.get("source");
+        requestedSources.push(source);
+        const response = source === "backend" ? backendResponse : frontendResponse;
+        return response.promise.then((body) => HttpResponse.json(body));
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ source }) => useAdminErrorLogs({ page: 1, per_page: 20, source }),
+      { initialProps: { source: "backend" } },
+    );
+
+    await waitFor(() => {
+      expect(requestedSources).toContain("backend");
+    });
+
+    rerender({ source: "frontend" });
+
+    await waitFor(() => {
+      expect(requestedSources).toContain("frontend");
+    });
+
+    frontendResponse.resolve({
+      items: [buildErrorLog("frontend-row")],
+      total: 1,
+      page: 1,
+      per_page: 20,
+    });
+
+    await waitFor(() => {
+      expect(result.current.data?.items[0]?.id).toBe("frontend-row");
+    });
+
+    backendResponse.resolve({
+      items: [buildErrorLog("backend-row")],
+      total: 1,
+      page: 1,
+      per_page: 20,
+    });
+
+    await act(async () => {
+      await backendResponse.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.data?.items[0]?.id).toBe("frontend-row");
   });
 });
