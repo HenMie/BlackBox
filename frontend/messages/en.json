@@ -1481,6 +1481,7 @@
       "expandAll": "Expand All",
       "collapseAll": "Collapse All",
       "dragBlock": "Drag block",
+      "blockEnabled": "Enable block: {title}",
       "blockActions": "Block actions",
       "enableAll": "Enable All",
       "disableAll": "Disable All",

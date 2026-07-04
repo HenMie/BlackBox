@@ -112,6 +112,14 @@ describe("prompt editor controls", () => {
     );
 
     expect(screen.getByRole("combobox", { name: "fields.role" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "dragBlock" })).toHaveAttribute(
+      "title",
+      "dragBlock",
+    );
+    expect(screen.getByRole("switch", { name: "blockEnabled" })).toHaveAttribute(
+      "title",
+      "blockEnabled",
+    );
     expect(screen.getByRole("button", { name: "blockActions" })).toHaveAttribute(
       "title",
       "blockActions",

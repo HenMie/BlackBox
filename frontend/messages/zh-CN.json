@@ -1481,6 +1481,7 @@
       "expandAll": "全部展开",
       "collapseAll": "全部折叠",
       "dragBlock": "拖拽块",
+      "blockEnabled": "启用块：{title}",
       "blockActions": "块操作",
       "enableAll": "全部启用",
       "disableAll": "全部禁用",

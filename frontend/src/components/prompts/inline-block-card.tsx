@@ -81,6 +81,9 @@ function InlineBlockCard({
     ? block.content.split("\n")[0].slice(0, 60) +
       (block.content.split("\n")[0].length > 60 ? "..." : "")
     : t("contentPreview");
+  const dragBlockLabel = t("dragBlock");
+  const blockEnabledLabel = t("blockEnabled", { title: block.title });
+  const blockActionsLabel = t("blockActions");
 
   return (
     <Card ref={setNodeRef} style={style} className="mb-2 group">
@@ -92,7 +95,8 @@ function InlineBlockCard({
             <button
               type="button"
               className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
-              aria-label={t("dragBlock")}
+              aria-label={dragBlockLabel}
+              title={dragBlockLabel}
               {...attributes}
               {...listeners}
             >
@@ -137,6 +141,8 @@ function InlineBlockCard({
             checked={block.enabled}
             disabled={readOnly}
             onCheckedChange={(v) => onUpdate(block.id, { enabled: v })}
+            aria-label={blockEnabledLabel}
+            title={blockEnabledLabel}
           />
 
           {/* Three-dot dropdown menu */}
@@ -147,8 +153,8 @@ function InlineBlockCard({
                   variant="ghost"
                   size="icon"
                   className="size-7 shrink-0"
-                  aria-label={t("blockActions")}
-                  title={t("blockActions")}
+                  aria-label={blockActionsLabel}
+                  title={blockActionsLabel}
                 >
                   <MoreHorizontal className="size-3.5" />
                 </Button>

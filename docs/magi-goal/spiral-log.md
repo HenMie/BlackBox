@@ -10113,6 +10113,65 @@ Non-claims preserved:
   media URL resolution, preview object URL behavior, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EZ - 审视
+
+Questions:
+
+1. Do prompt block editor controls name drag, enable, and actions consistently?
+2. Does the enabled switch have a block-specific label rather than relying on
+   row position?
+3. Can the control labels be improved without changing sorting, autosave, or
+   prompt block mutation behavior?
+
+Findings:
+
+- The prompt block drag handle had an accessible name but no hover title.
+- The prompt block enabled switch did not expose a block-specific accessible
+  name or title.
+- The block actions button already had a title, but repeated the translation
+  inline instead of sharing a local label with `aria-label`.
+
+## 2026-07-04 UI Cycle EZ - 执行
+
+Changes:
+
+- Added a shared drag handle label and reused it for `aria-label` and `title`.
+- Added a localized `blockEnabled` label in English and Chinese, using the
+  block title as context.
+- Applied the block enabled label to the switch's `aria-label` and `title`.
+- Shared the block actions label between `aria-label` and `title`.
+- Updated prompt editor control tests to assert the drag handle, enabled
+  switch, and block action titles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 2 files, 6 tests.
+- `cd frontend && npm run lint -- src/components/prompts/inline-block-card.tsx tests/components/prompts/prompt-editor-controls.test.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/inline-block-card.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 623 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EZ - 提升
+
+Direction:
+
+- Dense prompt editing rows should label controls by the block they affect,
+  especially switches and drag handles that otherwise depend on spatial context.
+- Reused control text should be bound to one local label per render path so
+  visual, keyboard, and pointer semantics stay aligned.
+
+Non-claims preserved:
+
+- This does not change prompt block ordering, drag behavior, autosave timing,
+  enabled-state mutation, deletion, preview rendering, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
