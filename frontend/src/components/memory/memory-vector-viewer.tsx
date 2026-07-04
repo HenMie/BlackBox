@@ -320,6 +320,10 @@ function VectorDetailSheet({
 }
 
 export function MemoryVectorViewer({ characterId }: MemoryVectorViewerProps) {
+  return <MemoryVectorViewerContent key={characterId} characterId={characterId} />;
+}
+
+function MemoryVectorViewerContent({ characterId }: MemoryVectorViewerProps) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
   const locale = useLocale();

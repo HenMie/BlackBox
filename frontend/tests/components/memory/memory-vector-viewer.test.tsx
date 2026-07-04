@@ -112,4 +112,25 @@ describe("MemoryVectorViewer", () => {
       screen.getByRole("combobox", { name: "vectorsSortLabel" }),
     ).toBeInTheDocument();
   });
+
+  it("resets local viewer state after switching characters", async () => {
+    const user = userEvent.setup();
+    mockVectorState();
+
+    const { rerender } = render(<MemoryVectorViewer characterId="character-1" />);
+
+    await user.type(
+      screen.getByRole("textbox", { name: "vectorsSearchPlaceholder" }),
+      "trust",
+    );
+    await user.click(screen.getByRole("button", { name: "vectorsClearAll" }));
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+
+    rerender(<MemoryVectorViewer characterId="character-2" />);
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "vectorsSearchPlaceholder" }),
+    ).toHaveValue("");
+  });
 });

@@ -22223,3 +22223,62 @@ Non-claims:
   requests.
 - This does not change the fill-panel API or table-fill semantics.
 - This does not change direct `TableFillPanel` usage outside the drawer.
+
+## 2026-07-04 UI Cycle IP - 审视
+
+Questions:
+
+1. What happens if the vector viewer's clear confirmation is open when the
+   character changes?
+2. Can old vector search text, selected detail sheet state, or clear errors stay
+   visible in the new character context?
+3. Does the vector viewer reset by character identity like the rebuild panel?
+
+Findings:
+
+- `MemoryRebuildPanel` already remounts its internal content by `characterId`.
+- `MemoryVectorViewer` kept local confirmation, selected-detail, filter, and
+  search state in the same instance across character changes.
+- Vector filters and destructive clear confirmation are character-scoped; keeping
+  them after a character switch can make the new context feel unsafe.
+
+## 2026-07-04 UI Cycle IP - 执行
+
+Changes:
+
+- Wrapped `MemoryVectorViewer` with a keyed internal content component using
+  `characterId`.
+- Ensured switching characters resets vector viewer confirmation, selected
+  detail, filter, and search state.
+- Added regression coverage for clearing the open confirmation and search input
+  after a character switch.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-vector-viewer.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-vector-viewer.tsx tests/components/memory/memory-vector-viewer.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-vector-viewer.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 723 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IP - 提升
+
+Direction:
+
+- Destructive confirmations should be scoped to the entity they affect; changing
+  entity identity should close them unless a broader operation explicitly owns
+  the confirmation.
+- Search/filter state can be preserved within one entity, but should reset when
+  the viewed memory collection belongs to a different character.
+
+Non-claims:
+
+- This does not cancel already-sent vector clear or load requests.
+- This does not change vector query, pagination, or clear-all semantics.
+- This does not alter rebuild panel behavior.
