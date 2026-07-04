@@ -318,7 +318,7 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
         />
       </div>
 
-      {error ? <p className="text-xs text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
 
       <div className="flex items-center gap-2 pt-1">
         <Button

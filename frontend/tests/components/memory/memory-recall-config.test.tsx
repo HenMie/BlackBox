@@ -127,6 +127,26 @@ describe("MemoryRecallConfig", () => {
     expect(screen.getByRole("button", { name: "save" })).toBeEnabled();
   });
 
+  it("announces local validation errors and blocks saving", async () => {
+    server.use(
+      http.get("/api/v1/characters/:characterId", () =>
+        HttpResponse.json({ memory_recall_config: recallConfig }),
+      ),
+    );
+
+    render(<MemoryRecallConfig characterId="char-1" />);
+
+    await screen.findByText("recallSectionStructured");
+    fireEvent.change(screen.getByRole("spinbutton", {
+      name: "recallCharactersKeep",
+    }), { target: { value: "20" } });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "recallCharactersKeepError",
+    );
+    expect(screen.getByRole("button", { name: "save" })).toBeDisabled();
+  });
+
   it("ignores stale save failures after switching characters", async () => {
     const user = userEvent.setup();
     const pendingSave = createDeferred<void>();

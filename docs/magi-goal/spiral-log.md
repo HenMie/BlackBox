@@ -22753,3 +22753,56 @@ Non-claims:
 - This does not change public registration save behavior or API calls.
 - This does not change the switch label, copy, or enabled/disabled semantics.
 - This does not add retries or fallback settings.
+
+## 2026-07-04 UI Cycle IY - 审视
+
+Questions:
+
+1. Are memory recall local validation errors announced like load/save failures?
+2. Does invalid keep/recall configuration block saving in a discoverable way?
+3. Is the validation path covered separately from network failure paths?
+
+Findings:
+
+- Load and save failures already render through `MemoryInlineError` with alert
+  semantics.
+- Local validation errors were plain destructive text without `role="alert"`.
+- The tests covered load/save failures and stale requests, but not invalid local
+  recall limits.
+
+## 2026-07-04 UI Cycle IY - 执行
+
+Changes:
+
+- Marked local memory recall validation errors with `role="alert"`.
+- Added regression coverage for a keep value exceeding its recall value.
+- Asserted the invalid state disables saving.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-recall-config.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-recall-config.tsx tests/components/memory/memory-recall-config.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-recall-config.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 735 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IY - 提升
+
+Direction:
+
+- Local validation failures should be treated as state changes, not only visual
+  decoration.
+- Memory tuning controls should make blocked-save reasons explicit before users
+  click save.
+
+Non-claims:
+
+- This does not change recall validation rules.
+- This does not change memory recall save/load APIs.
+- This does not add new constraints or defaults.
