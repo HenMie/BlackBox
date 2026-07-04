@@ -656,6 +656,7 @@
     "defaultScheme": "Default",
     "schemeEditor": "Schemes",
     "editScheme": "Edit Scheme",
+    "editSchemeFor": "Edit scheme {name}",
     "noSchemes": "No fill schemes yet. Create one below.",
     "schemeLoadFailed": "Failed to load fill schemes. Current visible schemes were kept.",
     "backToList": "Back to List",

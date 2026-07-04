@@ -10738,6 +10738,67 @@ Next questions:
    form layout below them?
 3. Should repeated status/menu triggers share a small local naming pattern?
 
+## 2026-07-04 UI Cycle FK - 审视
+
+Questions:
+
+1. Does the fill scheme list still use a clickable row container for editing?
+2. Can edit, duplicate, and delete be exposed as sibling controls with target names?
+3. Can empty scheme names use the same fallback for both visible text and accessible labels?
+
+Findings:
+
+- The fill scheme list used a clickable `div` to enter editing while the same
+  row contained duplicate and delete icon buttons.
+- Duplicate and delete already had target-specific labels, but the edit action
+  depended on clicking visible text inside the row container.
+- The list rendered `scheme.name` directly, while labels already resolved a
+  fallback display name.
+
+## 2026-07-04 UI Cycle FK - 执行
+
+Change:
+
+- Removed edit click handling from the scheme row container.
+- Converted the scheme title/count area into a target-labeled edit button.
+- Added localized `editSchemeFor` copy in English and Chinese.
+- Reused the resolved scheme display name for both visible title and action labels.
+- Removed now-unneeded propagation stops from duplicate/delete controls.
+- Updated scheme editor tests to assert edit, duplicate, and delete titles and
+  to enter detail mode through the named edit button.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx` passed: 11 tests.
+- `cd frontend && npm run lint -- src/components/memory/scheme-editor.tsx tests/components/memory/scheme-editor.test.tsx messages/zh-CN.json messages/en.json` passed with ESLint's existing ignored-JSON warnings.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/scheme-editor.tsx frontend/tests/components/memory/scheme-editor.test.tsx frontend/messages/zh-CN.json frontend/messages/en.json` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 627 tests.
+
+## 2026-07-04 UI Cycle FK - 提升
+
+Direction:
+
+- Scheme and memory list rows should expose edit as a named primary button and
+  keep copy/delete actions as adjacent controls.
+- Resolve fallback display names before rendering both visible labels and
+  accessible action titles, so unnamed objects stay operable and understandable.
+
+Non-claims preserved:
+
+- This does not change scheme create, duplicate, delete, save, block editing,
+  API payloads, default scheme rules, backend APIs, or table-fill generation.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which table scheme editor expansion rows still use non-button containers?
+2. Can expandable rows expose clear expanded/collapsed state with `aria-expanded`?
+3. Can the next block keep expansion behavior unchanged while improving control semantics?
+
 ## Cycle 67 - 审视
 
 Questions:

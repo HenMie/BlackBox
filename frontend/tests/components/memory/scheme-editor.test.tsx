@@ -165,6 +165,22 @@ describe("SchemeEditor", () => {
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDuplicate);
   });
 
+  it("names the scheme list edit, duplicate, and delete controls", () => {
+    mockSchemesState({ schemes: [fillScheme] });
+
+    render(<SchemeEditor />);
+
+    expect(
+      screen.getByRole("button", { name: "editSchemeFor:Editable Fill Scheme" }),
+    ).toHaveAttribute("title", "editSchemeFor:Editable Fill Scheme");
+    expect(
+      screen.getByRole("button", { name: "duplicateSchemeFor:Editable Fill Scheme" }),
+    ).toHaveAttribute("title", "duplicateSchemeFor:Editable Fill Scheme");
+    expect(
+      screen.getByRole("button", { name: "deleteSchemeFor:Editable Fill Scheme" }),
+    ).toHaveAttribute("title", "deleteSchemeFor:Editable Fill Scheme");
+  });
+
   it("keeps the scheme delete confirmation open with the concrete failure", async () => {
     const user = userEvent.setup();
     const refresh = mockSchemesState({ schemes: [fillScheme] });
@@ -200,7 +216,7 @@ describe("SchemeEditor", () => {
 
     render(<SchemeEditor />);
 
-    await user.click(screen.getByText("Editable Fill Scheme"));
+    await user.click(screen.getByRole("button", { name: "editSchemeFor:Editable Fill Scheme" }));
     const nameInput = screen.getByRole("textbox", { name: "schemeName" });
     const refreshCallsBeforeSave = refresh.mock.calls.length;
     await user.clear(nameInput);
@@ -224,7 +240,7 @@ describe("SchemeEditor", () => {
 
     render(<SchemeEditor />);
 
-    await user.click(screen.getByText("Editable Fill Scheme"));
+    await user.click(screen.getByRole("button", { name: "editSchemeFor:Editable Fill Scheme" }));
 
     expect(screen.getByRole("button", { name: "backToList" })).toBeInTheDocument();
   });
@@ -235,7 +251,7 @@ describe("SchemeEditor", () => {
 
     render(<SchemeEditor />);
 
-    await user.click(screen.getByText("Editable Fill Scheme"));
+    await user.click(screen.getByRole("button", { name: "editSchemeFor:Editable Fill Scheme" }));
 
     expect(screen.getByRole("textbox", { name: "schemeName" })).toHaveValue(
       "Editable Fill Scheme"
@@ -252,7 +268,7 @@ describe("SchemeEditor", () => {
 
     render(<SchemeEditor />);
 
-    await user.click(screen.getByText("Editable Fill Scheme"));
+    await user.click(screen.getByRole("button", { name: "editSchemeFor:Editable Fill Scheme" }));
     await user.click(screen.getByText("Greeting Block"));
 
     expect(screen.getByRole("combobox", { name: "blockRole" })).toBeInTheDocument();
@@ -274,7 +290,7 @@ describe("SchemeEditor", () => {
 
     render(<SchemeEditor />);
 
-    await user.click(screen.getByText("Editable Fill Scheme"));
+    await user.click(screen.getByRole("button", { name: "editSchemeFor:Editable Fill Scheme" }));
     await user.click(
       screen.getByRole("button", { name: "deleteBlockFor:Greeting Block" })
     );
@@ -301,7 +317,7 @@ describe("SchemeEditor", () => {
 
     render(<SchemeEditor />);
 
-    await user.click(screen.getByText("Editable Fill Scheme"));
+    await user.click(screen.getByRole("button", { name: "editSchemeFor:Editable Fill Scheme" }));
     await user.click(screen.getByText("Greeting Block"));
     const titleInput = screen.getByRole("textbox", { name: "blockTitle" });
     const refreshCallsBeforeSave = refresh.mock.calls.length;

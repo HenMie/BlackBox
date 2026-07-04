@@ -656,6 +656,7 @@
     "defaultScheme": "默认",
     "schemeEditor": "填表方案",
     "editScheme": "编辑方案",
+    "editSchemeFor": "编辑方案 {name}",
     "noSchemes": "暂无填表方案，点击下方创建",
     "schemeLoadFailed": "填表方案加载失败，已保留当前可见方案。",
     "backToList": "返回列表",
