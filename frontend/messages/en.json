@@ -642,6 +642,8 @@
     "blockContent": "Content",
     "blockContentPlaceholder": "Enter prompt content...",
     "addBlock": "Add Block",
+    "expandBlock": "Expand block {name}",
+    "collapseBlock": "Collapse block {name}",
     "deleteBlock": "Delete Block",
     "deleteBlockFor": "Delete block {name}",
     "deleteBlockConfirm": "Delete this block?",

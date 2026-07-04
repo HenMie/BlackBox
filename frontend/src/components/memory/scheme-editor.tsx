@@ -597,6 +597,10 @@ function BlocksEditor({
           {blocks.map((block, idx) => {
             const isExpanded = expandedId === block.id;
             const blockTitle = resolveDisplayName(block.title, tc("untitled"));
+            const toggleBlockLabel = t(isExpanded ? "collapseBlock" : "expandBlock", {
+              name: blockTitle,
+            });
+            const blockPanelId = `scheme-block-${block.id}-panel`;
             return (
               <div
                 key={block.id}
@@ -612,20 +616,27 @@ function BlocksEditor({
                   !block.enabled && "opacity-60",
                 )}
               >
-                <div
-                  className="flex items-center gap-2 p-2.5 cursor-pointer hover:bg-muted/50 transition-colors"
-                  onClick={() => setExpandedId(isExpanded ? null : block.id)}
-                >
-                  {!readOnly && <GripVertical className="h-3.5 w-3.5 text-muted-foreground shrink-0 cursor-grab" />}
-                  {isExpanded ? (
-                    <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                  ) : (
-                    <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                  )}
-                  <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0">
-                    {roleLabels[block.role] ?? block.role}
-                  </Badge>
-                  <span className="text-sm truncate flex-1">{blockTitle}</span>
+                <div className="flex items-center gap-2 p-2.5 transition-colors hover:bg-muted/50">
+                  <button
+                    type="button"
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    onClick={() => setExpandedId(isExpanded ? null : block.id)}
+                    aria-expanded={isExpanded}
+                    aria-controls={blockPanelId}
+                    aria-label={toggleBlockLabel}
+                    title={toggleBlockLabel}
+                  >
+                    {!readOnly && <GripVertical className="h-3.5 w-3.5 text-muted-foreground shrink-0 cursor-grab" />}
+                    {isExpanded ? (
+                      <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                    )}
+                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0">
+                      {roleLabels[block.role] ?? block.role}
+                    </Badge>
+                    <span className="min-w-0 flex-1 truncate text-sm">{blockTitle}</span>
+                  </button>
                   {!block.enabled && (
                     <Badge variant="secondary" className="text-[10px] px-1.5 py-0">OFF</Badge>
                   )}
@@ -634,8 +645,7 @@ function BlocksEditor({
                       variant="ghost"
                       size="icon"
                       className="h-6 w-6 text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
-                      onClick={(e) => {
-                        e.stopPropagation();
+                      onClick={() => {
                         setDeleteBlockError("");
                         setPendingDeleteBlockId(block.id);
                       }}
@@ -648,7 +658,7 @@ function BlocksEditor({
                 </div>
 
                 {isExpanded && (
-                  <div className="border-t p-3">
+                  <div id={blockPanelId} className="border-t p-3">
                     <BlockForm block={block} onRefresh={onRefresh} readOnly={readOnly} />
                   </div>
                 )}

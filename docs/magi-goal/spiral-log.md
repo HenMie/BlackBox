@@ -10927,6 +10927,75 @@ Next questions:
 2. Are all list-entry edit controls now aligned across memory table, fill scheme, and table scheme surfaces?
 3. Should the next pass inspect social/media cards for similar nested-action issues?
 
+## 2026-07-04 UI Cycle FN - 审视
+
+Questions:
+
+1. Does the fill scheme block list still rely on a whole-row click target for
+   expanding block settings?
+2. Can expand/collapse be exposed as a named control without changing block
+   drag, delete, save, or reorder behavior?
+3. Can the tests assert the accessible expand/collapse contract instead of
+   clicking visible text?
+
+Findings:
+
+- `BlocksEditor` still used an outer row `div` with `onClick` to expand each
+  prompt block.
+- The same row contained a delete button that needed `stopPropagation` because
+  of the parent row click.
+- Existing tests entered block editing by clicking the block title text, so they
+  did not guard the button role, label, title, or expanded state.
+
+## 2026-07-04 UI Cycle FN - 执行
+
+Change:
+
+- Converted the block expand/collapse area into a real button with localized
+  `expandBlock` / `collapseBlock` labels.
+- Added `aria-expanded`, `aria-controls`, and matching `title` attributes to
+  the block toggle.
+- Kept delete as a sibling action and removed its now-unneeded propagation stop.
+- Added panel ids for expanded block forms.
+- Updated scheme editor tests to open blocks through the named toggle and assert
+  expanded state plus panel wiring.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx` passed: 11 tests.
+- `cd frontend && npm run lint -- src/components/memory/scheme-editor.tsx tests/components/memory/scheme-editor.test.tsx messages/zh-CN.json messages/en.json` passed with ESLint's existing ignored-JSON warnings.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/scheme-editor.tsx frontend/tests/components/memory/scheme-editor.test.tsx frontend/messages/zh-CN.json frontend/messages/en.json` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 628 tests.
+
+## 2026-07-04 UI Cycle FN - 提升
+
+Direction:
+
+- Fill scheme block rows now match the newer table scheme expansion pattern:
+  a named toggle owns disclosure state, while destructive actions remain
+  adjacent controls.
+- Keep expansion tests role-first so future UI polish cannot silently demote the
+  control back to text-click behavior.
+
+Non-claims preserved:
+
+- This does not change block reorder payloads, create/delete/save APIs, default
+  read-only behavior, role/content fields, or backend table-fill logic.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which remaining table-fill or memory surfaces still combine layout-row click
+   handlers with nested controls?
+2. Does the table-fill preview/table selector need the same disclosure-control
+   treatment?
+3. Are there social/chat cards with non-button primary actions that should be
+   normalized after memory surfaces?
+
 ## Cycle 67 - 审视
 
 Questions:

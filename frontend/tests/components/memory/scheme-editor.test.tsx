@@ -269,7 +269,16 @@ describe("SchemeEditor", () => {
     render(<SchemeEditor />);
 
     await user.click(screen.getByRole("button", { name: "editSchemeFor:Editable Fill Scheme" }));
-    await user.click(screen.getByText("Greeting Block"));
+    const blockToggle = screen.getByRole("button", { name: "expandBlock:Greeting Block" });
+
+    expect(blockToggle).toHaveAttribute("aria-expanded", "false");
+    expect(blockToggle).toHaveAttribute("title", "expandBlock:Greeting Block");
+
+    await user.click(blockToggle);
+
+    const collapseToggle = screen.getByRole("button", { name: "collapseBlock:Greeting Block" });
+    expect(collapseToggle).toHaveAttribute("aria-expanded", "true");
+    expect(collapseToggle).toHaveAttribute("aria-controls", "scheme-block-block-1-panel");
 
     expect(screen.getByRole("combobox", { name: "blockRole" })).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "blockEnabled" })).toBeInTheDocument();
@@ -318,7 +327,7 @@ describe("SchemeEditor", () => {
     render(<SchemeEditor />);
 
     await user.click(screen.getByRole("button", { name: "editSchemeFor:Editable Fill Scheme" }));
-    await user.click(screen.getByText("Greeting Block"));
+    await user.click(screen.getByRole("button", { name: "expandBlock:Greeting Block" }));
     const titleInput = screen.getByRole("textbox", { name: "blockTitle" });
     const refreshCallsBeforeSave = refresh.mock.calls.length;
     await user.clear(titleInput);

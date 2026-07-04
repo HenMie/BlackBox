@@ -642,6 +642,8 @@
     "blockContent": "内容",
     "blockContentPlaceholder": "输入提示词内容...",
     "addBlock": "添加区块",
+    "expandBlock": "展开区块 {name}",
+    "collapseBlock": "收起区块 {name}",
     "deleteBlock": "删除区块",
     "deleteBlockFor": "删除区块 {name}",
     "deleteBlockConfirm": "确认删除该区块？",
