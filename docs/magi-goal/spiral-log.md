@@ -6017,6 +6017,61 @@ Non-claims preserved:
   payloads, save behavior, select options, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CI - 审视
+
+Questions:
+
+1. Do vector memory search, source filter, and sort controls expose stable
+   accessible names?
+2. Are placeholder-only search fields sufficient for repeated diagnostic use?
+3. Can toolbar naming improve without changing filter behavior or layout?
+
+Findings:
+
+- The vector search input relied on placeholder text but had no explicit
+  accessible name.
+- Source and sort select triggers contained visible labels, but explicit names
+  make the toolbar easier to query and more robust across select internals.
+- Existing vector viewer tests covered failure handling, so a small control
+  naming assertion could extend the same surface.
+
+## 2026-07-04 UI Cycle CI - 执行
+
+Changes:
+
+- Added an explicit accessible name to the vector search input.
+- Added explicit accessible names to source-filter and sort select triggers.
+- Added a focused test for all three toolbar controls.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-vector-viewer.test.tsx`
+  passed: 1 file, 3 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-vector-viewer.tsx tests/components/memory/memory-vector-viewer.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-vector-viewer.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 113 files, 597 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle CI - 提升
+
+Direction:
+
+- Diagnostic toolbars should name every search and filter control explicitly so
+  keyboard and assistive-technology users can scan them as reliably as visual
+  users.
+- Placeholder text can remain helpful copy, but it should not be the only naming
+  mechanism for a frequently reused control.
+
+Non-claims preserved:
+
+- This does not change vector query state, debounce timing, source filtering,
+  sort behavior, clear-all behavior, pagination, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

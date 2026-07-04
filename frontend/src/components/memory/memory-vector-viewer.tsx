@@ -409,12 +409,13 @@ export function MemoryVectorViewer({ characterId }: MemoryVectorViewerProps) {
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder={t("vectorsSearchPlaceholder")}
+                aria-label={t("vectorsSearchPlaceholder")}
                 className="h-9 pl-8 text-sm"
               />
             </div>
 
             <Select value={sourceType} onValueChange={(value) => setSourceType(value as VectorSourceType)}>
-              <SelectTrigger className="h-9">
+              <SelectTrigger className="h-9" aria-label={t("vectorsFilterSource")}>
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground mr-1">
                   <Filter className="h-3.5 w-3.5" />
                   <span>{t("vectorsFilterSource")}</span>
@@ -430,7 +431,7 @@ export function MemoryVectorViewer({ characterId }: MemoryVectorViewerProps) {
             </Select>
 
             <Select value={sortOrder} onValueChange={(value) => setSortOrder(value as VectorOrderType)}>
-              <SelectTrigger className="h-9">
+              <SelectTrigger className="h-9" aria-label={t("vectorsSortLabel")}>
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground mr-1">
                   <ArrowUpDown className="h-3.5 w-3.5" />
                   <span>{t("vectorsSortLabel")}</span>

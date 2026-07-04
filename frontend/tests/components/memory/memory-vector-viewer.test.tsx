@@ -96,4 +96,20 @@ describe("MemoryVectorViewer", () => {
     });
     expect(writeText).toHaveBeenCalledWith("Memory content body");
   });
+
+  it("names search, source, and sort controls", () => {
+    mockVectorState();
+
+    render(<MemoryVectorViewer characterId="character-1" />);
+
+    expect(
+      screen.getByRole("textbox", { name: "vectorsSearchPlaceholder" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "vectorsFilterSource" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "vectorsSortLabel" }),
+    ).toBeInTheDocument();
+  });
 });
