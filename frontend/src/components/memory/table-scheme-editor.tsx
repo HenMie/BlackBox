@@ -208,16 +208,22 @@ function TableSchemeList({
           {schemes.map((scheme) => {
             const tableCount = Object.keys(scheme.tables).length;
             const schemeName = resolveDisplayName(scheme.name, t("tsUnnamed"));
+            const editSchemeLabel = t("tsEditSchemeFor", { name: schemeName });
             return (
               <div
                 key={scheme.id}
-                className="rounded-lg border transition-colors hover:bg-muted/50 cursor-pointer"
-                onClick={() => onEdit(scheme.id)}
+                className="rounded-lg border transition-colors hover:bg-muted/50"
               >
                 <div className="flex items-center gap-3 p-3">
-                  <div className="flex-1 min-w-0">
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    onClick={() => onEdit(scheme.id)}
+                    aria-label={editSchemeLabel}
+                    title={editSchemeLabel}
+                  >
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium truncate">{scheme.name}</span>
+                      <span className="truncate text-sm font-medium">{schemeName}</span>
                       {scheme.is_system && (
                         <Badge variant="secondary" className="text-[10px] px-1.5 py-0 gap-1">
                           <Lock className="h-2.5 w-2.5" />
@@ -233,16 +239,13 @@ function TableSchemeList({
                     <p className="text-xs text-muted-foreground mt-0.5">
                       {t("tsTableCount", { count: tableCount })}
                     </p>
-                  </div>
+                  </button>
                   <div className="flex items-center gap-1 shrink-0">
                     <Button
                       variant="ghost"
                       size="icon"
                       className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDuplicate(scheme.id);
-                      }}
+                      onClick={() => handleDuplicate(scheme.id)}
                       aria-label={t("duplicateSchemeFor", { name: schemeName })}
                       title={t("duplicateSchemeFor", { name: schemeName })}
                     >
@@ -253,8 +256,7 @@ function TableSchemeList({
                         variant="ghost"
                         size="icon"
                         className="h-7 w-7 text-muted-foreground hover:text-destructive cursor-pointer"
-                        onClick={(e) => {
-                          e.stopPropagation();
+                        onClick={() => {
                           setDeleteError("");
                           setPendingDeleteId(scheme.id);
                         }}

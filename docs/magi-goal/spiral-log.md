@@ -10865,6 +10865,68 @@ Next questions:
 3. Can list-row and expansion-row semantics share consistent copy without broad
    component extraction?
 
+## 2026-07-04 UI Cycle FM - 审视
+
+Questions:
+
+1. Does the outer table scheme list still use a whole-row edit target?
+2. Can edit, duplicate, and delete be exposed as sibling controls like the fill scheme list?
+3. Can table scheme names use the resolved fallback consistently in visible text and action labels?
+
+Findings:
+
+- `TableSchemeList` still used a clickable row container to open scheme detail.
+- The same row contained duplicate and delete controls that needed propagation
+  stops because of the parent row click.
+- The row labels already resolved `tsUnnamed`, but visible text still rendered
+  the raw scheme name.
+
+## 2026-07-04 UI Cycle FM - 执行
+
+Change:
+
+- Removed edit click handling from the outer table scheme row container.
+- Converted the scheme title/description/table-count area into a named edit
+  button.
+- Added localized `tsEditSchemeFor` copy in English and Chinese.
+- Reused the resolved scheme display name for visible text and action labels.
+- Removed now-unneeded propagation stops from duplicate/delete controls.
+- Updated table scheme editor tests to assert edit, duplicate, and delete
+  titles and to enter detail mode through the new edit button.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx` passed: 8 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-scheme-editor.tsx tests/components/memory/table-scheme-editor.test.tsx messages/zh-CN.json messages/en.json` passed with ESLint's existing ignored-JSON warnings.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-scheme-editor.tsx frontend/tests/components/memory/table-scheme-editor.test.tsx frontend/messages/zh-CN.json frontend/messages/en.json` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 628 tests.
+
+## 2026-07-04 UI Cycle FM - 提升
+
+Direction:
+
+- Table scheme list rows now match fill scheme list rows: edit is a named
+  primary button, while duplicate and delete remain adjacent controls.
+- Keep fallback display-name resolution close to the row map so visible text,
+  titles, and confirmation copy stay aligned.
+
+Non-claims preserved:
+
+- This does not change table scheme duplicate/delete/save payloads, disabled
+  create behavior, detail form fields, expansion controls, backend APIs, or
+  table scheme validation.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Which remaining memory/table-fill rows still use clickable layout containers?
+2. Are all list-entry edit controls now aligned across memory table, fill scheme, and table scheme surfaces?
+3. Should the next pass inspect social/media cards for similar nested-action issues?
+
 ## Cycle 67 - 审视
 
 Questions:

@@ -148,6 +148,27 @@ describe("TableSchemeEditor", () => {
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDuplicate);
   });
 
+  it("names the table scheme list edit, duplicate, and delete controls", () => {
+    useTableSchemesMock.mockReturnValue({
+      schemes: [editableTableScheme],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(<TableSchemeEditor />);
+
+    expect(
+      screen.getByRole("button", { name: "tsEditSchemeFor:Editable Table Scheme" }),
+    ).toHaveAttribute("title", "tsEditSchemeFor:Editable Table Scheme");
+    expect(
+      screen.getByRole("button", { name: "duplicateSchemeFor:Editable Table Scheme" }),
+    ).toHaveAttribute("title", "duplicateSchemeFor:Editable Table Scheme");
+    expect(
+      screen.getByRole("button", { name: "deleteSchemeFor:Editable Table Scheme" }),
+    ).toHaveAttribute("title", "deleteSchemeFor:Editable Table Scheme");
+  });
+
   it("keeps the delete confirmation open with the concrete delete failure", async () => {
     const user = userEvent.setup();
     const refresh = vi.fn();
@@ -195,7 +216,7 @@ describe("TableSchemeEditor", () => {
 
     render(<TableSchemeEditor />);
 
-    await user.click(screen.getByText("Editable Table Scheme"));
+    await user.click(screen.getByRole("button", { name: "tsEditSchemeFor:Editable Table Scheme" }));
     const nameInput = screen.getByRole("textbox", {
       name: "tsEditScheme - schemeName",
     });
@@ -226,7 +247,7 @@ describe("TableSchemeEditor", () => {
 
     render(<TableSchemeEditor />);
 
-    await user.click(screen.getByText("Editable Table Scheme"));
+    await user.click(screen.getByRole("button", { name: "tsEditSchemeFor:Editable Table Scheme" }));
 
     expect(screen.getByRole("button", { name: "backToList" })).toBeInTheDocument();
     expect(
@@ -276,7 +297,7 @@ describe("TableSchemeEditor", () => {
 
     render(<TableSchemeEditor />);
 
-    await user.click(screen.getByText("Editable Table Scheme"));
+    await user.click(screen.getByRole("button", { name: "tsEditSchemeFor:Editable Table Scheme" }));
     await user.click(screen.getByRole("button", { name: "tsExpandTable:World" }));
     const columnToggle = screen.getByRole("button", { name: "tsExpandColumn:Location" });
     expect(columnToggle).toHaveAttribute("aria-expanded", "false");

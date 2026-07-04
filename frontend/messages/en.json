@@ -706,6 +706,7 @@
     "tsDeleteConfirm": "Delete this table scheme?",
     "tsDeleteConfirmFor": "Delete table scheme \"{name}\"?",
     "tsEditScheme": "Edit Table Scheme",
+    "tsEditSchemeFor": "Edit table scheme {name}",
     "tsSystemReadonly": "System scheme, view and copy only",
     "tsNewSchemeName": "New Table Scheme",
     "tsTableCount": "{count} tables",
