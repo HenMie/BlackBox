@@ -70,7 +70,8 @@ describe("PreferencesPanel", () => {
 
     render(<PreferencesPanel />);
 
-    const input = await screen.findByDisplayValue("UTC");
+    const input = await screen.findByRole("combobox", { name: "timezone" });
+    expect(input).toHaveValue("UTC");
     await user.clear(input);
     await user.type(input, "Europe/London");
     await user.click(screen.getByRole("button", { name: "save" }));

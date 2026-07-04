@@ -7284,6 +7284,66 @@ Non-claims preserved:
   model selection, pricing parsing, API payloads, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DE - 审视
+
+Questions:
+
+1. Do profile and timezone tests locate editable identity/rhythm fields by
+   meaning rather than by the current value in the field?
+2. Does the timezone input's `datalist` change its actual ARIA role?
+3. Can the tests preserve user-visible values while asserting stable field
+   semantics?
+
+Findings:
+
+- The home profile editor flow still used
+  `findByDisplayValue("Archive profile")` to locate the username field.
+- The preferences timezone save-failure test still used
+  `findByDisplayValue("UTC")`.
+- A focused test attempt confirmed that the timezone input is exposed as a
+  `combobox`, not a `textbox`, because it uses a `datalist`.
+
+## 2026-07-04 UI Cycle DE - 执行
+
+Changes:
+
+- Updated the home profile editor flow test to query the username field by
+  `textbox` role and `username` accessible name, then assert its current value.
+- Updated the preferences timezone save-failure test to query the timezone
+  field by `combobox` role and `timezone` accessible name, then assert its
+  current value.
+- Preserved the existing save and visible-refresh assertions.
+
+Verification:
+
+- Initial focused run with `textbox` for timezone failed, revealing the correct
+  `datalist` combobox role; the test was corrected to `combobox`.
+- `cd frontend && npm test -- --run tests/app/home-profile-editor-flow.test.tsx tests/components/settings/preferences-panel.test.tsx`
+  passed: 2 files, 4 tests.
+- `cd frontend && npm run lint -- tests/app/home-profile-editor-flow.test.tsx tests/components/settings/preferences-panel.test.tsx src/components/settings/preferences-panel.tsx src/components/settings/user-profile-editor-dialog.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/preferences-panel.tsx frontend/src/components/settings/user-profile-editor-dialog.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 116 files, 610 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle DE - 提升
+
+Direction:
+
+- Tests should use the actual accessibility tree role, especially for hybrid
+  controls such as text inputs with `datalist`.
+- Identity and preference flows should assert both stable field names and the
+  value being preserved or changed.
+
+Non-claims preserved:
+
+- This does not change profile editor behavior, timezone load/save behavior,
+  API payloads, localization, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

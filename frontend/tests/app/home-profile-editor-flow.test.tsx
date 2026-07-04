@@ -263,7 +263,8 @@ describe("Home profile editor flow", () => {
     await user.click(screen.getByRole("button", { name: /Archive profile/i }));
     await user.click(await screen.findByRole("button", { name: "editCurrentProfile" }));
 
-    const usernameInput = await screen.findByDisplayValue("Archive profile");
+    const usernameInput = await screen.findByRole("textbox", { name: "username" });
+    expect(usernameInput).toHaveValue("Archive profile");
     await user.clear(usernameInput);
     await user.type(usernameInput, "Updated profile");
     await user.click(screen.getByRole("button", { name: "save" }));
