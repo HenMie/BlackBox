@@ -11,14 +11,17 @@ interface ImageLightboxProps {
   open: boolean;
   onClose: () => void;
   onIndexChange?: (index: number) => void;
+  labels?: Partial<ImageLightboxLabels>;
 }
 
-const LIGHTBOX_LABELS = {
+const DEFAULT_LIGHTBOX_LABELS = {
   close: "Close image preview",
   dialog: "Image preview",
   next: "Next image",
   previous: "Previous image",
 } as const;
+
+type ImageLightboxLabels = typeof DEFAULT_LIGHTBOX_LABELS;
 
 export function ImageLightbox({
   images,
@@ -26,7 +29,9 @@ export function ImageLightbox({
   open,
   onClose,
   onIndexChange,
+  labels: labelOverrides,
 }: ImageLightboxProps) {
+  const labels: ImageLightboxLabels = { ...DEFAULT_LIGHTBOX_LABELS, ...labelOverrides };
   const hasPrev = index > 0;
   const hasNext = index < images.length - 1;
 
@@ -60,15 +65,15 @@ export function ImageLightbox({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80"
       role="dialog"
       aria-modal="true"
-      aria-label={LIGHTBOX_LABELS.dialog}
+      aria-label={labels.dialog}
       onClick={onClose}
     >
       <Button
         variant="ghost"
         size="icon"
         className="absolute top-4 right-4 text-white hover:bg-white/10"
-        aria-label={LIGHTBOX_LABELS.close}
-        title={LIGHTBOX_LABELS.close}
+        aria-label={labels.close}
+        title={labels.close}
         onClick={(e) => {
           e.stopPropagation();
           onClose();
@@ -83,8 +88,8 @@ export function ImageLightbox({
             variant="ghost"
             size="icon"
             disabled={!hasPrev}
-            aria-label={LIGHTBOX_LABELS.previous}
-            title={LIGHTBOX_LABELS.previous}
+            aria-label={labels.previous}
+            title={labels.previous}
             className={cn(
               "absolute left-4 text-white hover:bg-white/10",
               !hasPrev && "invisible"
@@ -100,8 +105,8 @@ export function ImageLightbox({
             variant="ghost"
             size="icon"
             disabled={!hasNext}
-            aria-label={LIGHTBOX_LABELS.next}
-            title={LIGHTBOX_LABELS.next}
+            aria-label={labels.next}
+            title={labels.next}
             className={cn(
               "absolute right-4 text-white hover:bg-white/10",
               !hasNext && "invisible"

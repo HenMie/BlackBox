@@ -11519,6 +11519,69 @@ Next questions:
 3. Is the background comment refresh failure path too silent for the
    debug-first policy?
 
+## 2026-07-04 UI Cycle FW - 审视
+
+Questions:
+
+1. Does the shared `ImageLightbox` already provide explicit close and navigation
+   controls?
+2. Are its modal `stopPropagation()` handlers legitimate containment rather than
+   nested-action choreography?
+3. Can its user-facing control labels be localized when a page integrates it?
+
+Findings:
+
+- `ImageLightbox` already has named close, previous, and next controls plus
+  backdrop/Escape close behavior.
+- Its propagation stops are modal containment for close/navigation/image clicks,
+  not parent-card action conflicts.
+- The labels were hardcoded English constants with no injection point; current
+  repo usage is limited to the component test.
+
+## 2026-07-04 UI Cycle FW - 执行
+
+Change:
+
+- Added an optional `labels` prop to `ImageLightbox` while preserving the current
+  English defaults.
+- Routed dialog, close, previous, and next aria/title labels through the merged
+  label object.
+- Added a localized-label test covering dialog name and button titles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/image-lightbox.test.tsx` passed: 3 tests.
+- `cd frontend && npm run lint -- src/components/image-lightbox.tsx tests/components/image-lightbox.test.tsx` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/image-lightbox.tsx frontend/tests/components/image-lightbox.test.tsx` returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 631 tests.
+
+## 2026-07-04 UI Cycle FW - 提升
+
+Direction:
+
+- Shared pure UI primitives should accept user-facing labels at the boundary
+  instead of freezing English strings into reusable controls.
+- Keep modal click containment explicit until the component is replaced with a
+  higher-level dialog primitive.
+
+Non-claims preserved:
+
+- This does not change lightbox open/close state ownership, image source
+  handling, navigation math, keyboard shortcuts, or any page integration.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Should variable-picker wheel containment be documented with tests around
+   nested scroll behavior?
+2. Is `MomentCard` background comment refresh hiding useful failure feedback?
+3. Which remaining social/chat surfaces still rely on hardcoded English labels
+   inside reusable primitives?
+
 ## Cycle 67 - 审视
 
 Questions:

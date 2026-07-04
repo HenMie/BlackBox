@@ -28,6 +28,38 @@ describe("ImageLightbox", () => {
     expect(screen.getByRole("button", { name: "Next image" })).toBeInTheDocument();
   });
 
+  it("accepts localized control labels", () => {
+    render(
+      <ImageLightbox
+        images={images}
+        index={1}
+        open
+        onClose={vi.fn()}
+        onIndexChange={vi.fn()}
+        labels={{
+          close: "关闭图片预览",
+          dialog: "图片预览",
+          next: "下一张图片",
+          previous: "上一张图片",
+        }}
+      />,
+    );
+
+    expect(screen.getByRole("dialog", { name: "图片预览" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "关闭图片预览" })).toHaveAttribute(
+      "title",
+      "关闭图片预览",
+    );
+    expect(screen.getByRole("button", { name: "上一张图片" })).toHaveAttribute(
+      "title",
+      "上一张图片",
+    );
+    expect(screen.getByRole("button", { name: "下一张图片" })).toHaveAttribute(
+      "title",
+      "下一张图片",
+    );
+  });
+
   it("keeps close and navigation actions distinct", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
