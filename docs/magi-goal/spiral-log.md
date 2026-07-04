@@ -8557,6 +8557,69 @@ Non-claims preserved:
   payloads, sticker payloads, send payloads, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle DZ - 审视
+
+Questions:
+
+1. Do repeated conversation management row actions name their target
+   conversation?
+2. Does delete confirmation restate the conversation title before the
+   irreversible action?
+3. Can the naming improve clarity without changing rename, archive, delete, or
+   navigation behavior?
+
+Findings:
+
+- Conversation rows showed the title visually, but row action buttons used
+  generic accessible names: `rename`, `archive`, `unarchive`, and `delete`.
+- Delete confirmation used a generic description even though the pending
+  conversation id was already available.
+- The existing conversation management test covered rename and delete failure
+  paths, so it could assert target-aware action names and confirmation copy.
+
+## 2026-07-04 UI Cycle DZ - 执行
+
+Changes:
+
+- Added a shared conversation display-title helper with a localized untitled
+  fallback.
+- Added localized target-aware row action labels for rename, archive,
+  unarchive, and delete.
+- Updated the delete confirmation description to include the selected
+  conversation title.
+- Updated tests to assert title-specific row controls and delete confirmation
+  text.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  passed: 1 file, 5 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 615 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle DZ - 提升
+
+Direction:
+
+- Repeated row actions should carry the row title in both tooltip and
+  accessible name, and irreversible confirmations should restate the same
+  target.
+- Keep dialog action buttons concise only after the surrounding alert dialog has
+  already established the target.
+
+Non-claims preserved:
+
+- This does not change conversation creation, rename payloads, archive toggles,
+  delete payloads, navigation confirmation behavior, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

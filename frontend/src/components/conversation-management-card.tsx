@@ -52,6 +52,13 @@ function resolveConversationManagementErrorMessage(
   return fallback;
 }
 
+function getConversationDisplayTitle(
+  conv: Pick<Conversation, "title"> | null | undefined,
+  t: ReturnType<typeof useTranslations>,
+) {
+  return conv?.title?.trim() || t("untitledConversation");
+}
+
 export function ConversationManagementCard({
   characterId,
   characterName,
@@ -79,6 +86,8 @@ export function ConversationManagementCard({
   const [switchingConversation, setSwitchingConversation] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const loadFailedText = t("loadFailed");
+  const pendingDeleteConversation = conversations.find((conv) => conv.id === deleteId);
+  const pendingDeleteTitle = getConversationDisplayTitle(pendingDeleteConversation, t);
 
   const loadConversations = useCallback(async () => {
     setLoading(true);
@@ -354,7 +363,7 @@ export function ConversationManagementCard({
           <AlertDialogHeader>
             <AlertDialogTitle>{t("delete")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("deleteConfirm")}
+              {t("deleteConfirmFor", { title: pendingDeleteTitle })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && (
@@ -458,6 +467,12 @@ function ConversationItem({
 }: ConversationItemProps) {
   const isArchived = conv.status === "archived";
   const actionsDisabled = isRenameSaving || isArchiveToggling;
+  const conversationTitle = getConversationDisplayTitle(conv, t);
+  const renameLabel = t("renameConversation", { title: conversationTitle });
+  const archiveLabel = isArchived
+    ? t("unarchiveConversation", { title: conversationTitle })
+    : t("archiveConversation", { title: conversationTitle });
+  const deleteLabel = t("deleteConversation", { title: conversationTitle });
 
   const handleNavigate = () => {
     if (!isRenaming && !actionsDisabled) {
@@ -490,7 +505,7 @@ function ConversationItem({
           />
         ) : (
           <span className="truncate text-sm font-medium flex-1 min-w-0">
-            {conv.title || "—"}
+            {conversationTitle}
           </span>
         )}
         <div className="flex items-center gap-1.5 shrink-0">
@@ -521,13 +536,13 @@ function ConversationItem({
             variant="ghost"
             size="icon"
             className="size-7"
-            aria-label={t("rename")}
+            aria-label={renameLabel}
             disabled={actionsDisabled}
             onClick={(e) => {
               e.stopPropagation();
               onRenameStart();
             }}
-            title={t("rename")}
+            title={renameLabel}
           >
             <Pencil className="size-3.5" />
           </Button>
@@ -535,14 +550,14 @@ function ConversationItem({
             variant="ghost"
             size="icon"
             className="size-7"
-            aria-label={isArchived ? t("unarchive") : t("archive")}
+            aria-label={archiveLabel}
             disabled={actionsDisabled}
             aria-busy={isArchiveToggling}
             onClick={(e) => {
               e.stopPropagation();
               onArchiveToggle();
             }}
-            title={isArchived ? t("unarchive") : t("archive")}
+            title={archiveLabel}
           >
             {isArchived ? (
               <ArchiveRestore className="size-3.5" />
@@ -554,13 +569,13 @@ function ConversationItem({
             variant="ghost"
             size="icon"
             className="size-7 text-destructive hover:text-destructive"
-            aria-label={t("delete")}
+            aria-label={deleteLabel}
             disabled={actionsDisabled}
             onClick={(e) => {
               e.stopPropagation();
               onDelete();
             }}
-            title={t("delete")}
+            title={deleteLabel}
           >
             <Trash2 className="size-3.5" />
           </Button>

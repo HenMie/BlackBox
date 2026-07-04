@@ -36,6 +36,21 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: routerPushMock }),
 }));
 
+vi.mock("next-intl", () => ({
+  useTranslations: () => {
+    const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.title === "string") {
+        return `${key}:${values.title}`;
+      }
+      return key;
+    };
+    t.rich = (key: string) => key;
+    t.raw = (key: string) => key;
+    return t;
+  },
+  useLocale: () => "zh-CN",
+}));
+
 vi.mock("@/hooks/use-user-profiles", () => ({
   useUserProfiles: () => ({
     profiles: mockProfiles,
@@ -202,7 +217,7 @@ describe("ConversationManagementCard", () => {
     renderCard();
     await screen.findByText("Thread One");
 
-    await user.click(screen.getByRole("button", { name: "rename" }));
+    await user.click(screen.getByRole("button", { name: "renameConversation:Thread One" }));
     const input = screen.getByRole("textbox", { name: "renameTitle" });
     expect(input).toHaveValue("Thread One");
     await user.clear(input);
@@ -240,8 +255,10 @@ describe("ConversationManagementCard", () => {
     renderCard();
     await screen.findByText("Thread One");
 
-    await user.click(screen.getByRole("button", { name: "delete" }));
+    expect(screen.getByRole("button", { name: "archiveConversation:Thread One" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "deleteConversation:Thread One" }));
     const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("deleteConfirmFor:Thread One");
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
 
     await waitFor(() => {
