@@ -41,7 +41,7 @@ export function PublicRegistrationCard({
           </div>
           <p className="text-sm text-muted-foreground">{t("description")}</p>
           <p className="text-xs text-muted-foreground">{t("impact")}</p>
-          {error ? <p className="text-xs text-destructive">{error}</p> : null}
+          {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
         </div>
 
         <div className="flex items-center gap-3 self-start rounded-xl border border-paper-border/25 bg-paper-muted/45 px-3 py-2">

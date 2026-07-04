@@ -22697,3 +22697,59 @@ Non-claims:
 - This does not change admin default save APIs or payloads.
 - This does not add retry, rollback, or fallback model routing.
 - This does not change preset compatibility filtering.
+
+## 2026-07-04 UI Cycle IX - 审视
+
+Questions:
+
+1. Does the admin public-registration control announce system-settings errors?
+2. Can the admin users page test the registration-settings error path directly?
+3. Is this security-sensitive switch consistent with other explicit failure
+   surfaces?
+
+Findings:
+
+- `PublicRegistrationCard` displayed its error as plain red text without
+  `role="alert"`.
+- The admin users page test fixture hard-coded a successful system-settings
+  response, so the error path was not covered.
+- Public registration is an access-control setting, so visibility and
+  accessibility of failures matter even though the UI change is small.
+
+## 2026-07-04 UI Cycle IX - 执行
+
+Changes:
+
+- Marked public-registration settings errors with `role="alert"`.
+- Made the admin users page system-settings mock stateful in tests.
+- Added regression coverage that renders a system-settings error and asserts it
+  is announced.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/admin/public-registration-card.tsx tests/components/admin/admin-users-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/admin/public-registration-card.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 734 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IX - 提升
+
+Direction:
+
+- Security or access-control settings should announce their failed state as
+  explicitly as destructive CRUD failures.
+- Page-level tests should make hook error state controllable when the page
+  passes those errors into dedicated subcomponents.
+
+Non-claims:
+
+- This does not change public registration save behavior or API calls.
+- This does not change the switch label, copy, or enabled/disabled semantics.
+- This does not add retries or fallback settings.

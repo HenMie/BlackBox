@@ -26,6 +26,16 @@ const adminUsersState = vi.hoisted(() => ({
   loading: false,
 }));
 
+const adminSystemSettingsState = vi.hoisted(() => ({
+  data: {
+    allow_public_registration: true,
+    created_at: "2026-03-01T00:00:00Z",
+    updated_at: "2026-03-01T00:00:00Z",
+  },
+  loading: false,
+  error: "",
+}));
+
 vi.mock("sonner", () => ({
   toast: {
     error: (...args: unknown[]) => mocks.toastError(...args),
@@ -43,13 +53,9 @@ vi.mock("@/hooks/use-admin", () => ({
   adminUpdateUser: (...args: unknown[]) => mocks.updateUser(...args),
   adminDeleteUser: (...args: unknown[]) => mocks.deleteUser(...args),
   useAdminSystemSettings: () => ({
-    data: {
-      allow_public_registration: true,
-      created_at: "2026-03-01T00:00:00Z",
-      updated_at: "2026-03-01T00:00:00Z",
-    },
-    loading: false,
-    error: "",
+    data: adminSystemSettingsState.data,
+    loading: adminSystemSettingsState.loading,
+    error: adminSystemSettingsState.error,
     refetch: mocks.refetchSettings,
   }),
   updateAdminSystemSettings: (...args: unknown[]) => mocks.updateSettings(...args),
@@ -64,6 +70,13 @@ describe("AdminUsersPage", () => {
       per_page: 20,
     };
     adminUsersState.loading = false;
+    adminSystemSettingsState.data = {
+      allow_public_registration: true,
+      created_at: "2026-03-01T00:00:00Z",
+      updated_at: "2026-03-01T00:00:00Z",
+    };
+    adminSystemSettingsState.loading = false;
+    adminSystemSettingsState.error = "";
     mocks.createUser.mockReset();
     mocks.deleteUser.mockReset();
     mocks.refetchSettings.mockReset().mockResolvedValue(undefined);
@@ -88,6 +101,16 @@ describe("AdminUsersPage", () => {
     });
     expect(mocks.refetchSettings).toHaveBeenCalledTimes(1);
     expect(mocks.toastSuccess).toHaveBeenCalledWith("save");
+  });
+
+  it("announces public registration settings errors", () => {
+    adminSystemSettingsState.error = "registration settings unavailable";
+
+    render(<AdminUsersPage />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "registration settings unavailable",
+    );
   });
 
   it("keeps the create dialog open and shows the concrete create failure", async () => {
