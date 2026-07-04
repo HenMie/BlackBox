@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { ApiError, api } from "@/lib/api";
 
 // Request dedup cache – not a data source. Call invalidateStickerCache() after writes.
@@ -111,24 +111,51 @@ export function useStickerPackDetail(packId: string | null) {
   const [pack, setPack] = useState<StickerPackWithStickers | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const packKey = packId ?? "none";
+  const requestSeqRef = useRef(0);
+  const latestPackKeyRef = useRef(packKey);
+  const loadedPackKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    latestPackKeyRef.current = packKey;
+    requestSeqRef.current += 1;
+  }, [packKey]);
 
   const refresh = useCallback(async () => {
+    const requestPackKey = packKey;
+    if (latestPackKeyRef.current !== requestPackKey) return;
+
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
     if (!packId) {
       setPack(null);
       setError(null);
+      setLoading(false);
+      loadedPackKeyRef.current = requestPackKey;
       return;
     }
     try {
       setLoading(true);
+      setError(null);
+      if (loadedPackKeyRef.current !== requestPackKey) {
+        setPack(null);
+      }
       const data = await api<StickerPackWithStickers>(`/v1/stickers/packs/${packId}`);
+      if (latestPackKeyRef.current !== requestPackKey || requestSeqRef.current !== requestSeq) return;
+
       setPack(data);
+      loadedPackKeyRef.current = requestPackKey;
       setError(null);
     } catch (error) {
+      if (latestPackKeyRef.current !== requestPackKey || requestSeqRef.current !== requestSeq) return;
+
       setError(resolveStickerHookError(error, "Failed to load sticker pack"));
     } finally {
+      if (latestPackKeyRef.current !== requestPackKey || requestSeqRef.current !== requestSeq) return;
+
       setLoading(false);
     }
-  }, [packId]);
+  }, [packId, packKey]);
 
   useEffect(() => {
     refresh();
@@ -143,14 +170,14 @@ export function useStickerPackDetail(packId: string | null) {
           tags,
         }),
       });
-      if (targetPackId === packId) {
+      if (latestPackKeyRef.current === targetPackId) {
         setPack((prev) =>
           prev ? { ...prev, stickers: [...prev.stickers, sticker] } : prev
         );
       }
       return sticker;
     },
-    [packId]
+    []
   );
 
   const addSticker = useCallback(
@@ -162,7 +189,10 @@ export function useStickerPackDetail(packId: string | null) {
   );
 
   const deleteSticker = useCallback(async (stickerId: string) => {
+    const requestPackKey = latestPackKeyRef.current;
     await api(`/v1/stickers/stickers/${stickerId}`, { method: "DELETE" });
+    if (latestPackKeyRef.current !== requestPackKey) return;
+
     setPack((prev) =>
       prev
         ? { ...prev, stickers: prev.stickers.filter((s) => s.id !== stickerId) }
@@ -175,34 +205,46 @@ export function useStickerPackDetail(packId: string | null) {
 
 export function useStickerSearch(errorFallback = "Failed to search stickers") {
   const [results, setResults] = useState<Sticker[]>([]);
-  const [resultsQuery, setResultsQuery] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
+  const resultsQueryRef = useRef<string | null>(null);
 
   const search = useCallback(async (query: string) => {
     const normalizedQuery = query.trim();
     if (!normalizedQuery) {
+      requestSeqRef.current += 1;
       setResults([]);
-      setResultsQuery(null);
+      resultsQueryRef.current = null;
       setError(null);
+      setSearching(false);
       return;
     }
+    const previousResultsQuery = resultsQueryRef.current;
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
     try {
       setSearching(true);
       setError(null);
       const data = await api<Sticker[]>(`/v1/stickers/search?q=${encodeURIComponent(normalizedQuery)}`);
+      if (requestSeqRef.current !== requestSeq) return;
+
       setResults(data);
-      setResultsQuery(normalizedQuery);
+      resultsQueryRef.current = normalizedQuery;
     } catch (error) {
-      if (resultsQuery !== normalizedQuery) {
+      if (requestSeqRef.current !== requestSeq) return;
+
+      if (previousResultsQuery !== normalizedQuery) {
         setResults([]);
-        setResultsQuery(null);
+        resultsQueryRef.current = null;
       }
       setError(resolveStickerHookError(error, errorFallback));
     } finally {
+      if (requestSeqRef.current !== requestSeq) return;
+
       setSearching(false);
     }
-  }, [errorFallback, resultsQuery]);
+  }, [errorFallback]);
 
   return { results, searching, error, search };
 }

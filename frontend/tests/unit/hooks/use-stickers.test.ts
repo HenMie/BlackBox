@@ -1,8 +1,36 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { useStickerPackDetail, useStickerPacks, useStickerSearch } from "@/hooks/use-stickers";
+import {
+  useStickerPackDetail,
+  useStickerPacks,
+  useStickerSearch,
+  type Sticker,
+  type StickerPackWithStickers,
+} from "@/hooks/use-stickers";
 import { server } from "../../mocks/server";
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+function buildStickerPack(
+  packId: string,
+  stickers: Sticker[] = [],
+): StickerPackWithStickers {
+  return {
+    id: packId,
+    name: `${packId} name`,
+    cover_url: null,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    stickers,
+  };
+}
 
 describe("useStickerPacks", () => {
   beforeEach(() => {
@@ -177,6 +205,108 @@ describe("useStickerPackDetail", () => {
     expect(result.current.pack?.stickers[0]?.tags).toBe("happy, wave");
     expect(result.current.error).toBe("pack detail offline");
   });
+
+  it("ignores delayed pack detail from a previous pack id", async () => {
+    const firstPackResponse = createDeferred<StickerPackWithStickers>();
+    const secondPackResponse = createDeferred<StickerPackWithStickers>();
+    const requestedPackIds: string[] = [];
+
+    server.use(
+      http.get("/api/v1/stickers/packs/:packId", ({ params }) => {
+        const packId = String(params.packId);
+        requestedPackIds.push(packId);
+        const response =
+          packId === "pack-first" ? firstPackResponse : secondPackResponse;
+        return response.promise.then((body) => HttpResponse.json(body));
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ packId }) => useStickerPackDetail(packId),
+      { initialProps: { packId: "pack-first" } },
+    );
+
+    await waitFor(() => {
+      expect(requestedPackIds).toContain("pack-first");
+    });
+
+    rerender({ packId: "pack-second" });
+
+    await waitFor(() => {
+      expect(requestedPackIds).toContain("pack-second");
+    });
+
+    secondPackResponse.resolve(buildStickerPack("pack-second"));
+
+    await waitFor(() => {
+      expect(result.current.pack?.id).toBe("pack-second");
+    });
+
+    firstPackResponse.resolve(buildStickerPack("pack-first"));
+
+    await act(async () => {
+      await firstPackResponse.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.pack?.id).toBe("pack-second");
+  });
+
+  it("does not remove stickers from the new active pack after an old delete completes", async () => {
+    const oldDeleteResponse = createDeferred<void>();
+    const sharedSticker: Sticker = {
+      id: "sticker-shared",
+      pack_id: "pack-current",
+      media_asset_id: "asset-1",
+      tags: "happy, wave",
+      created_at: "2026-01-01T00:00:00Z",
+    };
+
+    server.use(
+      http.get("/api/v1/stickers/packs/:packId", ({ params }) =>
+        HttpResponse.json(
+          buildStickerPack(String(params.packId), [
+            { ...sharedSticker, pack_id: String(params.packId) },
+          ]),
+        ),
+      ),
+      http.delete("/api/v1/stickers/stickers/:stickerId", () =>
+        oldDeleteResponse.promise.then(() => new HttpResponse(null, { status: 204 })),
+      ),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ packId }) => useStickerPackDetail(packId),
+      { initialProps: { packId: "pack-current" } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.pack?.id).toBe("pack-current");
+    });
+
+    let deletePromise: Promise<void> = Promise.resolve();
+    act(() => {
+      deletePromise = result.current.deleteSticker("sticker-shared");
+    });
+
+    rerender({ packId: "pack-next" });
+
+    await waitFor(() => {
+      expect(result.current.pack?.id).toBe("pack-next");
+    });
+
+    oldDeleteResponse.resolve();
+
+    await act(async () => {
+      await deletePromise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.pack?.id).toBe("pack-next");
+    expect(result.current.pack?.stickers[0]?.id).toBe("sticker-shared");
+  });
 });
 
 describe("useStickerSearch", () => {
@@ -276,5 +406,74 @@ describe("useStickerSearch", () => {
 
     expect(result.current.results).toEqual([]);
     expect(result.current.error).toBe("search index offline");
+  });
+
+  it("ignores delayed results from a previous search query", async () => {
+    const waveResponse = createDeferred<Sticker[]>();
+    const shrugResponse = createDeferred<Sticker[]>();
+    const requestedQueries: Array<string | null> = [];
+
+    server.use(
+      http.get("/api/v1/stickers/search", ({ request }) => {
+        const query = new URL(request.url).searchParams.get("q");
+        requestedQueries.push(query);
+        const response = query === "wave" ? waveResponse : shrugResponse;
+        return response.promise.then((body) => HttpResponse.json(body));
+      }),
+    );
+
+    const { result } = renderHook(() => useStickerSearch("search failed"));
+
+    let wavePromise: Promise<void> = Promise.resolve();
+    act(() => {
+      wavePromise = result.current.search("wave");
+    });
+
+    await waitFor(() => {
+      expect(requestedQueries).toContain("wave");
+    });
+
+    let shrugPromise: Promise<void> = Promise.resolve();
+    act(() => {
+      shrugPromise = result.current.search("shrug");
+    });
+
+    await waitFor(() => {
+      expect(requestedQueries).toContain("shrug");
+    });
+
+    shrugResponse.resolve([
+      {
+        id: "sticker-shrug",
+        pack_id: "pack-1",
+        media_asset_id: "asset-shrug",
+        tags: "shrug",
+        created_at: "2026-01-01T00:00:00Z",
+      },
+    ]);
+
+    await act(async () => {
+      await shrugPromise;
+    });
+
+    expect(result.current.results[0]?.id).toBe("sticker-shrug");
+
+    waveResponse.resolve([
+      {
+        id: "sticker-wave",
+        pack_id: "pack-1",
+        media_asset_id: "asset-wave",
+        tags: "wave",
+        created_at: "2026-01-01T00:00:00Z",
+      },
+    ]);
+
+    await act(async () => {
+      await wavePromise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(result.current.results[0]?.id).toBe("sticker-shrug");
   });
 });

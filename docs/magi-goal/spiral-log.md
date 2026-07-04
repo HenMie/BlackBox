@@ -13622,6 +13622,83 @@ Next questions:
 3. Should prompt editor selection state be scoped more explicitly by tab and
    template id?
 
+## 2026-07-04 UI Cycle HB - 审视
+
+Questions:
+
+1. Can delayed sticker-pack detail responses overwrite the newly selected pack
+   in the settings sticker grid?
+2. Can delayed sticker add/delete mutation completions from a previous active
+   pack mutate the newly selected pack detail?
+3. Can delayed sticker search responses overwrite newer query results in the
+   sticker picker?
+
+Findings:
+
+- `useStickerPackDetail(packId)` fetched by `packId` but wrote pack, loading,
+  and error without checking that the response still belonged to the active
+  pack.
+- `addStickerToPack` and `deleteSticker` could complete after the selected pack
+  changed and still mutate the hook's current pack state.
+- `useStickerSearch` used the previous result query to decide whether to clear
+  results on failure, but did not guard old successful responses from replacing
+  newer search results.
+
+## 2026-07-04 UI Cycle HB - 执行
+
+Change:
+
+- Added pack keys, request sequences, latest-pack refs, and loaded-pack refs to
+  `useStickerPackDetail`.
+- Cleared stale pack details on new pack transitions, while keeping same-pack
+  refresh failures visible and explicit.
+- Guarded add/delete mutation completions so they only update the active pack
+  when the active pack is still the one that initiated the action.
+- Reworked sticker search freshness around a request sequence and result-query
+  ref, and removed the now-obsolete result-query state.
+- Added delayed-response tests for old pack details, old delete completions,
+  and old search results.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-stickers.test.ts`
+  passed: 13 tests.
+- `cd frontend && npm run lint -- src/hooks/use-stickers.ts tests/unit/hooks/use-stickers.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-stickers.ts frontend/tests/unit/hooks/use-stickers.test.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 672 tests.
+
+## 2026-07-04 UI Cycle HB - 提升
+
+Direction:
+
+- Sticker settings and picker flows now follow the same active-context rule as
+  chat, memory, and prompt hooks: stale requests can finish, but cannot write
+  into the user's current visual context.
+- Mutation completions need the same owner guard as query completions whenever
+  they write local optimistic or follow-up state.
+
+Non-claims preserved:
+
+- This does not change sticker API semantics, media upload behavior, pack CRUD,
+  or sticker picker presentation.
+- This does not add cancellation; stale HTTP requests may still finish, but
+  stale completions cannot mutate active sticker hook state.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do diary/calendar/social hooks need the same character-id freshness guard
+   for fast character switches?
+2. Are there selected-record detail hooks in admin pages with the same old-id
+   overwrite risk?
+3. Should sticker search expose the active result query explicitly to the UI for
+   clearer loading labels?
+
 ## Cycle 67 - 审视
 
 Questions:
