@@ -5155,6 +5155,69 @@ Non-claims preserved:
 - This does not alter chat header layout or token visibility rules.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BT - 审视
+
+Questions:
+
+1. Does the memory HUD expose pinned-table preference load failures?
+2. Can the HUD preserve useful default tables without silently hiding local
+   storage errors?
+3. Does the settings control communicate the degraded preference state before
+   the user toggles anything?
+
+Findings:
+
+- `getHudPinned()` swallowed localStorage read and JSON parse failures and
+  returned `null`, making corrupted or unavailable storage look identical to
+  "no preference saved".
+- The save path already surfaced failures, so the remaining gap was the first
+  render read path.
+- Existing `memory-hud` tests cover default pinned tables and preference save
+  failures, making a targeted read-failure regression test straightforward.
+
+## 2026-07-04 UI Cycle BT - 执行
+
+Changes:
+
+- Changed the pinned-table reader to return explicit `{ tables, error }` state
+  instead of collapsing failures into `null`.
+- Kept default pinned tables visible when preference load fails, while exposing
+  the concrete storage error through the settings control and popover alert.
+- Added translated fallback copy for pinned-table preference load failures.
+- Added a regression test for a localStorage read failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory-hud.test.tsx`
+  passed: 1 file, 9 tests.
+- `cd frontend && npm run lint -- src/components/memory-hud.tsx tests/components/memory-hud.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  printed `messages json ok`.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-hud.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 107 files, 576 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BT - 提升
+
+Direction:
+
+- Preference storage problems should be treated as explicit degraded state:
+  keep the interface usable, but show the exact reason instead of masking it as
+  an empty setting.
+- Small controls that own recovery or settings state should carry both visual
+  and accessible error signals.
+
+Non-claims preserved:
+
+- This does not change memory table scheme loading, record fetching, or pinned
+  table save semantics.
+- This does not alter compact HUD rendering.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

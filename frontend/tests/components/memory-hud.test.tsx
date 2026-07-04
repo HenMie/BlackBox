@@ -224,4 +224,27 @@ describe("MemoryHUD", () => {
       setItemSpy.mockRestore();
     }
   });
+
+  it("surfaces pinned-table preference load failures", () => {
+    const getItemSpy = vi.spyOn(localStorage, "getItem").mockImplementation(() => {
+      throw new Error("storage blocked");
+    });
+
+    try {
+      render(<MemoryHUD characterId="char-1" />);
+
+      const settingsButton = screen.getByRole("button", {
+        name: "hudPinnedTables: storage blocked",
+      });
+
+      expect(screen.getByText("World")).toBeInTheDocument();
+      expect(screen.getByText("Mental")).toBeInTheDocument();
+
+      fireEvent.click(settingsButton);
+
+      expect(screen.getByRole("alert")).toHaveTextContent("storage blocked");
+    } finally {
+      getItemSpy.mockRestore();
+    }
+  });
 });

@@ -29,6 +29,11 @@ const DEFAULT_PINNED = ["world_anchor", "mental_state"];
 const HUD_CONTAINER_BASE =
   "flex flex-wrap items-center gap-1.5";
 
+type HudPinnedReadResult = Readonly<{
+  tables: string[] | null;
+  error: unknown | null;
+}>;
+
 function hudContainerClass(compact: boolean) {
   return cn(
     HUD_CONTAINER_BASE,
@@ -38,14 +43,14 @@ function hudContainerClass(compact: boolean) {
   );
 }
 
-function getHudPinned(characterId: string): string[] | null {
+function getHudPinned(characterId: string): HudPinnedReadResult {
   try {
     const raw = localStorage.getItem(HUD_STORAGE_KEY);
-    if (!raw) return null;
+    if (!raw) return { tables: null, error: null };
     const map = JSON.parse(raw) as Record<string, string[]>;
-    return map[characterId] ?? null;
-  } catch {
-    return null;
+    return { tables: map[characterId] ?? null, error: null };
+  } catch (error) {
+    return { tables: null, error };
   }
 }
 
@@ -85,8 +90,15 @@ export function MemoryHUD({ characterId, compact = false }: MemoryHUDProps) {
 function MemoryHUDContent({ characterId, compact }: { characterId: string; compact: boolean }) {
   const t = useTranslations("memory");
   const { schemes, loading: schemesLoading, error: schemesError, refresh } = useTableSchemes();
-  const [pinned, setPinned] = useState<string[]>(() => getHudPinned(characterId) ?? [...DEFAULT_PINNED]);
-  const [pinnedSaveError, setPinnedSaveError] = useState<string | null>(null);
+  const [initialPinnedRead] = useState(() => getHudPinned(characterId));
+  const [pinned, setPinned] = useState<string[]>(() => [
+    ...(initialPinnedRead.tables ?? DEFAULT_PINNED),
+  ]);
+  const [pinnedPreferenceError, setPinnedPreferenceError] = useState<string | null>(() =>
+    initialPinnedRead.error
+      ? resolveHudStorageErrorMessage(initialPinnedRead.error, t("hudPinnedLoadFailed"))
+      : null,
+  );
 
   useEffect(() => {
     if (schemes.length === 0) refresh();
@@ -120,9 +132,9 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
       try {
         saveHudPinned(characterId, next);
         setPinned(next);
-        setPinnedSaveError(null);
+        setPinnedPreferenceError(null);
       } catch (error) {
-        setPinnedSaveError(
+        setPinnedPreferenceError(
           resolveHudStorageErrorMessage(error, t("hudPinnedSaveFailed")),
         );
       }
@@ -165,14 +177,28 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
             <Button
               variant="ghost"
               size="icon"
-              aria-label={t("hudPinnedTables")}
-              title={t("hudPinnedTables")}
+              aria-label={
+                pinnedPreferenceError
+                  ? `${t("hudPinnedTables")}: ${pinnedPreferenceError}`
+                  : t("hudPinnedTables")
+              }
+              title={
+                pinnedPreferenceError
+                  ? `${t("hudPinnedTables")}: ${pinnedPreferenceError}`
+                  : t("hudPinnedTables")
+              }
               className={cn(
                 "shrink-0 border border-white/8 bg-background/28 p-0 text-muted-foreground/70 shadow-none backdrop-blur-sm hover:bg-background/44 hover:text-foreground/78",
+                pinnedPreferenceError &&
+                  "border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/12 hover:text-destructive",
                 compact ? "size-5 rounded-full" : "size-6 rounded-md",
               )}
             >
-              <Settings2 className="size-3" />
+              {pinnedPreferenceError ? (
+                <AlertCircle className="size-3" aria-hidden="true" />
+              ) : (
+                <Settings2 className="size-3" aria-hidden="true" />
+              )}
             </Button>
           </PopoverTrigger>
           <PopoverContent className="ui-paper-dialog w-52 rounded-[1rem] border-white/10 bg-background/88 p-2 backdrop-blur-2xl" align="end">
@@ -192,9 +218,9 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
                 <span className="truncate">{table.displayName}</span>
               </label>
             ))}
-            {pinnedSaveError ? (
+            {pinnedPreferenceError ? (
               <p role="alert" className="mt-1 rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1.5 text-[11px] leading-4 text-destructive">
-                {pinnedSaveError}
+                {pinnedPreferenceError}
               </p>
             ) : null}
           </PopoverContent>
