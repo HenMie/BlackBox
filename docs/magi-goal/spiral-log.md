@@ -8620,6 +8620,67 @@ Non-claims preserved:
   delete payloads, navigation confirmation behavior, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EA - 审视
+
+Questions:
+
+1. Do memory drawer record delete controls name the record they affect?
+2. Can the same record summary drive the card label, delete button, and
+   confirmation text?
+3. Can this be improved without changing memory table CRUD behavior or
+   pagination?
+
+Findings:
+
+- Memory drawer records displayed their summary text, but each row delete
+  control still used the generic common `delete` accessible name.
+- Delete confirmation used the generic memory `deleteConfirm` text even though
+  the pending record id was already known.
+- Existing drawer tests covered the failed delete path and visible record
+  retention, making this a narrow target-aware naming change.
+
+## 2026-07-04 UI Cycle EA - 执行
+
+Changes:
+
+- Added a shared memory-record display-name helper for characters, tasks,
+  summaries, events, and generic records.
+- Reused that helper for visible row summaries, row delete button labels, and
+  delete confirmation text.
+- Added localized memory record fallback, target-aware delete button, and
+  target-aware confirmation text.
+- Updated memory management surface tests to assert record-specific drawer
+  delete controls and confirmation text.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 1 file, 10 tests.
+- `cd frontend && npm run lint -- src/components/memory-drawer.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-drawer.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 615 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EA - 提升
+
+Direction:
+
+- Drawer rows with repeated destructive actions should bind the destructive
+  control and confirmation copy to the same visible record summary.
+- Shared summary helpers are preferable here because they prevent card display,
+  button labels, and confirmation text from drifting apart.
+
+Non-claims preserved:
+
+- This does not change memory create, update, delete, status update, pagination,
+  table-scheme behavior, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

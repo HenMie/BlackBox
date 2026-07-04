@@ -102,6 +102,21 @@ vi.mock("@/hooks/use-auto-fill-config", () => ({
   }),
 }));
 
+vi.mock("next-intl", () => ({
+  useTranslations: () => {
+    const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.name === "string") {
+        return `${key}:${values.name}`;
+      }
+      return key;
+    };
+    t.rich = (key: string) => key;
+    t.raw = (key: string) => key;
+    return t;
+  },
+  useLocale: () => "zh-CN",
+}));
+
 vi.mock("@/components/memory/forms", () => ({
   getFormComponent: () =>
     function MockMemoryForm({
@@ -259,9 +274,9 @@ describe("memory management surfaces", () => {
 
     render(<MemoryDrawer characterId="char-1" open initialView="tasks" />);
 
-    await user.click(screen.getByRole("button", { name: "delete" }));
+    await user.click(screen.getByRole("button", { name: "deleteMemoryRecordFor:Existing Task" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("deleteConfirm");
+    expect(dialog).toHaveTextContent("deleteConfirmFor:Existing Task");
 
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
 

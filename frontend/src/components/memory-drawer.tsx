@@ -853,6 +853,10 @@ function MultiRowEditor({
     if (FormComponent) return <FormComponent {...props} />;
     return null;
   };
+  const pendingDeleteRecord = records.find((record) => record.id === pendingDeleteId);
+  const pendingDeleteRecordName = pendingDeleteRecord
+    ? getMemoryRecordDisplayName(pendingDeleteRecord, tableName, t)
+    : t("memoryRecordFallback");
 
   return (
     <>
@@ -883,6 +887,8 @@ function MultiRowEditor({
 
         {records.map((record) => {
           const isEditing = editingId === record.id;
+          const recordName = getMemoryRecordDisplayName(record, tableName, t);
+          const deleteRecordLabel = t("deleteMemoryRecordFor", { name: recordName });
 
           return (
             <div
@@ -918,7 +924,8 @@ function MultiRowEditor({
                   variant="ghost"
                   size="icon"
                   className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive cursor-pointer"
-                  aria-label={tc("delete")}
+                  aria-label={deleteRecordLabel}
+                  title={deleteRecordLabel}
                   disabled={deletingId !== null}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -996,7 +1003,9 @@ function MultiRowEditor({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("deleteConfirm")}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {t("deleteConfirmFor", { name: pendingDeleteRecordName })}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError ? (
             <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
@@ -1025,6 +1034,29 @@ function MultiRowEditor({
 
 // ── Record Summary ────────────────────────────────────────
 
+function truncateMemorySummary(summary: string) {
+  return summary.length > 60 ? `${summary.slice(0, 60)}...` : summary;
+}
+
+function getMemoryRecordDisplayName(
+  record: MemoryRecord,
+  tableName: string,
+  t: ReturnType<typeof useTranslations>,
+) {
+  switch (tableName) {
+    case "characters":
+      return record.name || t("memoryRecordFallback");
+    case "tasks":
+      return record.title || t("memoryRecordFallback");
+    case "chat_summaries":
+      return record.summary ? truncateMemorySummary(record.summary) : t("memoryRecordFallback");
+    case "events":
+      return record.title || t("memoryRecordFallback");
+    default:
+      return record.name || record.title || record.summary || `#${record.id.slice(0, 8)}`;
+  }
+}
+
 function RecordCardSummary({
   record,
   tableName,
@@ -1040,7 +1072,7 @@ function RecordCardSummary({
     case "characters":
       return (
         <div className="flex items-center gap-2 text-sm">
-          <span className="font-medium truncate">{record.name || t("noRecords")}</span>
+          <span className="font-medium truncate">{getMemoryRecordDisplayName(record, tableName, t)}</span>
           {record.relationship && (
             <span className="text-xs text-muted-foreground truncate">
               {record.relationship}
@@ -1052,7 +1084,7 @@ function RecordCardSummary({
     case "tasks":
       return (
         <div className="flex items-center gap-2 text-sm">
-          <span className="font-medium truncate">{record.title || t("noRecords")}</span>
+          <span className="font-medium truncate">{getMemoryRecordDisplayName(record, tableName, t)}</span>
           {record.status && <StatusBadge status={record.status} onStatusChange={onStatusChange} />}
         </div>
       );
@@ -1060,18 +1092,14 @@ function RecordCardSummary({
     case "chat_summaries":
       return (
         <p className="text-sm truncate">
-          {record.summary
-            ? record.summary.length > 60
-              ? record.summary.slice(0, 60) + "..."
-              : record.summary
-            : t("noRecords")}
+          {getMemoryRecordDisplayName(record, tableName, t)}
         </p>
       );
 
     case "events":
       return (
         <div className="flex items-center gap-2 text-sm">
-          <span className="font-medium truncate">{record.title || t("noRecords")}</span>
+          <span className="font-medium truncate">{getMemoryRecordDisplayName(record, tableName, t)}</span>
           {record.event_date && (
             <span className="text-[10px] text-muted-foreground shrink-0">
               {new Date(record.event_date).toLocaleDateString()}
@@ -1084,7 +1112,7 @@ function RecordCardSummary({
       // Generic: try common fields, then fallback to record id
       return (
         <span className="text-sm truncate">
-          {record.name || record.title || record.summary || `#${record.id.slice(0, 8)}`}
+          {getMemoryRecordDisplayName(record, tableName, t)}
         </span>
       );
   }
