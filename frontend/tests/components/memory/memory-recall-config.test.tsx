@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { MemoryRecallConfig } from "@/components/memory/memory-recall-config";
@@ -125,5 +125,70 @@ describe("MemoryRecallConfig", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("recall config write denied");
     expect(screen.getByText("recallSectionStructured")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "save" })).toBeEnabled();
+  });
+
+  it("ignores stale save failures after switching characters", async () => {
+    const user = userEvent.setup();
+    const pendingSave = createDeferred<void>();
+    server.use(
+      http.get("/api/v1/characters/:characterId", ({ params }) => {
+        if (params.characterId === "char-2") {
+          return HttpResponse.json({
+            memory_recall_config: {
+              ...recallConfig,
+              characters_recall_k: 16,
+            },
+          });
+        }
+        return HttpResponse.json({ memory_recall_config: recallConfig });
+      }),
+      http.patch("/api/v1/characters/:characterId", ({ params }) => {
+        if (params.characterId === "char-1") {
+          return pendingSave.promise.then(
+            () => HttpResponse.json({}),
+            () => HttpResponse.json(
+              { detail: "old recall save failed" },
+              { status: 503 },
+            ),
+          );
+        }
+        return HttpResponse.json({});
+      }),
+    );
+
+    const { rerender } = render(<MemoryRecallConfig characterId="char-1" />);
+
+    await screen.findByText("recallSectionStructured");
+    fireEvent.change(screen.getByRole("spinbutton", {
+      name: "recallCharactersRecall",
+    }), { target: { value: "9" } });
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "saving" })).toBeDisabled();
+    });
+
+    rerender(<MemoryRecallConfig characterId="char-2" />);
+
+    const newCharacterInput = await screen.findByRole("spinbutton", {
+      name: "recallCharactersRecall",
+    });
+    expect(newCharacterInput).toHaveValue(16);
+    fireEvent.change(newCharacterInput, { target: { value: "17" } });
+    expect(screen.getByRole("button", { name: "save" })).toBeEnabled();
+
+    await act(async () => {
+      pendingSave.reject(new Error("old recall save failed"));
+      try {
+        await pendingSave.promise;
+      } catch {
+        // Expected rejection; the stale save must not own the visible error.
+      }
+    });
+
+    expect(screen.queryByText("old recall save failed")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("spinbutton", { name: "recallCharactersRecall" }),
+    ).toHaveValue(17);
   });
 });

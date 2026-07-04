@@ -21985,3 +21985,62 @@ Non-claims:
 - This does not cancel already-sent recall config load requests.
 - This does not change recall config validation rules.
 - This does not change recall config save behavior.
+
+## 2026-07-04 UI Cycle IL - 审视
+
+Questions:
+
+1. What happens if a memory recall config save fails after switching characters?
+2. Can stale save completion show an old error or clear dirty state in the new
+   config panel?
+3. Can stale save completion leave the new panel in a saving state?
+
+Findings:
+
+- `handleSave` captured the character id for the PATCH path, but did not verify
+  that completion still belonged to the visible character.
+- A stale save failure could display an old-character error in the active recall
+  config panel.
+- Switching characters should invalidate pending save ownership and clear the
+  new panel's saving state without claiming to cancel already-sent requests.
+
+## 2026-07-04 UI Cycle IL - 执行
+
+Changes:
+
+- Added memory recall config save request sequencing and current-character
+  ownership checks.
+- Invalidated save ownership and cleared saving state when a new character load
+  starts.
+- Bound the PATCH endpoint to the captured request character id.
+- Guarded stale save success, failure, and final saving cleanup paths.
+- Added regression coverage for stale save failure after switching characters.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-recall-config.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-recall-config.tsx tests/components/memory/memory-recall-config.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-recall-config.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 719 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle IL - 提升
+
+Direction:
+
+- Save flows in nested settings panels need the same ownership discipline as
+  loads; switching entity context should invalidate old completions.
+- New-entity editing must not be blocked or polluted by old-entity save
+  completion.
+
+Non-claims:
+
+- This does not cancel already-sent recall config save requests.
+- This does not change recall config validation rules.
+- This does not add retry or merge semantics.

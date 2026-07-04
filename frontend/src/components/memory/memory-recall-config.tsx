@@ -92,6 +92,7 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const characterIdRef = useRef(characterId);
   const loadRequestSeqRef = useRef(0);
+  const saveRequestSeqRef = useRef(0);
   characterIdRef.current = characterId;
 
   const error = useMemo(() => validateConfig(config, t), [config, t]);
@@ -125,9 +126,11 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
   }, [characterId, memoryLoadFailedText]);
 
   useEffect(() => {
+    saveRequestSeqRef.current += 1;
     setHasLoadedConfig(false);
     setDirty(false);
     setSaveError(null);
+    setSaving(false);
     loadConfig();
   }, [loadConfig]);
 
@@ -141,21 +144,33 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
       toast.error(error);
       return;
     }
+    const requestCharacterId = characterId;
+    const requestSeq = saveRequestSeqRef.current + 1;
+    saveRequestSeqRef.current = requestSeq;
+    const isCurrentSaveRequest = () => (
+      saveRequestSeqRef.current === requestSeq &&
+      characterIdRef.current === requestCharacterId
+    );
+
     setSaving(true);
     setSaveError(null);
     try {
-      await api(`/v1/characters/${characterId}`, {
+      await api(`/v1/characters/${requestCharacterId}`, {
         method: "PATCH",
         body: JSON.stringify({ memory_recall_config: config }),
       });
+      if (!isCurrentSaveRequest()) return;
       setDirty(false);
       toast.success(t("recallSaved"));
     } catch (error) {
+      if (!isCurrentSaveRequest()) return;
       const detail = resolveRecallConfigError(error, recallSaveFailedText);
       setSaveError(detail);
       toast.error(detail);
     } finally {
-      setSaving(false);
+      if (isCurrentSaveRequest()) {
+        setSaving(false);
+      }
     }
   }
 
