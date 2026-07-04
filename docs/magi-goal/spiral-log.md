@@ -9354,6 +9354,63 @@ Non-claims preserved:
   mobile Sheet behavior, conversation selection, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EM - 审视
+
+Questions:
+
+1. Do anniversary calendar month navigation buttons provide the same hover-title
+   support as the diary calendar month navigation buttons?
+2. Can the icon-only controls share one localized string for accessible name and
+   title?
+3. Does the calendar test assert this compact-control contract?
+
+Findings:
+
+- Anniversary calendar previous/next buttons used localized accessible names,
+  but did not expose localized titles for hover users.
+- The diary calendar had just been aligned to `aria-label + title`, so the two
+  related social-calendar surfaces were inconsistent.
+- The anniversary calendar test covered retry and visible items, but not month
+  navigation title behavior.
+
+## 2026-07-04 UI Cycle EM - 执行
+
+Changes:
+
+- Added localized `title` values to anniversary previous/next month buttons
+  using the existing `previousMonth` and `nextMonth` messages.
+- Reflowed the compact JSX around the month navigation controls for readability.
+- Updated the anniversary calendar test to assert both month navigation titles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/anniversary-calendar.test.tsx`
+  passed: 1 file, 2 tests.
+- `cd frontend && npm run lint -- src/components/anniversary-calendar.tsx tests/components/anniversary-calendar.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/anniversary-calendar.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 619 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EM - 提升
+
+Direction:
+
+- Related social date-navigation controls should share the same naming pattern
+  across accessible names and hover titles.
+- Small icon-only controls deserve tests for both keyboard/screen-reader and
+  pointer-user affordances.
+
+Non-claims preserved:
+
+- This does not change anniversary date selection, month loading, retry
+  behavior, festival toggling, save/delete behavior, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

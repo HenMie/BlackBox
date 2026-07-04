@@ -201,11 +201,25 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
 
         <div className="mb-4 space-y-3">
           <div className="flex items-center justify-between">
-            <Button variant="ghost" size="icon" onClick={prevMonth} className="h-9 w-9 rounded-full" aria-label={t("previousMonth")}>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={prevMonth}
+              className="h-9 w-9 rounded-full"
+              aria-label={t("previousMonth")}
+              title={t("previousMonth")}
+            >
               <ChevronLeft className="size-4" />
             </Button>
-          <h3 className="text-sm font-semibold tracking-[0.02em]">{t("yearMonth", { year, month })}</h3>
-            <Button variant="ghost" size="icon" onClick={nextMonth} className="h-9 w-9 rounded-full" aria-label={t("nextMonth")}>
+            <h3 className="text-sm font-semibold tracking-[0.02em]">{t("yearMonth", { year, month })}</h3>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={nextMonth}
+              className="h-9 w-9 rounded-full"
+              aria-label={t("nextMonth")}
+              title={t("nextMonth")}
+            >
               <ChevronRight className="size-4" />
             </Button>
           </div>

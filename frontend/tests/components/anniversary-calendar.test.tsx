@@ -95,6 +95,14 @@ describe("AnniversaryCalendar", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("itemsLoadFailed");
     expect(screen.getByText("相识纪念")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "showFestivals" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "previousMonth" })).toHaveAttribute(
+      "title",
+      "previousMonth",
+    );
+    expect(screen.getByRole("button", { name: "nextMonth" })).toHaveAttribute(
+      "title",
+      "nextMonth",
+    );
 
     await user.click(screen.getByRole("button", { name: "retryLoad" }));
 
