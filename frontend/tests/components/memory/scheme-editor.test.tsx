@@ -196,6 +196,17 @@ describe("SchemeEditor", () => {
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeSave);
   });
 
+  it("names the scheme detail back control", async () => {
+    const user = userEvent.setup();
+    mockSchemesState({ schemes: [fillScheme] });
+
+    render(<SchemeEditor />);
+
+    await user.click(screen.getByText("Editable Fill Scheme"));
+
+    expect(screen.getByRole("button", { name: "backToList" })).toBeInTheDocument();
+  });
+
   it("keeps the block delete confirmation open with the concrete failure", async () => {
     const user = userEvent.setup();
     const refresh = mockSchemesState({ schemes: [fillScheme] });

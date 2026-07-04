@@ -20,7 +20,9 @@
     "copyFailed": "Copy failed",
     "validationFailed": "Validation failed",
     "name": "Name",
-    "comingSoon": "Coming soon"
+    "comingSoon": "Coming soon",
+    "switchToLightTheme": "Switch to light theme",
+    "switchToDarkTheme": "Switch to dark theme"
   },
   "nav": {
     "chat": "Messages",
@@ -653,7 +655,9 @@
     "tsColumns": "columns",
     "tsSingleRow": "Single row",
     "tsDisplayName": "Display Name",
+    "tsRemoveTable": "Remove table {name}",
     "tsAddColumn": "Add Column",
+    "tsRemoveColumn": "Remove column {name}",
     "tsUnnamed": "unnamed",
     "tsExamples": "Examples",
     "tsExamplesPlaceholder": "Separate with commas",

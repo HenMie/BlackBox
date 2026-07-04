@@ -11,6 +11,7 @@ import { useAuthGuard } from "@/hooks/use-auth-guard";
 export default function StickerSettingsPage() {
   const t = useTranslations("stickers");
   const ts = useTranslations("settings");
+  const tc = useTranslations("common");
   const authed = useAuthGuard();
 
   if (!authed) return null;
@@ -26,11 +27,11 @@ export default function StickerSettingsPage() {
                 <span>{ts("title")}</span>
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <Link href="/settings">
-                  <Button variant="ghost" size="icon" className="h-9 w-9 rounded-full">
+                <Button variant="ghost" size="icon" className="h-9 w-9 rounded-full" asChild>
+                  <Link href="/settings" aria-label={tc("back")} title={tc("back")}>
                     <ArrowLeft className="h-4 w-4" />
-                  </Button>
-                </Link>
+                  </Link>
+                </Button>
                 <h1 className="text-2xl font-semibold tracking-[0.01em]">{t("managementTitle")}</h1>
               </div>
               <p className="max-w-2xl text-sm leading-6 text-muted-foreground">

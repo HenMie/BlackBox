@@ -191,4 +191,25 @@ describe("TableSchemeEditor", () => {
     });
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeSave);
   });
+
+  it("names table-scheme detail icon controls", async () => {
+    const user = userEvent.setup();
+    useTableSchemesMock.mockReturnValue({
+      schemes: [editableTableScheme],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(<TableSchemeEditor />);
+
+    await user.click(screen.getByText("Editable Table Scheme"));
+
+    expect(screen.getByRole("button", { name: "backToList" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "tsRemoveTable" })).toBeInTheDocument();
+
+    await user.click(screen.getByText("World"));
+
+    expect(screen.getByRole("button", { name: "tsRemoveColumn" })).toBeInTheDocument();
+  });
 });

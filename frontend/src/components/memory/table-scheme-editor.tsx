@@ -399,6 +399,8 @@ function TableSchemeDetail({
           variant="ghost"
           size="icon"
           className="h-7 w-7 shrink-0 cursor-pointer"
+          aria-label={t("backToList")}
+          title={t("backToList")}
           onClick={onBack}
         >
           <ArrowLeft className="h-4 w-4" />
@@ -482,6 +484,8 @@ function TableSchemeDetail({
                         variant="ghost"
                         size="icon"
                         className="h-6 w-6 text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
+                        aria-label={t("tsRemoveTable", { name: tableDef.display_name })}
+                        title={t("tsRemoveTable", { name: tableDef.display_name })}
                         onClick={(e) => {
                           e.stopPropagation();
                           handleRemoveTable(key);
@@ -660,6 +664,8 @@ function TableDefEditor({
                     variant="ghost"
                     size="icon"
                     className="h-5 w-5 text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
+                    aria-label={t("tsRemoveColumn", { name: col.name || col.key || t("tsUnnamed") })}
+                    title={t("tsRemoveColumn", { name: col.name || col.key || t("tsUnnamed") })}
                     onClick={(e) => {
                       e.stopPropagation();
                       removeColumn(idx);

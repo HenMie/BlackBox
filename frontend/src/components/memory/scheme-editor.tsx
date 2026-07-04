@@ -378,6 +378,8 @@ function SchemeDetail({
           variant="ghost"
           size="icon"
           className="h-7 w-7 shrink-0 cursor-pointer"
+          aria-label={t("backToList")}
+          title={t("backToList")}
           onClick={onBack}
         >
           <ArrowLeft className="h-4 w-4" />

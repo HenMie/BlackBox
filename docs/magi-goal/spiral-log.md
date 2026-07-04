@@ -4153,6 +4153,80 @@ Non-claims preserved:
 - This does not add retry, fallback, or mock success behavior.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle BE - 审视
+
+Questions:
+
+1. Are there remaining unnamed `size="icon"` buttons after the admin,
+   lightbox, and HUD fixes?
+2. Do the remaining controls need real translated names rather than static
+   English-only labels?
+3. Can the fixes avoid nested interactive controls and preserve the existing
+   action behavior?
+
+Findings:
+
+- A script scan still found unnamed icon buttons in the auth theme toggle,
+  fill-scheme detail back button, table-scheme detail back button, table/column
+  removal controls, and the sticker-management return action.
+- The sticker-management return action was a `Button` nested inside `Link`,
+  which made the control semantics less clean than a single named link.
+
+## 2026-07-04 UI Cycle BE - 执行
+
+Changes:
+
+- Named the auth theme toggle with translated next-theme action labels.
+- Named fill-scheme and table-scheme detail back controls with the existing
+  `backToList` copy.
+- Added translated, item-specific table and column removal labels.
+- Changed sticker-management return to a single `Button asChild` link with a
+  translated name.
+- Added focused tests for theme toggle, sticker-management return, scheme detail
+  back control, and table-scheme removal controls.
+
+Verification:
+
+- Local script scan over `frontend/src` returned
+  `no unnamed icon buttons found`.
+- `cd frontend && npm test -- --run tests/components/theme-toggle.test.tsx tests/app/settings-stickers-page.test.tsx tests/components/memory/scheme-editor.test.tsx tests/components/memory/table-scheme-editor.test.tsx`
+  passed: 4 files, 16 tests.
+- `cd frontend && npm run lint -- src/components/theme-toggle.tsx src/app/settings/stickers/page.tsx src/components/memory/scheme-editor.tsx src/components/memory/table-scheme-editor.tsx tests/components/theme-toggle.test.tsx tests/app/settings-stickers-page.test.tsx tests/components/memory/scheme-editor.test.tsx tests/components/memory/table-scheme-editor.test.tsx messages/en.json messages/zh-CN.json`
+  passed with JSON-file ignored warnings from the ESLint config.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/theme-toggle.tsx frontend/src/app/settings/stickers/page.tsx frontend/src/components/memory/scheme-editor.tsx frontend/src/components/memory/table-scheme-editor.tsx`
+  returned `[]`.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  returned `messages json ok`.
+- `git diff --check -- frontend/src/components/theme-toggle.tsx frontend/src/app/settings/stickers/page.tsx frontend/src/components/memory/scheme-editor.tsx frontend/src/components/memory/table-scheme-editor.tsx frontend/tests/components/theme-toggle.test.tsx frontend/tests/app/settings-stickers-page.test.tsx frontend/tests/components/memory/scheme-editor.test.tsx frontend/tests/components/memory/table-scheme-editor.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  passed.
+- `cd frontend && npm run lint`
+  passed.
+- `cd frontend && npm test -- --run`
+  passed: 106 files, 559 tests.
+- `cd frontend && npm run build`
+  passed; Next.js compiled successfully and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle BE - 提升
+
+Direction:
+
+- Keep icon-only actions as deliberate UI choices only when their accessible
+  name and action target are explicit.
+- Prefer `Button asChild` for link-shaped icon controls so navigation remains a
+  single semantic element.
+- Reuse translated labels for global controls; avoid English-only accessibility
+  strings in localized surfaces.
+
+Non-claims preserved:
+
+- This does not prove every raw `<button>` in the app has an accessible name.
+- This does not change theme persistence, memory scheme data, or sticker API
+  behavior.
+- This does not add retry, fallback, or mock success behavior.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
