@@ -189,7 +189,7 @@ describe("TableFillPanel", () => {
 
     await screen.findByText("autoFillEnabled");
 
-    const globalSwitch = screen.getAllByRole("switch")[0];
+    const globalSwitch = screen.getByRole("switch", { name: "autoFillEnabled" });
     expect(globalSwitch).toHaveAttribute("aria-checked", "true");
   });
 
@@ -219,7 +219,7 @@ describe("TableFillPanel", () => {
 
     await screen.findByText("autoFillEnabled");
 
-    const globalSwitch = screen.getAllByRole("switch")[0];
+    const globalSwitch = screen.getByRole("switch", { name: "autoFillEnabled" });
     expect(globalSwitch).toHaveAttribute("aria-checked", "false");
   });
 
@@ -231,7 +231,9 @@ describe("TableFillPanel", () => {
     const row = screen.getByText("Chat Summaries").closest("div.rounded-md");
     expect(row).not.toBeNull();
 
-    const switchEl = within(row as HTMLElement).getByRole("switch");
+    const switchEl = within(row as HTMLElement).getByRole("switch", {
+      name: "Chat Summaries - autoFillEnabled",
+    });
     expect(switchEl).toBeDisabled();
     expect(switchEl).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText("chatSummariesRequiredHint")).toBeInTheDocument();
@@ -242,8 +244,7 @@ describe("TableFillPanel", () => {
 
     await screen.findByText("Chat Summaries");
 
-    const switches = screen.getAllByRole("switch");
-    fireEvent.click(switches[0]);
+    fireEvent.click(screen.getByRole("switch", { name: "autoFillEnabled" }));
 
     const saveButton = await screen.findByRole("button", { name: "saveAutoFillConfig" });
     fireEvent.click(saveButton);
@@ -256,17 +257,65 @@ describe("TableFillPanel", () => {
     expect(payload.table_configs.chat_summaries.enabled).toBe(true);
   });
 
+  it("names auto-fill numeric controls and saves table-specific overrides", async () => {
+    render(<TableFillPanel characterId="char-1" />);
+
+    await screen.findByText("Chat Summaries");
+
+    fireEvent.change(screen.getByRole("spinbutton", { name: "fillContextDepth" }), {
+      target: { value: "5" },
+    });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "updateFrequency" }), {
+      target: { value: "3" },
+    });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Tasks - fillContextDepth" }), {
+      target: { value: "9" },
+    });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Tasks - updateFrequency" }), {
+      target: { value: "6" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "saveAutoFillConfig" }));
+
+    await waitFor(() => {
+      expect(saveMock).toHaveBeenCalledTimes(1);
+    });
+
+    const payload = saveMock.mock.calls[0][0];
+    expect(payload.context_depth).toBe(5);
+    expect(payload.update_frequency).toBe(3);
+    expect(payload.table_configs.tasks.context_depth).toBe(9);
+    expect(payload.table_configs.tasks.update_frequency).toBe(6);
+  });
+
   it("shows the concrete save failure when auto-fill config save is rejected", async () => {
     saveMock.mockRejectedValue(new Error("auto-fill config rejected"));
 
     render(<TableFillPanel characterId="char-1" />);
 
     await screen.findByText("Chat Summaries");
-    fireEvent.click(screen.getAllByRole("switch")[0]);
+    fireEvent.click(screen.getByRole("switch", { name: "autoFillEnabled" }));
     fireEvent.click(await screen.findByRole("button", { name: "saveAutoFillConfig" }));
 
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith("auto-fill config rejected");
+    });
+  });
+
+  it("names manual fill context depth and sends it to generation", async () => {
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "manualFill" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "fillContextDepth" }), {
+      target: { value: "7" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "fillGenerate" }));
+
+    expect(generateMock).toHaveBeenCalledWith({
+      conversationId: "conv-1",
+      tableNames: ["tasks", "chat_summaries"],
+      schemeId: "fill-scheme-1",
+      tableSchemeId: "table-scheme-1",
+      contextDepth: 7,
     });
   });
 

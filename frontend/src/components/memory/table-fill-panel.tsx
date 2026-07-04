@@ -351,6 +351,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
           <p className="text-xs text-muted-foreground">{t("autoFillEnabledDesc")}</p>
         </div>
         <Switch
+          aria-label={t("autoFillEnabled")}
           checked={currentDraft.enabled}
           onCheckedChange={(v) => {
             updateDraft((prev) => ({ ...prev, enabled: v, dirty: true }));
@@ -444,6 +445,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
         <Label className="text-xs text-muted-foreground">{t("fillContextDepth")}</Label>
         <div className="flex items-center gap-2">
           <Input
+            aria-label={t("fillContextDepth")}
             type="number"
             min={1}
             max={200}
@@ -470,6 +472,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
         <Label className="text-xs text-muted-foreground">{t("updateFrequency")}</Label>
         <div className="flex items-center gap-2">
           <Input
+            aria-label={t("updateFrequency")}
             type="number"
             min={1}
             max={100}
@@ -511,6 +514,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                     {isRequiredTable && <Lock className="h-3.5 w-3.5 text-muted-foreground" />}
                   </div>
                   <Switch
+                    aria-label={`${table.displayName} - ${t("autoFillEnabled")}`}
                     checked={tEnabled}
                     disabled={isRequiredTable}
                     onCheckedChange={() => toggleTableEnabled(table.key)}
@@ -530,6 +534,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                     <div className="flex items-center gap-1.5">
                       <Label className="text-[10px] text-muted-foreground whitespace-nowrap">{t("fillContextDepth")}</Label>
                       <Input
+                        aria-label={`${table.displayName} - ${t("fillContextDepth")}`}
                         type="number"
                         min={1}
                         max={200}
@@ -546,6 +551,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                     <div className="flex items-center gap-1.5">
                       <Label className="text-[10px] text-muted-foreground whitespace-nowrap">{t("updateFrequency")}</Label>
                       <Input
+                        aria-label={`${table.displayName} - ${t("updateFrequency")}`}
                         type="number"
                         min={1}
                         max={100}
@@ -898,6 +904,7 @@ function ManualFillTab({
         <Label className="text-xs text-muted-foreground">{t("fillContextDepth")}</Label>
         <div className="flex items-center gap-2">
           <Input
+            aria-label={t("fillContextDepth")}
             type="number"
             min={1}
             max={200}

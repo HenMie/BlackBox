@@ -6584,6 +6584,68 @@ Non-claims preserved:
   relationships, save/reset behavior, API payloads, or layout.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle CS - 审视
+
+Questions:
+
+1. Can table-fill configuration controls be operated by semantic names instead
+   of DOM order?
+2. Do global and per-table numeric controls expose enough context to distinguish
+   which setting is being edited?
+3. Can manual-fill generation keep its selected context depth testable without
+   changing generation behavior?
+
+Findings:
+
+- The global auto-fill switch and numeric fields had visible nearby text, but
+  no direct accessible names.
+- Per-table switches and override number inputs repeated the same visual labels,
+  making `Tasks` and `Chat Summaries` controls hard to distinguish by role.
+- Existing tests selected the first switch by order and did not directly verify
+  table-specific override inputs or manual-fill context-depth submission.
+
+## 2026-07-04 UI Cycle CS - 执行
+
+Changes:
+
+- Added accessible names to the global auto-fill switch, global context-depth
+  input, and global update-frequency input.
+- Added table-context names to per-table switches and per-table context-depth /
+  update-frequency override inputs.
+- Added an accessible name to the manual-fill context-depth input.
+- Updated table-fill panel tests to query controls by name and added coverage
+  for table-specific override payloads plus manual-fill context-depth
+  generation payloads.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed: 1 file, 9 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `cd frontend && npm test -- --run` passed: 115 files, 607 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+
+## 2026-07-04 UI Cycle CS - 提升
+
+Direction:
+
+- Dense settings panels should name controls by their operational context,
+  especially when several rows reuse the same label.
+- Tests for table-fill behavior should verify the exact user-facing control and
+  resulting payload rather than selecting by position.
+
+Non-claims preserved:
+
+- This does not change auto-fill defaults, required `chat_summaries` behavior,
+  numeric clamp rules, selected table behavior, generation/apply semantics, API
+  payload shapes, or layout.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
