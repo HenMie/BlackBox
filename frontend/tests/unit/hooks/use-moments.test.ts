@@ -1,8 +1,23 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { useMomentsFeed } from "@/hooks/use-moments";
+import { useMomentsFeed, type Moment } from "@/hooks/use-moments";
 import { server } from "../../mocks/server";
+
+const createMoment = (id: string, characterId: string, content: string): Moment => ({
+  id,
+  user_id: "00000000-0000-0000-0000-000000000001",
+  character_id: characterId,
+  content,
+  trigger_type: "random",
+  published_at: "2026-01-15T10:00:00Z",
+  created_at: "2026-01-15T10:00:00Z",
+  media: [],
+  interactions: [],
+  like_count: 0,
+  comment_count: 0,
+  user_liked: false,
+});
 
 describe("useMomentsFeed", () => {
   beforeEach(() => {
@@ -137,5 +152,109 @@ describe("useMomentsFeed", () => {
     });
 
     expect(result.current.moments).toHaveLength(1);
+  });
+
+  it("clears feed state when the selected character changes", async () => {
+    const firstCharacterId = "00000000-0000-0000-0000-000000000101";
+    const secondCharacterId = "00000000-0000-0000-0000-000000000102";
+
+    server.use(
+      http.get("/api/v1/moments/feed", ({ request }) => {
+        const url = new URL(request.url);
+        const characterId = url.searchParams.get("character_id") ?? firstCharacterId;
+
+        return HttpResponse.json({
+          moments: [
+            createMoment(
+              `${characterId}-moment`,
+              characterId,
+              `${characterId} moment`,
+            ),
+          ],
+          next_cursor: null,
+        });
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ characterId }) => useMomentsFeed(characterId),
+      { initialProps: { characterId: firstCharacterId } },
+    );
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    expect(result.current.moments).toHaveLength(1);
+    expect(result.current.moments[0].character_id).toBe(firstCharacterId);
+
+    rerender({ characterId: secondCharacterId });
+
+    await waitFor(() => {
+      expect(result.current.moments).toEqual([]);
+    });
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("ignores delayed feed responses from the previous character", async () => {
+    const firstCharacterId = "00000000-0000-0000-0000-000000000201";
+    const secondCharacterId = "00000000-0000-0000-0000-000000000202";
+    let releaseResponse!: () => void;
+    let markRequestStarted!: () => void;
+    const requestStarted = new Promise<void>((resolve) => {
+      markRequestStarted = resolve;
+    });
+
+    server.use(
+      http.get("/api/v1/moments/feed", async ({ request }) => {
+        const url = new URL(request.url);
+        const characterId = url.searchParams.get("character_id");
+        if (characterId === firstCharacterId) {
+          markRequestStarted();
+          await new Promise<void>((resolve) => {
+            releaseResponse = resolve;
+          });
+        }
+
+        return HttpResponse.json({
+          moments: [
+            createMoment(
+              `${characterId ?? "all"}-moment`,
+              characterId ?? firstCharacterId,
+              `${characterId ?? "all"} moment`,
+            ),
+          ],
+          next_cursor: null,
+        });
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ characterId }) => useMomentsFeed(characterId),
+      { initialProps: { characterId: firstCharacterId } },
+    );
+
+    let refreshPromise!: Promise<void>;
+    act(() => {
+      refreshPromise = result.current.refresh();
+    });
+
+    await requestStarted;
+    rerender({ characterId: secondCharacterId });
+
+    await waitFor(() => {
+      expect(result.current.moments).toEqual([]);
+    });
+
+    await act(async () => {
+      releaseResponse();
+      await refreshPromise;
+    });
+
+    expect(result.current.moments).toEqual([]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
   });
 });

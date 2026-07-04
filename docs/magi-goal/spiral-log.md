@@ -12815,6 +12815,76 @@ Next questions:
 3. Are hook-local request guards now duplicated enough to justify a shared
    helper, or is explicit local logic clearer?
 
+## 2026-07-04 UI Cycle GQ - 审视
+
+Questions:
+
+1. Can `useMomentsFeed` keep or append a previous character's moments after the
+   selected social character changes?
+2. Are the cursor and pagination flags reset together with the visible list?
+3. Can stale previous-character responses be ignored without hiding
+   current-context fetch failures?
+
+Findings:
+
+- `useMomentsFeed` accepted `characterId` but did not reset local feed state on
+  context changes.
+- A delayed previous-character feed request could still append moments, cursor,
+  and pagination state after a new character was selected.
+- Existing failure tests already prove current-context API errors remain
+  surfaced, so the new guard can stay scoped to stale request identity.
+
+## 2026-07-04 UI Cycle GQ - 执行
+
+Change:
+
+- Added request-version tracking to `useMomentsFeed`.
+- Reset moments, cursor, pagination, loading, and error state on selected
+  character changes.
+- Guarded `loadMore` and `refresh` success, failure, and loading-finalization
+  writes so only the current character context can update the feed.
+- Added hook tests proving character changes clear visible feed state and
+  delayed previous-character responses are ignored.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/hooks/use-moments.test.ts`
+  passed: 9 tests.
+- `cd frontend && npm run lint -- src/hooks/use-moments.ts tests/unit/hooks/use-moments.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/hooks/use-moments.ts frontend/tests/unit/hooks/use-moments.test.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 647 tests.
+
+## 2026-07-04 UI Cycle GQ - 提升
+
+Direction:
+
+- Social feed, diary, and calendar reads now share a consistent
+  selected-character rule: context switches clear visible state and stale old
+  responses cannot write into the new context.
+- Keep this pattern local and explicit for now; it is only three hook families,
+  and a generic abstraction would add indirection before there is enough
+  duplication pressure.
+
+Non-claims preserved:
+
+- This does not change feed API endpoints, pagination query semantics, moment
+  mutation behavior, current-context error reporting, or generation behavior.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Does moment generation itself need a same-character completion guard before
+   it triggers feed reloads?
+2. Do chat conversation/profile switches have stale async write risks?
+3. Are any remaining social surfaces still showing stale selected-character
+   data between context transitions?
+
 ## Cycle 67 - 审视
 
 Questions:

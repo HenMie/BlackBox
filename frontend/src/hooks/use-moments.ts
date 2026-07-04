@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { api } from "@/lib/api";
 
 export interface MomentInteraction {
@@ -64,9 +64,21 @@ export function useMomentsFeed(characterId?: string | null) {
   const [error, setError] = useState<string | null>(null);
   const cursorRef = useRef<string | null>(null);
   const hasMoreRef = useRef(true);
+  const requestVersionRef = useRef(0);
+
+  useEffect(() => {
+    requestVersionRef.current += 1;
+    cursorRef.current = null;
+    hasMoreRef.current = true;
+    setMoments([]);
+    setError(null);
+    setLoading(false);
+  }, [characterId]);
 
   const loadMore = useCallback(async () => {
     if (loading || !hasMoreRef.current) return;
+    const requestVersion = requestVersionRef.current + 1;
+    requestVersionRef.current = requestVersion;
     setLoading(true);
     setError(null);
 
@@ -77,17 +89,23 @@ export function useMomentsFeed(characterId?: string | null) {
       params.set("limit", "20");
 
       const data = await api<FeedResponse>(`/v1/moments/feed?${params}`);
+      if (requestVersion !== requestVersionRef.current) return;
       setMoments((prev) => [...prev, ...data.moments]);
       cursorRef.current = data.next_cursor;
       hasMoreRef.current = data.next_cursor !== null;
     } catch (error) {
+      if (requestVersion !== requestVersionRef.current) return;
       setError(resolveMomentErrorMessage(error));
     } finally {
-      setLoading(false);
+      if (requestVersion === requestVersionRef.current) {
+        setLoading(false);
+      }
     }
   }, [characterId, loading]);
 
   const refresh = useCallback(async () => {
+    const requestVersion = requestVersionRef.current + 1;
+    requestVersionRef.current = requestVersion;
     cursorRef.current = null;
     hasMoreRef.current = true;
     setMoments([]);
@@ -100,13 +118,17 @@ export function useMomentsFeed(characterId?: string | null) {
       params.set("limit", "20");
 
       const data = await api<FeedResponse>(`/v1/moments/feed?${params}`);
+      if (requestVersion !== requestVersionRef.current) return;
       setMoments(data.moments);
       cursorRef.current = data.next_cursor;
       hasMoreRef.current = data.next_cursor !== null;
     } catch (error) {
+      if (requestVersion !== requestVersionRef.current) return;
       setError(resolveMomentErrorMessage(error));
     } finally {
-      setLoading(false);
+      if (requestVersion === requestVersionRef.current) {
+        setLoading(false);
+      }
     }
   }, [characterId]);
 
