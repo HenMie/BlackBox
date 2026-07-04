@@ -610,4 +610,62 @@ describe("ConversationManagementCard", () => {
     expect(routerPushMock).not.toHaveBeenCalled();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
+
+  it("closes stale switch confirmations and ignores delayed switches after character changes", async () => {
+    const user = userEvent.setup();
+    const switchRequest = createDeferred<void>();
+    selectConversationMock.mockReturnValueOnce(switchRequest.promise);
+    apiMock.mockImplementation((path: string) => {
+      if (path === "/v1/conversations?character_id=char-1&status_filter=all") {
+        return Promise.resolve([cloneConversation()]);
+      }
+      if (path === "/v1/conversations?character_id=char-2&status_filter=all") {
+        return Promise.resolve([
+          cloneConversation({
+            id: "conv-2",
+            character_id: "char-2",
+            title: "Bob thread",
+          }),
+        ]);
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    const { rerender } = renderCard();
+    const navigateButton = await screen.findByRole("button", {
+      name: "switchTitle: Thread One",
+    });
+    await user.click(navigateButton);
+
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "switchAction" }),
+    );
+
+    await waitFor(() => {
+      expect(
+        within(dialog).getByRole("button", { name: "switchingConversation" }),
+      ).toBeDisabled();
+    });
+    expect(selectConversationMock).toHaveBeenCalledWith("conv-1");
+
+    rerender(
+      <ConversationManagementCard
+        characterId="char-2"
+        characterName="Bob"
+      />,
+    );
+
+    expect(await screen.findByText("Bob thread")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+
+    switchRequest.resolve(undefined);
+
+    await waitFor(() => {
+      expect(screen.getByText("Bob thread")).toBeInTheDocument();
+    });
+    expect(routerPushMock).not.toHaveBeenCalled();
+  });
 });

@@ -14971,6 +14971,80 @@ Next questions:
 3. Should switch pending state reset on character scope changes like delete
    pending state?
 
+## 2026-07-04 UI Cycle HT - 审视
+
+Questions:
+
+1. Can the switch confirmation remain open for an old conversation after the
+   management card switches character?
+2. Can a delayed old `selectConversation` success navigate the user away from
+   the new character card?
+3. Can switch completion be scoped while preserving concrete switch failures
+   for the current dialog?
+
+Findings:
+
+- The switch confirmation already kept the dialog open and surfaced concrete
+  failures for the active target.
+- `handleNavigateConfirm()` did not check whether the card still represented
+  the same character before calling `router.push("/")`.
+- Character scope changes did not clear `navigateId`, `switchingConversation`,
+  or `switchError`, so the old confirmation could persist into a new scope.
+
+## 2026-07-04 UI Cycle HT - 执行
+
+Change:
+
+- Added a switch request sequence to `ConversationManagementCard`.
+- Bound switch success, switch failure, router navigation, and final busy-state
+  writes to the initiating character and request sequence.
+- Cleared stale switch confirmations, switch errors, and switch busy state when
+  the card's character scope changes.
+- Added a regression test proving an Alice switch confirmation closes after
+  switching to Bob, and the delayed Alice switch success does not navigate.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  passed: 1 file, 11 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx frontend/tests/components/conversation-management-card.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 697 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle HT - 提升
+
+Direction:
+
+- Navigation-producing async completions need especially strict scope checks;
+  stale completions should not move the user away from the current view.
+- `ConversationManagementCard` now has scoped guards for load, create, rename,
+  archive, delete, and switch completion.
+- The next review should look outside this card for similar async intent
+  mismatch patterns rather than continuing to pile logic into the same surface.
+
+Non-claims preserved:
+
+- This does not change switch API semantics, confirmation copy, row rendering,
+  create/load/archive/rename/delete behavior, or router target.
+- This does not add request cancellation; it ignores stale switch completions
+  by character and request sequence.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do profile selection or prompt selection surfaces have stale completion
+   paths that can overwrite a newer visible target?
+2. Are there duplicated stale-request guard patterns that should eventually be
+   extracted, or are they still clearer inline?
+3. Should any of these protected flows get a visual end-to-end check with
+   Playwright once the functional pass stabilizes?
+
 ## Cycle 67 - 审视
 
 Questions:

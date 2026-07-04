@@ -91,6 +91,7 @@ export function ConversationManagementCard({
   const archiveRequestSeqRef = useRef(0);
   const renameRequestSeqRef = useRef(0);
   const deleteRequestSeqRef = useRef(0);
+  const switchRequestSeqRef = useRef(0);
   const loadFailedText = t("loadFailed");
   const pendingDeleteConversation = conversations.find((conv) => conv.id === deleteId);
   const pendingDeleteTitle = getConversationDisplayTitle(pendingDeleteConversation, t);
@@ -138,6 +139,7 @@ export function ConversationManagementCard({
     archiveRequestSeqRef.current += 1;
     renameRequestSeqRef.current += 1;
     deleteRequestSeqRef.current += 1;
+    switchRequestSeqRef.current += 1;
     setCreatingConversation(false);
     setArchivingId(null);
     setRenamingId(null);
@@ -146,6 +148,9 @@ export function ConversationManagementCard({
     setDeleteId(null);
     setDeletingConversation(false);
     setDeleteError(null);
+    setNavigateId(null);
+    setSwitchingConversation(false);
+    setSwitchError(null);
   }, [characterId]);
 
   const handleCreate = async () => {
@@ -327,17 +332,31 @@ export function ConversationManagementCard({
   const handleNavigateConfirm = async () => {
     if (!navigateId || switchingConversation) return;
 
+    const requestCharacterId = characterId;
+    const requestNavigateId = navigateId;
+    const requestSeq = switchRequestSeqRef.current + 1;
+    const isCurrentSwitchRequest = () => (
+      characterIdRef.current === requestCharacterId
+      && switchRequestSeqRef.current === requestSeq
+    );
+    switchRequestSeqRef.current = requestSeq;
     setSwitchError(null);
     setSwitchingConversation(true);
     try {
-      await selectConversation(navigateId);
+      await selectConversation(requestNavigateId);
+      if (!isCurrentSwitchRequest()) return;
+
       router.push("/");
       setNavigateId(null);
     } catch (error) {
+      if (!isCurrentSwitchRequest()) return;
+
       setSwitchError(
         resolveConversationManagementErrorMessage(error, t("switchFailed")),
       );
     } finally {
+      if (!isCurrentSwitchRequest()) return;
+
       setSwitchingConversation(false);
     }
   };
