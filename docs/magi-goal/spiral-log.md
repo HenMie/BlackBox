@@ -21568,3 +21568,60 @@ Non-claims:
 - This does not change prompt block save timing or retry behavior.
 - This does not add a persistent error panel for per-block save failures.
 - This does not alter prompt canvas batching logic.
+
+## 2026-07-04 UI Cycle IE - 审视
+
+Questions:
+
+1. What happens if users trigger Enable All / Disable All while a previous batch
+   update is still pending?
+2. Can stale batch results from an older template rewrite the current template
+   state?
+3. Is the batch actions trigger visibly and programmatically busy during the
+   request?
+
+Findings:
+
+- Batch failures already rolled back and surfaced concrete errors.
+- The batch actions menu had no in-flight guard, so repeated actions could
+  overlap optimistic updates and rollback state.
+- Template changes needed to invalidate any pending batch request identity.
+
+## 2026-07-04 UI Cycle IE - 执行
+
+Changes:
+
+- Added batch update pending state plus request sequencing.
+- Disabled the batch actions trigger and set `aria-busy` while batch updates are
+  in flight.
+- Guarded stale batch results by request id and template id.
+- Cleared pending batch ownership when the template changes.
+- Added regression coverage for pending batch updates and duplicate blocking.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files / 711 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle IE - 提升
+
+Direction:
+
+- Batch actions need the same in-flight identity discipline as single-row
+  destructive or mutating actions.
+- Optimistic batch state should have one owner; overlapping batch mutations make
+  rollback semantics hard for users to trust.
+
+Non-claims:
+
+- This does not cancel already-sent block update requests.
+- This does not change per-block autosave behavior.
+- This does not add partial-success reporting for batch updates.

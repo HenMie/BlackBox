@@ -84,7 +84,12 @@ const PromptCanvas = forwardRef<
   const [editorError, setEditorError] = useState<string | null>(null);
   const [addBlockError, setAddBlockError] = useState<string | null>(null);
   const [addingBlock, setAddingBlock] = useState(false);
+  const [batchUpdating, setBatchUpdating] = useState(false);
   const committedBlocksRef = useRef<PromptBlock[]>(template.blocks);
+  const templateIdRef = useRef(template.id);
+  templateIdRef.current = template.id;
+  const batchRequestSeqRef = useRef(0);
+  const activeBatchRequestRef = useRef<number | null>(null);
 
   // Debounce refs
   const pendingUpdates = useRef<Map<string, Partial<PromptBlock>>>(new Map());
@@ -100,6 +105,8 @@ const PromptCanvas = forwardRef<
     setAddBlockError(null);
     setEditorError(null);
     setPreviewError(null);
+    activeBatchRequestRef.current = null;
+    setBatchUpdating(false);
   }, [template]);
 
   const rollbackToCommitted = useCallback(() => {
@@ -368,26 +375,46 @@ const PromptCanvas = forwardRef<
 
   // --- Batch enable/disable ---
   async function handleBatchToggle(enabled: boolean) {
+    if (activeBatchRequestRef.current !== null) return;
+
+    const requestTemplateId = template.id;
+    const requestSeq = batchRequestSeqRef.current + 1;
+    batchRequestSeqRef.current = requestSeq;
+    activeBatchRequestRef.current = requestSeq;
+    setBatchUpdating(true);
+
+    const isCurrentBatchRequest = () =>
+      activeBatchRequestRef.current === requestSeq &&
+      templateIdRef.current === requestTemplateId;
+
     // Optimistic update
     setBlocks((prev) => prev.map((b) => ({ ...b, enabled })));
     setEditorError(null);
 
-    const results = await Promise.allSettled(
-      blocks.map((b) => updateBlock(b.id, { enabled }))
-    );
+    try {
+      const results = await Promise.allSettled(
+        blocks.map((b) => updateBlock(b.id, { enabled }))
+      );
+      if (!isCurrentBatchRequest()) return;
 
-    const failed = results.find((r) => r.status === "rejected");
-    if (failed?.status === "rejected") {
-      setEditorError(resolvePromptCanvasErrorMessage(failed.reason, t("batchUpdateFailed")));
-      rollbackToCommitted();
-      onRefresh?.();
-    } else {
-      committedBlocksRef.current = committedBlocksRef.current.map((b) => ({
-        ...b,
-        enabled,
-      }));
+      const failed = results.find((r) => r.status === "rejected");
+      if (failed?.status === "rejected") {
+        setEditorError(resolvePromptCanvasErrorMessage(failed.reason, t("batchUpdateFailed")));
+        rollbackToCommitted();
+        onRefresh?.();
+      } else {
+        committedBlocksRef.current = committedBlocksRef.current.map((b) => ({
+          ...b,
+          enabled,
+        }));
+      }
+      schedulePreviewRefresh();
+    } finally {
+      if (activeBatchRequestRef.current === requestSeq) {
+        activeBatchRequestRef.current = null;
+        setBatchUpdating(false);
+      }
     }
-    schedulePreviewRefresh();
   }
 
   return (
@@ -425,6 +452,8 @@ const PromptCanvas = forwardRef<
                       <Button
                         variant="ghost"
                         size="sm"
+                        disabled={batchUpdating}
+                        aria-busy={batchUpdating}
                         aria-label={t("batchActions")}
                         title={t("batchActions")}
                       >

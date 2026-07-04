@@ -68,6 +68,16 @@ function makeTemplate(blocks: PromptBlock[] = []): TemplateWithBlocks {
   };
 }
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("PromptCanvas", () => {
   beforeEach(() => {
     Object.values(promptApiMocks).forEach((mock) => mock.mockReset());
@@ -147,6 +157,35 @@ describe("PromptCanvas", () => {
     expect(promptApiMocks.updateBlock).toHaveBeenCalledWith(promptBlock.id, {
       enabled: true,
     });
+  });
+
+  it("marks batch updates busy and blocks duplicate batch actions", async () => {
+    const user = userEvent.setup();
+    const updateRequest = createDeferred<unknown>();
+    promptApiMocks.updateBlock.mockReturnValueOnce(updateRequest.promise);
+
+    render(<PromptCanvas template={makeTemplate([promptBlock])} />);
+
+    const batchActionsButton = screen.getByRole("button", { name: "batchActions" });
+    await user.click(batchActionsButton);
+    await user.click(await screen.findByRole("menuitem", { name: "enableAll" }));
+
+    expect(batchActionsButton).toHaveAttribute("aria-busy", "true");
+    expect(batchActionsButton).toBeDisabled();
+
+    await user.click(batchActionsButton);
+
+    expect(promptApiMocks.updateBlock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      updateRequest.resolve(undefined);
+      await updateRequest.promise;
+    });
+
+    await waitFor(() => {
+      expect(batchActionsButton).not.toBeDisabled();
+    });
+    expect(batchActionsButton).toHaveAttribute("aria-busy", "false");
   });
 
   it("flushes pending title edits through the ref and exposes failures", async () => {
