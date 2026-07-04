@@ -172,7 +172,16 @@ vi.mock("@/components/chat/chat-page-views", () => ({
       ) : null}
     </div>
   ),
-  DesktopChatView: () => <div>desktop-chat</div>,
+  DesktopChatView: ({
+    onOpenSettings,
+  }: {
+    onOpenSettings: (characterId?: string) => void;
+  }) => (
+    <div>
+      <span>desktop-chat</span>
+      <button onClick={() => onOpenSettings("char-1")}>open-character-settings</button>
+    </div>
+  ),
   MobileChatView: () => <div>mobile-chat</div>,
   MobileSwipeContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -220,5 +229,16 @@ describe("Home page archive onboarding", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("resume denied");
     });
     expect(chatStoreState.selectConversation).toHaveBeenCalledWith("conv-2");
+  });
+
+  it("names the desktop character settings region", async () => {
+    const user = userEvent.setup();
+    chatStoreState.currentConversationId = "conv-2";
+
+    render(<Home />);
+
+    await user.click(screen.getByRole("button", { name: "open-character-settings" }));
+
+    expect(screen.getByRole("region", { name: "chat.characterSettings" })).toBeInTheDocument();
   });
 });

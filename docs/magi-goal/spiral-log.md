@@ -9294,6 +9294,66 @@ Non-claims preserved:
   loading, lightbox dismissal behavior, like/comment execution, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle EL - 审视
+
+Questions:
+
+1. Does the desktop character settings side region use the same localized label
+   as the mobile Sheet title?
+2. Is `character-settings` a real user-facing accessible name rather than a
+   test-only hook?
+3. Can the region label be fixed without changing panel open/close behavior or
+   settings form behavior?
+
+Findings:
+
+- The desktop right-side character settings section used the hard-coded
+  `character-settings` accessible name.
+- The mobile Sheet title already used `t("characterSettings")`, so desktop and
+  mobile naming were inconsistent.
+- The home-page test did not cover the desktop settings region name because its
+  chat-view mock did not expose an open-settings trigger.
+
+## 2026-07-04 UI Cycle EL - 执行
+
+Changes:
+
+- Changed the desktop character settings section label to
+  `t("characterSettings")`.
+- Updated the home-page test mock to expose an open-character-settings button
+  through the real `onOpenSettings` callback.
+- Added a home-page regression test that opens the desktop settings region and
+  asserts the localized region name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/app/home-page.test.tsx` passed: 1
+  file, 3 tests.
+- `cd frontend && npm run lint -- src/app/page.tsx tests/app/home-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/page.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 619 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle EL - 提升
+
+Direction:
+
+- Responsive variants of the same feature should share the same accessible name
+  source; desktop-only labels should not drift into internal identifiers.
+- Home-page tests should expose minimal real callbacks in mocks when the state
+  transition being tested belongs to the page, not the child component.
+
+Non-claims preserved:
+
+- This does not change character settings form behavior, panel animation,
+  mobile Sheet behavior, conversation selection, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:

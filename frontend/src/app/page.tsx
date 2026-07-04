@@ -366,7 +366,7 @@ export default function Home() {
                 animate={{ width: 340, opacity: 1 }}
                 exit={{ width: 0, opacity: 0 }}
                 transition={{ duration: MOTION_DURATION.normal, ease: MOTION_EASE.out }}
-                aria-label="character-settings"
+                aria-label={t("characterSettings")}
                 className="shrink-0 overflow-hidden border-l border-paper-border/14 bg-paper/92 shadow-none"
               >
                 <CharacterSettingsPanel
