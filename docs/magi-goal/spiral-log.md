@@ -14674,6 +14674,82 @@ Next questions:
    or remain tied to the old in-flight request?
 3. Do delete/archive/rename completions need the same character/request guard?
 
+## 2026-07-04 UI Cycle HP - 审视
+
+Questions:
+
+1. Can a delayed create request for Alice prepend an Alice conversation after
+   the management card has switched to Bob?
+2. Does the create pending state remain tied to the old character, making the
+   new character's create button look busy for the wrong reason?
+3. Can create completion be scoped without swallowing real create failures for
+   the current character?
+
+Findings:
+
+- `handleCreate()` captured `characterId` for the POST body but did not verify
+  that the card was still rendering that character before updating state.
+- The old create request could append stale rows into the new character's
+  current list.
+- The existing duplicate-create test covered same-button reentry and concrete
+  failure display, but not character-scope changes while the request was
+  pending.
+
+## 2026-07-04 UI Cycle HP - 执行
+
+Change:
+
+- Added a create request sequence to `ConversationManagementCard`.
+- Bound create success, create failure, and final busy-state writes to the
+  initiating character and request sequence.
+- Reset the create busy flag when the card's character scope changes, so the
+  new character view is not blocked by an old in-flight create.
+- Added a regression test proving an Alice create that finishes after switching
+  to Bob does not insert `Alice stale created` into Bob's card.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  passed: 1 file, 7 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx frontend/tests/components/conversation-management-card.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 121 files, 693 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle HP - 提升
+
+Direction:
+
+- Character-scoped create operations need the same stale-completion guard as
+  character-scoped loads.
+- Releasing the new character's busy state on scope change makes the UI match
+  the visible context while still ignoring the old request's late completion.
+- Continue checking remaining card mutations that update local rows after async
+  work: rename, archive, delete, and switch confirmations.
+
+Non-claims preserved:
+
+- This does not change conversation API semantics, title generation, default
+  profile selection, row rendering, delete/archive/rename/switch behavior, or
+  router navigation.
+- This does not add request cancellation; it ignores stale create completions
+  by character and request sequence.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Can delayed archive or rename completions mutate the wrong character's card
+   after a scope change?
+2. Should row-level actions be globally disabled while any row mutation is
+   pending, or only guarded at completion time?
+3. Are delete and switch dialogs closed/reset consistently when character scope
+   changes?
+
 ## Cycle 67 - 审视
 
 Questions:

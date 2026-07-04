@@ -87,6 +87,7 @@ export function ConversationManagementCard({
   const [switchError, setSwitchError] = useState<string | null>(null);
   const characterIdRef = useRef(characterId);
   const loadRequestSeqRef = useRef(0);
+  const createRequestSeqRef = useRef(0);
   const loadFailedText = t("loadFailed");
   const pendingDeleteConversation = conversations.find((conv) => conv.id === deleteId);
   const pendingDeleteTitle = getConversationDisplayTitle(pendingDeleteConversation, t);
@@ -129,6 +130,11 @@ export function ConversationManagementCard({
     loadConversations();
   }, [loadConversations]);
 
+  useEffect(() => {
+    createRequestSeqRef.current += 1;
+    setCreatingConversation(false);
+  }, [characterId]);
+
   const handleCreate = async () => {
     if (creatingConversation) return;
 
@@ -137,26 +143,40 @@ export function ConversationManagementCard({
       toast.error(tProfile("noProfiles"));
       return;
     }
+    const requestCharacterId = characterId;
+    const requestCharacterName = characterName;
+    const requestSeq = createRequestSeqRef.current + 1;
+    const isCurrentCreateRequest = () => (
+      characterIdRef.current === requestCharacterId
+      && createRequestSeqRef.current === requestSeq
+    );
+    createRequestSeqRef.current = requestSeq;
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, "0");
-    const title = `${characterName} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const title = `${requestCharacterName} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
     setActionError(null);
     setCreatingConversation(true);
     try {
       const conv = await api<Conversation>("/v1/conversations", {
         method: "POST",
         body: JSON.stringify({
-          character_id: characterId,
+          character_id: requestCharacterId,
           title,
           user_profile_id: defaultProfile.id,
         }),
       });
+      if (!isCurrentCreateRequest()) return;
+
       setConversations((prev) => [conv, ...prev]);
     } catch (error) {
+      if (!isCurrentCreateRequest()) return;
+
       setActionError(
         resolveConversationManagementErrorMessage(error, t("createFailed")),
       );
     } finally {
+      if (!isCurrentCreateRequest()) return;
+
       setCreatingConversation(false);
     }
   };

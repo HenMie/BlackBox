@@ -263,6 +263,69 @@ describe("ConversationManagementCard", () => {
     ).not.toBeDisabled();
   });
 
+  it("ignores delayed creates from a previous character", async () => {
+    const user = userEvent.setup();
+    const createRequest = createDeferred<Conversation>();
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path === "/v1/conversations?character_id=char-1&status_filter=all") {
+        return Promise.resolve([cloneConversation()]);
+      }
+      if (path === "/v1/conversations?character_id=char-2&status_filter=all") {
+        return Promise.resolve([
+          cloneConversation({
+            id: "conv-2",
+            character_id: "char-2",
+            title: "Bob thread",
+          }),
+        ]);
+      }
+      if (path === "/v1/conversations" && options?.method === "POST") {
+        return createRequest.promise;
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    const { rerender } = renderCard();
+    await screen.findByText("Thread One");
+
+    await user.click(screen.getByRole("button", { name: "newConversation" }));
+
+    const createCall = apiMock.mock.calls.find(
+      (call) => call[0] === "/v1/conversations" && call[1]?.method === "POST",
+    );
+    expect(JSON.parse(String(createCall?.[1]?.body))).toMatchObject({
+      character_id: "char-1",
+      user_profile_id: "profile-1",
+    });
+
+    rerender(
+      <ConversationManagementCard
+        characterId="char-2"
+        characterName="Bob"
+      />,
+    );
+
+    expect(await screen.findByText("Bob thread")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "newConversation" }),
+      ).not.toBeDisabled();
+    });
+
+    createRequest.resolve(
+      cloneConversation({
+        id: "conv-old-created",
+        character_id: "char-1",
+        title: "Alice stale created",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Bob thread")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Alice stale created")).not.toBeInTheDocument();
+  });
+
   it("keeps rename input open and avoids duplicate PATCH while saving", async () => {
     const user = userEvent.setup();
     const renameRequest = createDeferred<Conversation>();
