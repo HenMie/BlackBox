@@ -156,7 +156,9 @@ describe("Social detail pages", () => {
       );
     });
 
-    await user.click(screen.getByLabelText("social.backToFeed"));
+    const diaryBackButton = screen.getByLabelText("social.backToFeed");
+    expect(diaryBackButton).toHaveAttribute("title", "social.backToFeed");
+    await user.click(diaryBackButton);
     expect(pushMock).toHaveBeenCalledWith("/social");
   });
 
@@ -165,6 +167,11 @@ describe("Social detail pages", () => {
 
     const user = userEvent.setup();
     render(<CalendarPage />);
+
+    expect(screen.getByLabelText("social.backToFeed")).toHaveAttribute(
+      "title",
+      "social.backToFeed",
+    );
 
     await waitFor(() => {
       expect(anniversaryPropsMock).toHaveBeenCalledWith(

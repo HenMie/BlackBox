@@ -72,6 +72,7 @@ export default function DiaryPage() {
                   className="h-10 w-10 rounded-full"
                   onClick={() => router.push("/social")}
                   aria-label={t("backToFeed")}
+                  title={t("backToFeed")}
                 >
                   <ArrowLeft className="size-4" />
                 </Button>

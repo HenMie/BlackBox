@@ -9703,6 +9703,63 @@ Non-claims preserved:
   visibility, permissions, data loading, or backend APIs.
 - This does not run Playwright E2E or remote CI.
 
+## 2026-07-04 UI Cycle ES - 审视
+
+Questions:
+
+1. Do social diary and calendar detail pages expose hover titles on their
+   icon-only return buttons?
+2. Can both pages reuse the existing `backToFeed` localized string without
+   changing navigation behavior?
+3. Does the existing social detail test cover both diary and calendar return
+   affordances?
+
+Findings:
+
+- `/social/diary` and `/social/calendar` used icon-only back buttons with
+  localized accessible names but no matching `title` values.
+- These pages are navigation exits from focused social tools, so pointer users
+  should get the same return label as keyboard and assistive-technology users.
+- The existing social detail test already rendered both pages and clicked the
+  diary back control, making it a good place to assert the title contract.
+
+## 2026-07-04 UI Cycle ES - 执行
+
+Changes:
+
+- Added localized `title={t("backToFeed")}` to the diary and calendar detail
+  back buttons.
+- Updated the social detail test to assert the diary and calendar back-button
+  titles while keeping the existing `/social` navigation assertion.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/app/social-detail-pages.test.tsx`
+  passed: 1 file, 2 tests.
+- `cd frontend && npm run lint -- src/app/social/calendar/page.tsx src/app/social/diary/page.tsx tests/app/social-detail-pages.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/social/calendar/page.tsx frontend/src/app/social/diary/page.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 118 files, 619 tests.
+- `cd frontend && npm run build` passed and generated 20 static pages.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle ES - 提升
+
+Direction:
+
+- Social detail navigation controls should keep visible route context, accessible
+  names, and hover titles aligned so users can confidently exit focused tools.
+- Existing page tests should keep checking both diary and calendar variants
+  because they share the same layout pattern but live in separate routes.
+
+Non-claims preserved:
+
+- This does not change diary fetching, calendar state, festival toggling,
+  selected-character logic, routing target, or backend APIs.
+- This does not run Playwright E2E or remote CI.
+
 ## Cycle 67 - 审视
 
 Questions:
