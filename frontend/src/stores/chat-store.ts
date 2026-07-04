@@ -150,6 +150,8 @@ const SSE_SAFETY_TIMEOUT_MS = 240_000;
 // Thinking chunk batching: same RAF pattern as content chunks
 let pendingThinkingChunks = "";
 let thinkingRafId: number | null = null;
+let messageListRequestSeq = 0;
+let olderMessagesRequestSeq = 0;
 
 function flushThinkingChunks(set: (fn: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) => void) {
   if (pendingThinkingChunks) {
@@ -265,6 +267,25 @@ interface ChatState {
   reloadLatestMessages: (conversationId: string) => Promise<void>;
 }
 
+function canApplyMessageListResponse(
+  state: ChatState,
+  requestSeq: number,
+  conversationId: string,
+) {
+  return (
+    requestSeq === messageListRequestSeq &&
+    (state.currentConversationId === null || state.currentConversationId === conversationId)
+  );
+}
+
+function canApplyOlderMessagesResponse(
+  state: ChatState,
+  requestSeq: number,
+  conversationId: string,
+) {
+  return requestSeq === olderMessagesRequestSeq && state.currentConversationId === conversationId;
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   conversations: [],
   currentConversationId: null,
@@ -342,11 +363,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   loadMessages: async (conversationId) => {
+    const requestSeq = messageListRequestSeq + 1;
+    messageListRequestSeq = requestSeq;
     set({ loading: true });
     try {
       const data = await api<MessagePageResponse>(
         `/v1/conversations/${conversationId}/messages?limit=${INITIAL_MESSAGES_LIMIT}`,
       );
+      if (!canApplyMessageListResponse(get(), requestSeq, conversationId)) return;
       const extracted = extractPromptInspectFromMessages(data.messages);
       set((s) => ({
         messages: data.messages,
@@ -364,9 +388,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
         reportBranchPreloadFailure("loadMessages", error);
       });
     } catch (error) {
+      if (!canApplyMessageListResponse(get(), requestSeq, conversationId)) return;
       set({ error: resolveStoreErrorMessage(error, ERROR_LOAD_MESSAGES) });
     } finally {
-      set({ loading: false });
+      if (canApplyMessageListResponse(get(), requestSeq, conversationId)) {
+        set({ loading: false });
+      }
     }
   },
 
@@ -374,6 +401,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const { olderCursor, hasOlderMessages, loadingOlder, currentConversationId } = get();
     if (!currentConversationId || !hasOlderMessages || !olderCursor || loadingOlder) return;
 
+    const requestConversationId = currentConversationId;
+    const requestSeq = olderMessagesRequestSeq + 1;
+    olderMessagesRequestSeq = requestSeq;
     set({ loadingOlder: true, olderMessagesError: null });
     try {
       const params = new URLSearchParams({
@@ -381,8 +411,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         limit: String(PAGE_MESSAGES_LIMIT),
       });
       const data = await api<MessagePageResponse>(
-        `/v1/conversations/${currentConversationId}/messages?${params}`,
+        `/v1/conversations/${requestConversationId}/messages?${params}`,
       );
+      if (!canApplyOlderMessagesResponse(get(), requestSeq, requestConversationId)) return;
       const extracted = extractPromptInspectFromMessages(data.messages);
       set((s) => ({
         messages: [...data.messages, ...s.messages],
@@ -392,19 +423,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
         promptInspectData: { ...s.promptInspectData, ...extracted },
       }));
     } catch (error) {
+      if (!canApplyOlderMessagesResponse(get(), requestSeq, requestConversationId)) return;
       set({
         olderMessagesError: resolveStoreErrorMessage(error, ERROR_LOAD_OLDER_MESSAGES),
       });
     } finally {
-      set({ loadingOlder: false });
+      if (canApplyOlderMessagesResponse(get(), requestSeq, requestConversationId)) {
+        set({ loadingOlder: false });
+      }
     }
   },
 
   reloadLatestMessages: async (conversationId: string) => {
+    const requestSeq = messageListRequestSeq + 1;
+    messageListRequestSeq = requestSeq;
     try {
       const data = await api<MessagePageResponse>(
         `/v1/conversations/${conversationId}/messages?limit=${PAGE_MESSAGES_LIMIT}`,
       );
+      if (!canApplyMessageListResponse(get(), requestSeq, conversationId)) return;
       const extracted = extractPromptInspectFromMessages(data.messages);
       set((s) => {
         const newEarliest = data.messages[0]?.created_at;
@@ -433,6 +470,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         reportBranchPreloadFailure("reloadLatestMessages", error);
       });
     } catch (error) {
+      if (!canApplyMessageListResponse(get(), requestSeq, conversationId)) return;
       set({ error: resolveStoreErrorMessage(error, ERROR_REFRESH_MESSAGES) });
     }
   },

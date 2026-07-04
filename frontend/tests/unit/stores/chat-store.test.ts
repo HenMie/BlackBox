@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { useChatStore } from "@/stores/chat-store";
+import { useChatStore, type Message } from "@/stores/chat-store";
 // We need to access handleSSEEvent indirectly through the store.
 // The store's sendMessage calls connectSSE which calls handleSSEEvent internally.
 // For direct testing of handleSSEEvent, we'll simulate state changes.
@@ -28,6 +28,45 @@ import { connectSSE } from "@/lib/sse";
 
 const mockedApi = api as ReturnType<typeof vi.fn>;
 const mockedConnectSSE = connectSSE as ReturnType<typeof vi.fn>;
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function createMessage(
+  id: string,
+  conversationId: string,
+  content: string,
+  createdAt = "2026-01-01T00:00:00Z",
+): Message {
+  return {
+    id,
+    conversation_id: conversationId,
+    parent_id: null,
+    regen_group_id: null,
+    role: "assistant",
+    content,
+    is_active: true,
+    is_deleted: false,
+    metadata: null,
+    media: [],
+    created_at: createdAt,
+  };
+}
+
+function createMessagePage(messages: Message[], nextCursor: string | null = null, hasMore = false) {
+  return {
+    messages,
+    next_cursor: nextCursor,
+    has_more: hasMore,
+  };
+}
 
 describe("useChatStore", () => {
   beforeEach(() => {
@@ -411,6 +450,52 @@ describe("useChatStore", () => {
     expect(state.olderCursor).toBe("2026-01-01T00:00:00Z");
   });
 
+  it("loadMessages ignores a delayed response after switching conversations", async () => {
+    const firstPage = createDeferred<ReturnType<typeof createMessagePage>>();
+    const secondPage = createDeferred<ReturnType<typeof createMessagePage>>();
+    mockedApi.mockImplementation((url: string) => {
+      if (url.includes("/conv-1/")) return firstPage.promise;
+      if (url.includes("/conv-2/")) return secondPage.promise;
+      throw new Error(`unexpected url: ${url}`);
+    });
+
+    useChatStore.setState({ currentConversationId: "conv-1" });
+    const firstLoad = useChatStore.getState().loadMessages("conv-1");
+
+    useChatStore.setState({
+      currentConversationId: "conv-2",
+      messages: [],
+      error: null,
+    });
+    const secondLoad = useChatStore.getState().loadMessages("conv-2");
+
+    secondPage.resolve(
+      createMessagePage([
+        createMessage("msg-conv-2", "conv-2", "Current conversation message"),
+      ]),
+    );
+    await secondLoad;
+
+    expect(useChatStore.getState().messages).toEqual([
+      expect.objectContaining({ id: "msg-conv-2", conversation_id: "conv-2" }),
+    ]);
+
+    firstPage.resolve(
+      createMessagePage([
+        createMessage("msg-conv-1", "conv-1", "Stale conversation message"),
+      ]),
+    );
+    await firstLoad;
+
+    const state = useChatStore.getState();
+    expect(state.currentConversationId).toBe("conv-2");
+    expect(state.messages).toEqual([
+      expect.objectContaining({ id: "msg-conv-2", conversation_id: "conv-2" }),
+    ]);
+    expect(state.error).toBeNull();
+    expect(state.loading).toBe(false);
+  });
+
   it("loadMessages reports branch preload failures without blocking message load", async () => {
     const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const preloadFailure = new Error("branch preload unavailable");
@@ -535,6 +620,46 @@ describe("useChatStore", () => {
     expect(state.messages[1].id).toBe("msg-2");
     expect(state.hasOlderMessages).toBe(false);
     expect(state.olderCursor).toBeNull();
+    expect(state.loadingOlder).toBe(false);
+    expect(state.olderMessagesError).toBeNull();
+  });
+
+  it("loadOlderMessages ignores a delayed older page after switching conversations", async () => {
+    const olderPage = createDeferred<ReturnType<typeof createMessagePage>>();
+    mockedApi.mockReturnValueOnce(olderPage.promise);
+
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [createMessage("msg-current-1", "conv-1", "Recent")],
+      hasOlderMessages: true,
+      olderCursor: "2026-01-02T00:00:00Z",
+      loadingOlder: false,
+      olderMessagesError: null,
+    });
+
+    const loadOlder = useChatStore.getState().loadOlderMessages();
+
+    useChatStore.setState({
+      currentConversationId: "conv-2",
+      messages: [createMessage("msg-current-2", "conv-2", "Current conversation")],
+      hasOlderMessages: false,
+      olderCursor: null,
+      loadingOlder: false,
+      olderMessagesError: null,
+    });
+
+    olderPage.resolve(
+      createMessagePage([
+        createMessage("msg-older-1", "conv-1", "Stale older message"),
+      ]),
+    );
+    await loadOlder;
+
+    const state = useChatStore.getState();
+    expect(state.currentConversationId).toBe("conv-2");
+    expect(state.messages).toEqual([
+      expect.objectContaining({ id: "msg-current-2", conversation_id: "conv-2" }),
+    ]);
     expect(state.loadingOlder).toBe(false);
     expect(state.olderMessagesError).toBeNull();
   });
@@ -664,6 +789,39 @@ describe("useChatStore", () => {
     expect(state.messages[0].id).toBe("msg-old");
     expect(state.messages[1].id).toBe("msg-recent");
     expect(state.messages[2].id).toBe("msg-new");
+    expect(state.error).toBeNull();
+  });
+
+  it("reloadLatestMessages ignores a delayed refresh after switching conversations", async () => {
+    const latestPage = createDeferred<ReturnType<typeof createMessagePage>>();
+    mockedApi.mockReturnValueOnce(latestPage.promise);
+
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [createMessage("msg-conv-1-current", "conv-1", "Current")],
+      error: null,
+    });
+
+    const reload = useChatStore.getState().reloadLatestMessages("conv-1");
+
+    useChatStore.setState({
+      currentConversationId: "conv-2",
+      messages: [createMessage("msg-conv-2-current", "conv-2", "Current")],
+      error: null,
+    });
+
+    latestPage.resolve(
+      createMessagePage([
+        createMessage("msg-conv-1-latest", "conv-1", "Stale latest"),
+      ]),
+    );
+    await reload;
+
+    const state = useChatStore.getState();
+    expect(state.currentConversationId).toBe("conv-2");
+    expect(state.messages).toEqual([
+      expect.objectContaining({ id: "msg-conv-2-current", conversation_id: "conv-2" }),
+    ]);
     expect(state.error).toBeNull();
   });
 

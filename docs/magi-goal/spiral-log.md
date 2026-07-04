@@ -12955,6 +12955,79 @@ Next questions:
 3. Are there settings/profile save paths where a stale completion updates the
    wrong visible context?
 
+## 2026-07-04 UI Cycle GS - 审视
+
+Questions:
+
+1. Can a delayed message-list request from one conversation overwrite the
+   currently selected conversation?
+2. Do latest refreshes and older-page pagination share the same stale-write
+   risk?
+3. Can stale message-list writes be blocked without suppressing errors from the
+   current conversation request?
+
+Findings:
+
+- `selectConversation` resets the current conversation and then calls
+  `loadMessages`, but `loadMessages` previously wrote its result unconditionally
+  after the request returned.
+- `reloadLatestMessages` and `loadOlderMessages` also wrote into the shared
+  `messages` array after async responses, so an old conversation response could
+  replace or prepend messages in the new conversation.
+- Existing tests already prove current-context failures remain visible; the
+  missing coverage was specifically stale old-context completions.
+
+## 2026-07-04 UI Cycle GS - 执行
+
+Change:
+
+- Added internal request sequence tracking for full message-list reads and
+  older-page reads in `chat-store`.
+- Guarded `loadMessages`, `reloadLatestMessages`, and `loadOlderMessages` so
+  only the latest request for the still-current conversation can write messages,
+  pagination, errors, and loading finalization.
+- Added controlled async store tests for delayed `loadMessages`,
+  `reloadLatestMessages`, and `loadOlderMessages` responses after switching
+  conversations.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/unit/stores/chat-store.test.ts`
+  passed: 30 tests.
+- `cd frontend && npm run lint -- src/stores/chat-store.ts tests/unit/stores/chat-store.test.ts`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/stores/chat-store.ts frontend/tests/unit/stores/chat-store.test.ts`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+- `cd frontend && npm test -- --run` passed: 119 files, 651 tests.
+
+## 2026-07-04 UI Cycle GS - 提升
+
+Direction:
+
+- The primary chat transcript now follows the same context-safety rule as
+  social/diary/calendar reads: async completions must still match the current
+  owner before they update visible state.
+- Keep mutation-side errors loud; this cycle only guards stale read completions
+  that no longer belong to the visible conversation.
+
+Non-claims preserved:
+
+- This does not change SSE streaming, message send/regenerate semantics,
+  branch switching behavior, edit/delete mutations, or API routes.
+- This does not run Playwright E2E or remote CI.
+
+Next questions:
+
+1. Do branch-cache lookups have a stale write risk across conversation
+   switches?
+2. Do profile editor/save paths update the wrong visible card after async
+   completion?
+3. Are there memory/profile data hooks with the same owner-transition issue?
+
 ## Cycle 67 - 审视
 
 Questions:
