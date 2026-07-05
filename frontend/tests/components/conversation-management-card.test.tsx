@@ -153,6 +153,24 @@ describe("ConversationManagementCard", () => {
     setupDefaultApi();
   });
 
+  it("announces conversation loading while the initial request is pending", async () => {
+    const loadRequest = createDeferred<Conversation[]>();
+    apiMock.mockImplementation((path: string) => {
+      if (path.startsWith("/v1/conversations?")) {
+        return loadRequest.promise;
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    renderCard();
+
+    expect(screen.getByRole("status")).toHaveTextContent("loadingConversations");
+
+    loadRequest.resolve([cloneConversation()]);
+
+    expect(await screen.findByText("Thread One")).toBeInTheDocument();
+  });
+
   it("shows a concrete load failure and lets the user retry", async () => {
     const user = userEvent.setup();
     apiMock.mockRejectedValueOnce(new Error("conversation index offline"));
@@ -240,12 +258,16 @@ describe("ConversationManagementCard", () => {
     renderCard();
     await screen.findByText("Thread One");
 
-    await user.click(screen.getByRole("button", { name: "newConversation" }));
+    const newConversationButton = screen.getByRole("button", { name: "newConversation" });
+    expect(newConversationButton).toHaveAttribute("title", "newConversation");
+
+    await user.click(newConversationButton);
     const createButton = screen.getByRole("button", {
       name: "creatingConversation",
     });
 
     expect(createButton).toBeDisabled();
+    expect(createButton).toHaveAttribute("title", "creatingConversation");
     await user.click(createButton);
     expect(
       apiMock.mock.calls.filter((call) => call[0] === "/v1/conversations"),

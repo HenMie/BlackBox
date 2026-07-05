@@ -1024,6 +1024,7 @@
       "title": "Conversations",
       "newConversation": "New Conversation",
       "creatingConversation": "Creating...",
+      "loadingConversations": "Loading conversations...",
       "noConversations": "No conversations yet",
       "noConversationsDesc": "Click the button above to start a new conversation",
       "loadFailed": "Failed to load conversations. Please try again.",

@@ -93,6 +93,9 @@ export function ConversationManagementCard({
   const deleteRequestSeqRef = useRef(0);
   const switchRequestSeqRef = useRef(0);
   const loadFailedText = t("loadFailed");
+  const createConversationLabel = creatingConversation
+    ? t("creatingConversation")
+    : t("newConversation");
   const pendingDeleteConversation = conversations.find((conv) => conv.id === deleteId);
   const pendingDeleteTitle = getConversationDisplayTitle(pendingDeleteConversation, t);
 
@@ -377,9 +380,10 @@ export function ConversationManagementCard({
             onClick={() => void handleCreate()}
             disabled={creatingConversation}
             aria-busy={creatingConversation}
+            title={createConversationLabel}
           >
-            <Plus className="mr-1.5 size-4" />
-            {creatingConversation ? t("creatingConversation") : t("newConversation")}
+            <Plus aria-hidden="true" className="mr-1.5 size-4" />
+            {createConversationLabel}
           </Button>
         </CardHeader>
         <CardContent>
@@ -389,7 +393,8 @@ export function ConversationManagementCard({
             </p>
           )}
           {loading ? (
-            <div className="space-y-3">
+            <div role="status" className="space-y-3">
+              <span className="sr-only">{t("loadingConversations")}</span>
               {[1, 2].map((i) => (
                 <div
                   key={i}
@@ -659,7 +664,7 @@ function ConversationItem({
             }}
             title={renameLabel}
           >
-            <Pencil className="size-3.5" />
+            <Pencil aria-hidden="true" className="size-3.5" />
           </Button>
           <Button
             variant="ghost"
@@ -674,9 +679,9 @@ function ConversationItem({
             title={archiveLabel}
           >
             {isArchived ? (
-              <ArchiveRestore className="size-3.5" />
+              <ArchiveRestore aria-hidden="true" className="size-3.5" />
             ) : (
-              <Archive className="size-3.5" />
+              <Archive aria-hidden="true" className="size-3.5" />
             )}
           </Button>
           <Button
@@ -690,7 +695,7 @@ function ConversationItem({
             }}
             title={deleteLabel}
           >
-            <Trash2 className="size-3.5" />
+            <Trash2 aria-hidden="true" className="size-3.5" />
           </Button>
         </div>
       </div>

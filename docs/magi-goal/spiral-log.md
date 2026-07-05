@@ -23669,3 +23669,65 @@ Non-claims:
   lifetime, or stale-request guards.
 - This does not change edit-profile routing or create-profile routing.
 - This does not add fallback profile switching behavior.
+
+## 2026-07-04 UI Cycle JO - 审视
+
+Questions:
+
+1. Does the conversation management card announce its initial loading state?
+2. Does the create-conversation action expose the same label through visible
+   text and title?
+3. Are management action icons decorative rather than announced as content?
+
+Findings:
+
+- The management card used skeleton rows during initial load without a status
+  announcement.
+- The create-conversation button had clear visible text but no title, unlike
+  row-level actions.
+- Create, rename, archive, unarchive, and delete icons were purely visual
+  affordances.
+
+## 2026-07-04 UI Cycle JO - 执行
+
+Changes:
+
+- Added a management-scoped `loadingConversations` message in English and
+  Chinese.
+- Wrapped the loading skeleton rows in a `role="status"` region with hidden
+  loading text.
+- Added a title to the create-conversation button for both idle and creating
+  states.
+- Hid decorative conversation-management action icons from assistive
+  technology.
+- Added a delayed-load regression test and extended create-button assertions.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  passed: 12 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 123 files / 750 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JO - 提升
+
+Direction:
+
+- Management surfaces should expose loading as an operational state, not only
+  as visual skeleton motion.
+- Icon-only affordances need strong names; text-plus-icon affordances should
+  keep the icon decorative.
+
+Non-claims:
+
+- This does not change conversation loading, create, rename, archive, delete,
+  or switch API behavior.
+- This does not change stale-request guards or confirmation-dialog lifetimes.
+- This does not add fallback conversation data.

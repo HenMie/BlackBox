@@ -1024,6 +1024,7 @@
       "title": "对话管理",
       "newConversation": "新建对话",
       "creatingConversation": "创建中...",
+      "loadingConversations": "正在加载对话...",
       "noConversations": "暂无对话",
       "noConversationsDesc": "点击上方按钮开始新的对话",
       "loadFailed": "加载对话失败，请稍后重试。",
