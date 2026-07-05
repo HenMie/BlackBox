@@ -27200,3 +27200,69 @@ Non-claims:
 - This does not change public-registration persistence, admin user queries,
   settings refresh behavior, toggle timing, disabled-state logic, or any user
   create/delete flows.
+
+## 2026-07-04 UI Cycle LW - 审视
+
+Questions:
+
+1. Do prompt-canvas editor failures identify whether save, reorder, delete, or
+   batch update failed?
+2. Does add-block failure have its own recovery category instead of reusing a
+   generic save failure?
+3. Does the add-block command keep visible, hover, and assistive naming aligned?
+
+Findings:
+
+- Editor failures were stored as raw strings, so different failure categories
+  rendered through the same unnamed alert shape.
+- Add-block failures used the save-failed fallback even though adding a block is
+  a separate command.
+- The add-block button had visible text but no `title` or explicit
+  `aria-label`.
+- Tests checked concrete backend details, but not alert names, descriptions, or
+  assertive announcement.
+
+## 2026-07-04 UI Cycle LW - 执行
+
+Changes:
+
+- Added `PromptCanvasAlertMessage` and `PromptCanvasInlineAlert` with
+  title/detail bindings.
+- Converted editor and add-block errors from strings to structured alert
+  messages.
+- Named save, reorder, delete, batch-update, and add-block failures with their
+  corresponding localized titles.
+- Added localized `addBlockFailed` copy.
+- Added add-block button `aria-label` and `title` parity.
+- Updated prompt-canvas tests for alert name/description/liveness and add-block
+  command title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 7 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 782 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LW - 提升
+
+Direction:
+
+- Prompt editing should keep each mutation failure named by the command that
+  failed because save, reorder, delete, batch update, and add need different
+  user recovery decisions.
+- Error details should remain concrete backend messages, but the alert title
+  should provide the stable operation category.
+
+Non-claims:
+
+- This does not change prompt block persistence, debounce timing, optimistic
+  rollback logic, preview rendering, drag/drop behavior, batch request guards,
+  or block creation payloads.

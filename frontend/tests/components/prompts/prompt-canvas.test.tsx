@@ -167,9 +167,14 @@ describe("PromptCanvas", () => {
 
     render(<PromptCanvas template={makeTemplate()} />);
 
-    await user.click(screen.getByRole("button", { name: "addBlock" }));
+    const addButton = screen.getByRole("button", { name: "addBlock" });
+    expect(addButton).toHaveAttribute("title", "addBlock");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("block quota reached");
+    await user.click(addButton);
+
+    const alert = await screen.findByRole("alert", { name: "addBlockFailed" });
+    expect(alert).toHaveAccessibleDescription("block quota reached");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(promptApiMocks.createBlock).toHaveBeenCalledWith("template-1", {
       title: "newBlockTitle",
       content: " ",
@@ -188,7 +193,9 @@ describe("PromptCanvas", () => {
     await user.click(await screen.findByRole("menuitem", { name: "deleteBlock" }));
 
     expect(confirmSpy).toHaveBeenCalledWith("deleteBlockConfirm");
-    expect(await screen.findByRole("alert")).toHaveTextContent("delete blocked by policy");
+    const alert = await screen.findByRole("alert", { name: "deleteBlockFailed" });
+    expect(alert).toHaveAccessibleDescription("delete blocked by policy");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(screen.getByText("Opening")).toBeInTheDocument();
     expect(promptApiMocks.deleteBlock).toHaveBeenCalledWith(promptBlock.id);
   });
@@ -206,9 +213,12 @@ describe("PromptCanvas", () => {
     await user.click(batchActionsButton);
     await user.click(await screen.findByRole("menuitem", { name: "enableAll" }));
 
+    let alert: HTMLElement | null = null;
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("batch update offline");
+      alert = screen.getByRole("alert", { name: "batchUpdateFailed" });
+      expect(alert).toHaveAccessibleDescription("batch update offline");
     });
+    expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(onRefresh).toHaveBeenCalled();
     expect(promptApiMocks.updateBlock).toHaveBeenCalledWith(promptBlock.id, {
       enabled: true,
@@ -267,7 +277,9 @@ describe("PromptCanvas", () => {
 
     expect(flushError).toBeInstanceOf(Error);
     expect((flushError as Error).message).toBe("autosave offline");
-    expect(await screen.findByRole("alert")).toHaveTextContent("autosave offline");
+    const alert = await screen.findByRole("alert", { name: "saveFailed" });
+    expect(alert).toHaveAccessibleDescription("autosave offline");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(screen.getByText("Opening")).toBeInTheDocument();
     expect(promptApiMocks.updateBlock).toHaveBeenCalledWith(promptBlock.id, {
       title: "Broken title",

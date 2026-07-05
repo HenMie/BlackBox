@@ -1519,6 +1519,7 @@
       "reorderFailed": "Failed to reorder blocks",
       "deleteBlockFailed": "Failed to delete block",
       "batchUpdateFailed": "Failed to update blocks",
+      "addBlockFailed": "Failed to add block",
       "addBlock": "Add Block",
       "noBlocks": "No blocks yet. Click \"Add Block\" to get started.",
       "emptyTitle": "No prompt blocks yet",

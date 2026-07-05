@@ -3,6 +3,7 @@
 import {
   useState,
   useRef,
+  useId,
   useEffect,
   useCallback,
   useImperativeHandle,
@@ -50,6 +51,11 @@ export interface PromptCanvasRef {
   flushPendingSaves: () => Promise<void>;
 }
 
+interface PromptCanvasAlertMessage {
+  title: string;
+  detail: string;
+}
+
 function resolvePromptCanvasErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiError && error.message.trim()) {
     return error.message;
@@ -61,6 +67,24 @@ function resolvePromptCanvasErrorMessage(error: unknown, fallback: string) {
     return error.trim();
   }
   return fallback;
+}
+
+function PromptCanvasInlineAlert({ title, detail }: PromptCanvasAlertMessage) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-live="assertive"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+    >
+      <p id={titleId} className="font-medium">{title}</p>
+      <p id={detailId}>{detail}</p>
+    </div>
+  );
 }
 
 const PromptCanvas = forwardRef<
@@ -81,8 +105,8 @@ const PromptCanvas = forwardRef<
   const [saveStatuses, setSaveStatuses] = useState<Map<string, SaveStatus>>(
     new Map()
   );
-  const [editorError, setEditorError] = useState<string | null>(null);
-  const [addBlockError, setAddBlockError] = useState<string | null>(null);
+  const [editorError, setEditorError] = useState<PromptCanvasAlertMessage | null>(null);
+  const [addBlockError, setAddBlockError] = useState<PromptCanvasAlertMessage | null>(null);
   const [addingBlock, setAddingBlock] = useState(false);
   const [batchUpdating, setBatchUpdating] = useState(false);
   const committedBlocksRef = useRef<PromptBlock[]>(template.blocks);
@@ -183,7 +207,7 @@ const PromptCanvas = forwardRef<
     const failed = results.find((result) => result.status === "rejected");
     if (failed?.status === "rejected") {
       const message = resolvePromptCanvasErrorMessage(failed.reason, t("saveFailed"));
-      setEditorError(message);
+      setEditorError({ title: t("saveFailed"), detail: message });
       rollbackToCommitted();
       throw failed.reason instanceof Error ? failed.reason : new Error(message);
     }
@@ -257,7 +281,10 @@ const PromptCanvas = forwardRef<
       schedulePreviewRefresh();
     } catch (error) {
       setSaveStatus(blockId, "error");
-      setEditorError(resolvePromptCanvasErrorMessage(error, t("saveFailed")));
+      setEditorError({
+        title: t("saveFailed"),
+        detail: resolvePromptCanvasErrorMessage(error, t("saveFailed")),
+      });
       rollbackToCommitted();
     }
   }
@@ -283,7 +310,10 @@ const PromptCanvas = forwardRef<
         })
         .catch((error) => {
           setSaveStatus(id, "error");
-          setEditorError(resolvePromptCanvasErrorMessage(error, t("saveFailed")));
+          setEditorError({
+            title: t("saveFailed"),
+            detail: resolvePromptCanvasErrorMessage(error, t("saveFailed")),
+          });
           rollbackToCommitted();
         });
       return;
@@ -325,7 +355,10 @@ const PromptCanvas = forwardRef<
       setBlocks(updated);
       schedulePreviewRefresh();
     } catch (error) {
-      setEditorError(resolvePromptCanvasErrorMessage(error, t("reorderFailed")));
+      setEditorError({
+        title: t("reorderFailed"),
+        detail: resolvePromptCanvasErrorMessage(error, t("reorderFailed")),
+      });
       rollbackToCommitted();
     }
   }
@@ -346,7 +379,10 @@ const PromptCanvas = forwardRef<
       );
       schedulePreviewRefresh();
     } catch (error) {
-      setEditorError(resolvePromptCanvasErrorMessage(error, t("deleteBlockFailed")));
+      setEditorError({
+        title: t("deleteBlockFailed"),
+        detail: resolvePromptCanvasErrorMessage(error, t("deleteBlockFailed")),
+      });
       rollbackToCommitted();
     }
   }
@@ -368,7 +404,10 @@ const PromptCanvas = forwardRef<
       setExpandedIds((prev) => new Set(prev).add(newBlock.id));
       schedulePreviewRefresh();
     } catch (error) {
-      setAddBlockError(resolvePromptCanvasErrorMessage(error, t("saveFailed")));
+      setAddBlockError({
+        title: t("addBlockFailed"),
+        detail: resolvePromptCanvasErrorMessage(error, t("addBlockFailed")),
+      });
     } finally {
       setAddingBlock(false);
     }
@@ -418,7 +457,10 @@ const PromptCanvas = forwardRef<
 
       const failed = results.find((r) => r.status === "rejected");
       if (failed?.status === "rejected") {
-        setEditorError(resolvePromptCanvasErrorMessage(failed.reason, t("batchUpdateFailed")));
+        setEditorError({
+          title: t("batchUpdateFailed"),
+          detail: resolvePromptCanvasErrorMessage(failed.reason, t("batchUpdateFailed")),
+        });
         rollbackToCommitted();
         onRefresh?.();
       } else {
@@ -498,6 +540,8 @@ const PromptCanvas = forwardRef<
                 onClick={handleAddBlock}
                 disabled={addingBlock}
                 aria-busy={addingBlock}
+                aria-label={t("addBlock")}
+                title={t("addBlock")}
               >
                 <Plus className="size-3 mr-1" /> {t("addBlock")}
               </Button>
@@ -505,17 +549,9 @@ const PromptCanvas = forwardRef<
           </div>
         </div>
 
-        {editorError && (
-          <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {editorError}
-          </p>
-        )}
+        {editorError ? <PromptCanvasInlineAlert {...editorError} /> : null}
 
-        {addBlockError && (
-          <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {addBlockError}
-          </p>
-        )}
+        {addBlockError ? <PromptCanvasInlineAlert {...addBlockError} /> : null}
 
         {blocks.length === 0 ? (
           readOnly ? null : <EmptyBlocksState onAdd={handleAddBlock} />
