@@ -197,7 +197,7 @@ describe("StickerGrid", () => {
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
 
     await waitFor(() => {
-      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      expect(within(dialog).getByRole("alert", { name: "deletePackFailed" })).toHaveAccessibleDescription(
         "pack still has linked shortcuts",
       );
     });
@@ -216,6 +216,22 @@ describe("StickerGrid", () => {
 
     await waitFor(() => {
       expect(deleteStickerMock).toHaveBeenCalledWith("sticker-1");
+    });
+  });
+
+  it("names sticker delete failures by action", async () => {
+    const user = userEvent.setup();
+    deleteStickerMock.mockRejectedValueOnce(new Error("sticker is still pinned"));
+
+    render(<StickerGrid />);
+
+    await user.click(screen.getByRole("button", { name: "旅行贴纸" }));
+    await user.click(screen.getByRole("button", { name: "deleteStickerFor:wave" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert", { name: "deleteStickerFailed" })).toHaveAccessibleDescription(
+        "sticker is still pinned",
+      );
     });
   });
 
@@ -241,7 +257,7 @@ describe("StickerGrid", () => {
     rejectCreate(new Error("pack name already exists"));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent(
+      expect(screen.getByRole("alert", { name: "createPackFailed" })).toHaveAccessibleDescription(
         "pack name already exists",
       );
     });
@@ -274,8 +290,13 @@ describe("StickerGrid", () => {
 
     render(<StickerGrid />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("sticker service offline");
-    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+    const alert = screen.getByRole("alert", { name: "loadPacksFailed" });
+    expect(alert).toHaveAccessibleDescription("sticker service offline");
+    expect(within(alert).getByRole("button", { name: "retryLoad" })).toHaveAttribute(
+      "title",
+      "retryLoad",
+    );
+    await user.click(within(alert).getByRole("button", { name: "retryLoad" }));
 
     expect(refreshPacksMock).toHaveBeenCalledTimes(1);
   });
@@ -291,8 +312,12 @@ describe("StickerGrid", () => {
     expect(screen.getByRole("heading", { name: "旅行贴纸" })).toBeInTheDocument();
     expect(screen.getByAltText("wave, hello")).toBeInTheDocument();
 
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("pack detail offline");
+    const alert = screen.getByRole("alert", { name: "loadPackFailed" });
+    expect(alert).toHaveAccessibleDescription("pack detail offline");
+    expect(within(alert).getByRole("button", { name: "retryLoad" })).toHaveAttribute(
+      "title",
+      "retryLoad",
+    );
 
     await user.click(within(alert).getByRole("button", { name: "retryLoad" }));
 

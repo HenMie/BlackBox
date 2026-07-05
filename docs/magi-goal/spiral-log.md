@@ -26592,3 +26592,66 @@ Non-claims:
 - This does not change field type resolution, date/time normalization, numeric
   coercion, boolean coercion, select option resolution, custom value behavior,
   disabled behavior, or memory save behavior.
+
+## 2026-07-04 UI Cycle LM - 审视
+
+Questions:
+
+1. Do sticker pack and sticker failures expose distinct action categories?
+2. Are retryable sticker load failures named and recoverable through consistent
+   controls?
+3. Are loading and empty sticker pack states announced as status regions?
+
+Findings:
+
+- Sticker pack creation, pack list loading, pack detail refresh, delete-pack,
+  and delete-sticker errors were visible but not consistently named.
+- Retry buttons inside sticker load errors used visible text only.
+- Pack loading states were status regions, but missing `aria-busy`; the empty
+  pack list was plain text.
+- Tests asserted raw error text but not accessible alert names/descriptions.
+
+## 2026-07-04 UI Cycle LM - 执行
+
+Changes:
+
+- Added `StickerInlineError` with title/detail ID bindings.
+- Added `loadPacksFailed` copy in English and Chinese.
+- Named pack creation, pack list load, pack detail load, delete-pack, and
+  delete-sticker errors.
+- Added `aria-label` and `title` to retry actions inside sticker error panels.
+- Marked sticker pack loading states with `aria-busy` and the empty pack list
+  as a status region.
+- Updated sticker-grid tests to assert alert names, descriptions, retry titles,
+  and delete-sticker failure naming.
+
+Verification:
+
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"`
+  passed.
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  passed: 9 tests.
+- `cd frontend && npm run lint -- src/components/sticker-grid.tsx tests/components/sticker-grid.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 778 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LM - 提升
+
+Direction:
+
+- Sticker management should distinguish collection-level failures from
+  item-level failures so users know whether they lost the pack list, the
+  selected pack, or a single sticker action.
+- Retryable sticker errors should keep their command names aligned across
+  visible text, title, and accessible name.
+
+Non-claims:
+
+- This does not change sticker pack fetching, creation, update, deletion,
+  sticker add/delete APIs, auto-tagging, selected pack state, media rendering,
+  upload behavior, or retry semantics.

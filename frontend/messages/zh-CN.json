@@ -1600,6 +1600,7 @@
     "packName": "分组名称",
     "noPacks": "还没有贴纸分组。",
     "retryLoad": "重新加载",
+    "loadPacksFailed": "加载贴纸分组列表失败，请稍后重试。",
     "createPack": "创建分组",
     "createPackFailed": "创建分组失败，请稍后重试。",
     "addSticker": "添加贴纸",

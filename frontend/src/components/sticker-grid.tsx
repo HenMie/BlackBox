@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useLocale } from "next-intl";
 import { Plus, Trash2, Package, Pencil, Loader2, Sparkles } from "lucide-react";
@@ -34,6 +34,7 @@ import {
 } from "@/hooks/use-stickers";
 import { getMediaUrl, type MediaAsset } from "@/hooks/use-media";
 import { ApiError, api } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 function resolveStickerGridErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiError && error.message.trim()) {
@@ -50,6 +51,36 @@ function resolveStickerGridErrorMessage(error: unknown, fallback: string) {
 
 function getStickerLabel(tags: string, t: ReturnType<typeof useTranslations>) {
   return tags.split(",")[0]?.trim() || tags.trim() || t("unnamedSticker");
+}
+
+interface StickerInlineErrorProps {
+  title: string;
+  detail: string;
+  className?: string;
+  children?: ReactNode;
+}
+
+function StickerInlineError({ title, detail, className, children }: StickerInlineErrorProps) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className={cn(
+        "rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive",
+        className,
+      )}
+    >
+      <div className="space-y-1">
+        <p id={titleId} className="font-medium">{title}</p>
+        <p id={detailId}>{detail}</p>
+      </div>
+      {children}
+    </div>
+  );
 }
 
 export function StickerGrid() {
@@ -85,6 +116,9 @@ export function StickerGrid() {
   const createPackLabel = t("createPack");
   const renamePackLabel = t("renamePack");
   const addStickerLabel = t("addSticker");
+  const retryLoadLabel = t("retryLoad");
+  const packListError = packActionError || packsError;
+  const packListErrorTitle = packActionError ? t("createPackFailed") : t("loadPacksFailed");
 
   async function handleCreatePack() {
     if (!newPackName.trim() || creatingPack) return;
@@ -201,9 +235,8 @@ export function StickerGrid() {
               <Plus className="size-4" />
             </Button>
           </div>
-          {(packActionError || packsError) && (
-            <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              <p>{packActionError || packsError}</p>
+          {packListError && (
+            <StickerInlineError title={packListErrorTitle} detail={packListError}>
               {packsError && (
                 <Button
                   type="button"
@@ -211,22 +244,24 @@ export function StickerGrid() {
                   size="sm"
                   className="mt-2"
                   onClick={() => void refreshPacks()}
+                  aria-label={retryLoadLabel}
+                  title={retryLoadLabel}
                 >
-                  {t("retryLoad")}
+                  {retryLoadLabel}
                 </Button>
               )}
-            </div>
+            </StickerInlineError>
           )}
         </div>
 
         <ScrollArea className="min-h-0 flex-1">
           <div className="flex flex-col gap-2 pr-1">
             {packsLoading ? (
-              <p role="status" className="rounded-lg bg-paper/45 px-3 py-2 text-sm text-muted-foreground">
+              <p role="status" aria-busy="true" className="rounded-lg bg-paper/45 px-3 py-2 text-sm text-muted-foreground">
                 {t("loading")}
               </p>
             ) : packs.length === 0 ? (
-              <p className="rounded-lg bg-paper/45 px-3 py-2 text-sm text-muted-foreground">
+              <p role="status" className="rounded-lg bg-paper/45 px-3 py-2 text-sm text-muted-foreground">
                 {t("noPacks")}
               </p>
             ) : packs.map((pack) => {
@@ -276,18 +311,27 @@ export function StickerGrid() {
 
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         {packLoading && !currentActivePack ? (
-          <div role="status" className="paper-note flex flex-1 items-center justify-center rounded-[1.6rem] border-transparent bg-paper/62 px-6 py-10 text-center text-sm text-muted-foreground shadow-none">
+          <div role="status" aria-busy="true" className="paper-note flex flex-1 items-center justify-center rounded-[1.6rem] border-transparent bg-paper/62 px-6 py-10 text-center text-sm text-muted-foreground shadow-none">
             {t("loading")}
           </div>
         ) : packError && !currentActivePack ? (
-          <div role="alert" className="paper-note flex flex-1 items-center justify-center rounded-[1.6rem] border-transparent bg-destructive/10 px-6 py-10 text-center text-sm text-destructive shadow-none">
-            <div className="space-y-3">
-              <p>{packError}</p>
-              <Button type="button" variant="outline" onClick={() => void refreshActivePack()}>
-                {t("retryLoad")}
+          <StickerInlineError
+            title={t("loadPackFailed")}
+            detail={packError}
+            className="paper-note flex flex-1 items-center justify-center rounded-[1.6rem] border-transparent bg-destructive/10 px-6 py-10 text-center text-sm shadow-none"
+          >
+            <div className="pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void refreshActivePack()}
+                aria-label={retryLoadLabel}
+                title={retryLoadLabel}
+              >
+                {retryLoadLabel}
               </Button>
             </div>
-          </div>
+          </StickerInlineError>
         ) : currentActivePack ? (
           <>
             <div className="paper-divider flex items-center justify-between gap-3 border-b border-paper-border/50 pb-3">
@@ -313,8 +357,7 @@ export function StickerGrid() {
               </div>
             </div>
             {packError && (
-              <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                <p>{packError}</p>
+              <StickerInlineError title={t("loadPackFailed")} detail={packError}>
                 <Button
                   type="button"
                   variant="outline"
@@ -323,15 +366,15 @@ export function StickerGrid() {
                   disabled={packLoading}
                   aria-busy={packLoading}
                   onClick={() => void refreshActivePack()}
+                  aria-label={retryLoadLabel}
+                  title={retryLoadLabel}
                 >
-                  {t("retryLoad")}
+                  {retryLoadLabel}
                 </Button>
-              </div>
+              </StickerInlineError>
             )}
             {stickerActionError && (
-              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                {stickerActionError}
-              </p>
+              <StickerInlineError title={t("deleteStickerFailed")} detail={stickerActionError} />
             )}
 
             {currentActivePack.stickers.length === 0 ? (
@@ -465,9 +508,7 @@ export function StickerGrid() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deletePackError && (
-            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              {deletePackError}
-            </p>
+            <StickerInlineError title={t("deletePackFailed")} detail={deletePackError} />
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deletingPack}>

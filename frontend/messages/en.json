@@ -1600,6 +1600,7 @@
     "packName": "Pack Name",
     "noPacks": "No sticker packs yet.",
     "retryLoad": "Reload",
+    "loadPacksFailed": "Failed to load sticker packs. Please try again.",
     "createPack": "Create pack",
     "createPackFailed": "Failed to create pack. Please try again.",
     "addSticker": "Add Sticker",
