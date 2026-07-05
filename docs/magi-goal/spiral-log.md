@@ -28782,3 +28782,68 @@ Non-claims:
 - This does not change template loading, list sorting, template selection,
   create request behavior, duplicate/delete menus, mobile sheet behavior,
   prompt preview, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle MV - 审视
+
+Questions:
+
+1. Do prompt block row actions name the target block before the user opens a
+   destructive menu?
+2. Does the delete action and confirmation repeat the target block title at the
+   action point?
+3. Does this keep block deletion behavior unchanged while reducing ambiguity in
+   multi-block templates?
+
+Findings:
+
+- Inline block controls already named expand/collapse and inclusion with the
+  block title, but the row action menu trigger still exposed a generic
+  `blockActions` name.
+- The destructive delete menu item and browser confirmation also used generic
+  copy, so the final delete path did not repeat which block was being removed.
+- Existing control tests asserted the generic menu name, which would have
+  preserved the ambiguity.
+
+## 2026-07-06 UI Cycle MV - 执行
+
+Changes:
+
+- Added localized editor labels for target-specific block actions, delete menu
+  items, and delete confirmations.
+- Passed the block title through `InlineBlockCard` delete callbacks so
+  `PromptCanvas` can confirm the concrete block being removed.
+- Updated prompt editor tests to assert target-specific block actions,
+  target-specific delete menu items, and the unchanged delete callback path.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 9 tests.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 15 tests.
+- `cd frontend && npm run lint -- src/components/prompts/inline-block-card.tsx src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/inline-block-card.tsx frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 805 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MV - 提升
+
+Direction:
+
+- Row-level prompt editor actions should keep target context from trigger to
+  menu item to confirmation, especially before destructive operations.
+- Existing tests should fail when a dense editor surface regresses from
+  target-specific task names back to generic operation labels.
+
+Non-claims:
+
+- This does not change block ordering, block save debounce behavior,
+  add-block behavior, preview rendering, variable insertion, default-template
+  read-only gating, prompt template loading, or backend prompt APIs.

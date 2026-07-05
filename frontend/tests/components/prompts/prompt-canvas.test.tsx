@@ -17,6 +17,20 @@ const promptApiMocks = vi.hoisted(() => ({
   updateBlock: vi.fn(),
 }));
 
+vi.mock("next-intl", () => ({
+  useTranslations: () => {
+    const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.title === "string") {
+        return `${key}:${values.title}`;
+      }
+      return key;
+    };
+    t.rich = (key: string) => key;
+    t.raw = (key: string) => key;
+    return t;
+  },
+}));
+
 vi.mock("@/hooks/use-prompts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/use-prompts")>();
   return {
@@ -226,10 +240,19 @@ describe("PromptCanvas", () => {
 
     render(<PromptCanvas template={makeTemplate([promptBlock])} />);
 
-    await user.click(screen.getByRole("button", { name: "blockActions" }));
-    await user.click(await screen.findByRole("menuitem", { name: "deleteBlock" }));
+    const blockActionsButton = screen.getByRole("button", {
+      name: "blockActionsFor:Opening",
+    });
+    expect(blockActionsButton).toHaveAttribute("title", "blockActionsFor:Opening");
 
-    expect(confirmSpy).toHaveBeenCalledWith("deleteBlockConfirm");
+    await user.click(blockActionsButton);
+    const deleteItem = await screen.findByRole("menuitem", {
+      name: "deleteBlockFor:Opening",
+    });
+    expect(deleteItem).toHaveAttribute("title", "deleteBlockFor:Opening");
+    await user.click(deleteItem);
+
+    expect(confirmSpy).toHaveBeenCalledWith("deleteBlockConfirmFor:Opening");
     const alert = await screen.findByRole("alert", { name: "deleteBlockFailed" });
     expect(alert).toHaveAccessibleDescription("delete blocked by policy");
     expect(alert).toHaveAttribute("aria-live", "assertive");

@@ -47,7 +47,7 @@ interface InlineBlockCardProps {
   scope?: string;
   onToggleExpand: () => void;
   onUpdate: (id: string, data: Partial<PromptBlock>) => void;
-  onDelete: (id: string) => void;
+  onDelete: (id: string, title: string) => void;
   saveStatus: SaveStatus;
 }
 
@@ -86,7 +86,8 @@ function InlineBlockCard({
     title: block.title,
   });
   const blockInclusionLabel = t("blockInclusion", { title: block.title });
-  const blockActionsLabel = t("blockActions");
+  const blockActionsLabel = t("blockActionsFor", { title: block.title });
+  const deleteBlockLabel = t("deleteBlockFor", { title: block.title });
   const savedLabel = t("saved");
   const saveFailedLabel = t("saveFailed");
 
@@ -194,7 +195,9 @@ function InlineBlockCard({
               <DropdownMenuContent align="end">
                 <DropdownMenuItem
                   className="text-destructive focus:text-destructive"
-                  onClick={() => onDelete(block.id)}
+                  aria-label={deleteBlockLabel}
+                  title={deleteBlockLabel}
+                  onClick={() => onDelete(block.id, block.title)}
                 >
                   <Trash2 aria-hidden="true" className="size-3.5 mr-2" />
                   {t("deleteBlock")}

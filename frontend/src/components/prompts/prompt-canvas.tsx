@@ -365,8 +365,8 @@ const PromptCanvas = forwardRef<
     }
   }
 
-  async function handleDeleteBlock(id: string) {
-    if (!confirm(t("deleteBlockConfirm"))) return;
+  async function handleDeleteBlock(id: string, title: string) {
+    if (!confirm(t("deleteBlockConfirmFor", { title }))) return;
     setBlocks((prev) => prev.filter((b) => b.id !== id));
     setExpandedIds((prev) => {
       const next = new Set(prev);

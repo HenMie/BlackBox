@@ -11,6 +11,9 @@ vi.mock("next-intl", () => ({
       if (typeof values?.name === "string") {
         return `${key}:${values.name}`;
       }
+      if (typeof values?.title === "string") {
+        return `${key}:${values.title}`;
+      }
       return key;
     };
     t.rich = (key: string) => key;
@@ -203,21 +206,23 @@ describe("prompt editor controls", () => {
     expect(busyDuplicateButton).toHaveAttribute("title", "duplicatingTemplate");
   });
 
-  it("names inline block card controls", () => {
+  it("names inline block card controls", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
     const { rerender } = render(
       <InlineBlockCard
         block={block}
         expanded
         onToggleExpand={vi.fn()}
         onUpdate={vi.fn()}
-        onDelete={vi.fn()}
+        onDelete={onDelete}
         saveStatus="idle"
       />,
     );
 
     expect(screen.getByRole("combobox", { name: "fields.role" })).toBeInTheDocument();
-    const collapseButton = screen.getByRole("button", { name: "collapseBlock" });
-    expect(collapseButton).toHaveAttribute("title", "collapseBlock");
+    const collapseButton = screen.getByRole("button", { name: "collapseBlock:Opening" });
+    expect(collapseButton).toHaveAttribute("title", "collapseBlock:Opening");
     expect(collapseButton).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: "dragBlock" })).toHaveAttribute(
       "title",
@@ -227,18 +232,28 @@ describe("prompt editor controls", () => {
       "type",
       "button",
     );
-    expect(screen.getByRole("switch", { name: "blockInclusion" })).toHaveAttribute(
+    expect(screen.getByRole("switch", { name: "blockInclusion:Opening" })).toHaveAttribute(
       "title",
-      "blockInclusion",
+      "blockInclusion:Opening",
     );
-    expect(screen.getByRole("button", { name: "blockActions" })).toHaveAttribute(
+    const blockActionsButton = screen.getByRole("button", {
+      name: "blockActionsFor:Opening",
+    });
+    expect(blockActionsButton).toHaveAttribute(
       "title",
-      "blockActions",
+      "blockActionsFor:Opening",
     );
-    expect(screen.getByRole("button", { name: "blockActions" })).toHaveAttribute(
+    expect(blockActionsButton).toHaveAttribute(
       "type",
       "button",
     );
+    await user.click(blockActionsButton);
+    const deleteItem = await screen.findByRole("menuitem", {
+      name: "deleteBlockFor:Opening",
+    });
+    expect(deleteItem).toHaveAttribute("title", "deleteBlockFor:Opening");
+    await user.click(deleteItem);
+    expect(onDelete).toHaveBeenCalledWith("block-1", "Opening");
 
     rerender(
       <InlineBlockCard
@@ -246,13 +261,13 @@ describe("prompt editor controls", () => {
         expanded={false}
         onToggleExpand={vi.fn()}
         onUpdate={vi.fn()}
-        onDelete={vi.fn()}
+        onDelete={onDelete}
         saveStatus="idle"
       />,
     );
 
-    const expandButton = screen.getByRole("button", { name: "expandBlock" });
-    expect(expandButton).toHaveAttribute("title", "expandBlock");
+    const expandButton = screen.getByRole("button", { name: "expandBlock:Opening" });
+    expect(expandButton).toHaveAttribute("title", "expandBlock:Opening");
     expect(expandButton).toHaveAttribute("aria-expanded", "false");
   });
 
