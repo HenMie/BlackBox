@@ -25681,3 +25681,59 @@ Non-claims:
 - This does not change conversation loading, creation, renaming, archiving,
   deletion, switching, toast behavior, routing, request sequencing, or stale
   result guards.
+
+## 2026-07-04 UI Cycle KW - 审视
+
+Questions:
+
+1. Can the character sidebar distinguish character-list load failures from
+   delete failures?
+2. Are refresh errors shown with existing characters still named as list-load
+   failures?
+3. Does the retry action keep a stable control title?
+
+Findings:
+
+- Delete failures were stored as plain strings and rendered as unnamed alerts.
+- Empty-list load failure and refresh-with-data failure both displayed
+  concrete hook errors, but neither exposed `loadCharactersFailed` as the alert
+  category.
+- The retry button had visible text but no explicit title contract in tests.
+
+## 2026-07-04 UI Cycle KW - 执行
+
+Changes:
+
+- Introduced immutable `{ title, message }` sidebar action error state.
+- Bound delete failures to `deleteFailed` with detail text preserved.
+- Bound both load-failure render paths to `loadCharactersFailed` with the hook
+  error as the accessible description.
+- Added a retry title and updated sidebar tests to verify named alerts and
+  detail binding.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-sidebar.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/character-sidebar.tsx tests/components/character-sidebar.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-sidebar.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 770 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle KW - 提升
+
+Direction:
+
+- Character navigation should preserve stale visible data during refresh
+  failure, while clearly naming that the failure belongs to list loading.
+- Deletion failures should remain separate from list-refresh failures because
+  the next user action is confirmation recovery, not list retry.
+
+Non-claims:
+
+- This does not change character loading, refresh behavior, delete API calls,
+  dialog open/close behavior, edit/create flows, selection, or list rendering.

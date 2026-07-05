@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Plus, Trash2, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -30,13 +30,22 @@ function resolveSidebarErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+interface CharacterSidebarErrorState {
+  readonly title: string;
+  readonly message: string;
+}
+
 export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps) {
   const { characters, loading, error, refresh } = useCharacters();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingCharacter, setEditingCharacter] = useState<Character | null>(null);
   const [deletingCharacter, setDeletingCharacter] = useState<Character | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<CharacterSidebarErrorState | null>(null);
+  const actionErrorTitleId = useId();
+  const actionErrorDetailId = useId();
+  const loadErrorTitleId = useId();
+  const loadErrorDetailId = useId();
   const t = useTranslations("character");
   const tc = useTranslations("common");
 
@@ -60,7 +69,11 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
       await api(`/v1/characters/${deletingCharacter.id}`, { method: "DELETE" });
       await refresh();
     } catch (error) {
-      setActionError(resolveSidebarErrorMessage(error, t("deleteFailed")));
+      const fallback = t("deleteFailed");
+      setActionError({
+        title: fallback,
+        message: resolveSidebarErrorMessage(error, fallback),
+      });
     } finally {
       setDeleteLoading(false);
       setDeletingCharacter(null);
@@ -84,22 +97,36 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
       </div>
       <Separator />
       {actionError ? (
-        <p role="alert" className="mx-2 mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          {actionError}
-        </p>
+        <div
+          role="alert"
+          aria-labelledby={actionErrorTitleId}
+          aria-describedby={actionErrorDetailId}
+          className="mx-2 mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+        >
+          <p id={actionErrorTitleId} className="sr-only">
+            {actionError.title}
+          </p>
+          <p id={actionErrorDetailId}>{actionError.message}</p>
+        </div>
       ) : null}
       <ScrollArea className="flex-1">
         {loading ? (
           <div role="status" aria-busy="true" className="p-3 text-sm text-muted-foreground">{tc("loading")}</div>
         ) : error && characters.length === 0 ? (
-          <div role="alert" className="m-2 space-y-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
-            <p className="font-medium">{error}</p>
-            <p className="text-muted-foreground">{t("loadCharactersFailed")}</p>
+          <div
+            role="alert"
+            aria-labelledby={loadErrorTitleId}
+            aria-describedby={loadErrorDetailId}
+            className="m-2 space-y-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive"
+          >
+            <p id={loadErrorDetailId} className="font-medium">{error}</p>
+            <p id={loadErrorTitleId} className="text-muted-foreground">{t("loadCharactersFailed")}</p>
             <Button
               type="button"
               variant="outline"
               size="sm"
               className="h-8 rounded-lg bg-background/80 text-xs"
+              title={t("retryLoad")}
               onClick={() => void refresh()}
             >
               {t("retryLoad")}
@@ -112,9 +139,17 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
         ) : (
           <div className="space-y-1 p-2">
             {error ? (
-              <p role="alert" className="mb-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                {error}
-              </p>
+              <div
+                role="alert"
+                aria-labelledby={loadErrorTitleId}
+                aria-describedby={loadErrorDetailId}
+                className="mb-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              >
+                <p id={loadErrorTitleId} className="sr-only">
+                  {t("loadCharactersFailed")}
+                </p>
+                <p id={loadErrorDetailId}>{error}</p>
+              </div>
             ) : null}
             {characters.map((char) => {
               const isSelected = selectedId === char.id;

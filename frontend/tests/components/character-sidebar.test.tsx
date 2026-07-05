@@ -71,11 +71,15 @@ describe("CharacterSidebar", () => {
 
     render(<CharacterSidebar selectedId={null} onSelect={vi.fn()} />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("character index offline");
-    expect(screen.getByRole("alert")).toHaveTextContent("loadCharactersFailed");
+    const alert = screen.getByRole("alert", { name: "loadCharactersFailed" });
+    expect(alert).toHaveAccessibleDescription("character index offline");
+    expect(alert).toHaveTextContent("character index offline");
+    expect(alert).toHaveTextContent("loadCharactersFailed");
     expect(screen.queryByText("noCharacters")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+    const retryButton = screen.getByRole("button", { name: "retryLoad" });
+    expect(retryButton).toHaveAttribute("title", "retryLoad");
+    await user.click(retryButton);
 
     expect(refresh).toHaveBeenCalledTimes(1);
   });
@@ -103,7 +107,9 @@ describe("CharacterSidebar", () => {
     expect(
       screen.getByRole("button", { name: "deleteCharacterFor:Test Character" }),
     ).toHaveAttribute("title", "deleteCharacterFor:Test Character");
-    expect(screen.getByRole("alert")).toHaveTextContent("character refresh unavailable");
+    const alert = screen.getByRole("alert", { name: "loadCharactersFailed" });
+    expect(alert).toHaveAccessibleDescription("character refresh unavailable");
+    expect(alert).toHaveTextContent("character refresh unavailable");
   });
 
   it("selects characters through a real button", async () => {
@@ -153,7 +159,9 @@ describe("CharacterSidebar", () => {
     deleteRequest.reject(new Error("character is locked"));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("character is locked");
+      const alert = screen.getByRole("alert", { name: "deleteFailed" });
+      expect(alert).toHaveAccessibleDescription("character is locked");
+      expect(alert).toHaveTextContent("character is locked");
     });
     expect(refresh).not.toHaveBeenCalled();
   });
