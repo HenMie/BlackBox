@@ -25384,3 +25384,64 @@ Non-claims:
 - This does not change like counts, optimistic like behavior, comment draft
   clearing, delayed refresh timing, stale request guards, media rendering,
   lightbox behavior, or comment list rendering.
+
+## 2026-07-04 UI Cycle KR - 审视
+
+Questions:
+
+1. Do file and avatar upload failures identify which upload surface failed?
+2. Are local validation errors and backend rejection details still visible and
+   bound to the alert?
+3. Does avatar upload have a real localized failure category?
+
+Findings:
+
+- File upload and avatar upload both rendered concrete error text in unnamed
+  alerts.
+- File upload could reuse the existing `uploadFailed` category.
+- Avatar upload needed a more precise `avatarUploadFailed` category in real
+  locale files.
+
+## 2026-07-04 UI Cycle KR - 执行
+
+Changes:
+
+- Added stable title/detail IDs to file upload and avatar upload alerts.
+- Bound file upload errors to `uploadFailed` and concrete detail via
+  `aria-describedby`.
+- Bound avatar upload errors to `avatarUploadFailed` and concrete detail via
+  `aria-describedby`.
+- Added English and Chinese `avatarUploadFailed` translations.
+- Updated file-uploader tests to verify named alerts for oversized and backend
+  rejection paths.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/file-uploader.test.tsx`
+  passed: 7 tests.
+- `cd frontend && npm run lint -- src/components/file-uploader.tsx src/components/avatar-uploader.tsx tests/components/file-uploader.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/file-uploader.tsx frontend/src/components/avatar-uploader.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 769 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KR - 提升
+
+Direction:
+
+- Upload failures should name the upload surface first, then expose whether the
+  failure came from local validation or backend rejection.
+- Avatar upload is user-identity editing, so its failure category should be
+  more specific than generic file upload.
+
+Non-claims:
+
+- This does not change upload request behavior, media hook error mapping,
+  object URL creation/revocation, file input reset, preview rendering,
+  accepted MIME types, upload size limits, or remove-file actions.

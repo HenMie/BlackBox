@@ -53,7 +53,10 @@ describe("FileUploader", () => {
 
     await user.upload(input, file);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("tooLarge:1");
+    const alert = screen.getByRole("alert", { name: "uploadFailed" });
+    const detail = screen.getByText("tooLarge:1");
+
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
     expect(input.files).toHaveLength(0);
   });
 
@@ -74,8 +77,14 @@ describe("FileUploader", () => {
     await user.upload(input, file);
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("media upload rejected");
+      expect(screen.getByRole("alert", { name: "uploadFailed" })).toHaveTextContent(
+        "media upload rejected",
+      );
     });
+    const alert = screen.getByRole("alert", { name: "uploadFailed" });
+    const detail = screen.getByText("media upload rejected");
+
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
   });
 
   it("announces file uploads while the request is pending", async () => {
@@ -157,7 +166,10 @@ describe("AvatarUploader", () => {
 
     await user.upload(input, file);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("tooLarge:5");
+    const alert = screen.getByRole("alert", { name: "avatarUploadFailed" });
+    const detail = screen.getByText("tooLarge:5");
+
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
     expect(input.files).toHaveLength(0);
     expect(screen.getByRole("button", { name: "avatarUpload" })).toHaveAttribute(
       "title",
@@ -184,8 +196,14 @@ describe("AvatarUploader", () => {
     await user.upload(input, file);
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("avatar upload rejected");
+      expect(screen.getByRole("alert", { name: "avatarUploadFailed" })).toHaveTextContent(
+        "avatar upload rejected",
+      );
     });
+    const alert = screen.getByRole("alert", { name: "avatarUploadFailed" });
+    const detail = screen.getByText("avatar upload rejected");
+
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
   });
 
   it("announces avatar uploads while the request is pending", async () => {

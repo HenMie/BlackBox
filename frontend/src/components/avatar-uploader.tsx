@@ -22,6 +22,8 @@ export function AvatarUploader({
   const { upload, uploading, error } = useMediaUpload();
   const [localError, setLocalError] = useState<string | null>(null);
   const uploadStatusId = useId();
+  const errorTitleId = useId();
+  const errorDetailId = useId();
   const displayError = localError ?? error;
   const uploadLabel = t("avatarUpload");
   const uploadingLabel = t("uploadingAvatar");
@@ -98,7 +100,15 @@ export function AvatarUploader({
         onChange={handleFileChange}
       />
       {displayError ? (
-        <p role="alert" className="text-xs text-destructive">{displayError}</p>
+        <div
+          role="alert"
+          aria-labelledby={errorTitleId}
+          aria-describedby={errorDetailId}
+          className="text-xs text-destructive"
+        >
+          <span id={errorTitleId} className="sr-only">{t("avatarUploadFailed")}</span>
+          <p id={errorDetailId}>{displayError}</p>
+        </div>
       ) : null}
     </div>
   );

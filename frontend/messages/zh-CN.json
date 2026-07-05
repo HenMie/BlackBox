@@ -1636,6 +1636,7 @@
     "uploadFailed": "上传失败，请稍后重试",
     "tooLarge": "文件超过 {size}MB，请选择更小的文件。",
     "avatarUpload": "上传头像",
+    "avatarUploadFailed": "头像上传失败",
     "uploadingAvatar": "正在上传头像...",
     "uploadingAvatarStatus": "头像正在上传。",
     "removeFile": "移除文件",

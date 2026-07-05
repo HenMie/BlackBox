@@ -28,6 +28,8 @@ export function FileUploader({
   const inputRef = useRef<HTMLInputElement>(null);
   const helperId = useId();
   const uploadStatusId = useId();
+  const errorTitleId = useId();
+  const errorDetailId = useId();
   const displayError = localError ?? error;
   const uploadLabel = t("dropOrClick");
   const uploadingLabel = t("uploadingFile");
@@ -148,7 +150,15 @@ export function FileUploader({
       />
 
       {displayError && (
-        <p role="alert" className="text-sm text-destructive">{displayError}</p>
+        <div
+          role="alert"
+          aria-labelledby={errorTitleId}
+          aria-describedby={errorDetailId}
+          className="text-sm text-destructive"
+        >
+          <span id={errorTitleId} className="sr-only">{t("uploadFailed")}</span>
+          <p id={errorDetailId}>{displayError}</p>
+        </div>
       )}
     </div>
   );

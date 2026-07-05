@@ -1636,6 +1636,7 @@
     "uploadFailed": "Upload failed. Please try again later.",
     "tooLarge": "File is larger than {size}MB. Choose a smaller file.",
     "avatarUpload": "Upload avatar",
+    "avatarUploadFailed": "Avatar upload failed",
     "uploadingAvatar": "Uploading avatar...",
     "uploadingAvatarStatus": "Avatar upload is in progress.",
     "removeFile": "Remove file",
