@@ -501,6 +501,7 @@
     "createSchemeFailed": "Failed to create scheme. Please try again.",
     "schemeLoadFailed": "Failed to load prompt schemes. Current visible schemes were kept.",
     "impactWarning": "Modifying this scheme will affect the following characters using the same scheme:",
+    "impactAffectedCharacters": "Affected characters",
     "impactLoadFailed": "Unable to check which other characters use this scheme.",
     "saveSuccess": "Saved successfully",
     "saveFailed": "Save failed",

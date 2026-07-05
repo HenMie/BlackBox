@@ -26360,3 +26360,64 @@ Non-claims:
 - This does not change model preset fetching, validation request ordering,
   refresh semantics, pricing rendering, admin-managed read-only policy, provider
   validation behavior, or stored preset data.
+
+## 2026-07-04 UI Cycle LI - 审视
+
+Questions:
+
+1. Does the prompt scheme impact warning expose itself as a meaningful warning
+   surface, not just colored text?
+2. Is the failure state named and recoverable when impact lookup fails?
+3. Are affected characters represented as a semantic group?
+
+Findings:
+
+- The lookup failure showed a title and detail visually, but the alert did not
+  bind its accessible name and description.
+- The retry action had no title/explicit label beyond visible text.
+- The successful warning used color and iconography, but no status role.
+- Affected characters were rendered as generic divs instead of a list.
+
+## 2026-07-04 UI Cycle LI - 执行
+
+Changes:
+
+- Bound the impact lookup failure alert to explicit title and detail IDs.
+- Added `aria-label` and `title` to the retry action.
+- Marked the successful impact warning as a named status region.
+- Rendered affected characters as a named list.
+- Added `impactAffectedCharacters` copy in English and Chinese.
+- Updated tests to assert alert names, descriptions, retry titles, status
+  naming, and the affected-character list.
+
+Verification:
+
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"`
+  passed.
+- `cd frontend && npm test -- --run tests/components/scheme-impact-warning.test.tsx`
+  passed: 2 tests.
+- `cd frontend && npm run lint -- src/components/scheme-impact-warning.tsx tests/components/scheme-impact-warning.test.tsx`
+  initially failed on `react-hooks/set-state-in-effect` after routing the
+  effect through the retry helper; the effect was restored to an async fetch
+  chain and the command then passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/scheme-impact-warning.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 775 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LI - 提升
+
+Direction:
+
+- Cross-character impact warnings should be status surfaces with inspectable
+  affected targets, because they protect users from accidental shared edits.
+- Recovery buttons in warning/error panels should expose the same command name
+  through visible text, title, and accessible name.
+
+Non-claims:
+
+- This does not change prompt scheme lookup endpoints, stale request handling,
+  filtering of the current character, warning visibility conditions, avatar
+  rendering, retry request semantics, or edit/save behavior.

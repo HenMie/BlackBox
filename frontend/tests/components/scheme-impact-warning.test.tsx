@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SchemeImpactWarning } from "@/components/scheme-impact-warning";
@@ -39,15 +39,19 @@ describe("SchemeImpactWarning", () => {
 
     render(<SchemeImpactWarning schemeId="scheme-1" currentCharacterId="current" />);
 
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("character.impactLoadFailed");
-    expect(alert).toHaveTextContent("scheme bindings offline");
+    const alert = await screen.findByRole("alert", { name: "character.impactLoadFailed" });
+    expect(alert).toHaveAccessibleDescription("scheme bindings offline");
     expect(screen.queryByText("Other Character")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "character.retryLoad" }));
+    const retryButton = screen.getByRole("button", { name: "character.retryLoad" });
+    expect(retryButton).toHaveAttribute("title", "character.retryLoad");
+    await user.click(retryButton);
 
     await waitFor(() => {
-      expect(screen.getByText("Other Character")).toBeInTheDocument();
+      const warning = screen.getByRole("status", { name: "character.impactWarning" });
+      expect(
+        within(warning).getByRole("list", { name: "character.impactAffectedCharacters" }),
+      ).toHaveTextContent("Other Character");
     });
     expect(fetchSchemeBoundCharactersMock).toHaveBeenCalledTimes(2);
   });
@@ -67,7 +71,7 @@ describe("SchemeImpactWarning", () => {
       <SchemeImpactWarning schemeId="scheme-1" currentCharacterId="current" />,
     );
 
-    await screen.findByRole("alert");
+    await screen.findByRole("alert", { name: "character.impactLoadFailed" });
     await user.click(screen.getByRole("button", { name: "character.retryLoad" }));
 
     rerender(<SchemeImpactWarning schemeId="scheme-2" currentCharacterId="current" />);
