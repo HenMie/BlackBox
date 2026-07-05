@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { CalendarDays, MessageSquareQuote, Pencil, Plus, Star, Trash2, UserRound } from "lucide-react";
 import { useChatStore } from "@/stores/chat-store";
@@ -15,6 +15,12 @@ import { useUserProfiles, type UserProfile } from "@/hooks/use-user-profiles";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+type UserProfilePanelMessage = Readonly<{
+  type: "success" | "error";
+  title?: string;
+  text: string;
+}>;
+
 function resolveUserProfilesPanelErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiError && error.message.trim()) {
     return error.message;
@@ -26,6 +32,34 @@ function resolveUserProfilesPanelErrorMessage(error: unknown, fallback: string) 
     return error.trim();
   }
   return fallback;
+}
+
+function ProfileInlineAlert({
+  title,
+  detail,
+  className,
+}: {
+  title: string;
+  detail: string;
+  className?: string;
+}) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className={cn(
+        "rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive",
+        className,
+      )}
+    >
+      <p id={titleId} className="font-medium">{title}</p>
+      <p id={detailId}>{detail}</p>
+    </div>
+  );
 }
 
 export function UserProfilesPanel() {
@@ -43,7 +77,7 @@ export function UserProfilesPanel() {
   const [deleting, setDeleting] = useState(false);
   const [defaultingId, setDefaultingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState("");
-  const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [message, setMessage] = useState<UserProfilePanelMessage | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const saveRequestSeqRef = useRef(0);
   const deleteRequestSeqRef = useRef(0);
@@ -160,6 +194,7 @@ export function UserProfilesPanel() {
       if (saveRequestSeqRef.current !== requestSeq) return;
       setMessage({
         type: "error",
+        title: t("saveFailed"),
         text: resolveUserProfilesPanelErrorMessage(error, t("saveFailed")),
       });
     } finally {
@@ -212,6 +247,7 @@ export function UserProfilesPanel() {
       if (defaultRequestSeqRef.current !== requestSeq) return;
       setMessage({
         type: "error",
+        title: t("saveFailed"),
         text: resolveUserProfilesPanelErrorMessage(error, t("saveFailed")),
       });
     } finally {
@@ -230,7 +266,9 @@ export function UserProfilesPanel() {
     setDeleteTarget(profile);
   }
 
-  const statusMessage = message ?? (error && profiles.length > 0 ? { type: "error" as const, text: error } : null);
+  const statusMessage = message ?? (error && profiles.length > 0
+    ? { type: "error" as const, title: t("loadFailed"), text: error }
+    : null);
   const selectedProfile =
     profiles.find((profile) => profile.id === selectedProfileId) ?? profiles[0] ?? null;
 
@@ -247,10 +285,16 @@ export function UserProfilesPanel() {
         }
       />
 
-      {statusMessage ? (
+      {statusMessage?.type === "error" ? (
+        <ProfileInlineAlert
+          title={statusMessage.title ?? t("saveFailed")}
+          detail={statusMessage.text}
+          className="border-0 bg-transparent px-0 py-0"
+        />
+      ) : statusMessage ? (
         <p
-          role={statusMessage.type === "error" ? "alert" : "status"}
-          className={statusMessage.type === "success" ? "text-sm text-green-600" : "text-sm text-destructive"}
+          role="status"
+          className="text-sm text-green-600"
         >
           {statusMessage.text}
         </p>
@@ -265,10 +309,19 @@ export function UserProfilesPanel() {
               <UserRound aria-hidden="true" className="size-6" />
             </div>
             <div className="space-y-1">
-              <p role="alert" className="text-base font-medium text-destructive">{error}</p>
-              <p className="text-sm text-muted-foreground">{t("loadFailed")}</p>
+              <ProfileInlineAlert
+                title={t("loadFailed")}
+                detail={error}
+                className="border-0 bg-transparent px-0 py-0 text-base"
+              />
             </div>
-            <Button onClick={() => void refresh()} variant="outline" className="rounded-lg">
+            <Button
+              onClick={() => void refresh()}
+              variant="outline"
+              className="rounded-lg"
+              title={t("retryLoad")}
+              aria-label={t("retryLoad")}
+            >
               {t("retryLoad")}
             </Button>
           </CardContent>
@@ -353,12 +406,16 @@ export function UserProfilesPanel() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError ? (
-            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {deleteError}
-            </p>
+            <ProfileInlineAlert title={t("deleteFailed")} detail={deleteError} />
           ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel
+              disabled={deleting}
+              title={tc("cancel")}
+              aria-label={tc("cancel")}
+            >
+              {tc("cancel")}
+            </AlertDialogCancel>
             <AlertDialogAction
               onClick={(event) => {
                 event.preventDefault();
@@ -366,6 +423,8 @@ export function UserProfilesPanel() {
               }}
               disabled={deleting}
               aria-busy={deleting}
+              title={deleting ? tc("deleting") : tc("confirm")}
+              aria-label={deleting ? tc("deleting") : tc("confirm")}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {deleting ? tc("deleting") : tc("confirm")}

@@ -26953,3 +26953,65 @@ Non-claims:
 - This does not change selected files, accepted archive extensions, import
   confirmation, restore confirmation, export/download handlers, busy timing, or
   backup data mutations.
+
+## 2026-07-04 UI Cycle LS - 审视
+
+Questions:
+
+1. Do user-profile failures identify whether loading, saving, setting default,
+   or deleting failed?
+2. Are concrete profile-store errors exposed as descriptions rather than raw
+   unnamed alerts?
+3. Do destructive delete confirmation actions keep their busy and title states
+   aligned?
+
+Findings:
+
+- Panel-level profile errors were stored as raw text without an error title.
+- Empty-state load failures and delete-dialog failures used unnamed alerts.
+- Set-default failures reused the save path but tests did not assert an
+  accessible failure category.
+- Delete confirmation buttons exposed busy state, but the busy title was not
+  covered.
+
+## 2026-07-04 UI Cycle LS - 执行
+
+Changes:
+
+- Added `UserProfilePanelMessage` and `ProfileInlineAlert` for title/detail
+  error semantics.
+- Added failure titles to save and set-default error messages.
+- Named empty-state load failures with `loadFailed` and concrete profile-store
+  details.
+- Named delete-dialog failures with `deleteFailed` and concrete delete details.
+- Added retry-load and delete confirmation title/aria-label parity.
+- Updated user-profile tests for load, delete, and set-default alert
+  names/descriptions plus delete busy title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/user-profiles-panel.test.tsx`
+  passed: 9 tests.
+- `cd frontend && npm run lint -- src/components/settings/user-profiles-panel.tsx tests/components/settings/user-profiles-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/user-profiles-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 782 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LS - 提升
+
+Direction:
+
+- Identity-profile management should make the failure source explicit because
+  load, save, default selection, and deletion have different recovery paths.
+- Profile errors should keep concrete backend detail visible without forcing
+  users to infer the failed action from surrounding layout.
+
+Non-claims:
+
+- This does not change profile create/update/delete/default APIs, selected
+  profile behavior, conversation binding rules, dialog save flow, stale request
+  guards, or profile persistence.

@@ -126,10 +126,14 @@ describe("UserProfilesPanel", () => {
 
     render(<UserProfilesPanel />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("profile store offline");
+    expect(screen.getByRole("alert", { name: "userProfile.loadFailed" })).toHaveAccessibleDescription(
+      "profile store offline",
+    );
     expect(screen.queryByText("userProfile.noProfiles")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "userProfile.retryLoad" }));
+    const retryButton = screen.getByRole("button", { name: "userProfile.retryLoad" });
+    expect(retryButton).toHaveAttribute("title", "userProfile.retryLoad");
+    await user.click(retryButton);
 
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
   });
@@ -238,10 +242,11 @@ describe("UserProfilesPanel", () => {
 
     const deletingButton = await within(dialog).findByRole("button", { name: "common.deleting" });
     expect(deletingButton).toHaveAttribute("aria-busy", "true");
+    expect(deletingButton).toHaveAttribute("title", "common.deleting");
 
     deleteRequest.reject(new Error("profile is linked to active chats"));
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+    expect(await within(dialog).findByRole("alert", { name: "userProfile.deleteFailed" })).toHaveAccessibleDescription(
       "profile is linked to active chats",
     );
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
@@ -313,6 +318,41 @@ describe("UserProfilesPanel", () => {
     });
 
     expect(screen.getByRole("status")).toHaveTextContent("userProfile.saveSuccess");
+  });
+
+  it("names set-default failures in the panel status", async () => {
+    const user = userEvent.setup();
+    mocks.profiles = [
+      {
+        id: "profile-1",
+        username: "Avery",
+        avatar_url: null,
+        persona: null,
+        signature: null,
+        birthday: null,
+        is_default: false,
+      },
+      {
+        id: "profile-2",
+        username: "Morgan",
+        avatar_url: null,
+        persona: null,
+        signature: null,
+        birthday: null,
+        is_default: true,
+      },
+    ];
+    mocks.setDefault.mockRejectedValueOnce(new Error("default profile locked"));
+
+    render(<UserProfilesPanel />);
+
+    await user.click(screen.getByRole("button", {
+      name: "userProfile.setDefaultFor.Avery",
+    }));
+
+    expect(await screen.findByRole("alert", { name: "userProfile.saveFailed" })).toHaveAccessibleDescription(
+      "default profile locked",
+    );
   });
 
   it("keeps birthday in the detail section and disables delete for bound profiles", () => {
