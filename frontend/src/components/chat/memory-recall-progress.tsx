@@ -107,9 +107,15 @@ export function MemoryRecallProgress({ steps, isComplete }: MemoryRecallProgress
   if (steps.length === 0) return null;
 
   const visibleSteps = steps.filter((s) => s.step !== "done");
+  const hasError = visibleSteps.some((s) => s.status === "error");
+  const progressLabel = isComplete ? t("recallComplete") : t("recallInProgress");
 
   return (
     <motion.div
+      role={hasError ? "alert" : "status"}
+      aria-live={hasError ? "assertive" : "polite"}
+      aria-busy={!isComplete}
+      aria-label={progressLabel}
       initial={{ opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -8 }}
@@ -117,10 +123,14 @@ export function MemoryRecallProgress({ steps, isComplete }: MemoryRecallProgress
       className="mb-1.5 w-full"
     >
       <Collapsible open={isOpen} onOpenChange={setIsOpen}>
-        <CollapsibleTrigger className="annotation-chip inline-flex items-center gap-2 rounded-full px-2.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-paper-muted/55">
+        <CollapsibleTrigger
+          aria-label={progressLabel}
+          title={progressLabel}
+          className="annotation-chip inline-flex items-center gap-2 rounded-full px-2.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-paper-muted/55"
+        >
           <Database className="h-3.5 w-3.5 text-primary/45" aria-hidden="true" />
           <span className="font-medium">
-            {isComplete ? t("recallComplete") : t("recallInProgress")}
+            {progressLabel}
           </span>
           {!isComplete && <Loader2 className="h-3 w-3 animate-spin text-primary ml-auto" aria-hidden="true" />}
           {isComplete && (

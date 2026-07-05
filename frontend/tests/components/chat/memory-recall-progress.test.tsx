@@ -78,6 +78,8 @@ describe("MemoryRecallProgress", () => {
     ];
     render(<MemoryRecallProgress steps={steps} isComplete={false} />);
     expect(screen.getByText("Recalling memories...")).toBeInTheDocument();
+    expect(screen.getByRole("alert", { name: "Recalling memories..." })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Recalling memories..." })).toHaveAttribute("title", "Recalling memories...");
     expect(screen.getByText("Query Rewrite")).toBeInTheDocument();
     expect(screen.getByText("Structured Rerank")).toBeInTheDocument();
     expect(screen.getByText("Chat Rerank")).toBeInTheDocument();
@@ -96,6 +98,8 @@ describe("MemoryRecallProgress", () => {
     ];
     render(<MemoryRecallProgress steps={steps} isComplete={true} />);
     expect(screen.getByText("Recall complete")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Recall complete" })).toHaveAttribute("aria-busy", "false");
+    expect(screen.getByRole("button", { name: "Recall complete" })).toHaveAttribute("title", "Recall complete");
   });
 
   it("filters out 'done' step from visible steps", () => {

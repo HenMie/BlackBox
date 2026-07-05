@@ -24798,3 +24798,61 @@ Non-claims:
 
 - This does not change writeback SSE subscription behavior, step ordering,
   connection-error detection, auto-collapse timing, or writeback persistence.
+
+## 2026-07-04 UI Cycle KH - 审视
+
+Questions:
+
+1. Does the memory recall panel announce running, completed, and error states
+   as a named status surface?
+2. Is error recall surfaced assertively without changing the underlying step
+   list?
+3. Does the collapsible recall trigger use the same label across visible text,
+   accessible name, and title?
+
+Findings:
+
+- The recall panel showed detailed step progress but did not expose a live
+  status/alert role.
+- Error steps were visually marked, but the containing progress surface was not
+  assertive.
+- The trigger relied on visible text only.
+
+## 2026-07-04 UI Cycle KH - 执行
+
+Changes:
+
+- Added named `status`/`alert` semantics to the recall progress container.
+- Derived alert state from visible recall steps with `status === "error"`.
+- Added live politeness and busy state to the recall progress container.
+- Reused the visible recall label for the trigger accessible name and title.
+- Extended memory-recall-progress tests for error alert, completion status, and
+  trigger semantics.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/memory-recall-progress.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/chat/memory-recall-progress.tsx tests/components/chat/memory-recall-progress.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/memory-recall-progress.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KH - 提升
+
+Direction:
+
+- Recall progress should behave like writeback progress: a compact panel can be
+  visually subtle while still exposing clear machine-readable state.
+- Step-level errors should lift the surrounding panel to an alert so users can
+  detect retrieval degradation without scanning every row.
+
+Non-claims:
+
+- This does not change recall step generation, completion timing, error
+  creation, auto-collapse timing, or memory retrieval behavior.
