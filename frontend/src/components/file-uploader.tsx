@@ -27,8 +27,12 @@ export function FileUploader({
   const [localError, setLocalError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const helperId = useId();
+  const uploadStatusId = useId();
   const displayError = localError ?? error;
   const uploadLabel = t("dropOrClick");
+  const uploadingLabel = t("uploadingFile");
+  const uploadStatus = t("uploadingFileStatus");
+  const buttonLabel = uploading ? uploadingLabel : uploadLabel;
 
   useEffect(() => {
     return () => {
@@ -92,9 +96,9 @@ export function FileUploader({
         onDrop={handleDrop}
         onClick={() => inputRef.current?.click()}
         disabled={uploading}
-        aria-label={uploadLabel}
-        title={uploadLabel}
-        aria-describedby={helperId}
+        aria-label={buttonLabel}
+        title={buttonLabel}
+        aria-describedby={uploading ? `${helperId} ${uploadStatusId}` : helperId}
         aria-busy={uploading}
         className={cn(
           "flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70",
@@ -104,7 +108,12 @@ export function FileUploader({
         )}
       >
         {uploading ? (
-          <Loader2 className="size-8 animate-spin text-muted-foreground" />
+          <>
+            <Loader2 aria-hidden="true" className="size-8 animate-spin text-muted-foreground" />
+            <p id={uploadStatusId} role="status" className="text-sm text-muted-foreground">
+              {uploadStatus}
+            </p>
+          </>
         ) : preview ? (
           <div className="relative">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -116,7 +125,7 @@ export function FileUploader({
           </div>
         ) : (
           <>
-            <Upload className="size-8 text-muted-foreground" />
+            <Upload aria-hidden="true" className="size-8 text-muted-foreground" />
             <p className="text-sm text-muted-foreground">
               {uploadLabel}
             </p>
@@ -157,11 +166,13 @@ export function FilePreviewCard({ asset, onRemove }: FilePreviewCardProps) {
   return (
     <div className="group relative inline-flex items-center gap-2 rounded-md border bg-muted/30 p-2">
       {isImage ? (
-        <ImageIcon className="size-4 shrink-0 text-muted-foreground" />
+        <ImageIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       ) : (
-        <FileIcon className="size-4 shrink-0 text-muted-foreground" />
+        <FileIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       )}
-      <span className="max-w-[150px] truncate text-sm">{asset.filename}</span>
+      <span className="max-w-[150px] truncate text-sm" title={asset.filename}>
+        {asset.filename}
+      </span>
       {onRemove && (
         <Button
           variant="ghost"
@@ -171,7 +182,7 @@ export function FilePreviewCard({ asset, onRemove }: FilePreviewCardProps) {
           title={t("removeFileFor", { name: asset.filename })}
           className="md:opacity-0 md:group-hover:opacity-100"
         >
-          <X className="size-3" />
+          <X aria-hidden="true" className="size-3" />
         </Button>
       )}
     </div>

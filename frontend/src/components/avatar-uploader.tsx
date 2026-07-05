@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Camera, Loader2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -21,8 +21,11 @@ export function AvatarUploader({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { upload, uploading, error } = useMediaUpload();
   const [localError, setLocalError] = useState<string | null>(null);
+  const uploadStatusId = useId();
   const displayError = localError ?? error;
   const uploadLabel = t("avatarUpload");
+  const uploadingLabel = t("uploadingAvatar");
+  const buttonLabel = uploading ? uploadingLabel : uploadLabel;
 
   const handleClick = () => {
     fileInputRef.current?.click();
@@ -55,9 +58,10 @@ export function AvatarUploader({
       <button
         type="button"
         onClick={handleClick}
-        aria-label={uploadLabel}
-        title={uploadLabel}
+        aria-label={buttonLabel}
+        title={buttonLabel}
         aria-busy={uploading}
+        aria-describedby={uploading ? uploadStatusId : undefined}
         className="group relative cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         disabled={uploading}
       >
@@ -71,12 +75,20 @@ export function AvatarUploader({
         {/* Overlay */}
         <div className="absolute inset-0 flex items-center justify-center rounded-full bg-black/0 transition-colors group-hover:bg-black/40">
           {uploading ? (
-            <Loader2 className="size-6 text-white animate-spin" />
+            <Loader2 aria-hidden="true" className="size-6 text-white animate-spin" />
           ) : (
-            <Camera className="size-6 text-white md:opacity-0 transition-opacity md:group-hover:opacity-100" />
+            <Camera
+              aria-hidden="true"
+              className="size-6 text-white md:opacity-0 transition-opacity md:group-hover:opacity-100"
+            />
           )}
         </div>
       </button>
+      {uploading ? (
+        <span id={uploadStatusId} role="status" className="sr-only">
+          {t("uploadingAvatarStatus")}
+        </span>
+      ) : null}
 
       <input
         ref={fileInputRef}

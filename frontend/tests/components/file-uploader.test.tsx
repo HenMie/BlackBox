@@ -15,6 +15,25 @@ vi.mock("next-intl", () => ({
   },
 }));
 
+function createDeferred<T = void>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
+const successfulUpload = {
+  id: "asset-uploaded",
+  filename: "uploaded.txt",
+  mime_type: "text/plain",
+  file_size: 5,
+  checksum: "checksum-uploaded",
+  width: null,
+  height: null,
+  created_at: "2026-07-04T00:00:00Z",
+};
+
 describe("FileUploader", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -59,6 +78,39 @@ describe("FileUploader", () => {
     });
   });
 
+  it("announces file uploads while the request is pending", async () => {
+    const user = userEvent.setup();
+    const pendingUpload = createDeferred();
+    server.use(
+      http.post("/api/v1/media/upload", () =>
+        pendingUpload.promise.then(() => HttpResponse.json(successfulUpload, { status: 201 })),
+      ),
+    );
+    const { container } = render(<FileUploader />);
+    const input = container.querySelector("input[type='file']") as HTMLInputElement;
+    const file = new File(["hello"], "note.txt", { type: "text/plain" });
+
+    const uploadPromise = user.upload(input, file);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "uploadingFile" })).toHaveAttribute(
+        "aria-busy",
+        "true",
+      );
+      expect(screen.getByRole("status")).toHaveTextContent("uploadingFileStatus");
+    });
+
+    pendingUpload.resolve();
+    await uploadPromise;
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "dropOrClick" })).toHaveAttribute(
+        "aria-busy",
+        "false",
+      );
+    });
+  });
+
   it("exposes the file preview remove action by name", async () => {
     const user = userEvent.setup();
     const onRemove = vi.fn();
@@ -78,6 +130,8 @@ describe("FileUploader", () => {
         onRemove={onRemove}
       />,
     );
+
+    expect(screen.getByText("note.txt")).toHaveAttribute("title", "note.txt");
 
     await user.click(screen.getByRole("button", { name: "removeFileFor:note.txt" }));
 
@@ -132,5 +186,42 @@ describe("AvatarUploader", () => {
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent("avatar upload rejected");
     });
+  });
+
+  it("announces avatar uploads while the request is pending", async () => {
+    const user = userEvent.setup();
+    const onAvatarChange = vi.fn();
+    const pendingUpload = createDeferred();
+    server.use(
+      http.post("/api/v1/media/upload", () =>
+        pendingUpload.promise.then(() => HttpResponse.json(successfulUpload, { status: 201 })),
+      ),
+    );
+    const { container } = render(
+      <AvatarUploader currentAvatarUrl={null} name="A" onAvatarChange={onAvatarChange} />,
+    );
+    const input = container.querySelector("input[type='file']") as HTMLInputElement;
+    const file = new File(["avatar"], "avatar.png", { type: "image/png" });
+
+    const uploadPromise = user.upload(input, file);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "uploadingAvatar" })).toHaveAttribute(
+        "aria-busy",
+        "true",
+      );
+      expect(screen.getByRole("status")).toHaveTextContent("uploadingAvatarStatus");
+    });
+
+    pendingUpload.resolve();
+    await uploadPromise;
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "avatarUpload" })).toHaveAttribute(
+        "aria-busy",
+        "false",
+      );
+    });
+    expect(onAvatarChange).toHaveBeenCalledWith("/api/v1/media/asset-uploaded");
   });
 });

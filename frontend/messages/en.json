@@ -1619,10 +1619,14 @@
   "upload": {
     "previewAlt": "Preview",
     "dropOrClick": "Drop file here or click to browse",
+    "uploadingFile": "Uploading file...",
+    "uploadingFileStatus": "File upload is in progress.",
     "maxSize": "Max {size}MB",
     "uploadFailed": "Upload failed. Please try again later.",
     "tooLarge": "File is larger than {size}MB. Choose a smaller file.",
     "avatarUpload": "Upload avatar",
+    "uploadingAvatar": "Uploading avatar...",
+    "uploadingAvatarStatus": "Avatar upload is in progress.",
     "removeFile": "Remove file",
     "removeFileFor": "Remove file {name}"
   }

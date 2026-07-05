@@ -23546,3 +23546,67 @@ Non-claims:
   selection, or stale-request guards.
 - This does not change automatic new-conversation creation behavior.
 - This does not add fallback import behavior.
+
+## 2026-07-04 UI Cycle JM - 审视
+
+Questions:
+
+1. Do upload controls expose in-progress state through more than a spinner?
+2. Does the accessible action name change while an upload is unavailable?
+3. Are upload and file-type icons decorative rather than announced as content?
+
+Findings:
+
+- File and avatar upload buttons used `aria-busy`, but the visible and
+  announced action names still read as upload entry points while requests were
+  pending.
+- The generic file uploader showed only a spinner during upload, leaving no
+  textual status.
+- Upload, avatar, file-type, and remove icons were visual affordances and did
+  not need to be exposed.
+- Truncated file preview names did not preserve the full filename as a title.
+
+## 2026-07-04 UI Cycle JM - 执行
+
+Changes:
+
+- Added explicit uploading labels and status text for file and avatar uploads.
+- Updated file and avatar upload buttons to expose pending action names while
+  requests are in flight.
+- Added a visible file-upload status and an avatar-upload screen-reader status.
+- Hid decorative upload, spinner, file-type, camera, and remove icons from
+  assistive technology.
+- Added a title with the complete filename to file preview cards.
+- Added delayed-request tests for pending file and avatar upload states.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/file-uploader.test.tsx`
+  passed: 7 tests.
+- `cd frontend && npm run lint -- src/components/file-uploader.tsx src/components/avatar-uploader.tsx tests/components/file-uploader.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/file-uploader.tsx`
+  returned `[]`.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/avatar-uploader.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 123 files / 749 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JM - 提升
+
+Direction:
+
+- Upload workflows should expose pending work as state, label, and feedback,
+  not only as disabled controls.
+- Decorative media icons should stay visual unless they add meaning beyond the
+  surrounding text.
+
+Non-claims:
+
+- This does not change media upload endpoints, request sequencing, size
+  validation, or error propagation.
+- This does not change avatar URL generation or file preview removal behavior.
+- This does not add upload fallback behavior.
