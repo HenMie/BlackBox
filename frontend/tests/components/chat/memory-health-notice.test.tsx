@@ -38,7 +38,7 @@ describe("MemoryHealthNotice", () => {
     expect(screen.getByText("memoryHealthStaleTitle")).toBeInTheDocument();
     expect(screen.getByText("worldAnchor")).toBeInTheDocument();
     expect(screen.getByText("chatSummaries")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "false");
+    expect(screen.getByRole("status", { name: "memoryHealthStaleTitle" })).toHaveAttribute("aria-busy", "false");
     expect(container.firstChild).toHaveClass("bg-paper/86");
   });
 
@@ -57,9 +57,12 @@ describe("MemoryHealthNotice", () => {
 
     expect(screen.getByText("memoryHealthFetchError")).toBeInTheDocument();
     expect(screen.getByText("memoryHealthFetchErrorDetail")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("alert", { name: "memoryHealthStaleTitle" })).toHaveAttribute("aria-busy", "true");
 
-    await user.click(screen.getByRole("button", { name: "openMemoryRebuild" }));
+    const rebuildButton = screen.getByRole("button", { name: "openMemoryRebuild" });
+    expect(rebuildButton).toHaveAttribute("type", "button");
+    expect(rebuildButton).toHaveAttribute("title", "openMemoryRebuild");
+    await user.click(rebuildButton);
     expect(onOpenRebuild).toHaveBeenCalledTimes(1);
   });
 
@@ -72,7 +75,7 @@ describe("MemoryHealthNotice", () => {
       />,
     );
 
-    const alert = screen.getByRole("alert");
+    const alert = screen.getByRole("alert", { name: "memoryHealthFetchError" });
     expect(alert).toHaveTextContent("memoryHealthFetchError");
     expect(alert).toHaveTextContent("memoryHealthFetchErrorDetail");
     expect(alert).not.toHaveTextContent("memoryHealthStaleTitle");

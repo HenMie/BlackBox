@@ -24688,3 +24688,55 @@ Non-claims:
 
 - This does not change scheme/model resolution, fallback detection, settings
   routing, warning copy, or when the warning is displayed.
+
+## 2026-07-04 UI Cycle KF - 审视
+
+Questions:
+
+1. Does the memory-health notice expose its title as the status/alert name?
+2. Is the explanation bound to the notice container?
+3. Does the rebuild CTA carry a matching title and accessible name?
+
+Findings:
+
+- The notice already used `status`/`alert`, but the title and description were
+  not bound to the container.
+- The rebuild action had visible text but no matching hover/readability title.
+
+## 2026-07-04 UI Cycle KF - 执行
+
+Changes:
+
+- Added stable generated IDs for the notice title and description.
+- Bound `aria-labelledby` and `aria-describedby` to the notice container.
+- Added matching title and accessible label to the memory rebuild action.
+- Extended memory-health-notice tests for named status/alert states and CTA
+  semantics.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/memory-health-notice.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/chat/memory-health-notice.tsx tests/components/chat/memory-health-notice.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/memory-health-notice.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KF - 提升
+
+Direction:
+
+- Memory rebuild notices should name the exact recovery state because stale
+  memory and health-fetch failures require different user trust responses.
+- Recovery CTAs should keep visible text, accessible name, and hover title
+  aligned.
+
+Non-claims:
+
+- This does not change stale-memory detection, fetch error handling, rebuild
+  launch behavior, notice visibility, or table badge formatting.

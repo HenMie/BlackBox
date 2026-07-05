@@ -2,6 +2,7 @@
 
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import type { MemoryHealthSummary } from "@/hooks/use-memory-health";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,8 @@ export function MemoryHealthNotice({
 }: MemoryHealthNoticeProps) {
   const t = useTranslations("chat");
   const tm = useTranslations("memory");
+  const titleId = useId();
+  const descriptionId = useId();
 
   if (!(health?.is_stale) && !error) {
     return null;
@@ -48,6 +51,8 @@ export function MemoryHealthNotice({
       role={error ? "alert" : "status"}
       aria-live={error ? "assertive" : "polite"}
       aria-busy={loading}
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
       className={cn(
         "mx-3 mt-3 rounded-[1rem] border px-4 py-3 text-sm shadow-none",
         hasStaleHealth
@@ -59,8 +64,8 @@ export function MemoryHealthNotice({
         <div className="flex min-w-0 gap-2.5">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-primary/80" aria-hidden="true" />
           <div className="min-w-0 space-y-1.5">
-            <p className="font-medium text-foreground">{title}</p>
-            <p className="text-xs leading-5 text-muted-foreground">
+            <p id={titleId} className="font-medium text-foreground">{title}</p>
+            <p id={descriptionId} className="text-xs leading-5 text-muted-foreground">
               {description}
             </p>
             {staleTables.length > 0 && (
@@ -86,6 +91,8 @@ export function MemoryHealthNotice({
           size="sm"
           variant="outline"
           onClick={onOpenRebuild}
+          title={t("openMemoryRebuild")}
+          aria-label={t("openMemoryRebuild")}
           className="shrink-0 rounded-md border-paper-border/24 bg-transparent shadow-none hover:bg-paper-muted/52"
         >
           <RefreshCw className={cn("size-3.5", loading && "animate-spin")} aria-hidden="true" />
