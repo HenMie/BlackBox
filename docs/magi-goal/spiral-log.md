@@ -29789,3 +29789,67 @@ Non-claims:
 - This does not change namespace ordering, expansion state logic, search
   filtering, variable insertion, parameter configuration, inserted token
   syntax, popover lifecycle, block content updates, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NL - 审视
+
+Questions:
+
+1. When variable search misses inside a specific prompt block, does the empty
+   result state preserve that block context?
+2. Does the search miss description include the actual query instead of only a
+   generic missing-results key?
+3. Can the status copy become more precise without changing filtering or
+   insertion behavior?
+
+Findings:
+
+- The picker trigger, search field, namespace toggles, variable actions,
+  parameter fields, back action, and final insert already preserve target block
+  context.
+- The no-results state still used the generic search miss and empty catalog
+  descriptions, so the status was less precise than the controls around it.
+- The existing variable picker tests could protect both generic and
+  target-block search miss descriptions.
+
+## 2026-07-06 UI Cycle NL - 执行
+
+Changes:
+
+- Added target-block-aware no-results and empty-catalog messages for variable
+  picker status copy.
+- Centralized the no-results description selection so empty, generic search,
+  and target-block search states share one explicit branch.
+- Updated variable picker tests to assert the preserved query text and the
+  target block title in search miss descriptions.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 13 tests.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 809 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NL - 提升
+
+Direction:
+
+- Status copy inside contextual tools should carry the same destination context
+  as controls, especially when it explains a failed search or empty result.
+- Tests for localized status copy should preserve dynamic values, not only
+  translation keys.
+
+Non-claims:
+
+- This does not change variable filtering, namespace expansion, variable
+  insertion, parameter configuration, inserted token syntax, popover lifecycle,
+  block content updates, variable catalog loading, retry behavior, or backend
+  prompt APIs.

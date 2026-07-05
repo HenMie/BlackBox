@@ -18,6 +18,12 @@ vi.mock("next-intl", () => ({
       if (typeof values?.key === "string" && typeof values?.param === "string") {
         return `${key}:${values.key}:${values.param}`;
       }
+      if (typeof values?.query === "string" && typeof values?.title === "string") {
+        return `${key}:${values.query}:${values.title}`;
+      }
+      if (typeof values?.query === "string") {
+        return `${key}:${values.query}`;
+      }
       if (
         typeof values?.namespace === "string" &&
         typeof values?.count === "number" &&
@@ -204,7 +210,48 @@ describe("VariablePicker", () => {
     await user.type(screen.getByRole("textbox", { name: "variables.search" }), "missing");
 
     const noResultsStatus = screen.getByRole("status", { name: "variables.noResults" });
-    expect(noResultsStatus).toHaveAccessibleDescription("variables.noResultsFor");
+    expect(noResultsStatus).toHaveAccessibleDescription("variables.noResultsFor:missing");
+    expect(screen.queryByText("variables.ns.system")).not.toBeInTheDocument();
+  });
+
+  it("keeps the target block in search miss descriptions", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/v1/prompts/variables", () =>
+        HttpResponse.json({
+          namespaces: [
+            {
+              namespace: "system",
+              description_key: "variables.ns.system",
+              variables: [
+                {
+                  key: "date",
+                  full_key: "system.date",
+                  description_key: "variables.system.date",
+                  scopes: ["chat"],
+                  parameters: null,
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    render(<VariablePicker scope="chat" targetTitle="Opening" onInsert={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "variables.insertForBlock:Opening" }));
+    expect(await screen.findByText("variables.ns.system")).toBeInTheDocument();
+
+    await user.type(
+      screen.getByRole("textbox", { name: "variables.searchForBlock:Opening" }),
+      "missing",
+    );
+
+    const noResultsStatus = screen.getByRole("status", { name: "variables.noResults" });
+    expect(noResultsStatus).toHaveAccessibleDescription(
+      "variables.noResultsForBlock:missing:Opening",
+    );
     expect(screen.queryByText("variables.ns.system")).not.toBeInTheDocument();
   });
 

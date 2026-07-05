@@ -39,6 +39,17 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
   const searchLabel = targetTitle
     ? t("variables.searchForBlock", { title: targetTitle })
     : t("variables.search");
+  const emptyCatalogDescription = targetTitle
+    ? t("variables.emptyCatalogForBlock", { title: targetTitle })
+    : t("variables.emptyCatalog");
+  const noResultsDescription = trimmedSearch
+    ? targetTitle
+      ? t("variables.noResultsForBlock", {
+          query: trimmedSearch,
+          title: targetTitle,
+        })
+      : t("variables.noResultsFor", { query: trimmedSearch })
+    : emptyCatalogDescription;
 
   const filteredNamespaces = useMemo(() => {
     if (!trimmedSearch) return namespaces;
@@ -188,11 +199,7 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
               ) : filteredNamespaces.length === 0 ? (
                 <VariablePickerStatus
                   title={t("variables.noResults")}
-                  description={
-                    trimmedSearch
-                      ? t("variables.noResultsFor", { query: trimmedSearch })
-                      : t("variables.emptyCatalog")
-                  }
+                  description={noResultsDescription}
                 />
               ) : (
                 <div className="p-1">
