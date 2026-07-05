@@ -79,6 +79,46 @@ describe("ContentBlock", () => {
     expect(screen.queryByTestId("markdown-renderer")).not.toBeInTheDocument();
   });
 
+  it("names image preview links with the attachment filename", () => {
+    render(
+      <ContentBlock
+        content=""
+        media={[
+          {
+            id: "m-1",
+            media_asset_id: "asset-image",
+            filename: "portrait.png",
+            mime_type: "image/png",
+          },
+        ]}
+      />,
+    );
+
+    const previewLink = screen.getByRole("link", { name: "portrait.png" });
+    expect(previewLink).toHaveAttribute("href", "/api/v1/media/asset-image");
+    expect(previewLink).toHaveAttribute("title", "portrait.png");
+  });
+
+  it("names file download links with the attachment filename", () => {
+    render(
+      <ContentBlock
+        content=""
+        media={[
+          {
+            id: "m-1",
+            media_asset_id: "asset-file",
+            filename: "brief.pdf",
+            mime_type: "application/pdf",
+          },
+        ]}
+      />,
+    );
+
+    const fileLink = screen.getByRole("link", { name: "brief.pdf" });
+    expect(fileLink).toHaveAttribute("href", "/api/v1/media/asset-file");
+    expect(fileLink).toHaveAttribute("title", "brief.pdf");
+  });
+
   it("names and handles the table-fill suggestion dismiss action", async () => {
     const user = userEvent.setup();
     const onClearPendingEdits = vi.fn();
@@ -99,6 +139,13 @@ describe("ContentBlock", () => {
         onClearPendingEdits={onClearPendingEdits}
       />,
     );
+
+    const previewButton = screen.getByRole("button", {
+      name: "aiTableFill (1)",
+    });
+    expect(previewButton).toHaveAttribute("title", "aiTableFill (1)");
+    expect(previewButton).toHaveAttribute("aria-haspopup", "dialog");
+    expect(previewButton).toHaveAttribute("aria-expanded", "false");
 
     const dismissButton = screen.getByRole("button", {
       name: "dismissTableFillSuggestion",

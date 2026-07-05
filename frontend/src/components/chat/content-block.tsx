@@ -87,6 +87,8 @@ export function ContentBlock({ content, media, imageJobs, metadata, messageId, i
                 href={getMediaUrl(img.media_asset_id)}
                 target="_blank"
                 rel="noopener noreferrer"
+                aria-label={img.filename}
+                title={img.filename}
                 className="block overflow-hidden rounded-md"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -111,11 +113,13 @@ export function ContentBlock({ content, media, imageJobs, metadata, messageId, i
               href={getMediaUrl(file.media_asset_id)}
               target="_blank"
               rel="noopener noreferrer"
+              aria-label={file.filename}
+              title={file.filename}
               className="annotation-chip flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] transition-colors hover:bg-paper-muted/65"
             >
-              <FileIcon className="size-4 shrink-0 text-muted-foreground" />
+              <FileIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
               <span className="flex-1 truncate">{file.filename}</span>
-              <Download className="size-4 shrink-0 text-muted-foreground" />
+              <Download aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             </a>
           ))}
         </div>
@@ -149,6 +153,7 @@ function TableEditSuggestionCard({
   const { applying, applyResult, error, apply, reset } = useTableFill(characterId);
 
   const response = { instructions: edits };
+  const previewLabel = `${t("aiTableFill")} (${edits.length})`;
 
   function handleClose() {
     setPreviewOpen(false);
@@ -168,10 +173,14 @@ function TableEditSuggestionCard({
         <button
           type="button"
           onClick={() => setPreviewOpen(true)}
+          aria-expanded={previewOpen}
+          aria-haspopup="dialog"
+          aria-label={previewLabel}
+          title={previewLabel}
           className="annotation-chip-gold flex w-full items-center gap-2 rounded-full px-3 py-1.5 text-left text-[13px] text-primary transition-colors hover:bg-paper-muted/65"
         >
-          <Sparkles className="h-4 w-4 shrink-0" />
-          <span>{t("aiTableFill")} ({edits.length})</span>
+          <Sparkles aria-hidden="true" className="h-4 w-4 shrink-0" />
+          <span>{previewLabel}</span>
         </button>
         <button
           type="button"
@@ -180,7 +189,7 @@ function TableEditSuggestionCard({
           title={t("dismissTableFillSuggestion")}
           className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-muted text-muted-foreground hover:bg-destructive hover:text-destructive-foreground transition-colors"
         >
-          <X className="h-3 w-3" />
+          <X aria-hidden="true" className="h-3 w-3" />
         </button>
       </div>
       <TableFillPreview

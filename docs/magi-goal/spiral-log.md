@@ -24322,3 +24322,63 @@ Non-claims:
 
 - This does not change routing targets, active-tab detection, animations,
   install prompt behavior, auth guard behavior, or shell layout.
+
+## 2026-07-04 UI Cycle JZ - 审视
+
+Questions:
+
+1. Do image preview links expose the same concrete filename that the user sees?
+2. Do file download chips keep decorative icons out of the accessible name?
+3. Does the table-fill suggestion button declare that it opens a dialog and
+   expose its current expanded state?
+
+Findings:
+
+- Image preview anchors relied on nested image alt text only and had no stable
+  link title.
+- File attachment chips had visible filenames but decorative file/download
+  icons were still present in the accessibility tree.
+- Table-fill suggestion actions opened a preview dialog without `aria-haspopup`
+  or `aria-expanded`, and the visual icon was not marked decorative.
+
+## 2026-07-04 UI Cycle JZ - 执行
+
+Changes:
+
+- Named image preview and file download links directly from the attachment
+  filename, and added matching titles for hover/readability.
+- Marked decorative attachment and table-fill suggestion icons as
+  `aria-hidden`.
+- Gave the table-fill suggestion trigger a stable label, title,
+  `aria-haspopup="dialog"`, and expanded-state reporting.
+- Extended content-block tests to cover image preview links, file download
+  links, and the table-fill preview trigger semantics.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/content-block.test.tsx`
+  passed: 8 tests.
+- `cd frontend && npm run lint -- src/components/chat/content-block.tsx tests/components/chat/content-block.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/content-block.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 765 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JZ - 提升
+
+Direction:
+
+- Chat attachments are part of the message content contract; filenames should
+  remain the primary user-facing identity across visual, hover, and assistive
+  flows.
+- Dialog-opening chips should expose modal intent before activation, not only
+  after the preview appears.
+
+Non-claims:
+
+- This does not change media upload, media URL resolution, attachment layout,
+  table-fill apply behavior, or generated markdown rendering.
