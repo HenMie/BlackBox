@@ -31,8 +31,8 @@ describe("TokenLedgerTable", () => {
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
-    expect(screen.getByRole("status")).toHaveTextContent("loading");
+    expect(screen.getByRole("status", { name: "loading" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status", { name: "loading" })).toHaveTextContent("loading");
 
     rerender(
       <TokenLedgerTable
@@ -44,7 +44,8 @@ describe("TokenLedgerTable", () => {
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent("noData");
+    expect(screen.getByRole("status", { name: "emptyTitle" })).toHaveTextContent("emptyTitle");
+    expect(screen.getByRole("status", { name: "emptyTitle" })).toHaveTextContent("emptyDesc");
   });
 
   it("names the ledger table and pagination actions", async () => {
@@ -62,16 +63,21 @@ describe("TokenLedgerTable", () => {
     );
 
     expect(screen.getByRole("table", { name: "title" })).toBeInTheDocument();
+    expect(screen.getByText("caption")).toHaveClass("sr-only");
     expect(screen.getByText("openai")).toBeInTheDocument();
     expect(screen.getByText("gpt-5-mini")).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: "rowLabel" })).toBeInTheDocument();
 
-    const previousButton = screen.getByRole("button", { name: "prev" });
-    expect(previousButton).toHaveAttribute("title", "prev");
+    expect(screen.getByRole("navigation", { name: "paginationLabel" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "pageStatus" })).toHaveTextContent("page");
+
+    const previousButton = screen.getByRole("button", { name: "previousPageLabel" });
+    expect(previousButton).toHaveAttribute("title", "previousPageLabel");
     await user.click(previousButton);
     expect(onPageChange).toHaveBeenCalledWith(0);
 
-    const nextButton = screen.getByRole("button", { name: "next" });
-    expect(nextButton).toHaveAttribute("title", "next");
+    const nextButton = screen.getByRole("button", { name: "nextPageLabel" });
+    expect(nextButton).toHaveAttribute("title", "nextPageLabel");
     await user.click(nextButton);
     expect(onPageChange).toHaveBeenCalledWith(2);
   });

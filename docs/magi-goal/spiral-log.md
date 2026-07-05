@@ -27823,3 +27823,69 @@ Non-claims:
 - This does not change branch fetching, sibling ordering, switch API calls,
   stale request cancellation, message rendering, regeneration behavior, or
   conversation store semantics.
+
+## 2026-07-06 UI Cycle MG - 审视
+
+Questions:
+
+1. Does the token usage ledger explain loading and empty states clearly enough
+   for users who are checking cost history?
+2. Does pagination have a landmark and current-page status rather than only two
+   generic buttons?
+3. Can each ledger row expose a concise usage summary without requiring users
+   to assemble every table cell manually?
+
+Findings:
+
+- Loading and empty states were technically announced but used generic copy,
+  so the user could not tell whether the token ledger itself was loading or why
+  no records matched.
+- Pagination buttons were named as plain previous/next actions without a
+  ledger-specific navigation landmark.
+- Rows exposed cell content, but no row-level summary of time, task type,
+  provider, model, total tokens, and estimated cost.
+
+## 2026-07-06 UI Cycle MG - 执行
+
+Changes:
+
+- Added localized ledger loading, empty-title, empty-description, caption,
+  pagination, page-status, page-action, and row-summary copy.
+- Reworked loading and empty states into named status regions with clearer
+  ledger-specific language.
+- Added a screen-reader-only table caption and row-level summaries for token
+  usage entries.
+- Wrapped pagination in a named navigation landmark and gave the current page a
+  polite status label.
+- Updated ledger table tests to lock the new state names, hidden caption,
+  row summary, pagination landmark, and page action labels.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/token-ledger-table.test.tsx`
+  passed: 1 file / 2 tests.
+- `cd frontend && npm run lint -- src/components/token-ledger-table.tsx tests/components/token-ledger-table.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/token-ledger-table.tsx frontend/tests/components/token-ledger-table.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 791 tests.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after validation.
+
+## 2026-07-06 UI Cycle MG - 提升
+
+Direction:
+
+- Cost and usage surfaces should name their scope in every transient state, so
+  users do not confuse global loading with ledger-specific loading.
+- Dense tables should keep the visual grid for scanning while adding row-level
+  summaries for assistive workflows and quicker audit context.
+
+Non-claims:
+
+- This does not change token history fetching, filters, pagination data
+  semantics, token breakdown calculations, cost estimation, task-type mapping,
+  backend accounting, or export behavior.

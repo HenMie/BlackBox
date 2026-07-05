@@ -8,6 +8,7 @@ import {
   TableRow,
   TableHead,
   TableCell,
+  TableCaption,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,23 +58,35 @@ export function TokenLedgerTable({
 
   if (loading) {
     return (
-      <p role="status" aria-busy="true" className="py-8 text-center text-sm text-muted-foreground">
-        {tc("loading")}
-      </p>
+      <div
+        role="status"
+        aria-busy="true"
+        aria-label={t("loading")}
+        className="space-y-1 py-8 text-center"
+      >
+        <p className="text-sm font-medium text-foreground">{t("loading")}</p>
+        <p className="text-sm text-muted-foreground">{tc("loading")}</p>
+      </div>
     );
   }
 
   if (entries.length === 0) {
     return (
-      <p role="status" className="py-8 text-center text-sm text-muted-foreground">
-        {t("noData")}
-      </p>
+      <div
+        role="status"
+        aria-label={t("emptyTitle")}
+        className="space-y-1 py-8 text-center"
+      >
+        <p className="text-sm font-medium text-foreground">{t("emptyTitle")}</p>
+        <p className="text-sm text-muted-foreground">{t("emptyDesc")}</p>
+      </div>
     );
   }
 
   return (
     <div>
       <Table aria-label={t("title")}>
+        <TableCaption className="sr-only">{t("caption")}</TableCaption>
         <TableHeader>
           <TableRow>
             <TableHead>{t("time")}</TableHead>
@@ -92,15 +105,29 @@ export function TokenLedgerTable({
         <TableBody>
           {entries.map((entry) => {
             const breakdown = createTokenUsageBreakdown(entry);
+            const createdAtLabel = new Date(entry.created_at).toLocaleString(locale);
+            const taskTypeLabel = getTaskTypeLabel(entry.task_type);
+            const totalTokensLabel = breakdown.total.toLocaleString(locale);
+            const costLabel = `$${entry.estimated_cost.toFixed(4)}`;
             return (
-              <TableRow key={entry.id}>
+              <TableRow
+                key={entry.id}
+                aria-label={t("rowLabel", {
+                  time: createdAtLabel,
+                  provider: entry.provider,
+                  model: entry.model,
+                  taskType: taskTypeLabel,
+                  totalTokens: totalTokensLabel,
+                  cost: costLabel,
+                })}
+              >
                 <TableCell className="text-xs">
-                  {new Date(entry.created_at).toLocaleString(locale)}
+                  {createdAtLabel}
                 </TableCell>
                 <TableCell>{entry.provider}</TableCell>
                 <TableCell className="text-xs">{entry.model}</TableCell>
                 <TableCell>
-                  <Badge variant="secondary">{getTaskTypeLabel(entry.task_type)}</Badge>
+                  <Badge variant="secondary">{taskTypeLabel}</Badge>
                 </TableCell>
                 <TableCell className="hidden font-mono lg:table-cell">
                   {breakdown.prompt.toLocaleString(locale)}
@@ -118,10 +145,10 @@ export function TokenLedgerTable({
                   {breakdown.completion.toLocaleString(locale)}
                 </TableCell>
                 <TableCell className="font-mono">
-                  {breakdown.total.toLocaleString(locale)}
+                  {totalTokensLabel}
                 </TableCell>
                 <TableCell className="font-mono">
-                  ${entry.estimated_cost.toFixed(4)}
+                  {costLabel}
                 </TableCell>
               </TableRow>
             );
@@ -129,18 +156,23 @@ export function TokenLedgerTable({
         </TableBody>
       </Table>
 
-      <div className="mt-4 flex items-center justify-between">
+      <nav className="mt-4 flex items-center justify-between" aria-label={t("paginationLabel")}>
         <Button
           variant="outline"
           size="sm"
           disabled={page === 0}
           onClick={() => onPageChange(page - 1)}
-          aria-label={t("prev")}
-          title={t("prev")}
+          aria-label={t("previousPageLabel")}
+          title={t("previousPageLabel")}
         >
           {t("prev")}
         </Button>
-        <span className="text-sm text-muted-foreground">
+        <span
+          role="status"
+          aria-live="polite"
+          aria-label={t("pageStatus", { current: page + 1 })}
+          className="text-sm text-muted-foreground"
+        >
           {t("page", { current: page + 1, total: "?" })}
         </span>
         <Button
@@ -148,12 +180,12 @@ export function TokenLedgerTable({
           size="sm"
           disabled={entries.length < pageSize}
           onClick={() => onPageChange(page + 1)}
-          aria-label={t("next")}
-          title={t("next")}
+          aria-label={t("nextPageLabel")}
+          title={t("nextPageLabel")}
         >
           {t("next")}
         </Button>
-      </div>
+      </nav>
     </div>
   );
 }

@@ -1213,6 +1213,10 @@
       },
       "ledger": {
         "title": "Usage Ledger",
+        "caption": "Token usage records for the current filters, ordered by time.",
+        "loading": "Loading usage ledger",
+        "emptyTitle": "No matching usage records",
+        "emptyDesc": "Try a wider date range or another task type.",
         "time": "Time",
         "provider": "Provider",
         "model": "Model",
@@ -1225,6 +1229,11 @@
         "page": "Page {current} of {total}",
         "prev": "Previous",
         "next": "Next",
+        "paginationLabel": "Usage ledger pagination",
+        "pageStatus": "Usage ledger page {current}",
+        "previousPageLabel": "Previous usage ledger page",
+        "nextPageLabel": "Next usage ledger page",
+        "rowLabel": "{time}, {taskType} through {provider} / {model}: {totalTokens} tokens, estimated cost {cost}",
         "regularInputTokens": "Regular Input",
         "cacheWriteTokens": "Cache Write",
         "cacheReadTokens": "Cache Read"

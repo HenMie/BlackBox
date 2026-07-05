@@ -1213,6 +1213,10 @@
       },
       "ledger": {
         "title": "用量流水",
+        "caption": "按时间列出当前筛选条件下的 Token 用量记录。",
+        "loading": "正在加载用量流水",
+        "emptyTitle": "没有匹配的用量记录",
+        "emptyDesc": "可以放宽日期范围或切换任务类型后再查看。",
         "time": "时间",
         "provider": "提供商",
         "model": "模型",
@@ -1225,6 +1229,11 @@
         "page": "第 {current} 页 / 共 {total} 页",
         "prev": "上一页",
         "next": "下一页",
+        "paginationLabel": "用量流水分页",
+        "pageStatus": "用量流水第 {current} 页",
+        "previousPageLabel": "上一页用量流水",
+        "nextPageLabel": "下一页用量流水",
+        "rowLabel": "{time}，{taskType} 经由 {provider} / {model} 使用 {totalTokens} tokens，估算费用 {cost}",
         "regularInputTokens": "常规输入",
         "cacheWriteTokens": "缓存写入",
         "cacheReadTokens": "缓存读取"
