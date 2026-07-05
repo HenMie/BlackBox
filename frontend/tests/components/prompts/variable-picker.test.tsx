@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -594,6 +594,21 @@ describe("VariablePicker", () => {
         name: "variables.collapseNamespaceForBlock:variables.ns.chat:1:Opening",
       }),
     ).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("keeps long block-target trigger labels compact without losing the full action", () => {
+    const longTitle = "Opening instructions for a very long relationship continuity prompt";
+    const visibleLabel = `variables.insertIntoBlockShort:${longTitle}`;
+    render(<VariablePicker scope="chat" targetTitle={longTitle} onInsert={vi.fn()} />);
+
+    const trigger = screen.getByRole("button", {
+      name: `variables.insertForBlock:${longTitle}`,
+    });
+    const visibleLabelNode = within(trigger).getByText(visibleLabel);
+
+    expect(trigger).toHaveAttribute("title", `variables.insertForBlock:${longTitle}`);
+    expect(trigger).toHaveClass("max-w-[12rem]", "min-w-0");
+    expect(visibleLabelNode).toHaveClass("min-w-0", "truncate");
   });
 
   it("localizes multi-parameter variable count badges", async () => {

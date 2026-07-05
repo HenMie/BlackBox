@@ -31142,3 +31142,65 @@ Non-claims:
 - This does not change variable fetching, variable search, namespace grouping,
   variable parameter configuration, insertion syntax, block content editing,
   block persistence, prompt preview rendering, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OH - 审视
+
+Questions:
+
+1. Can a very long block title make the block-level variable insert button push
+   the compact content toolbar out of shape?
+2. Can the trigger preserve the full localized action in `aria-label` and
+   `title` while truncating only the visible short label?
+3. Can this harden the previous block-target label improvement without changing
+   variable picker behavior or insertion semantics?
+
+Findings:
+
+- The block-targeted variable trigger now used a visible label containing the
+  block title.
+- The trigger had no local maximum width, and the visible label was plain text
+  rather than an internal truncating span.
+- The full action text already lived in `aria-label` and `title`, so the visual
+  label could be safely truncated without hiding the exact action from assistive
+  technology or hover inspection.
+
+## 2026-07-06 UI Cycle OH - 执行
+
+Changes:
+
+- Added a local max width and `min-w-0` to the variable picker trigger button.
+- Wrapped the visible trigger label in a truncating span.
+- Kept the icon decorative and non-announced.
+- Added a focused long-title test proving the button keeps the full action
+  while the visible label is constrained.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 20 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 816 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OH - 提升
+
+Direction:
+
+- Any compact control that includes user-authored names needs a local overflow
+  policy at the control boundary.
+- Preserve exact action semantics through labels and titles; constrain only the
+  visible typography when the surface is dense.
+
+Non-claims:
+
+- This does not change variable fetching, variable search, namespace grouping,
+  variable parameter configuration, insertion syntax, block content editing,
+  block persistence, prompt preview rendering, or backend prompt APIs.

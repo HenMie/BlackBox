@@ -146,12 +146,12 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
         <Button
           variant="outline"
           size="sm"
-          className="h-6 gap-1 text-xs px-2"
+          className="h-6 max-w-[12rem] min-w-0 gap-1 px-2 text-xs"
           aria-label={triggerLabel}
           title={triggerLabel}
         >
-          <Code className="size-3" aria-hidden="true" />
-          {triggerVisibleLabel}
+          <Code className="size-3 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 truncate">{triggerVisibleLabel}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent
