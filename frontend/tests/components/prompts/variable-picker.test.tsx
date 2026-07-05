@@ -499,6 +499,7 @@ describe("VariablePicker", () => {
 
     const trigger = screen.getByRole("button", { name: "variables.insertForBlock:Opening" });
     expect(trigger).toHaveAttribute("title", "variables.insertForBlock:Opening");
+    expect(trigger).toHaveTextContent("variables.insertIntoBlockShort:Opening");
     await user.click(trigger);
     const searchInput = screen.getByRole("textbox", {
       name: "variables.searchForBlock:Opening",

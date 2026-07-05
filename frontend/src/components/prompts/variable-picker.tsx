@@ -40,6 +40,9 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
   const triggerLabel = targetTitle
     ? t("variables.insertForBlock", { title: targetTitle })
     : t("variables.insert");
+  const triggerVisibleLabel = targetTitle
+    ? t("variables.insertIntoBlockShort", { title: targetTitle })
+    : t("variables.insert");
   const searchLabel = targetTitle
     ? t("variables.searchForBlock", { title: targetTitle })
     : t("variables.search");
@@ -147,8 +150,8 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
           aria-label={triggerLabel}
           title={triggerLabel}
         >
-          <Code className="size-3" />
-          {t("variables.insert")}
+          <Code className="size-3" aria-hidden="true" />
+          {triggerVisibleLabel}
         </Button>
       </PopoverTrigger>
       <PopoverContent

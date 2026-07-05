@@ -301,6 +301,8 @@ describe("prompt editor controls", () => {
       .toBeInTheDocument();
     expect(screen.getByRole("button", { name: "variables.insertForBlock:Opening" }))
       .toHaveAttribute("title", "variables.insertForBlock:Opening");
+    expect(screen.getByRole("button", { name: "variables.insertForBlock:Opening" }))
+      .toHaveTextContent("variables.insertIntoBlockShort:Opening");
     const collapseButton = screen.getByRole("button", { name: "collapseBlock:Opening" });
     expect(collapseButton).toHaveAttribute("title", "collapseBlock:Opening");
     expect(collapseButton).toHaveAttribute("aria-expanded", "true");

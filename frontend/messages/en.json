@@ -1647,6 +1647,7 @@
   },
   "variables": {
     "insert": "Insert Variable",
+    "insertIntoBlockShort": "Insert into {title}",
     "insertForBlock": "Insert variable into block: {title}",
     "insertVariableFor": "Insert variable: {key}",
     "insertVariableForBlock": "Insert variable {key} into block: {title}",

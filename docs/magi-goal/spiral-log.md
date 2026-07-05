@@ -31079,3 +31079,66 @@ Non-claims:
 - This does not change prompt template sorting, selection, creation,
   duplication, deletion, loading behavior, mobile open/close behavior, prompt
   editing, prompt preview rendering, prompt assembly, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OG - 审视
+
+Questions:
+
+1. Do block-level variable insertion buttons visually identify which block they
+   will affect?
+2. Can the visible label become more specific while keeping the full localized
+   action as the button's accessible name and title?
+3. Can this improve multi-block scanning without changing variable catalog
+   loading, search, configuration, insertion syntax, or block editing?
+
+Findings:
+
+- `VariablePicker` already computed a block-specific `aria-label` and `title`
+  when `targetTitle` was present.
+- The visible trigger label still used the generic `variables.insert` text, so
+  several expanded blocks could show identical variable buttons.
+- A full visible `insertForBlock` label would be too long for the compact block
+  toolbar, so a short visible block-target label was the safer product UI
+  affordance.
+
+## 2026-07-06 UI Cycle OG - 执行
+
+Changes:
+
+- Added localized short visible labels for block-targeted variable insert
+  triggers.
+- Kept the full block-specific `insertForBlock` string as `aria-label` and
+  `title`.
+- Extended variable picker and prompt editor control tests to verify the
+  visible short label while preserving the full accessible name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 19 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 815 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OG - 提升
+
+Direction:
+
+- Compact repeated toolbar actions should show enough local context to be
+  visually distinguishable, not only screen-reader distinguishable.
+- Use short visible labels for dense controls, and reserve the full localized
+  sentence for `aria-label` / `title` when the compact surface cannot carry it.
+
+Non-claims:
+
+- This does not change variable fetching, variable search, namespace grouping,
+  variable parameter configuration, insertion syntax, block content editing,
+  block persistence, prompt preview rendering, or backend prompt APIs.

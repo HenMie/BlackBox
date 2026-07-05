@@ -1647,6 +1647,7 @@
   },
   "variables": {
     "insert": "插入变量",
+    "insertIntoBlockShort": "插入到「{title}」",
     "insertForBlock": "向块「{title}」插入变量",
     "insertVariableFor": "插入变量：{key}",
     "insertVariableForBlock": "向块「{title}」插入变量 {key}",
