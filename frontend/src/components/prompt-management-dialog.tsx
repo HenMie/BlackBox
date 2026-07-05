@@ -508,8 +508,9 @@ function TemplateEditor({
   const [boundCharacters, setBoundCharacters] = useState<
     Array<{ id: string; name: string; avatar_url: string | null }>
   >([]);
-  const [boundCharactersError, setBoundCharactersError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [boundCharactersError, setBoundCharactersError] =
+    useState<PromptManagementAlertMessage | null>(null);
+  const [actionError, setActionError] = useState<PromptManagementAlertMessage | null>(null);
   const canvasRef = useRef<PromptCanvasRef>(null);
 
   const loadBoundCharacters = async () => {
@@ -519,7 +520,10 @@ function TemplateEditor({
       const chars = await fetchBoundCharacters(templateId);
       setBoundCharacters(chars);
     } catch (error) {
-      setBoundCharactersError(resolvePromptManagementError(error, boundCharactersLoadFailedText));
+      setBoundCharactersError({
+        title: boundCharactersLoadFailedText,
+        detail: resolvePromptManagementError(error, boundCharactersLoadFailedText),
+      });
     }
   };
 
@@ -535,7 +539,10 @@ function TemplateEditor({
       })
       .catch((error) => {
         if (!cancelled) {
-          setBoundCharactersError(resolvePromptManagementError(error, boundCharactersLoadFailedText));
+          setBoundCharactersError({
+            title: boundCharactersLoadFailedText,
+            detail: resolvePromptManagementError(error, boundCharactersLoadFailedText),
+          });
         }
       });
     return () => {
@@ -550,7 +557,10 @@ function TemplateEditor({
       await updateTemplate(templateId, { name });
       await refreshTemplate({ silent: true });
     } catch (error) {
-      setActionError(resolvePromptManagementError(error, t("templateUpdateFailed")));
+      setActionError({
+        title: t("templateUpdateFailed"),
+        detail: resolvePromptManagementError(error, t("templateUpdateFailed")),
+      });
     }
   };
 
@@ -561,7 +571,10 @@ function TemplateEditor({
       await updateTemplate(templateId, { scope });
       await refreshTemplate({ silent: true });
     } catch (error) {
-      setActionError(resolvePromptManagementError(error, t("templateUpdateFailed")));
+      setActionError({
+        title: t("templateUpdateFailed"),
+        detail: resolvePromptManagementError(error, t("templateUpdateFailed")),
+      });
     }
   };
 
@@ -571,7 +584,10 @@ function TemplateEditor({
     try {
       await duplicateTemplate(templateId);
     } catch (error) {
-      setActionError(resolvePromptManagementError(error, t("duplicateTemplateFailed")));
+      setActionError({
+        title: t("duplicateTemplateFailed"),
+        detail: resolvePromptManagementError(error, t("duplicateTemplateFailed")),
+      });
     }
   };
 
@@ -582,7 +598,10 @@ function TemplateEditor({
       await updateTemplate(templateId, fields as Parameters<typeof updateTemplate>[1]);
       await refreshTemplate({ silent: true });
     } catch (error) {
-      setActionError(resolvePromptManagementError(error, t("templateUpdateFailed")));
+      setActionError({
+        title: t("templateUpdateFailed"),
+        detail: resolvePromptManagementError(error, t("templateUpdateFailed")),
+      });
     }
   };
 
@@ -596,18 +615,22 @@ function TemplateEditor({
 
   if (!template) {
     return (
-      <div role="alert" className="space-y-3 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-4 text-sm text-destructive">
-        <p>{error ?? t("templateLoadFailed")}</p>
+      <PromptManagementInlineAlert
+        title={t("templateLoadFailed")}
+        detail={error ?? t("templateLoadFailed")}
+      >
         <Button
           type="button"
           variant="outline"
           size="sm"
           className="h-8 rounded-lg bg-background/80 text-xs"
+          aria-label={t("retryLoad")}
+          title={t("retryLoad")}
           onClick={() => void refreshTemplate()}
         >
           {t("retryLoad")}
         </Button>
-      </div>
+      </PromptManagementInlineAlert>
     );
   }
 
@@ -622,38 +645,40 @@ function TemplateEditor({
         className="space-y-4"
       >
         {error ? (
-          <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            <p>{error}</p>
+          <PromptManagementInlineAlert
+            title={t("templateLoadFailed")}
+            detail={error}
+          >
             <Button
               type="button"
               variant="outline"
               size="sm"
               className="h-8 rounded-lg bg-background/80 text-xs"
+              aria-label={t("retryLoad")}
+              title={t("retryLoad")}
               onClick={() => void refreshTemplate({ silent: true })}
             >
               {t("retryLoad")}
             </Button>
-          </div>
+          </PromptManagementInlineAlert>
         ) : null}
         {actionError ? (
-          <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {actionError}
-          </p>
+          <PromptManagementInlineAlert {...actionError} />
         ) : null}
         {boundCharactersError ? (
-          <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            <p>{boundCharactersError}</p>
-            <p className="text-xs text-muted-foreground">{boundCharactersLoadFailedText}</p>
+          <PromptManagementInlineAlert {...boundCharactersError}>
             <Button
               type="button"
               variant="outline"
               size="sm"
               className="h-8 rounded-lg bg-background/80 text-xs"
+              aria-label={t("retryLoad")}
+              title={t("retryLoad")}
               onClick={() => void loadBoundCharacters()}
             >
               {t("retryLoad")}
             </Button>
-          </div>
+          </PromptManagementInlineAlert>
         ) : null}
         {loading ? (
           <p role="status" className="text-xs text-muted-foreground">{tCommon("loading")}</p>

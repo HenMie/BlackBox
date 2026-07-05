@@ -30,13 +30,23 @@ vi.mock("@/components/scheme-impact-warning", () => ({
 vi.mock("@/components/prompts/editor-header", () => ({
   EditorHeader: ({
     boundCharacters,
+    onDuplicate,
+    onTemplateUpdate,
   }: {
     boundCharacters: Array<{ id: string; name: string; avatar_url: string | null }>;
+    onDuplicate: () => void;
+    onTemplateUpdate: (fields: Record<string, unknown>) => void;
   }) => (
     <div data-testid="editor-header" data-bound-count={boundCharacters.length}>
       {boundCharacters.map((character) => (
         <span key={character.id}>{character.name}</span>
       ))}
+      <button type="button" onClick={() => onTemplateUpdate({ temperature: 0.4 })}>
+        update-template
+      </button>
+      <button type="button" onClick={onDuplicate}>
+        duplicate-template
+      </button>
     </div>
   ),
 }));
@@ -53,7 +63,9 @@ const usePromptSchemesMock = vi.hoisted(() => vi.fn());
 const createPromptSchemeMock = vi.hoisted(() => vi.fn());
 const deletePromptSchemeMock = vi.hoisted(() => vi.fn());
 const createTemplateMock = vi.hoisted(() => vi.fn());
+const duplicateTemplateMock = vi.hoisted(() => vi.fn());
 const refreshTemplateMock = vi.hoisted(() => vi.fn());
+const updateTemplateMock = vi.hoisted(() => vi.fn());
 const useTemplateMock = vi.hoisted(() => vi.fn());
 const fetchBoundCharactersMock = vi.hoisted(() => vi.fn());
 
@@ -134,8 +146,8 @@ const mockTemplate = {
 
 vi.mock("@/hooks/use-prompts", () => ({
   useTemplate: useTemplateMock,
-  updateTemplate: vi.fn(),
-  duplicateTemplate: vi.fn(),
+  updateTemplate: updateTemplateMock,
+  duplicateTemplate: duplicateTemplateMock,
   fetchBoundCharacters: fetchBoundCharactersMock,
   createTemplate: createTemplateMock,
 }));
@@ -161,8 +173,10 @@ describe("PromptManagementDialog", () => {
       refresh: mockRefresh,
     });
     createTemplateMock.mockResolvedValue({ id: "tpl-new", name: "New" });
+    duplicateTemplateMock.mockReset().mockResolvedValue(undefined);
     fetchBoundCharactersMock.mockResolvedValue([]);
     refreshTemplateMock.mockReset().mockResolvedValue(undefined);
+    updateTemplateMock.mockReset().mockResolvedValue(undefined);
     useTemplateMock.mockReturnValue({
       template: mockTemplate,
       loading: false,
@@ -422,9 +436,18 @@ describe("PromptManagementDialog", () => {
       characterId: "char-1",
     });
 
-    expect(screen.getByRole("alert")).toHaveTextContent("template service unavailable");
+    const alert = screen.getByRole("alert", {
+      name: "promptManagement.templateLoadFailed",
+    });
+    expect(alert).toHaveAccessibleDescription("template service unavailable");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
 
-    await user.click(screen.getByRole("button", { name: "promptManagement.retryLoad" }));
+    const retryButton = within(alert).getByRole("button", {
+      name: "promptManagement.retryLoad",
+    });
+    expect(retryButton).toHaveAttribute("title", "promptManagement.retryLoad");
+
+    await user.click(retryButton);
 
     expect(refreshTemplateMock).toHaveBeenCalledTimes(1);
   });
@@ -443,19 +466,65 @@ describe("PromptManagementDialog", () => {
       characterId: "char-1",
     });
 
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("binding lookup offline");
-    expect(alert).toHaveTextContent("promptManagement.boundCharactersLoadFailed");
+    const alert = await screen.findByRole("alert", {
+      name: "promptManagement.boundCharactersLoadFailed",
+    });
+    expect(alert).toHaveAccessibleDescription("binding lookup offline");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(screen.getByTestId("editor-header")).toHaveAttribute("data-bound-count", "0");
 
-    await user.click(
-      within(alert).getByRole("button", { name: "promptManagement.retryLoad" }),
-    );
+    const retryButton = within(alert).getByRole("button", {
+      name: "promptManagement.retryLoad",
+    });
+    expect(retryButton).toHaveAttribute("title", "promptManagement.retryLoad");
+
+    await user.click(retryButton);
 
     await waitFor(() => {
       expect(screen.getByTestId("editor-header")).toHaveAttribute("data-bound-count", "1");
     });
     expect(screen.getByText("Mina")).toBeInTheDocument();
+  });
+
+  it("names template update failures without refreshing stale data", async () => {
+    const user = userEvent.setup();
+    updateTemplateMock.mockRejectedValueOnce(new Error("template write offline"));
+
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    await user.click(screen.getByRole("button", { name: "update-template" }));
+
+    const alert = await screen.findByRole("alert", {
+      name: "promptManagement.templateUpdateFailed",
+    });
+    expect(alert).toHaveAccessibleDescription("template write offline");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+    expect(updateTemplateMock).toHaveBeenCalledWith("tpl-1", { temperature: 0.4 });
+    expect(refreshTemplateMock).not.toHaveBeenCalled();
+  });
+
+  it("names duplicate template failures", async () => {
+    const user = userEvent.setup();
+    duplicateTemplateMock.mockRejectedValueOnce(new Error("duplicate quota reached"));
+
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    await user.click(screen.getByRole("button", { name: "duplicate-template" }));
+
+    const alert = await screen.findByRole("alert", {
+      name: "promptManagement.duplicateTemplateFailed",
+    });
+    expect(alert).toHaveAccessibleDescription("duplicate quota reached");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+    expect(duplicateTemplateMock).toHaveBeenCalledWith("tpl-1");
   });
 
   it("keeps the create dialog open and shows concrete create failures", async () => {

@@ -27330,3 +27330,70 @@ Non-claims:
 - This does not change prompt scheme APIs, selected scheme resolution, global
   versus character-bound mode, create dialog lifecycle, stale request guards,
   template editor behavior, or template/bound-character errors.
+
+## 2026-07-04 UI Cycle LY - 审视
+
+Questions:
+
+1. Does the prompt template editor distinguish template load, template update,
+   duplicate, and bound-character load failures?
+2. Do retry buttons in template recovery states keep visible, hover, and
+   assistive names aligned?
+3. Are template operation failures covered by focused tests rather than relying
+   on generic raw-text alert assertions?
+
+Findings:
+
+- Template load and refresh failures rendered raw detail without a stable alert
+  title.
+- Bound-character load failures mixed backend detail and explanatory copy in an
+  unnamed alert.
+- Template update and duplicate failures were stored as raw strings.
+- Tests covered template load and bound-character retry text, but not alert
+  name/description/liveness or template update/duplicate failures.
+
+## 2026-07-04 UI Cycle LY - 执行
+
+Changes:
+
+- Reused `PromptManagementInlineAlert` for template load, template refresh,
+  bound-character load, and template action failures.
+- Converted template `actionError` and `boundCharactersError` to structured
+  title/detail messages.
+- Named template update and duplicate failures with their operation-specific
+  titles.
+- Added retry button `aria-label` and `title` parity for template and
+  bound-character recovery.
+- Extended the EditorHeader test stub with template update and duplicate
+  controls.
+- Added tests for template update failure and duplicate failure alert
+  name/description/liveness.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed: 1 file / 15 tests.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 785 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LY - 提升
+
+Direction:
+
+- Template editing should keep template data, bound-character metadata, update,
+  and duplicate failures separate because each failure affects a different part
+  of the editing contract.
+- Recovery alerts should use concrete backend detail as the description and a
+  stable localized operation name as the alert title.
+
+Non-claims:
+
+- This does not change template fetch/update/duplicate APIs, bound-character
+  fetch timing, EditorHeader production behavior, prompt canvas behavior,
+  selected scheme handling, or retry side effects.
