@@ -29666,3 +29666,65 @@ Non-claims:
 - This does not change parameter defaults, numeric min/max behavior, parameter
   serialization, inserted token syntax, variable search/filtering, popover
   lifecycle, block content updates, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NJ - 审视
+
+Questions:
+
+1. In the variable parameter panel, does the back action preserve which variable
+   and block the user is leaving?
+2. Can the back action become contextual without changing the panel navigation
+   behavior?
+3. Is the contextual back label covered by the existing parameter panel test?
+
+Findings:
+
+- The parameter inputs and configured insert action now name the variable and
+  target block, but the back action still used the generic `Back to variables`
+  label.
+- In a compact popover workflow, the back action should preserve context so the
+  user can confirm which configuration panel they are exiting.
+- The existing parameter-panel test already exercises this state and can assert
+  the contextual back label directly.
+
+## 2026-07-06 UI Cycle NJ - 执行
+
+Changes:
+
+- Added localized variable-aware and block-aware labels for returning from a
+  variable configuration panel.
+- Applied the contextual back label to the parameter panel back button
+  `aria-label` and `title`.
+- Updated the variable picker test to assert the block-specific back action.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 12 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 808 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NJ - 提升
+
+Direction:
+
+- Nested workflow exits should be as context-aware as the entry and final
+  action, especially in compact popovers.
+- Back buttons can remain icon-only when their accessible name carries the
+  operational context.
+
+Non-claims:
+
+- This does not change back navigation behavior, configured variable state,
+  parameter defaults, parameter serialization, inserted token syntax, variable
+  search/filtering, popover lifecycle, block content updates, or backend prompt
+  APIs.

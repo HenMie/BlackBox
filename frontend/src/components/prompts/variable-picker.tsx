@@ -321,6 +321,14 @@ function ParamConfigPanel({
     : t("variables.insertConfiguredVariableFor", {
         key: variable.full_key,
       });
+  const backLabel = targetTitle
+    ? t("variables.backToVariablesForBlock", {
+        key: variable.full_key,
+        title: targetTitle,
+      })
+    : t("variables.backToVariablesForVariable", {
+        key: variable.full_key,
+      });
 
   return (
     <div
@@ -333,8 +341,8 @@ function ParamConfigPanel({
         <button
           type="button"
           onClick={onBack}
-          aria-label={t("variables.backToVariables")}
-          title={t("variables.backToVariables")}
+          aria-label={backLabel}
+          title={backLabel}
           className="text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" />

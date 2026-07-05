@@ -1649,6 +1649,8 @@
     "insertConfiguredVariableFor": "Insert configured variable: {key}",
     "insertConfiguredVariableForBlock": "Insert configured variable {key} into block: {title}",
     "backToVariables": "Back to variables",
+    "backToVariablesForVariable": "Back to variables from: {key}",
+    "backToVariablesForBlock": "Back to variables for block {title} from: {key}",
     "search": "Search variables...",
     "searchForBlock": "Search variables for block: {title}",
     "parameterForVariable": "{param} parameter for variable: {key}",

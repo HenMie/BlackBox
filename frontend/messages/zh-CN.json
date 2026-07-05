@@ -1649,6 +1649,8 @@
     "insertConfiguredVariableFor": "插入已配置变量：{key}",
     "insertConfiguredVariableForBlock": "向块「{title}」插入已配置变量 {key}",
     "backToVariables": "返回变量列表",
+    "backToVariablesForVariable": "从变量 {key} 返回变量列表",
+    "backToVariablesForBlock": "从块「{title}」中的变量 {key} 返回变量列表",
     "search": "搜索变量...",
     "searchForBlock": "搜索块「{title}」可插入的变量",
     "parameterForVariable": "变量 {key} 的参数 {param}",

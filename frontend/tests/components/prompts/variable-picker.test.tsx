@@ -252,8 +252,10 @@ describe("VariablePicker", () => {
     await user.click(variableButton);
 
     expect(
-      screen.getByRole("button", { name: "variables.backToVariables" }),
-    ).toHaveAttribute("title", "variables.backToVariables");
+      screen.getByRole("button", {
+        name: "variables.backToVariablesForBlock:chat.recent:Opening",
+      }),
+    ).toHaveAttribute("title", "variables.backToVariablesForBlock:chat.recent:Opening");
     expect(
       screen.getByRole("spinbutton", {
         name: "variables.parameterForBlock:chat.recent:turns:Opening",
