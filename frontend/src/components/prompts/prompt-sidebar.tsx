@@ -126,6 +126,16 @@ function SidebarContent({
             const templateActionsLabel = ts("templateActionsFor", { name: tpl.name });
             const duplicateTemplateLabel = ts("duplicateTemplateFor", { name: tpl.name });
             const deleteTemplateLabel = ts("deleteTemplateFor", { name: tpl.name });
+            const scopeLabel = t(`scopes.${tpl.scope}`);
+            const templateScopeLabel = ts("templateScopeFor", {
+              name: tpl.name,
+              scope: scopeLabel,
+            });
+            const defaultTemplateLabel = ts("defaultTemplateFor", { name: tpl.name });
+            const boundCharactersLabel = ts("boundCharactersFor", {
+              count: tpl.bound_character_count,
+              name: tpl.name,
+            });
 
             return (
               <div
@@ -150,14 +160,31 @@ function SidebarContent({
                 >
                   <span className="min-w-0 flex-1 truncate">{tpl.name}</span>
                   {tpl.is_default && (
-                    <Lock className="size-3 shrink-0 text-muted-foreground" />
+                    <span
+                      role="img"
+                      aria-label={defaultTemplateLabel}
+                      title={defaultTemplateLabel}
+                      className="inline-flex shrink-0 text-muted-foreground"
+                    >
+                      <Lock aria-hidden="true" className="size-3" />
+                    </span>
                   )}
-                  <Badge variant="outline" className="shrink-0 text-[10px]">
-                    {t(`scopes.${tpl.scope}`)}
+                  <Badge
+                    variant="outline"
+                    className="shrink-0 text-[10px]"
+                    aria-label={templateScopeLabel}
+                    title={templateScopeLabel}
+                  >
+                    {scopeLabel}
                   </Badge>
                   {tpl.bound_character_count > 0 && (
-                    <span className="flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground">
-                      <Users className="size-3" />
+                    <span
+                      role="img"
+                      aria-label={boundCharactersLabel}
+                      title={boundCharactersLabel}
+                      className="flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground"
+                    >
+                      <Users aria-hidden="true" className="size-3" />
                       {tpl.bound_character_count}
                     </span>
                   )}

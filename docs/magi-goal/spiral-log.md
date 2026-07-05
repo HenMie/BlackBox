@@ -30954,3 +30954,64 @@ Non-claims:
 - This does not change prompt block content, persistence, sorting, deletion,
   enable/disable behavior, save debounce, preview rendering, prompt assembly,
   variable insertion, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OE - 审视
+
+Questions:
+
+1. Do prompt template list rows expose visible status badges through localized
+   inspectable labels?
+2. Can users identify default templates, template scope, and bound-character
+   counts without relying only on icons or tiny badge text?
+3. Can this improve sidebar scanning without changing template sorting,
+   selection, duplication, deletion, or persistence?
+
+Findings:
+
+- Template rows already showed default-state, scope, and bound-character count
+  visually.
+- Those status markers lacked localized `title` / `aria-label` text.
+- The existing row actions were named, so the gap was specifically in visible
+  status metadata rather than primary controls.
+
+## 2026-07-06 UI Cycle OE - 执行
+
+Changes:
+
+- Added localized labels for default template, template scope, and bound
+  character count status markers in the prompt sidebar.
+- Applied the labels as `aria-label` and `title` on the visible status
+  elements.
+- Extended prompt sidebar tests to verify the labels for default, scope, and
+  bound-character indicators.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-sidebar.test.tsx`
+  passed: 1 file / 2 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-sidebar.tsx tests/components/prompts/prompt-sidebar.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-sidebar.tsx frontend/tests/components/prompts/prompt-sidebar.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 815 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OE - 提升
+
+Direction:
+
+- Dense list rows should make visible metadata inspectable, not only the row's
+  primary action.
+- Status icons and compact counters should carry their own localized meaning
+  when they affect trust or selection decisions.
+
+Non-claims:
+
+- This does not change prompt template sorting, selection, creation,
+  duplication, deletion, loading, mobile sheet behavior, prompt editing, prompt
+  preview rendering, prompt assembly, or backend prompt APIs.

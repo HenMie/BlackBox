@@ -1526,7 +1526,10 @@
       "selectTemplateFor": "选择模板 {name}",
       "templateActionsFor": "模板 {name} 的操作",
       "duplicateTemplateFor": "复制模板 {name}",
-      "deleteTemplateFor": "删除模板 {name}"
+      "deleteTemplateFor": "删除模板 {name}",
+      "defaultTemplateFor": "默认模板：{name}",
+      "templateScopeFor": "模板 {name} 的作用域：{scope}",
+      "boundCharactersFor": "{count} 个角色绑定到模板 {name}"
     },
     "defaultTemplate": "默认模板",
     "defaultTemplateReadonly": "默认模板不可编辑，可复制后修改",

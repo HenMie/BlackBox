@@ -7,6 +7,12 @@ import type { PromptTemplate } from "@/hooks/use-prompts";
 vi.mock("next-intl", () => ({
   useTranslations: (namespace: string) => {
     const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.name === "string" && typeof values?.scope === "string") {
+        return `${namespace}.${key}:${values.name}:${values.scope}`;
+      }
+      if (typeof values?.name === "string" && typeof values?.count === "number") {
+        return `${namespace}.${key}:${values.name}:${values.count}`;
+      }
       if (typeof values?.name === "string") {
         return `${namespace}.${key}:${values.name}`;
       }
@@ -112,6 +118,7 @@ describe("PromptSidebar", () => {
             id: "custom-template",
             name: "Custom Chat",
             is_default: false,
+            bound_character_count: 2,
           }),
         ]}
         selectedId="default-template"
@@ -137,6 +144,24 @@ describe("PromptSidebar", () => {
       "title",
       "prompts.sidebar.selectTemplateFor:Custom Chat",
     );
+    expect(
+      screen.getByLabelText("prompts.sidebar.defaultTemplateFor:Default Chat"),
+    ).toHaveAttribute("title", "prompts.sidebar.defaultTemplateFor:Default Chat");
+    expect(
+      screen.getByLabelText("prompts.sidebar.templateScopeFor:Default Chat:prompts.scopes.chat"),
+    ).toHaveAttribute(
+      "title",
+      "prompts.sidebar.templateScopeFor:Default Chat:prompts.scopes.chat",
+    );
+    expect(
+      screen.getByLabelText("prompts.sidebar.templateScopeFor:Custom Chat:prompts.scopes.chat"),
+    ).toHaveAttribute(
+      "title",
+      "prompts.sidebar.templateScopeFor:Custom Chat:prompts.scopes.chat",
+    );
+    expect(
+      screen.getByLabelText("prompts.sidebar.boundCharactersFor:Custom Chat:2"),
+    ).toHaveAttribute("title", "prompts.sidebar.boundCharactersFor:Custom Chat:2");
 
     await user.click(customSelect);
 

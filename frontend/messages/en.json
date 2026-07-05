@@ -1526,7 +1526,10 @@
       "selectTemplateFor": "Select template {name}",
       "templateActionsFor": "Template actions for {name}",
       "duplicateTemplateFor": "Duplicate template {name}",
-      "deleteTemplateFor": "Delete template {name}"
+      "deleteTemplateFor": "Delete template {name}",
+      "defaultTemplateFor": "Default template: {name}",
+      "templateScopeFor": "Scope for {name}: {scope}",
+      "boundCharactersFor": "{count} characters bound to {name}"
     },
     "defaultTemplate": "Default Template",
     "defaultTemplateReadonly": "Default templates are read-only. Duplicate to customize.",
