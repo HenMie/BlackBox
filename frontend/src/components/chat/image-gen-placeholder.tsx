@@ -56,8 +56,11 @@ export function ImageGenPlaceholder({
 
   if (status === "failed") {
     return (
-      <div className="my-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-        <AlertCircle className="h-4 w-4 shrink-0" />
+      <div
+        role="alert"
+        className="my-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
+      >
+        <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span>{error || t("imageGenerationFailed")}</span>
       </div>
     );
@@ -65,9 +68,13 @@ export function ImageGenPlaceholder({
 
   // pending / running
   return (
-    <div className="my-2 flex items-center gap-2 rounded-lg bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
-      <Loader2 className="h-4 w-4 animate-spin" />
-      <ImageIcon className="h-4 w-4" />
+    <div
+      role="status"
+      aria-busy="true"
+      className="my-2 flex items-center gap-2 rounded-lg bg-muted/50 px-4 py-3 text-sm text-muted-foreground"
+    >
+      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+      <ImageIcon className="h-4 w-4" aria-hidden="true" />
       <span>{t("generatingImage")}</span>
     </div>
   );

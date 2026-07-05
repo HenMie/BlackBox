@@ -23023,3 +23023,58 @@ Non-claims:
 - This does not change model assignment API calls or payloads.
 - This does not change preset filtering or follow-admin behavior.
 - This does not change which assignment component is mounted by the workspace.
+
+## 2026-07-04 UI Cycle JD - 审视
+
+Questions:
+
+1. Are image-generation placeholder states exposed beyond visual color/spinner?
+2. Does a failed generated image appear as an announced chat-message error?
+3. Is pending/running image generation marked as a busy status?
+
+Findings:
+
+- Failed image generation rendered a destructive inline block without
+  `role="alert"`.
+- Pending/running generation rendered spinner text without status semantics or
+  busy state.
+- There was no direct component test for image generation placeholder semantics.
+
+## 2026-07-04 UI Cycle JD - 执行
+
+Changes:
+
+- Marked failed image generation placeholders with `role="alert"`.
+- Marked pending/running placeholders with `role="status"` and
+  `aria-busy="true"`.
+- Hid decorative placeholder icons from assistive technology.
+- Added direct tests for failed and pending image-generation placeholder states.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/image-gen-placeholder.test.tsx`
+  passed: 2 tests.
+- `cd frontend && npm run lint -- src/components/chat/image-gen-placeholder.tsx tests/components/chat/image-gen-placeholder.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/image-gen-placeholder.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 122 files / 739 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JD - 提升
+
+Direction:
+
+- Chat content placeholders should expose generation state as message content,
+  not only as decoration.
+- Async media states should have direct component tests because they are often
+  reached through Markdown rendering.
+
+Non-claims:
+
+- This does not change image generation job polling or rendering URLs.
+- This does not change generated image loading behavior after completion.
+- This does not add retries or fallback generated media.
