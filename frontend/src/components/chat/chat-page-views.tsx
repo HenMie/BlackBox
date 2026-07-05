@@ -83,6 +83,10 @@ export function DesktopChatView({
       || conv
       || character,
   );
+  const leftPanelToggleLabel = leftPanelCollapsed ? t("expandPanel") : t("collapsePanel");
+  const settingsActionLabel = character
+    ? `${character.name} - ${t("goToSettings")}`
+    : t("goToSettings");
 
   return (
     <>
@@ -97,19 +101,22 @@ export function DesktopChatView({
           <div className="flex min-w-0 items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2.5">
               <Button
+                type="button"
                 variant="ghost"
                 size="icon"
                 onClick={onToggleLeftPanel}
                 disabled={!canToggleLeftPanel}
-                aria-label={leftPanelCollapsed ? t("expandPanel") : t("collapsePanel")}
-                title={leftPanelCollapsed ? t("expandPanel") : t("collapsePanel")}
+                aria-label={leftPanelToggleLabel}
+                title={leftPanelToggleLabel}
                 className="h-9 w-9 shrink-0 rounded-full bg-background/42 text-muted-foreground hover:bg-background/58 hover:text-foreground"
               >
-                {leftPanelCollapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+                {leftPanelCollapsed ? <PanelLeftOpen aria-hidden="true" className="size-4" /> : <PanelLeftClose aria-hidden="true" className="size-4" />}
               </Button>
               <button
                 type="button"
                 onClick={() => onOpenSettings?.(character?.id)}
+                aria-label={settingsActionLabel}
+                title={settingsActionLabel}
                 className="group flex h-10 min-w-0 cursor-pointer items-center gap-2.5 rounded-full border border-white/10 bg-background/46 px-2.5 pr-3 text-left text-foreground backdrop-blur-xl transition-[border-color,background-color,color] duration-200 hover:border-white/16 hover:bg-background/60 hover:text-foreground"
               >
                 {character && (
@@ -146,7 +153,7 @@ export function DesktopChatView({
                     <h2 className="text-sm font-semibold">{t("newChat")}</h2>
                   )}
                 </div>
-                <Settings className="size-3.5 shrink-0 text-muted-foreground/68 transition-colors group-hover:text-foreground/78" />
+                <Settings aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/68 transition-colors group-hover:text-foreground/78" />
               </button>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -339,7 +346,7 @@ export function ChatOnboardingState({
           <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
             <div className="space-y-4 text-left">
               <div className="inline-flex items-center gap-2 rounded-full border border-white/8 bg-[color:var(--theme-shell-accent-soft)] px-3 py-1 text-xs font-medium text-[color:var(--theme-shell-accent)] backdrop-blur-sm">
-                <MessageSquare className="size-3.5" />
+                <MessageSquare aria-hidden="true" className="size-3.5" />
                 {title}
               </div>
               {description ? (
@@ -348,11 +355,13 @@ export function ChatOnboardingState({
             </div>
             {actionLabel ? (
               <Button
+                type="button"
                 size="lg"
+                title={actionLabel}
                 className="h-11 rounded-full px-5"
                 onClick={() => void onAction?.()}
               >
-                <Plus className="mr-2 size-4" />
+                <Plus aria-hidden="true" className="mr-2 size-4" />
                 {actionLabel}
               </Button>
             ) : null}
@@ -372,7 +381,7 @@ export function ChatOnboardingState({
         <div className="w-full max-w-xl rounded-[2rem] border border-white/10 bg-background/66 p-8 shadow-[0_28px_72px_-44px_rgba(15,23,42,0.3)] backdrop-blur-2xl">
           <div className="flex flex-col items-start gap-6 text-left sm:flex-row sm:items-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-3xl border border-white/8 bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]">
-              <Sparkles className="size-7" />
+              <Sparkles aria-hidden="true" className="size-7" />
             </div>
             <div className="space-y-2">
               <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground/80">
@@ -389,8 +398,14 @@ export function ChatOnboardingState({
             </div>
           </div>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <Button size="lg" className="h-11 rounded-full px-5" onClick={onCreateCharacter}>
-              <Plus className="mr-2 size-4" />
+            <Button
+              type="button"
+              size="lg"
+              title={tc("createCharacterAction")}
+              className="h-11 rounded-full px-5"
+              onClick={onCreateCharacter}
+            >
+              <Plus aria-hidden="true" className="mr-2 size-4" />
               {tc("createCharacterAction")}
             </Button>
             <p className="text-sm text-muted-foreground">
@@ -408,7 +423,7 @@ export function ChatOnboardingState({
         <div className="w-full max-w-xl rounded-[2rem] border border-white/10 bg-background/66 p-8 shadow-[0_28px_72px_-44px_rgba(15,23,42,0.3)] backdrop-blur-2xl">
           <div className="flex flex-col items-start gap-6 text-left sm:flex-row sm:items-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-3xl border border-white/8 bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]">
-              <MessageSquare className="size-7" />
+              <MessageSquare aria-hidden="true" className="size-7" />
             </div>
             <div className="space-y-2">
               <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground/80">
@@ -427,12 +442,14 @@ export function ChatOnboardingState({
           {onCreateCharacter ? (
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
               <Button
+                type="button"
                 variant="outline"
                 size="lg"
+                title={tc("createCharacter")}
                 className="h-11 rounded-full px-5"
                 onClick={onCreateCharacter}
               >
-                <Plus className="mr-2 size-4" />
+                <Plus aria-hidden="true" className="mr-2 size-4" />
                 {tc("createCharacter")}
               </Button>
               <p className="text-sm text-muted-foreground">
@@ -456,7 +473,7 @@ export function ChatOnboardingState({
         <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-4 text-left">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/8 bg-[color:var(--theme-shell-accent-soft)] px-3 py-1 text-xs font-medium text-[color:var(--theme-shell-accent)] backdrop-blur-sm">
-              <Clock3 className="size-3.5" />
+              <Clock3 aria-hidden="true" className="size-3.5" />
               {tc("recentConversationBadge")}
             </div>
             <div className="space-y-2">
@@ -465,13 +482,15 @@ export function ChatOnboardingState({
             </div>
           </div>
           <Button
+            type="button"
             size="lg"
             className="h-11 rounded-full px-5"
             disabled={resumingLatestConversation}
             aria-busy={resumingLatestConversation}
+            title={resumingLatestConversation ? tc("resumingConversation") : tc("resumeConversationAction")}
             onClick={() => void onResumeLatestConversation?.()}
           >
-            <MessageSquare className="mr-2 size-4" />
+            <MessageSquare aria-hidden="true" className="mr-2 size-4" />
             {resumingLatestConversation ? tc("resumingConversation") : tc("resumeConversationAction")}
           </Button>
         </div>
@@ -496,7 +515,7 @@ export function ChatOnboardingState({
                 />
               ) : (
                 <span className="text-base font-semibold">
-                  {latestConversationCharacter?.name?.[0]?.toUpperCase() ?? <MessageSquare className="size-5" />}
+                  {latestConversationCharacter?.name?.[0]?.toUpperCase() ?? <MessageSquare aria-hidden="true" className="size-5" />}
                 </span>
               )}
             </div>

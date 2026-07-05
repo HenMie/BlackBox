@@ -24446,3 +24446,64 @@ Non-claims:
 
 - This does not change virtualized message measurement, pagination triggers,
   delete execution, memory health refresh behavior, or chat error matching.
+
+## 2026-07-04 UI Cycle KB - 审视
+
+Questions:
+
+1. Are desktop chat header controls explicitly ordinary buttons?
+2. Does the character header settings entry describe the action, not only the
+   character name?
+3. Do onboarding and resume actions carry stable titles and hide decorative
+   icons?
+
+Findings:
+
+- The desktop left-panel toggle relied on the shared button default rather than
+  declaring `type="button"`, and its icon was decorative.
+- The character header opened settings but its accessible label came mainly
+  from the visible character name.
+- Onboarding and resume buttons had visible text, but lacked titles and left
+  decorative icons in the accessibility tree.
+
+## 2026-07-04 UI Cycle KB - 执行
+
+Changes:
+
+- Added explicit button type, title, and decorative icon hiding to the desktop
+  left-panel toggle.
+- Added a target-aware settings label/title to the character header action.
+- Added explicit button type and titles to custom onboarding, create-character,
+  first-conversation, and resume actions.
+- Hid decorative onboarding and resume icons from assistive technology.
+- Extended chat-page view tests for desktop header controls, onboarding
+  actions, and resume action titles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/chat-page-views.test.tsx`
+  passed: 15 tests.
+- `cd frontend && npm run lint -- src/components/chat/chat-page-views.tsx tests/components/chat/chat-page-views.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/chat-page-views.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KB - 提升
+
+Direction:
+
+- Chat shell entry points should describe both the object and the operation:
+  "Alice - go to settings" is clearer than leaving a settings action named only
+  by the character.
+- Empty/recovery states are first-run product surfaces, so their primary
+  actions should be as explicit as in-chat controls.
+
+Non-claims:
+
+- This does not change chat routing, panel layout, onboarding copy,
+  conversation resume behavior, memory surfaces, or motion behavior.

@@ -252,24 +252,31 @@ describe("Chat page views", () => {
       />
     );
 
-    await user.click(screen.getByRole("button", { name: "Create character" }));
+    const actionButton = screen.getByRole("button", { name: "Create character" });
+    expect(actionButton).toHaveAttribute("type", "button");
+    expect(actionButton).toHaveAttribute("title", "Create character");
+    await user.click(actionButton);
 
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 
   it("uses softened accent surfaces for the no-character onboarding state", () => {
+    const onCreateCharacter = vi.fn();
     const { container } = render(
       <ChatOnboardingState
         tc={tc}
         hasCharacters={false}
-        onCreateCharacter={vi.fn()}
+        onCreateCharacter={onCreateCharacter}
       />
     );
 
     const iconShell = container.querySelector(".rounded-3xl");
+    const createButton = screen.getByRole("button", { name: "Create first character" });
 
     expect(iconShell?.className).toContain("bg-[color:var(--theme-shell-accent-soft)]");
     expect(iconShell?.className).toContain("text-[color:var(--theme-shell-accent)]");
+    expect(createButton).toHaveAttribute("type", "button");
+    expect(createButton).toHaveAttribute("title", "Create first character");
   });
 
   it("renders the first-conversation recovery state when characters exist without conversations", async () => {
@@ -291,7 +298,10 @@ describe("Chat page views", () => {
       screen.getByText("Create the first conversation for a character before you start chatting."),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Create character" }));
+    const createButton = screen.getByRole("button", { name: "Create character" });
+    expect(createButton).toHaveAttribute("type", "button");
+    expect(createButton).toHaveAttribute("title", "Create character");
+    await user.click(createButton);
 
     expect(onCreateCharacter).toHaveBeenCalledTimes(1);
   });
@@ -320,7 +330,10 @@ describe("Chat page views", () => {
     expect(screen.getByText("Alice")).toBeInTheDocument();
     expect(screen.getByText("See you after dinner.")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Continue conversation" }));
+    const resumeButton = screen.getByRole("button", { name: "Continue conversation" });
+    expect(resumeButton).toHaveAttribute("type", "button");
+    expect(resumeButton).toHaveAttribute("title", "Continue conversation");
+    await user.click(resumeButton);
 
     expect(onResumeLatestConversation).toHaveBeenCalledTimes(1);
   });
@@ -346,12 +359,18 @@ describe("Chat page views", () => {
     const button = screen.getByRole("button", { name: "Opening..." });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toHaveAttribute("title", "Opening...");
   });
 
   it("keeps trust surfaces in the desktop header without repeating the user profile name", () => {
-    render(<DesktopChatView {...buildDesktopProps()} />);
+    const onOpenSettings = vi.fn();
+
+    render(<DesktopChatView {...buildDesktopProps({ onOpenSettings })} />);
 
     expect(screen.getByText("Alice")).toBeInTheDocument();
+    const settingsButton = screen.getByRole("button", { name: "Alice - goToSettings" });
+    expect(settingsButton).toHaveAttribute("type", "button");
+    expect(settingsButton).toHaveAttribute("title", "Alice - goToSettings");
     expect(screen.getByTestId("conversation-profile-selector")).toBeInTheDocument();
     expect(mockConversationProfileSelector).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -361,10 +380,9 @@ describe("Chat page views", () => {
       }),
     );
     expect(screen.queryByText("Work Mode")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "collapsePanel" })).toHaveAttribute(
-      "title",
-      "collapsePanel",
-    );
+    const collapseButton = screen.getByRole("button", { name: "collapsePanel" });
+    expect(collapseButton).toHaveAttribute("type", "button");
+    expect(collapseButton).toHaveAttribute("title", "collapsePanel");
     expect(screen.getByTestId("desktop-chat-header")).toHaveClass("theme-chat-header-surface");
     expect(screen.getByTestId("desktop-chat-header-shell").className).toContain("bg-transparent");
     const statusRow = screen.getByTestId("desktop-archive-status");
@@ -380,10 +398,9 @@ describe("Chat page views", () => {
   it("titles the desktop panel expand control", () => {
     render(<DesktopChatView {...buildDesktopProps({ leftPanelCollapsed: true })} />);
 
-    expect(screen.getByRole("button", { name: "expandPanel" })).toHaveAttribute(
-      "title",
-      "expandPanel",
-    );
+    const expandButton = screen.getByRole("button", { name: "expandPanel" });
+    expect(expandButton).toHaveAttribute("type", "button");
+    expect(expandButton).toHaveAttribute("title", "expandPanel");
   });
 
   it("prefers refreshed currentProfileName for selector and message list", () => {
