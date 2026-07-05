@@ -566,6 +566,10 @@ function NamespaceGroup({
         namespace: namespaceLabel,
         count: ns.variables.length,
       });
+  const formatParameterCount = (count: number) =>
+    t(count === 1 ? "variables.parameterCountOne" : "variables.parameterCountMany", {
+      count,
+    });
 
   return (
     <div className="mb-0.5">
@@ -605,7 +609,11 @@ function NamespaceGroup({
       {expanded && (
         <div className="ml-3 border-l pl-1">
           {ns.variables.map((v) => {
-            const hasParameters = Boolean(v.parameters && v.parameters.length > 0);
+            const parameterCount = v.parameters?.length ?? 0;
+            const hasParameters = parameterCount > 0;
+            const parameterCountLabel = hasParameters
+              ? formatParameterCount(parameterCount)
+              : null;
             const variableToken = `{{${v.full_key}}}`;
             const variableDescription = t(v.description_key);
             let actionLabel: string;
@@ -646,11 +654,15 @@ function NamespaceGroup({
                 >
                   {variableDescription}
                 </span>
-                {v.parameters && v.parameters.length > 0 && (
-                  <Badge variant="outline" className="ml-auto h-4 px-1 text-[9px] shrink-0">
-                    {v.parameters.length} param{v.parameters.length > 1 ? "s" : ""}
+                {parameterCountLabel ? (
+                  <Badge
+                    variant="outline"
+                    className="ml-auto h-4 px-1 text-[9px] shrink-0"
+                    title={parameterCountLabel}
+                  >
+                    {parameterCountLabel}
                   </Badge>
-                )}
+                ) : null}
               </button>
             );
           })}

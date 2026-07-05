@@ -47,6 +47,9 @@ vi.mock("next-intl", () => ({
       ) {
         return `${key}:${values.namespace}:${values.count}`;
       }
+      if (typeof values?.count === "number") {
+        return `${key}:${values.count}`;
+      }
       if (typeof values?.key === "string" && typeof values?.title === "string") {
         return `${key}:${values.key}:${values.title}`;
       }
@@ -528,6 +531,8 @@ describe("VariablePicker", () => {
       "title",
       "variables.configureVariableForBlock:chat.recent:Opening",
     );
+    const parameterCountBadge = screen.getByText("variables.parameterCountOne:1");
+    expect(parameterCountBadge).toHaveAttribute("title", "variables.parameterCountOne:1");
     await user.click(variableButton);
 
     const backButton = screen.getByRole("button", {
@@ -588,6 +593,59 @@ describe("VariablePicker", () => {
         name: "variables.collapseNamespaceForBlock:variables.ns.chat:1:Opening",
       }),
     ).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("localizes multi-parameter variable count badges", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/v1/prompts/variables", () =>
+        HttpResponse.json({
+          namespaces: [
+            {
+              namespace: "chat",
+              description_key: "variables.ns.chat",
+              variables: [
+                {
+                  key: "recent",
+                  full_key: "chat.recent",
+                  description_key: "variables.chat.recent",
+                  scopes: ["chat"],
+                  parameters: [
+                    {
+                      name: "turns",
+                      type: "int",
+                      default: "3",
+                      min_value: 1,
+                      max_value: 20,
+                      description_key: "variables.chat.recent.turns",
+                    },
+                    {
+                      name: "format",
+                      type: "string",
+                      default: "compact",
+                      min_value: null,
+                      max_value: null,
+                      description_key: "variables.chat.recent.format",
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    render(<VariablePicker scope="chat" onInsert={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "variables.insert" }));
+    const namespaceButton = await screen.findByRole("button", {
+      name: "variables.expandNamespace:variables.ns.chat:1",
+    });
+    await user.click(namespaceButton);
+
+    const parameterCountBadge = screen.getByText("variables.parameterCountMany:2");
+    expect(parameterCountBadge).toHaveAttribute("title", "variables.parameterCountMany:2");
   });
 
   it("names direct variable insertion actions with the variable key", async () => {

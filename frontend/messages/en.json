@@ -1661,6 +1661,8 @@
     "collapseNamespaceForBlock": "Collapse {namespace} variables ({count}) for block: {title}",
     "searchNamespaceResults": "{namespace} search matches ({count})",
     "searchNamespaceResultsForBlock": "{namespace} search matches ({count}) for block: {title}",
+    "parameterCountOne": "{count} parameter",
+    "parameterCountMany": "{count} parameters",
     "parameterForVariable": "{param} parameter for variable: {key}",
     "parameterForBlock": "{param} parameter for variable {key} in block: {title}",
     "noResults": "No matching variables found",

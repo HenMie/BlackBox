@@ -30596,3 +30596,62 @@ Non-claims:
 - This does not change variable filtering, namespace expansion rules, variable
   insertion syntax, parameter defaults, popover lifecycle, block content
   updates, variable catalog loading, retry behavior, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NY - 审视
+
+Questions:
+
+1. Can variable rows avoid hardcoded English in parameter-count badges?
+2. Can parameter-count badges remain compact while still being localized and
+   inspectable?
+3. Can singular and plural parameter counts be covered without changing row
+   actions?
+
+Findings:
+
+- Variable rows already mark configurable variables with a compact parameter
+  badge.
+- The badge rendered `param` / `params` directly in JSX, bypassing the
+  existing `next-intl` message catalog.
+- The badge text is visible inside zh-CN UI and should follow the same
+  localization path as the rest of the picker.
+
+## 2026-07-06 UI Cycle NY - 执行
+
+Changes:
+
+- Added localized singular/plural parameter-count labels.
+- Reused the localized count label for the badge text and its `title`.
+- Added coverage for singular and plural configurable-variable badges.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 18 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 814 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NY - 提升
+
+Direction:
+
+- Compact badges should not bypass product localization just because they are
+  short.
+- Reuse one localized state label for visible text and hover title when the
+  badge has no separate action semantics.
+
+Non-claims:
+
+- This does not change variable filtering, namespace expansion rules, variable
+  insertion syntax, parameter defaults, parameter panel behavior, popover
+  lifecycle, block content updates, variable catalog loading, retry behavior,
+  or backend prompt APIs.
