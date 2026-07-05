@@ -30413,3 +30413,62 @@ Non-claims:
   insertion, parameter value defaults, inserted token syntax, popover lifecycle,
   block content updates, variable catalog loading, retry behavior, localized
   copy, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NV - 审视
+
+Questions:
+
+1. Can users clear whitespace-only search input even though it does not count
+   as a meaningful query?
+2. Can whitespace input remain non-filtering while still exposing a clear
+   action?
+3. Can the clear action avoid empty query text in its accessible label?
+
+Findings:
+
+- Variable filtering and no-results copy intentionally use `trimmedSearch`.
+- The clear button also used `trimmedSearch`, so whitespace-only input left
+  visible text in the field without a clear control.
+- The existing generic `variables.clearSearch` copy can label the clear action
+  when there is no meaningful query.
+
+## 2026-07-06 UI Cycle NV - 执行
+
+Changes:
+
+- Showed the search clear button whenever the search input contains any text.
+- Kept query-specific clear labels only for meaningful trimmed queries.
+- Added coverage for whitespace-only input clearing without triggering a
+  no-results state.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 16 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 812 tests.
+- `cd frontend && npm run build` passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NV - 提升
+
+Direction:
+
+- Raw field state and meaningful query state should be handled separately in
+  compact search controls.
+- Corrective controls should clear visible input even when that input is
+  intentionally ignored by filtering.
+
+Non-claims:
+
+- This does not change variable filtering, namespace expansion rules, variable
+  insertion, parameter value defaults, inserted token syntax, popover lifecycle,
+  block content updates, variable catalog loading, retry behavior, localized
+  copy, or backend prompt APIs.

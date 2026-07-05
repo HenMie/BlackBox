@@ -35,7 +35,7 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
   const loadErrorTitleId = useId();
   const loadErrorDetailId = useId();
   const trimmedSearch = search.trim();
-  const showClearSearch = trimmedSearch.length > 0;
+  const showClearSearch = search.length > 0;
   const triggerLabel = targetTitle
     ? t("variables.insertForBlock", { title: targetTitle })
     : t("variables.insert");
@@ -53,12 +53,14 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
         })
       : t("variables.noResultsFor", { query: trimmedSearch })
     : emptyCatalogDescription;
-  const clearSearchLabel = targetTitle
-    ? t("variables.clearSearchForBlock", {
-        query: trimmedSearch,
-        title: targetTitle,
-      })
-    : t("variables.clearSearchForQuery", { query: trimmedSearch });
+  const clearSearchLabel = trimmedSearch
+    ? targetTitle
+      ? t("variables.clearSearchForBlock", {
+          query: trimmedSearch,
+          title: targetTitle,
+        })
+      : t("variables.clearSearchForQuery", { query: trimmedSearch })
+    : t("variables.clearSearch");
 
   useEffect(() => {
     if (configuring || !focusSearchAfterBackRef.current) return;

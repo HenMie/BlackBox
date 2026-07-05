@@ -278,6 +278,49 @@ describe("VariablePicker", () => {
     expect(screen.queryByRole("button", { name: /variables.clearSearch/ })).not.toBeInTheDocument();
   });
 
+  it("clears whitespace-only search text from the search field control", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/v1/prompts/variables", () =>
+        HttpResponse.json({
+          namespaces: [
+            {
+              namespace: "system",
+              description_key: "variables.ns.system",
+              variables: [
+                {
+                  key: "date",
+                  full_key: "system.date",
+                  description_key: "variables.system.date",
+                  scopes: ["chat"],
+                  parameters: null,
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    render(<VariablePicker scope="chat" onInsert={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "variables.insert" }));
+    expect(await screen.findByText("variables.ns.system")).toBeInTheDocument();
+
+    const searchInput = screen.getByRole("textbox", { name: "variables.search" });
+    await user.type(searchInput, "   ");
+
+    const clearButton = screen.getByRole("button", { name: "variables.clearSearch" });
+    expect(clearButton).toHaveAttribute("title", "variables.clearSearch");
+    expect(screen.queryByRole("status", { name: "variables.noResults" })).not.toBeInTheDocument();
+
+    await user.click(clearButton);
+
+    expect(searchInput).toHaveValue("");
+    expect(searchInput).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "variables.clearSearch" })).not.toBeInTheDocument();
+  });
+
   it("keeps the target block in search miss descriptions", async () => {
     const user = userEvent.setup();
     server.use(
