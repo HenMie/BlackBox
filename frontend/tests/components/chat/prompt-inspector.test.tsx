@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { PromptInspector } from "@/components/chat/prompt-inspector";
@@ -70,6 +70,13 @@ function buildInspectData(): PromptInspectData {
     ],
     total_token_estimate: 62,
   };
+}
+
+function stubClipboard(writeText: ReturnType<typeof vi.fn>) {
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
 }
 
 describe("PromptInspector", () => {
@@ -148,5 +155,71 @@ describe("PromptInspector", () => {
     expect(systemBadge.className).toContain("text-blue-900");
     expect(assistantBadge.className).toContain("bg-violet-50");
     expect(assistantBadge.className).toContain("text-violet-900");
+  });
+
+  it("copies the full prompt and names the copied state", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    stubClipboard(writeText);
+
+    render(
+      <PromptInspector
+        open={true}
+        onOpenChange={vi.fn()}
+        data={buildInspectData()}
+      />,
+    );
+
+    const copyButton = screen.getByRole("button", { name: "copyAll" });
+    expect(copyButton).toHaveAttribute("type", "button");
+    expect(copyButton).toHaveAttribute("title", "copyAll");
+
+    await user.click(copyButton);
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(
+        "[system]\nsystem rules\n\n---\n\n[assistant]\nassistant reply\n\n---\n\n[user]\nhello world",
+      );
+    });
+    expect(screen.getByRole("button", { name: "copied" })).toHaveAttribute("title", "copied");
+  });
+
+  it("surfaces the concrete full prompt copy failure", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockRejectedValue(new Error("clipboard blocked"));
+    stubClipboard(writeText);
+
+    render(
+      <PromptInspector
+        open={true}
+        onOpenChange={vi.fn()}
+        data={buildInspectData()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "copyAll" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("clipboard blocked");
+    expect(screen.queryByRole("button", { name: "copied" })).not.toBeInTheDocument();
+  });
+
+  it("surfaces the concrete raw message copy failure", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockRejectedValue(new Error("raw copy denied"));
+    stubClipboard(writeText);
+
+    render(
+      <PromptInspector
+        open={true}
+        onOpenChange={vi.fn()}
+        data={buildInspectData()}
+      />,
+    );
+
+    await user.click(screen.getByRole("tab", { name: "rawPrompt" }));
+    await user.click(screen.getAllByRole("button", { name: "copy" })[0]);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("raw copy denied");
+    expect(writeText).toHaveBeenCalledWith("system rules");
   });
 });

@@ -24,11 +24,11 @@ interface PromptInspectorProps {
   thinking?: string | null;
 }
 const SECTION_ICONS: Record<string, React.ReactNode> = {
-  system_prompt: <Server className="h-4 w-4" />,
-  memory: <Brain className="h-4 w-4" />,
-  rag: <Search className="h-4 w-4" />,
-  chat_history: <MessageSquare className="h-4 w-4" />,
-  template_messages: <MessageSquare className="h-4 w-4" />,
+  system_prompt: <Server aria-hidden="true" className="h-4 w-4" />,
+  memory: <Brain aria-hidden="true" className="h-4 w-4" />,
+  rag: <Search aria-hidden="true" className="h-4 w-4" />,
+  chat_history: <MessageSquare aria-hidden="true" className="h-4 w-4" />,
+  template_messages: <MessageSquare aria-hidden="true" className="h-4 w-4" />,
 };
 
 const SECTION_STYLES: Record<string, { border: string; bg: string; text: string; accent: string }> = {
@@ -73,19 +73,37 @@ const ROLE_COLORS: Record<string, string> = {
     "border-violet-200 bg-violet-50 text-violet-900 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-200",
 };
 
+function resolveCopyErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
+
 export function PromptInspector({ open, onOpenChange, data, thinking }: PromptInspectorProps) {
   const t = useTranslations("chat.promptInspector");
   const ct = useTranslations("chat");
+  const commonT = useTranslations("common");
   const [copiedAll, setCopiedAll] = useState(false);
+  const [copyAllError, setCopyAllError] = useState<string | null>(null);
 
-  function handleCopyAll() {
+  async function handleCopyAll() {
     if (!data) return;
     const text = data.messages
       .map((m) => `[${m.role}]\n${m.content}`)
       .join("\n\n---\n\n");
-    navigator.clipboard.writeText(text);
-    setCopiedAll(true);
-    setTimeout(() => setCopiedAll(false), 2000);
+    setCopyAllError(null);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedAll(true);
+      setTimeout(() => setCopiedAll(false), 2000);
+    } catch (error) {
+      setCopiedAll(false);
+      setCopyAllError(resolveCopyErrorMessage(error, commonT("copyFailed")));
+    }
   }
 
   return (
@@ -94,21 +112,38 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
         <DialogHeader className="border-b border-paper-border/28 bg-paper-muted/22 px-6 py-4 pr-16 sm:pr-18">
           <div className="flex items-center justify-between">
             <DialogTitle className="flex items-center gap-2.5 text-base font-semibold">
-              <Cpu className="h-5 w-5 text-primary/80" />
+              <Cpu aria-hidden="true" className="h-5 w-5 text-primary/80" />
               {t("title")}
             </DialogTitle>
             {data && (
               <Button
+                type="button"
                 size="sm"
                 variant="outline"
-                onClick={handleCopyAll}
+                onClick={() => {
+                  void handleCopyAll();
+                }}
+                aria-label={copiedAll ? t("copied") : t("copyAll")}
+                title={copiedAll ? t("copied") : t("copyAll")}
                 className="h-8 gap-2 border-paper-border/35 text-xs font-medium hover:bg-paper-muted/52 transition-all"
               >
-                {copiedAll ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedAll ? (
+                  <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                ) : (
+                  <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+                )}
                 {copiedAll ? t("copied") : t("copyAll")}
               </Button>
             )}
           </div>
+          {copyAllError ? (
+            <p
+              role="alert"
+              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              {copyAllError}
+            </p>
+          ) : null}
         </DialogHeader>
 
         {!data ? (
@@ -135,7 +170,7 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
                   value="thinking"
                   className="px-4 py-2 text-xs font-medium rounded-full data-[state=active]:bg-paper-muted/72 data-[state=active]:text-primary data-[state=active]:shadow-none transition-all"
                 >
-                  <Brain className="h-3.5 w-3.5 mr-1.5" />
+                  <Brain aria-hidden="true" className="h-3.5 w-3.5 mr-1.5" />
                   {ct("thinkingTab")}
                 </TabsTrigger>
               )}
@@ -215,7 +250,7 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
                       <div className="mt-6 flex items-center justify-between rounded-xl border border-paper-border/24 bg-paper-muted/26 p-4">
                         <div className="flex items-center gap-3">
                           <div className="rounded-lg bg-paper/84 p-2">
-                            <Cpu className="h-4 w-4 text-primary" />
+                            <Cpu aria-hidden="true" className="h-4 w-4 text-primary" />
                           </div>
                           <span className="text-sm font-semibold text-foreground">
                             {t("totalTokens")}
@@ -274,7 +309,12 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
                               {msg.token_estimate.toLocaleString()} tokens
                             </span>
                           </div>
-                          <IndividualCopyButton content={msg.content} label={ct("copy")} />
+                          <IndividualCopyButton
+                            content={msg.content}
+                            label={ct("copy")}
+                            copiedLabel={t("copied")}
+                            copyFailedLabel={commonT("copyFailed")}
+                          />
                         </div>
                         <div className="relative">
                           <pre className="max-h-[400px] overflow-auto rounded-lg border border-paper-border/34 bg-paper-muted/44 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
@@ -309,29 +349,55 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
 function IndividualCopyButton({
   content,
   label,
+  copiedLabel,
+  copyFailedLabel,
 }: {
   content: string;
   label: string;
+  copiedLabel: string;
+  copyFailedLabel: string;
 }) {
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const actionLabel = copied ? copiedLabel : label;
 
-  function handleCopy() {
-    navigator.clipboard.writeText(content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  async function handleCopy() {
+    setCopyError(null);
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (error) {
+      setCopied(false);
+      setCopyError(resolveCopyErrorMessage(error, copyFailedLabel));
+    }
   }
 
   return (
-    <Button
-      size="icon"
-      variant="ghost"
-      onClick={handleCopy}
-      aria-label={label}
-      className="h-7 w-7 text-muted-foreground hover:text-foreground opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
-      title={label}
-    >
-      {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-    </Button>
+    <div className="flex flex-col items-end gap-1">
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        onClick={() => {
+          void handleCopy();
+        }}
+        aria-label={actionLabel}
+        className="h-7 w-7 text-muted-foreground hover:text-foreground opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity"
+        title={actionLabel}
+      >
+        {copied ? (
+          <Check aria-hidden="true" className="h-3 w-3" />
+        ) : (
+          <Copy aria-hidden="true" className="h-3 w-3" />
+        )}
+      </Button>
+      {copyError ? (
+        <p role="alert" className="max-w-52 text-right text-[11px] leading-tight text-destructive">
+          {copyError}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

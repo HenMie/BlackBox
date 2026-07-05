@@ -24027,3 +24027,63 @@ Non-claims:
   prompt block data structures.
 - This does not add a fallback preview path or suppress render errors.
 - This does not change prompt canvas save, delete, or reorder behavior.
+
+## 2026-07-04 UI Cycle JU - 审视
+
+Questions:
+
+1. Does the prompt inspector expose clipboard failures instead of silently
+   ignoring them?
+2. Are copy actions typed, titled, and named according to their current state?
+3. Are prompt-inspector icons decorative rather than announced as content?
+
+Findings:
+
+- Full-prompt copy and raw-message copy called `navigator.clipboard.writeText`
+  without awaiting or exposing rejection.
+- Copy buttons switched visual icons, but the current copied state was not
+  reflected in button labels or titles.
+- Several header, tab, section, and copy icons were purely decorative but lacked
+  `aria-hidden`.
+
+## 2026-07-04 UI Cycle JU - 执行
+
+Changes:
+
+- Made full-prompt and raw-message copy handlers await clipboard writes.
+- Added inline `role="alert"` failure messages that preserve concrete clipboard
+  error details.
+- Added explicit `type="button"`, labels, and titles to copy actions.
+- Hid decorative prompt-inspector icons from assistive technology.
+- Expanded prompt-inspector tests for full copy success, full copy failure, and
+  raw-message copy failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/prompt-inspector.test.tsx`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/components/chat/prompt-inspector.tsx tests/components/chat/prompt-inspector.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/prompt-inspector.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 760 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JU - 提升
+
+Direction:
+
+- Prompt inspection is a trust surface; clipboard failures should be visible
+  because copied prompt context is often used for debugging provider behavior.
+- Icon-only affordances should keep their accessible names aligned with the
+  current state rather than relying on surrounding visual state.
+
+Non-claims:
+
+- This does not change prompt-inspector data, token estimates, tabs, markdown
+  rendering, or prompt serialization format.
+- This does not add clipboard fallbacks or fake success behavior.
+- This does not change message sending, provider routing, or prompt capture.
