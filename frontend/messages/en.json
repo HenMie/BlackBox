@@ -506,6 +506,7 @@
     "schemeName": "Scheme Name",
     "schemeNamePlaceholder": "e.g. Gentle Style",
     "createScheme": "Create",
+    "creatingScheme": "Creating scheme...",
     "createSchemeFailed": "Failed to create scheme. Please try again.",
     "schemeLoadFailed": "Failed to load prompt schemes. Current visible schemes were kept.",
     "impactWarning": "Modifying this scheme will affect the following characters using the same scheme:",

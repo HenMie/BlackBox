@@ -102,8 +102,14 @@ describe("PromptSchemeSelector", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "character.createScheme" }));
 
-    const creatingButton = await within(dialog).findByRole("button", { name: "common.creating" });
+    const creatingButton = await within(dialog).findByRole("button", {
+      name: "character.creatingScheme",
+    });
     expect(creatingButton).toHaveAttribute("aria-busy", "true");
+    expect(creatingButton).toHaveAttribute("title", "character.creatingScheme");
+    expect(
+      within(dialog).getByRole("textbox", { name: "character.schemeName" }),
+    ).toBeDisabled();
 
     createRequest.reject(new Error("template service offline"));
 
@@ -138,7 +144,9 @@ describe("PromptSchemeSelector", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "character.createScheme" }));
 
-    expect(await within(dialog).findByRole("button", { name: "common.creating" })).toBeInTheDocument();
+    expect(
+      await within(dialog).findByRole("button", { name: "character.creatingScheme" }),
+    ).toHaveAttribute("title", "character.creatingScheme");
 
     rerender(
       <PromptSchemeSelector

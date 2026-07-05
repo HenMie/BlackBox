@@ -506,6 +506,7 @@
     "schemeName": "方案名称",
     "schemeNamePlaceholder": "例如：温柔风格",
     "createScheme": "创建",
+    "creatingScheme": "正在创建方案...",
     "createSchemeFailed": "创建方案失败，请稍后重试。",
     "schemeLoadFailed": "提示词方案加载失败，已保留当前可见方案。",
     "impactWarning": "修改此方案将影响以下使用相同方案的角色：",

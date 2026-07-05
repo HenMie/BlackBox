@@ -28528,3 +28528,69 @@ Non-claims:
 - This does not change create-scheme request payloads, stale request filtering,
   dialog close behavior, scheme selection, delete or duplicate flows, template
   editing, prompt canvas behavior, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle MR - 审视
+
+Questions:
+
+1. Does the standalone prompt scheme selector use the same concrete create
+   progress language as the prompt management dialog?
+2. Does the selector prevent users from editing the submitted scheme name while
+   the create request is in flight?
+3. Do selector tests prove pending-state naming, field locking, and stale
+   completion behavior in the role settings entry point?
+
+Findings:
+
+- `PromptSchemeSelector` still rendered its create submit action as generic
+  `common.creating` while the newer prompt management dialog used a
+  scheme-specific pending label.
+- The selector kept the scheme name input editable during the create request,
+  even though the submitted request used the earlier trimmed name.
+- Existing selector tests covered stale completions and create failures, but
+  they did not assert a concrete create-scheme label, title, or disabled name
+  field while pending.
+
+## 2026-07-06 UI Cycle MR - 执行
+
+Changes:
+
+- Added localized `creatingScheme` copy to the character prompt scheme selector
+  namespace in English and Chinese.
+- Replaced the selector's generic create progress label with a concrete
+  create-scheme label, including matching title and accessible label.
+- Disabled the scheme name input while selector create is pending so the visible
+  form no longer advertises mutable state after submission.
+- Updated selector tests to assert the create-scheme pending name, title, busy
+  state, disabled text field, and stale completion behavior.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-scheme-selector.test.tsx`
+  passed: 1 file / 3 tests.
+- `cd frontend && npm run lint -- src/components/prompt-scheme-selector.tsx tests/components/prompt-scheme-selector.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-scheme-selector.tsx frontend/tests/components/prompt-scheme-selector.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 805 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MR - 提升
+
+Direction:
+
+- Prompt scheme creation should present one consistent state contract across
+  role settings and the dedicated prompt management surface.
+- Generic loading copy should be reserved for unknown work; known user actions
+  should name the concrete object and operation while in flight.
+
+Non-claims:
+
+- This does not change prompt scheme creation payloads, stale request filtering,
+  required-scheme auto-selection, selector load retry behavior, prompt
+  management dialog behavior, template editing, or backend prompt APIs.

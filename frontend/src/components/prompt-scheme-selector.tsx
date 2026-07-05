@@ -76,7 +76,6 @@ export function PromptSchemeSelector({
   required = false,
 }: PromptSchemeSelectorProps) {
   const t = useTranslations("character");
-  const tc = useTranslations("common");
   const selectLabelId = useId();
   const createSchemeNameId = useId();
   const loadErrorTitleId = useId();
@@ -101,6 +100,9 @@ export function PromptSchemeSelector({
   const creating = creatingState?.scope === scope;
   const createError =
     createErrorState?.scope === scope ? createErrorState : null;
+  const createSchemeSubmitLabel = creating
+    ? t("creatingScheme")
+    : t("createScheme");
 
   // Auto-select default scheme when required and no value selected
   useEffect(() => {
@@ -285,6 +287,7 @@ export function PromptSchemeSelector({
               <Input
                 id={createSchemeNameId}
                 value={newName}
+                disabled={creating}
                 onChange={(e) =>
                   setNewNameState({ scope, value: e.target.value })
                 }
@@ -303,8 +306,10 @@ export function PromptSchemeSelector({
               onClick={handleCreate}
               disabled={creating || !newName.trim()}
               aria-busy={creating}
+              aria-label={createSchemeSubmitLabel}
+              title={createSchemeSubmitLabel}
             >
-              {creating ? tc("creating") : t("createScheme")}
+              {createSchemeSubmitLabel}
             </Button>
           </DialogFooter>
         </DialogContent>
