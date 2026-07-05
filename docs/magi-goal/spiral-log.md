@@ -27638,3 +27638,60 @@ Non-claims:
 - This does not change token summary fetching, date range selection, cost or
   token aggregation, task-type grouping, chart scale calculation, ledger views,
   or backend token accounting semantics.
+
+## 2026-07-06 UI Cycle MD - 审视
+
+Questions:
+
+1. Does the character sidebar empty state give users a direct next action?
+2. Are loading, empty, load-error, refresh-error, and delete-error states
+   announced with the right live-region priority?
+3. Do tests prove visible characters remain available when refresh fails?
+
+Findings:
+
+- The empty-character state only showed text; users had to discover the header
+  icon as the creation path.
+- Loading and empty states were not explicit polite status regions.
+- Load/delete alerts had title/detail relationships but did not assert
+  assertive liveness for failures that require attention.
+
+## 2026-07-06 UI Cycle MD - 执行
+
+Changes:
+
+- Added an inline create button to the empty-character state.
+- Marked loading and empty states as polite status regions.
+- Marked action, load, and refresh failures as assertive alerts.
+- Kept existing characters visible when refresh errors are present.
+- Updated character sidebar tests for loading status, empty-state create
+  affordance, and alert liveness.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-sidebar.test.tsx`
+  passed: 1 file / 6 tests.
+- `cd frontend && npm run lint -- src/components/character-sidebar.tsx tests/components/character-sidebar.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-sidebar.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 790 tests.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after validation.
+
+## 2026-07-06 UI Cycle MD - 提升
+
+Direction:
+
+- Relationship entry points should not require discovering icon-only controls
+  when the state itself already knows the next useful action.
+- Character-list failures should be assertive without hiding existing
+  relationship entries that remain usable.
+
+Non-claims:
+
+- This does not change character fetching, create/edit dialog behavior,
+  deletion API calls, delete confirmation copy, selection callbacks, avatar
+  rendering, sorting, or refresh semantics.

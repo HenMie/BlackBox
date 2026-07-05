@@ -59,6 +59,40 @@ describe("CharacterSidebar", () => {
     apiMock.mockReset();
   });
 
+  it("announces loading state while characters are loading", () => {
+    useCharactersMock.mockReturnValue({
+      characters: [],
+      loading: true,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(<CharacterSidebar selectedId={null} onSelect={vi.fn()} />);
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("loading");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("offers a direct create action from the empty state", () => {
+    useCharactersMock.mockReturnValue({
+      characters: [],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(<CharacterSidebar selectedId={null} onSelect={vi.fn()} />);
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("noCharacters");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    const createButtons = screen.getAllByRole("button", { name: "newCharacter" });
+    expect(createButtons).toHaveLength(2);
+    expect(createButtons[1]).toHaveAttribute("title", "newCharacter");
+  });
+
   it("shows a retryable load failure instead of the empty-character state", async () => {
     const user = userEvent.setup();
     const refresh = vi.fn();
@@ -73,6 +107,7 @@ describe("CharacterSidebar", () => {
 
     const alert = screen.getByRole("alert", { name: "loadCharactersFailed" });
     expect(alert).toHaveAccessibleDescription("character index offline");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(alert).toHaveTextContent("character index offline");
     expect(alert).toHaveTextContent("loadCharactersFailed");
     expect(screen.queryByText("noCharacters")).not.toBeInTheDocument();
@@ -109,6 +144,7 @@ describe("CharacterSidebar", () => {
     ).toHaveAttribute("title", "deleteCharacterFor:Test Character");
     const alert = screen.getByRole("alert", { name: "loadCharactersFailed" });
     expect(alert).toHaveAccessibleDescription("character refresh unavailable");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(alert).toHaveTextContent("character refresh unavailable");
   });
 
@@ -161,6 +197,7 @@ describe("CharacterSidebar", () => {
     await waitFor(() => {
       const alert = screen.getByRole("alert", { name: "deleteFailed" });
       expect(alert).toHaveAccessibleDescription("character is locked");
+      expect(alert).toHaveAttribute("aria-live", "assertive");
       expect(alert).toHaveTextContent("character is locked");
     });
     expect(refresh).not.toHaveBeenCalled();

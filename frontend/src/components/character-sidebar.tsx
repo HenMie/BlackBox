@@ -99,6 +99,7 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
       {actionError ? (
         <div
           role="alert"
+          aria-live="assertive"
           aria-labelledby={actionErrorTitleId}
           aria-describedby={actionErrorDetailId}
           className="mx-2 mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
@@ -111,10 +112,11 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
       ) : null}
       <ScrollArea className="flex-1">
         {loading ? (
-          <div role="status" aria-busy="true" className="p-3 text-sm text-muted-foreground">{tc("loading")}</div>
+          <div role="status" aria-live="polite" aria-busy="true" className="p-3 text-sm text-muted-foreground">{tc("loading")}</div>
         ) : error && characters.length === 0 ? (
           <div
             role="alert"
+            aria-live="assertive"
             aria-labelledby={loadErrorTitleId}
             aria-describedby={loadErrorDetailId}
             className="m-2 space-y-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive"
@@ -133,14 +135,30 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
             </Button>
           </div>
         ) : characters.length === 0 ? (
-          <div className="p-3 text-sm text-muted-foreground">
-            {t("noCharacters")}
+          <div
+            role="status"
+            aria-live="polite"
+            className="m-2 space-y-3 rounded-md border border-dashed border-border/70 bg-muted/20 p-3 text-sm text-muted-foreground"
+          >
+            <p>{t("noCharacters")}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 w-full rounded-lg bg-background/80 text-xs"
+              onClick={handleNew}
+              aria-label={t("newCharacter")}
+              title={t("newCharacter")}
+            >
+              {t("newCharacter")}
+            </Button>
           </div>
         ) : (
           <div className="space-y-1 p-2">
             {error ? (
               <div
                 role="alert"
+                aria-live="assertive"
                 aria-labelledby={loadErrorTitleId}
                 aria-describedby={loadErrorDetailId}
                 className="mb-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
