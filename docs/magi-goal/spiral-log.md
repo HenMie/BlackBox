@@ -27953,3 +27953,69 @@ Non-claims:
 - This does not change prompt template fetching, create dialog behavior,
   selection semantics, delete/duplicate APIs, scope sorting, sheet state, or
   backend prompt rendering.
+
+## 2026-07-06 UI Cycle MI - 审视
+
+Questions:
+
+1. Does prompt preview copy describe the real auto-render behavior instead of
+   pointing users to a missing manual Render action?
+2. Does a rendered preview with zero blocks explain why no assembled prompt
+   content is visible?
+3. Does a read-only template with no blocks still give users an informative
+   state instead of leaving the canvas blank?
+
+Findings:
+
+- The preview hint said to click Render even though the current editor renders
+  previews automatically after changes.
+- A preview result with no rendered blocks only showed 0 characters and 0
+  tokens, so users had to infer that no block was enabled or present.
+- Read-only templates with zero blocks left the block canvas empty because the
+  editable empty-state action was suppressed entirely.
+
+## 2026-07-06 UI Cycle MI - 执行
+
+Changes:
+
+- Replaced the stale manual-render hint with localized automatic-preview copy.
+- Added a named prompt-preview region, rendered-block list semantics, and
+  per-block preview labels.
+- Added an explicit empty-rendered-preview status when a preview contains no
+  blocks.
+- Reused the block empty state for read-only templates, with no add action and
+  a read-only explanation.
+- Updated prompt preview and prompt canvas tests for the new preview, empty,
+  read-only, and accessibility states.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 2 files / 15 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-preview.test.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 795 tests.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MI - 提升
+
+Direction:
+
+- Prompt tooling should describe actual system behavior; stale control copy
+  creates false expectations and makes automation feel unreliable.
+- Zero-content states should identify the missing ingredient in the workflow:
+  no blocks, no enabled blocks, or no rendered output are different product
+  states.
+
+Non-claims:
+
+- This does not change preview rendering requests, debounce timing, variable
+  resolution, autosave behavior, block creation/deletion/reorder logic, default
+  template mutability, or backend prompt rendering.

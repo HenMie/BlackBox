@@ -74,6 +74,10 @@ function PromptPreview({
   const t = useTranslations("prompts.editor");
   const previewErrorTitleId = useId();
   const previewErrorDetailId = useId();
+  const pendingTitleId = useId();
+  const pendingDetailId = useId();
+  const emptyPreviewTitleId = useId();
+  const emptyPreviewDetailId = useId();
   const previewError = error ? (
     <div
       role="alert"
@@ -90,16 +94,31 @@ function PromptPreview({
 
   if (!previewResult) {
     return (
-      <div className="space-y-2" aria-busy={loading}>
+      <section className="space-y-2" aria-busy={loading} aria-label={t("previewRegion")}>
         <PreviewHeader loading={loading} />
         {previewError}
-        <p className="text-xs text-muted-foreground">{t("previewHint")}</p>
-      </div>
+        <div
+          role="status"
+          aria-live="polite"
+          aria-labelledby={pendingTitleId}
+          aria-describedby={pendingDetailId}
+          className="rounded-md border border-dashed border-border bg-muted/30 px-3 py-2 text-xs"
+        >
+          <p id={pendingTitleId} className="font-medium text-foreground">
+            {t("previewPendingTitle")}
+          </p>
+          <p id={pendingDetailId} className="mt-1 text-muted-foreground">
+            {t("previewPendingDescription")}
+          </p>
+        </div>
+      </section>
     );
   }
 
+  const hasRenderedBlocks = previewResult.rendered_blocks.length > 0;
+
   return (
-    <div className="space-y-2" aria-busy={loading}>
+    <section className="space-y-2" aria-busy={loading} aria-label={t("previewRegion")}>
       <PreviewHeader loading={loading} />
       {previewError}
 
@@ -121,40 +140,78 @@ function PromptPreview({
         </Badge>
       </div>
 
-      <div className="space-y-2">
-        {previewResult.rendered_blocks.map((block: RenderedBlock) => (
-          <Card key={block.block_id}>
-            <CardContent className="p-3">
-              <div className="flex items-center gap-2 mb-1">
-                <Badge variant="outline" className="text-xs">{block.role}</Badge>
-                <span className="text-xs font-medium">{block.title}</span>
-              </div>
-              <pre className="text-xs whitespace-pre-wrap font-mono text-muted-foreground">
-                {renderPreviewContent(block)}
-              </pre>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-    </div>
+      {hasRenderedBlocks ? (
+        <div className="space-y-2" role="list" aria-label={t("previewBlocks")}>
+          {previewResult.rendered_blocks.map((block: RenderedBlock) => (
+            <Card
+              key={block.block_id}
+              role="listitem"
+              aria-label={t("previewBlockLabel", { role: block.role, title: block.title })}
+            >
+              <CardContent className="p-3">
+                <div className="flex items-center gap-2 mb-1">
+                  <Badge variant="outline" className="text-xs">{block.role}</Badge>
+                  <span className="text-xs font-medium">{block.title}</span>
+                </div>
+                <pre className="text-xs whitespace-pre-wrap font-mono text-muted-foreground">
+                  {renderPreviewContent(block)}
+                </pre>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-labelledby={emptyPreviewTitleId}
+          aria-describedby={emptyPreviewDetailId}
+          className="rounded-md border border-dashed border-border bg-muted/30 px-3 py-2 text-xs"
+        >
+          <p id={emptyPreviewTitleId} className="font-medium text-foreground">
+            {t("previewEmptyTitle")}
+          </p>
+          <p id={emptyPreviewDetailId} className="mt-1 text-muted-foreground">
+            {t("previewEmptyDescription")}
+          </p>
+        </div>
+      )}
+    </section>
   );
 }
 
-function EmptyBlocksState({ onAdd }: { onAdd: () => void }) {
+function EmptyBlocksState({
+  onAdd,
+  readOnly = false,
+}: {
+  onAdd?: () => void;
+  readOnly?: boolean;
+}) {
   const t = useTranslations("prompts.editor");
+  const titleId = useId();
+  const detailId = useId();
+  const description = readOnly ? t("emptyReadOnlyDescription") : t("emptyDescription");
+
   return (
-    <div className="flex flex-col items-center justify-center py-16 space-y-4">
+    <div
+      role="status"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className="flex flex-col items-center justify-center py-16 space-y-4"
+    >
       <div className="rounded-full bg-muted p-4">
         <FileText aria-hidden="true" className="size-8 text-muted-foreground" />
       </div>
       <div className="text-center space-y-1">
-        <p className="text-sm font-medium">{t("emptyTitle")}</p>
-        <p className="text-xs text-muted-foreground">{t("emptyDescription")}</p>
+        <p id={titleId} className="text-sm font-medium">{t("emptyTitle")}</p>
+        <p id={detailId} className="text-xs text-muted-foreground">{description}</p>
       </div>
-      <Button type="button" title={t("addFirstBlock")} onClick={onAdd}>
-        <Plus aria-hidden="true" className="size-4 mr-1" />
-        {t("addFirstBlock")}
-      </Button>
+      {!readOnly && onAdd ? (
+        <Button type="button" title={t("addFirstBlock")} onClick={onAdd}>
+          <Plus aria-hidden="true" className="size-4 mr-1" />
+          {t("addFirstBlock")}
+        </Button>
+      ) : null}
     </div>
   );
 }

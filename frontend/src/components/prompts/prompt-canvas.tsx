@@ -554,7 +554,7 @@ const PromptCanvas = forwardRef<
         {addBlockError ? <PromptCanvasInlineAlert {...addBlockError} /> : null}
 
         {blocks.length === 0 ? (
-          readOnly ? null : <EmptyBlocksState onAdd={handleAddBlock} />
+          <EmptyBlocksState onAdd={handleAddBlock} readOnly={readOnly} />
         ) : readOnly ? (
           blocks.map((block) => (
             <InlineBlockCard

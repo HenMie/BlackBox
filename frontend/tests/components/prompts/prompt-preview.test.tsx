@@ -39,6 +39,9 @@ describe("PromptPreview", () => {
     expect(resolved.closest("span")?.className).toContain("bg-primary/15");
     expect(unresolved.closest("span")?.className).toContain("bg-amber-500/15");
     expect(unresolvedKey.className).toContain("border-amber-500/30");
+    expect(screen.getByRole("region", { name: "previewRegion" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "previewBlocks" })).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { name: "previewBlockLabel" })).toBeInTheDocument();
     expect(screen.getByTestId("prompt-preview-total-chars")).toHaveTextContent("34");
     expect(screen.getByTestId("prompt-preview-total-tokens")).toHaveTextContent("8");
   });
@@ -47,7 +50,29 @@ describe("PromptPreview", () => {
     render(<PromptPreview previewResult={null} loading={true} />);
 
     expect(screen.getByRole("status", { name: "previewLoading" })).toBeInTheDocument();
-    expect(screen.getByText("previewHint").closest("[aria-busy='true']")).toBeInTheDocument();
+    const pendingStatus = screen.getByRole("status", { name: "previewPendingTitle" });
+    expect(pendingStatus).toHaveAccessibleDescription("previewPendingDescription");
+    expect(pendingStatus.closest("[aria-busy='true']")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "previewRegion" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+  });
+
+  it("explains when the rendered preview contains no blocks", () => {
+    const previewResult: RenderPreviewResult = {
+      total_chars: 0,
+      total_token_estimate: 0,
+      rendered_blocks: [],
+    };
+
+    render(<PromptPreview previewResult={previewResult} loading={false} />);
+
+    const emptyPreview = screen.getByRole("status", { name: "previewEmptyTitle" });
+    expect(emptyPreview).toHaveAccessibleDescription("previewEmptyDescription");
+    expect(screen.getByTestId("prompt-preview-total-chars")).toHaveTextContent("0");
+    expect(screen.getByTestId("prompt-preview-total-tokens")).toHaveTextContent("0");
+    expect(screen.queryByRole("list", { name: "previewBlocks" })).not.toBeInTheDocument();
   });
 
   it("keeps refresh state named while showing the last rendered preview", () => {
@@ -80,7 +105,9 @@ describe("PromptPreview", () => {
     const alert = screen.getByRole("alert", { name: "previewFailed" });
     expect(alert).toHaveAccessibleDescription("Variables unavailable");
     expect(alert).toHaveTextContent("Variables unavailable");
-    expect(screen.getByText("previewHint")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "previewPendingTitle" })).toHaveAccessibleDescription(
+      "previewPendingDescription",
+    );
   });
 
   it("names the empty-state add action", async () => {
@@ -89,11 +116,21 @@ describe("PromptPreview", () => {
 
     render(<EmptyBlocksState onAdd={onAdd} />);
 
+    const emptyStatus = screen.getByRole("status", { name: "emptyTitle" });
+    expect(emptyStatus).toHaveAccessibleDescription("emptyDescription");
     const button = screen.getByRole("button", { name: "addFirstBlock" });
     expect(button).toHaveAttribute("type", "button");
     expect(button).toHaveAttribute("title", "addFirstBlock");
 
     await user.click(button);
     expect(onAdd).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps read-only empty block states informative without an add action", () => {
+    render(<EmptyBlocksState readOnly />);
+
+    const emptyStatus = screen.getByRole("status", { name: "emptyTitle" });
+    expect(emptyStatus).toHaveAccessibleDescription("emptyReadOnlyDescription");
+    expect(screen.queryByRole("button", { name: "addFirstBlock" })).not.toBeInTheDocument();
   });
 });

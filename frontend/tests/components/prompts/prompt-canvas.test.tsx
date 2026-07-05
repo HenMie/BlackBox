@@ -108,6 +108,14 @@ describe("PromptCanvas", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("preview variables unavailable");
   });
 
+  it("shows an informative read-only empty block state", () => {
+    render(<PromptCanvas template={makeTemplate()} readOnly />);
+
+    const emptyStatus = screen.getByRole("status", { name: "emptyTitle" });
+    expect(emptyStatus).toHaveAccessibleDescription("emptyReadOnlyDescription");
+    expect(screen.queryByRole("button", { name: "addFirstBlock" })).not.toBeInTheDocument();
+  });
+
   it("ignores stale preview failures after the template changes", async () => {
     vi.useFakeTimers();
     const stalePreview = createDeferred<RenderPreviewResult>();
