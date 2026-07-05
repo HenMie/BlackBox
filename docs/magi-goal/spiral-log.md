@@ -25962,3 +25962,60 @@ Non-claims:
 - This does not change variable fetching, filtering, namespace expansion,
   parameter configuration, insertion formatting, popover behavior, or retry
   request semantics.
+
+## 2026-07-04 UI Cycle LB - 审视
+
+Questions:
+
+1. Can the character dialog distinguish create failures from edit/save
+   failures?
+2. Is the backend failure detail exposed as alert description?
+3. Is the post-create success state named for assistive technology?
+
+Findings:
+
+- Create and edit failures shared a plain string alert without an accessible
+  category.
+- The submit path already blocked duplicate requests and surfaced concrete
+  errors, but tests only asserted visible alert text.
+- The create-success status was visible but did not have an explicit status
+  name.
+
+## 2026-07-04 UI Cycle LB - 执行
+
+Changes:
+
+- Changed dialog errors to immutable `{ title, message }` state.
+- Bound create failures to `createFailed` and edit failures to `saveFailed`
+  while preserving concrete backend detail.
+- Added an accessible name to the create-success status message.
+- Updated tests to assert alert names, descriptions, and success status naming.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-dialog.test.tsx`
+  passed: 3 tests.
+- `cd frontend && npm run lint -- src/components/character-dialog.tsx tests/components/character-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-dialog.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 772 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LB - 提升
+
+Direction:
+
+- Character creation should make its state transitions explicit: submitting,
+  failed by category, then created with next-step actions.
+- Edit failures and create failures need different names because the recovery
+  path is different: correct current character fields versus retry first-time
+  creation.
+
+Non-claims:
+
+- This does not change character API calls, form reset timing, avatar upload,
+  duplicate-submit blocking, dialog close behavior, first-conversation action,
+  or settings navigation.

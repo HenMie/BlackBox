@@ -109,7 +109,9 @@ describe("CharacterDialog", () => {
     createRequest.reject(new Error("name already exists"));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("name already exists");
+      expect(
+        screen.getByRole("alert", { name: "createFailed" }),
+      ).toHaveAccessibleDescription("name already exists");
     });
   });
 
@@ -133,7 +135,9 @@ describe("CharacterDialog", () => {
     await user.click(screen.getByRole("button", { name: "saveChanges" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("name is locked");
+      expect(
+        screen.getByRole("alert", { name: "saveFailed" }),
+      ).toHaveAccessibleDescription("name is locked");
     });
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
@@ -157,7 +161,9 @@ describe("CharacterDialog", () => {
     await user.type(screen.getByLabelText("name"), "New friend");
     await user.click(screen.getByRole("button", { name: "create" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("createSuccess");
+    expect(
+      await screen.findByRole("status", { name: "createSuccess" }),
+    ).toHaveTextContent("createSuccess");
 
     await user.click(screen.getByRole("button", { name: "createFirstConversation" }));
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -40,6 +40,11 @@ function resolveCharacterDialogErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+interface CharacterDialogErrorState {
+  readonly title: string;
+  readonly message: string;
+}
+
 export function CharacterDialog({
   open,
   onOpenChange,
@@ -51,9 +56,11 @@ export function CharacterDialog({
   const isEdit = !!character;
   const [name, setName] = useState(character?.name ?? "");
   const [avatarUrl, setAvatarUrl] = useState(character?.avatar_url ?? "");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<CharacterDialogErrorState | null>(null);
   const [loading, setLoading] = useState(false);
   const [createdId, setCreatedId] = useState<string | null>(null);
+  const errorTitleId = useId();
+  const errorDetailId = useId();
   const t = useTranslations("character");
   const tc = useTranslations("common");
 
@@ -61,7 +68,7 @@ export function CharacterDialog({
   const resetForm = () => {
     setName(character?.name ?? "");
     setAvatarUrl(character?.avatar_url ?? "");
-    setError("");
+    setError(null);
     setCreatedId(null);
   };
 
@@ -69,7 +76,7 @@ export function CharacterDialog({
     e.preventDefault();
     if (loading) return;
 
-    setError("");
+    setError(null);
     setLoading(true);
 
     try {
@@ -96,12 +103,11 @@ export function CharacterDialog({
         onOpenChange(false);
       }
     } catch (submitError) {
-      setError(
-        resolveCharacterDialogErrorMessage(
-          submitError,
-          isEdit ? t("saveFailed") : tc("createFailed"),
-        ),
-      );
+      const title = isEdit ? t("saveFailed") : tc("createFailed");
+      setError({
+        title,
+        message: resolveCharacterDialogErrorMessage(submitError, title),
+      });
     } finally {
       setLoading(false);
     }
@@ -124,7 +130,11 @@ export function CharacterDialog({
         </DialogHeader>
         {createdId ? (
           <div className="space-y-5 py-2">
-            <p role="status" className="text-sm text-green-600 dark:text-green-400">
+            <p
+              role="status"
+              aria-label={t("createSuccess")}
+              className="text-sm text-green-600 dark:text-green-400"
+            >
               {t("createSuccess")}
             </p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -158,8 +168,14 @@ export function CharacterDialog({
         ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           {error && (
-            <div role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-              {error}
+            <div
+              role="alert"
+              aria-labelledby={errorTitleId}
+              aria-describedby={errorDetailId}
+              className="rounded-md bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              <p id={errorTitleId} className="sr-only">{error.title}</p>
+              <p id={errorDetailId}>{error.message}</p>
             </div>
           )}
           <div className="flex justify-center">
