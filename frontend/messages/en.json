@@ -1563,6 +1563,7 @@
       "addBlockFailed": "Failed to add block",
       "addBlock": "Add Block",
       "addingBlock": "Adding block...",
+      "updatingBlocks": "Updating blocks...",
       "noBlocks": "No blocks yet. Click \"Add Block\" to get started.",
       "emptyTitle": "No prompt blocks yet",
       "emptyDescription": "Add your first block to start building the prompt template.",

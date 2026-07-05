@@ -110,6 +110,7 @@ const PromptCanvas = forwardRef<
   const [addingBlock, setAddingBlock] = useState(false);
   const [batchUpdating, setBatchUpdating] = useState(false);
   const addBlockLabel = addingBlock ? t("addingBlock") : t("addBlock");
+  const batchActionsLabel = batchUpdating ? t("updatingBlocks") : t("batchActions");
   const committedBlocksRef = useRef<PromptBlock[]>(template.blocks);
   const templateIdRef = useRef(template.id);
   templateIdRef.current = template.id;
@@ -516,10 +517,14 @@ const PromptCanvas = forwardRef<
                         size="sm"
                         disabled={batchUpdating}
                         aria-busy={batchUpdating}
-                        aria-label={t("batchActions")}
-                        title={t("batchActions")}
+                        aria-label={batchActionsLabel}
+                        title={batchActionsLabel}
                       >
-                        <MoreHorizontal className="size-3.5" />
+                        {batchUpdating ? (
+                          <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                        ) : (
+                          <MoreHorizontal aria-hidden="true" className="size-3.5" />
+                        )}
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">

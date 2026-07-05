@@ -274,6 +274,8 @@ describe("PromptCanvas", () => {
     await user.click(await screen.findByRole("menuitem", { name: "enableAll" }));
 
     expect(batchActionsButton).toHaveAttribute("aria-busy", "true");
+    expect(batchActionsButton).toHaveAccessibleName("updatingBlocks");
+    expect(batchActionsButton).toHaveAttribute("title", "updatingBlocks");
     expect(batchActionsButton).toBeDisabled();
 
     await user.click(batchActionsButton);
@@ -289,6 +291,8 @@ describe("PromptCanvas", () => {
       expect(batchActionsButton).not.toBeDisabled();
     });
     expect(batchActionsButton).toHaveAttribute("aria-busy", "false");
+    expect(batchActionsButton).toHaveAccessibleName("batchActions");
+    expect(batchActionsButton).toHaveAttribute("title", "batchActions");
   });
 
   it("flushes pending title edits through the ref and exposes failures", async () => {

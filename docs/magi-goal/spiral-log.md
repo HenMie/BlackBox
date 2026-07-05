@@ -28275,3 +28275,64 @@ Non-claims:
 - This does not change prompt block creation payloads, order numbering,
   preview refresh timing, block expansion behavior, delete/reorder flows, or
   backend prompt APIs.
+
+## 2026-07-06 UI Cycle MN - 审视
+
+Questions:
+
+1. Does the batch actions trigger communicate an in-progress block update
+   instead of only becoming disabled?
+2. Can duplicate batch requests be blocked while still explaining what is
+   happening?
+3. Do batch-update controls use the same progress wording discipline as single
+   add-block actions?
+
+Findings:
+
+- The batch actions trigger set `aria-busy` and disabled state during updates,
+  but kept the default batch-actions label and icon.
+- The busy test proved duplicate blocking but not that users received a named
+  progress state.
+- Add-block creation already switched to progress wording, leaving batch update
+  as the remaining inconsistent toolbar action.
+
+## 2026-07-06 UI Cycle MN - 执行
+
+Changes:
+
+- Added localized `updatingBlocks` copy in English and Chinese.
+- Switched the batch actions trigger label, title, and icon to the updating
+  state while batch updates are pending.
+- Updated prompt canvas tests to assert the batch trigger's busy name/title,
+  duplicate blocking, and recovery to the default label.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 803 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MN - 提升
+
+Direction:
+
+- Disabled bulk actions should still name the active operation, because the
+  product already knows whether the wait is caused by block updates.
+- Prompt editor toolbar actions should share the same progress-language pattern
+  across create and batch-update flows.
+
+Non-claims:
+
+- This does not change batch update requests, optimistic update behavior,
+  rollback, preview refresh timing, dropdown item semantics, block
+  creation/deletion/reorder, or backend prompt APIs.
