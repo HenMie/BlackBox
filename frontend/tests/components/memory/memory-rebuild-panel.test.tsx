@@ -1,0 +1,108 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRebuildPanel } from "@/components/memory/memory-rebuild-panel";
+import type { RebuildEstimate, RebuildJob } from "@/hooks/use-memory-rebuild";
+
+const startRebuildMock = vi.fn();
+const cancelRebuildMock = vi.fn();
+const setActiveJobMock = vi.fn();
+
+let mockEstimate: RebuildEstimate | null = null;
+let mockActiveJob: RebuildJob | null = null;
+let mockIsRebuilding = false;
+let mockError: string | null = null;
+
+vi.mock("@/hooks/use-memory-rebuild", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("@/hooks/use-memory-rebuild")>();
+  return {
+    ...mod,
+    useMemoryRebuild: () => ({
+      estimate: mockEstimate,
+      startRebuild: startRebuildMock,
+      cancelRebuild: cancelRebuildMock,
+      activeJob: mockActiveJob,
+      setActiveJob: setActiveJobMock,
+      isRebuilding: mockIsRebuilding,
+      error: mockError,
+    }),
+  };
+});
+
+function buildEstimate(): RebuildEstimate {
+  return {
+    conversation_count: 4,
+    message_count: 20,
+    context_depth: 3,
+    update_frequency: 1,
+    table_fill_batches: 8,
+  };
+}
+
+function buildJob(overrides: Partial<RebuildJob>): RebuildJob {
+  return {
+    job_id: "job-1",
+    status: "running",
+    mode: "vectors",
+    result: null,
+    created_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+describe("MemoryRebuildPanel", () => {
+  beforeEach(() => {
+    mockEstimate = buildEstimate();
+    mockActiveJob = null;
+    mockIsRebuilding = false;
+    mockError = null;
+    startRebuildMock.mockReset();
+    cancelRebuildMock.mockReset();
+    setActiveJobMock.mockReset();
+  });
+
+  it("names mode choices and start position controls", () => {
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    const vectorsMode = screen.getByRole("button", { name: "rebuildVectors" });
+    const tableFillMode = screen.getByRole("button", { name: "rebuildTableFill" });
+    const allMode = screen.getByRole("button", { name: "rebuildAll" });
+
+    expect(vectorsMode).toHaveAttribute("aria-pressed", "true");
+    expect(tableFillMode).toHaveAttribute("aria-pressed", "false");
+    expect(allMode).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("spinbutton", { name: "rebuildStartFromLabel" })).toHaveValue(1);
+
+    fireEvent.click(tableFillMode);
+
+    expect(vectorsMode).toHaveAttribute("aria-pressed", "false");
+    expect(tableFillMode).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("exposes running rebuild progress as status and progressbar", () => {
+    mockActiveJob = buildJob({
+      status: "running",
+      progress: { stage: "vectorizing", processed: 3, total: 10 },
+    });
+
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("rebuildProgress");
+    expect(screen.getByRole("progressbar", { name: "rebuildProgress" })).toHaveAttribute(
+      "aria-valuenow",
+      "30",
+    );
+  });
+
+  it("announces failed rebuild details with the failure summary", () => {
+    mockActiveJob = buildJob({
+      status: "failed",
+      error: "vector store rejected the rebuild batch",
+    });
+
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("rebuildFailed");
+    expect(alert).toHaveTextContent("vector store rejected the rebuild batch");
+  });
+});

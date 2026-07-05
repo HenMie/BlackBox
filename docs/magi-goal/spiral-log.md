@@ -23189,3 +23189,66 @@ Non-claims:
   behavior.
 - This does not change grouping, table selection, or operation styling.
 - This does not introduce fallback apply results.
+
+## 2026-07-04 UI Cycle JG - 审视
+
+Questions:
+
+1. Does the memory rebuild panel expose long-running rebuild progress beyond
+   visual motion and a filled bar?
+2. Are rebuild mode choices and start offset controls named and stateful for
+   assistive technology?
+3. Does a failed rebuild keep the concrete backend error in the same announced
+   failure region as the summary?
+
+Findings:
+
+- Running rebuild progress was visible but lacked `status` and `progressbar`
+  semantics.
+- Mode options used custom button styling without an exposed selected state,
+  and the start offset input had no accessible name.
+- Failed rebuild details were rendered outside the alert that announced the
+  generic failure summary.
+
+## 2026-07-04 UI Cycle JG - 执行
+
+Changes:
+
+- Added a busy status and progressbar semantics to running rebuild progress.
+- Exposed rebuild mode selection through a named group and `aria-pressed`
+  states.
+- Named the start offset numeric input with the existing start-position label.
+- Moved failed rebuild detail into the same alert block as the failure summary.
+- Hid decorative rebuild icons from assistive technology.
+- Added component tests for mode/start controls, running progress, and failed
+  rebuild details.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-rebuild-panel.test.tsx`
+  passed: 3 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-rebuild-panel.tsx tests/components/memory/memory-rebuild-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-rebuild-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 123 files / 745 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JG - 提升
+
+Direction:
+
+- Long-running destructive or rebuilding workflows should expose progress,
+  selected mode, and exact failure details as first-class interaction state.
+- Custom selection controls should carry explicit state when native form
+  controls are not used.
+
+Non-claims:
+
+- This does not change memory rebuild API calls, polling, cancellation, or
+  discard behavior.
+- This does not change rebuild mode defaults or start offset calculation.
+- This does not add fallback rebuild success paths.

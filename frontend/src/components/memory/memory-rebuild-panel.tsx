@@ -59,6 +59,16 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
   const processed = progress?.processed ?? 0;
   const total = progress?.total ?? 0;
   const percent = total > 0 ? Math.round((processed / total) * 100) : 0;
+  const progressText = progress
+    ? t(
+        progress.stage === "table_filling" ? "rebuildBatchProgress" : "rebuildProgress",
+        {
+          stage: t(`stage${capitalize(progress.stage)}`),
+          processed,
+          total,
+        },
+      )
+    : t("rebuildStarting");
 
   function handleStartClick() {
     setConfirmOpen(true);
@@ -83,25 +93,23 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-2">
-          <RefreshCw className="h-4 w-4 text-primary animate-spin" />
+          <RefreshCw className="h-4 w-4 text-primary animate-spin" aria-hidden="true" />
           <Label className="text-sm font-medium">{t("rebuildTitle")}</Label>
         </div>
 
-        <p className="text-sm text-muted-foreground">
-          {progress
-            ? t(
-                progress.stage === "table_filling" ? "rebuildBatchProgress" : "rebuildProgress",
-                {
-                  stage: t(`stage${capitalize(progress.stage)}`),
-                  processed,
-                  total,
-                }
-              )
-            : t("rebuildStarting")}
+        <p role="status" aria-busy="true" className="text-sm text-muted-foreground">
+          {progressText}
         </p>
 
         {/* Progress bar */}
-        <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+        <div
+          role="progressbar"
+          aria-label={progressText}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          className="h-2 w-full rounded-full bg-muted overflow-hidden"
+        >
           <div
             className="h-full rounded-full bg-primary transition-all duration-300"
             style={{ width: `${percent}%` }}
@@ -148,7 +156,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-2">
-          <RefreshCw className="h-4 w-4 text-green-600 dark:text-green-400" />
+          <RefreshCw className="h-4 w-4 text-green-600 dark:text-green-400" aria-hidden="true" />
           <Label className="text-sm font-medium">{t("rebuildTitle")}</Label>
         </div>
         <p className="text-sm text-green-600 dark:text-green-400">
@@ -170,13 +178,15 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-2">
-          <AlertTriangle className="h-4 w-4 text-destructive" />
+          <AlertTriangle className="h-4 w-4 text-destructive" aria-hidden="true" />
           <Label className="text-sm font-medium">{t("rebuildTitle")}</Label>
         </div>
-        <p role="alert" className="text-sm text-destructive">{t("rebuildFailed")}</p>
-        {activeJob.error && (
-          <p className="text-xs text-muted-foreground">{activeJob.error}</p>
-        )}
+        <div role="alert" className="space-y-1">
+          <p className="text-sm text-destructive">{t("rebuildFailed")}</p>
+          {activeJob.error && (
+            <p className="text-xs text-muted-foreground">{activeJob.error}</p>
+          )}
+        </div>
         <Button
           variant="outline"
           onClick={() => setActiveJob(null)}
@@ -194,7 +204,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-2">
-          <RefreshCw className="h-4 w-4 text-muted-foreground" />
+          <RefreshCw className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           <Label className="text-sm font-medium">{t("rebuildTitle")}</Label>
         </div>
         <p className="text-sm text-muted-foreground">
@@ -215,7 +225,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
-        <RefreshCw className="h-4 w-4 text-muted-foreground" />
+        <RefreshCw className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
         <Label className="text-sm font-medium">{t("rebuildTitle")}</Label>
       </div>
 
@@ -245,9 +255,10 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
         <Label className="text-xs text-muted-foreground">
           {t("rebuildMode")}
         </Label>
-        <div className="space-y-1.5">
+        <div role="group" aria-label={t("rebuildMode")} className="space-y-1.5">
           <button
             type="button"
+            aria-pressed={mode === "vectors"}
             onClick={() => setMode("vectors")}
             className={cn(
               "flex items-center gap-2.5 w-full rounded-md border px-3 py-2.5 text-sm transition-colors text-left cursor-pointer",
@@ -257,6 +268,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
             )}
           >
             <div
+              aria-hidden="true"
               className={cn(
                 "h-3.5 w-3.5 rounded-full border-2 shrink-0 flex items-center justify-center",
                 mode === "vectors" ? "border-primary" : "border-muted-foreground/40",
@@ -270,6 +282,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
           </button>
           <button
             type="button"
+            aria-pressed={mode === "table_fill"}
             onClick={() => setMode("table_fill")}
             className={cn(
               "flex items-center gap-2.5 w-full rounded-md border px-3 py-2.5 text-sm transition-colors text-left cursor-pointer",
@@ -279,6 +292,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
             )}
           >
             <div
+              aria-hidden="true"
               className={cn(
                 "h-3.5 w-3.5 rounded-full border-2 shrink-0 flex items-center justify-center",
                 mode === "table_fill" ? "border-primary" : "border-muted-foreground/40",
@@ -292,6 +306,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
           </button>
           <button
             type="button"
+            aria-pressed={mode === "all"}
             onClick={() => setMode("all")}
             className={cn(
               "flex items-center gap-2.5 w-full rounded-md border px-3 py-2.5 text-sm transition-colors text-left cursor-pointer",
@@ -301,6 +316,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
             )}
           >
             <div
+              aria-hidden="true"
               className={cn(
                 "h-3.5 w-3.5 rounded-full border-2 shrink-0 flex items-center justify-center",
                 mode === "all" ? "border-primary" : "border-muted-foreground/40",
@@ -323,6 +339,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
           </Label>
           <div className="flex items-center gap-2">
             <input
+              aria-label={t("rebuildStartFromLabel")}
               type="number"
               min={1}
               max={estimate.message_count}
@@ -374,8 +391,8 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
         disabled={isRebuilding}
         className="w-full gap-1.5 cursor-pointer"
       >
-        {isRebuilding && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-        <RefreshCw className="h-3.5 w-3.5" />
+        {isRebuilding && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
         {t("rebuildStart")}
       </Button>
 
