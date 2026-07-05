@@ -27760,3 +27760,66 @@ Non-claims:
 - This does not change model profile fetching, preset filtering, assignment API
   payloads, follow-admin semantics, admin defaults, mobile grouping, or backend
   provider validation.
+
+## 2026-07-06 UI Cycle MF - 审视
+
+Questions:
+
+1. Does branch navigation communicate the current branch position with enough
+   context beyond the compact `2/3` visual counter?
+2. Do branch load and switch failures explain whether the current message is
+   still usable?
+3. Do tests prove the failure states are named and announced, not just visible?
+
+Findings:
+
+- The visual branch counter was compact and useful for sighted users, but it
+  did not expose a descriptive branch-position label.
+- Branch load failures showed the raw error and a retry icon, but no title or
+  recovery context.
+- Branch switch failures exposed the raw error but did not say that the current
+  branch remains selected.
+
+## 2026-07-06 UI Cycle MF - 执行
+
+Changes:
+
+- Added localized branch-position copy and exposed the visual counter as a
+  named status.
+- Added a shared branch alert component with title, description, concrete error
+  text, assertive liveness, and optional retry action.
+- Replaced load and switch failure rendering with named alerts that preserve
+  raw error detail while explaining the current reply/branch remains usable.
+- Updated branch navigator tests to cover position naming, alert names,
+  assertive liveness, descriptions, retry action, and long-error wrapping.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/branch-navigator.test.tsx`
+  passed: 1 file / 6 tests.
+- `cd frontend && npm run lint -- src/components/chat/branch-navigator.tsx tests/components/chat/branch-navigator.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/branch-navigator.tsx frontend/tests/components/chat/branch-navigator.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 791 tests.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after validation.
+
+## 2026-07-06 UI Cycle MF - 提升
+
+Direction:
+
+- Compact chat controls should keep their visual economy while exposing
+  descriptive labels for assistive technology and tooltip users.
+- Branch-switching failures should protect user confidence by saying exactly
+  what did not change: the visible reply remains readable and the current
+  branch remains selected.
+
+Non-claims:
+
+- This does not change branch fetching, sibling ordering, switch API calls,
+  stale request cancellation, message rendering, regeneration behavior, or
+  conversation store semantics.

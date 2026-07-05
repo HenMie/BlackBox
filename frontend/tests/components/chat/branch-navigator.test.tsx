@@ -85,6 +85,8 @@ describe("BranchNavigator", () => {
       expect(screen.getByText("2/3")).toBeInTheDocument();
     });
 
+    expect(screen.getByRole("status", { name: "branchPosition" })).toHaveTextContent("2/3");
+    expect(screen.getByText("2/3")).toHaveAttribute("title", "branchPosition");
     expect(screen.getByRole("button", { name: "previousBranch" })).toHaveAttribute(
       "title",
       "previousBranch",
@@ -109,8 +111,13 @@ describe("BranchNavigator", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("branches unavailable");
+      expect(screen.getByRole("alert", { name: "branchLoadErrorTitle" })).toHaveTextContent(
+        "branches unavailable",
+      );
     });
+    const alert = screen.getByRole("alert", { name: "branchLoadErrorTitle" });
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+    expect(alert).toHaveTextContent("branchLoadErrorDesc");
     expect(screen.getByTitle("branches unavailable")).toHaveClass("break-words");
     expect(screen.getByTitle("branches unavailable")).not.toHaveClass("truncate");
 
@@ -145,10 +152,14 @@ describe("BranchNavigator", () => {
     fireEvent.click(screen.getByRole("button", { name: "nextBranch" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("switch blocked");
+      expect(screen.getByRole("alert", { name: "branchSwitchErrorTitle" })).toHaveTextContent(
+        "switch blocked",
+      );
     });
-    expect(screen.getByRole("alert")).toHaveAttribute("title", "switch blocked");
-    expect(screen.getByRole("alert")).not.toHaveClass("truncate");
+    const alert = screen.getByRole("alert", { name: "branchSwitchErrorTitle" });
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+    expect(alert).toHaveTextContent("branchSwitchErrorDesc");
+    expect(screen.getByTitle("switch blocked")).not.toHaveClass("truncate");
     expect(mockSwitchBranch).toHaveBeenCalledWith("conv-1", "msg-2");
   });
 

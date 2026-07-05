@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect, memo, useRef } from "react";
+import { useState, useEffect, memo, useRef, useId } from "react";
 import { useTranslations } from "next-intl";
-import { ChevronLeft, ChevronRight, GitBranch, RefreshCw } from "lucide-react";
+import { AlertCircle, ChevronLeft, ChevronRight, GitBranch, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useChatStore, type Message } from "@/stores/chat-store";
 
@@ -20,6 +20,64 @@ function resolveBranchErrorMessage(error: unknown, fallback: string) {
     return error.trim();
   }
   return fallback;
+}
+
+function BranchNavigatorAlert({
+  title,
+  description,
+  message,
+  actionLabel,
+  onAction,
+}: {
+  title: string;
+  description: string;
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  const titleId = useId();
+  const descriptionId = useId();
+  const messageId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-live="assertive"
+      aria-labelledby={titleId}
+      aria-describedby={`${descriptionId} ${messageId}`}
+      className="flex max-w-full items-start gap-1.5 rounded-md border border-destructive/25 bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive"
+    >
+      <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p id={titleId} className="font-medium leading-4">
+          {title}
+        </p>
+        <p id={descriptionId} className="leading-4 text-destructive/90">
+          {description}
+        </p>
+        <p
+          id={messageId}
+          title={message}
+          className="max-w-[min(24rem,80vw)] whitespace-normal break-words leading-4 text-destructive/90"
+        >
+          {message}
+        </p>
+      </div>
+      {actionLabel && onAction ? (
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          aria-label={actionLabel}
+          title={actionLabel}
+          onClick={onAction}
+          className="mt-0.5 h-5 w-5 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+        >
+          <RefreshCw className="h-3 w-3" aria-hidden="true" />
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 export const BranchNavigator = memo(function BranchNavigator({
@@ -74,26 +132,13 @@ export const BranchNavigator = memo(function BranchNavigator({
 
   if (loadError) {
     return (
-      <div
-        role="alert"
-        className="flex max-w-full items-center gap-1 rounded-md border border-destructive/25 bg-destructive/10 px-1.5 py-1 text-[11px] text-destructive"
-      >
-        <GitBranch className="h-3 w-3 shrink-0" aria-hidden="true" />
-        <span title={loadError} className="max-w-[min(24rem,80vw)] whitespace-normal break-words">
-          {loadError}
-        </span>
-        <Button
-          type="button"
-          size="icon-xs"
-          variant="ghost"
-          aria-label={t("retryBranchLoad")}
-          title={t("retryBranchLoad")}
-          onClick={() => setRetryToken((value) => value + 1)}
-          className="h-5 w-5 shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-        >
-          <RefreshCw className="h-3 w-3" aria-hidden="true" />
-        </Button>
-      </div>
+      <BranchNavigatorAlert
+        title={t("branchLoadErrorTitle")}
+        description={t("branchLoadErrorDesc")}
+        message={loadError}
+        actionLabel={t("retryBranchLoad")}
+        onAction={() => setRetryToken((value) => value + 1)}
+      />
     );
   }
 
@@ -107,6 +152,7 @@ export const BranchNavigator = memo(function BranchNavigator({
     ? siblings[currentIndex + 1]?.id ?? null
     : null;
   const branchSwitchInProgress = switchingMessageId !== null;
+  const branchPositionLabel = t("branchPosition", { current: currentIndex + 1, total });
 
   function isCurrentSwitchRequest(
     requestSeq: number,
@@ -171,7 +217,12 @@ export const BranchNavigator = memo(function BranchNavigator({
         >
           <ChevronLeft className="h-3 w-3" aria-hidden="true" />
         </Button>
-        <span className="min-w-[3ch] text-center">
+        <span
+          role="status"
+          aria-label={branchPositionLabel}
+          title={branchPositionLabel}
+          className="min-w-[3ch] text-center"
+        >
           {currentIndex + 1}/{total}
         </span>
         <Button
@@ -188,13 +239,11 @@ export const BranchNavigator = memo(function BranchNavigator({
         </Button>
       </div>
       {switchError ? (
-        <p
-          role="alert"
-          title={switchError}
-          className="max-w-[min(24rem,80vw)] whitespace-normal break-words rounded-md border border-destructive/25 bg-destructive/10 px-1.5 py-1 text-[11px] text-destructive"
-        >
-          {switchError}
-        </p>
+        <BranchNavigatorAlert
+          title={t("branchSwitchErrorTitle")}
+          description={t("branchSwitchErrorDesc")}
+          message={switchError}
+        />
       ) : null}
     </div>
   );
