@@ -25906,3 +25906,59 @@ Non-claims:
 - This does not change scheme fetching, default auto-selection, create request
   order, stale request guards, dialog lifecycle, select behavior, or template
   creation semantics.
+
+## 2026-07-04 UI Cycle LA - 审视
+
+Questions:
+
+1. Can the variable picker distinguish catalog-load failures from empty search
+   results?
+2. Is the concrete catalog error exposed as alert detail instead of only visible
+   text?
+3. Does retry keep a clear action name without changing fetch semantics?
+
+Findings:
+
+- Variable catalog failures were rendered in unnamed alerts in both empty-list
+  and retained-list paths.
+- Existing copy had loading and retry states, but no explicit failure category.
+- Tests asserted the visible error text, but not the alert name/detail contract.
+
+## 2026-07-04 UI Cycle LA - 执行
+
+Changes:
+
+- Added `variables.loadFailed` copy in English and Chinese.
+- Bound variable picker load alerts to stable title/detail IDs.
+- Kept the retry action naming intact and updated tests to assert the named
+  alert plus accessible detail.
+
+Verification:
+
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"`
+  passed.
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx`
+  passed: 2 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 772 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LA - 提升
+
+Direction:
+
+- Variable insertion should treat catalog failure as a recoverable system state,
+  not as a no-results search state.
+- Retained visible variables are only trustworthy when the fresh load failure is
+  explicitly named and described.
+
+Non-claims:
+
+- This does not change variable fetching, filtering, namespace expansion,
+  parameter configuration, insertion formatting, popover behavior, or retry
+  request semantics.

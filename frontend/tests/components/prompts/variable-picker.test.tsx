@@ -51,8 +51,13 @@ describe("VariablePicker", () => {
     expect(screen.getByRole("textbox", { name: "variables.search" })).toBeInTheDocument();
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("variable catalog unavailable");
+      expect(
+        screen.getByRole("alert", { name: "variables.loadFailed" }),
+      ).toHaveAccessibleDescription("variable catalog unavailable");
     });
+    expect(
+      screen.getByRole("alert", { name: "variables.loadFailed" }),
+    ).toHaveTextContent("variable catalog unavailable");
     expect(screen.queryByText("variables.noResults")).not.toBeInTheDocument();
 
     failLoad = false;

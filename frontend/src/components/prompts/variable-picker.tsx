@@ -29,6 +29,8 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
   const [expandedNs, setExpandedNs] = useState<Set<string>>(new Set());
   const [configuring, setConfiguring] = useState<Variable | null>(null);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
+  const loadErrorTitleId = useId();
+  const loadErrorDetailId = useId();
 
   const filteredNamespaces = useMemo(() => {
     if (!search.trim()) return namespaces;
@@ -150,8 +152,16 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
                   {t("variables.loading")}
                 </div>
               ) : error && namespaces.length === 0 ? (
-                <div role="alert" className="space-y-2 p-4 text-xs">
-                  <p className="text-destructive">{error}</p>
+                <div
+                  role="alert"
+                  aria-labelledby={loadErrorTitleId}
+                  aria-describedby={loadErrorDetailId}
+                  className="space-y-2 p-4 text-xs"
+                >
+                  <p id={loadErrorTitleId} className="sr-only">
+                    {t("variables.loadFailed")}
+                  </p>
+                  <p id={loadErrorDetailId} className="text-destructive">{error}</p>
                   <Button
                     variant="outline"
                     size="sm"
@@ -170,8 +180,16 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
               ) : (
                 <div className="p-1">
                   {error ? (
-                    <div role="alert" className="mb-1 flex flex-col gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2 py-2 text-xs">
-                      <p className="text-destructive">{error}</p>
+                    <div
+                      role="alert"
+                      aria-labelledby={loadErrorTitleId}
+                      aria-describedby={loadErrorDetailId}
+                      className="mb-1 flex flex-col gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2 py-2 text-xs"
+                    >
+                      <p id={loadErrorTitleId} className="sr-only">
+                        {t("variables.loadFailed")}
+                      </p>
+                      <p id={loadErrorDetailId} className="text-destructive">{error}</p>
                       <Button
                         variant="outline"
                         size="sm"

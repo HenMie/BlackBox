@@ -1543,6 +1543,7 @@
     "search": "Search variables...",
     "noResults": "No matching variables found",
     "loading": "Loading variables...",
+    "loadFailed": "Failed to load variables. Current visible variables were kept.",
     "retryLoad": "Reload",
     "ns": {
       "system": "System Info",

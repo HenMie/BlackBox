@@ -1543,6 +1543,7 @@
     "search": "搜索变量...",
     "noResults": "未找到匹配的变量",
     "loading": "正在加载变量...",
+    "loadFailed": "加载变量失败，已有变量不会被清空。",
     "retryLoad": "重新加载",
     "ns": {
       "system": "系统信息",
