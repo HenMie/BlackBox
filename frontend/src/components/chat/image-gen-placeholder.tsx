@@ -16,6 +16,12 @@ interface ImageGenPlaceholderProps {
   error?: string;
 }
 
+interface ImageLoadState {
+  key: string;
+  loaded: boolean;
+  failed: boolean;
+}
+
 /**
  * Image generation placeholder — shows loading state while generating,
  * then replaces with the actual image when completed.
@@ -28,28 +34,54 @@ export function ImageGenPlaceholder({
   error,
 }: ImageGenPlaceholderProps) {
   const t = useTranslations("chat");
-  const [imageLoaded, setImageLoaded] = useState(false);
+  const imageKey = `${status}:${url ?? ""}`;
+  const [imageLoadState, setImageLoadState] = useState<ImageLoadState>(() => ({
+    key: imageKey,
+    loaded: false,
+    failed: false,
+  }));
+  const currentImageLoadState =
+    imageLoadState.key === imageKey
+      ? imageLoadState
+      : { key: imageKey, loaded: false, failed: false };
 
   if (status === "completed" && url) {
     return (
       <div className="my-2 overflow-hidden rounded-lg">
-        {!imageLoaded && (
-          <div className="flex h-48 items-center justify-center bg-muted/50 rounded-lg">
-            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        {!currentImageLoadState.loaded && !currentImageLoadState.failed && (
+          <div
+            role="status"
+            aria-busy="true"
+            aria-label={t("loadingGeneratedImage")}
+            className="flex h-48 items-center justify-center gap-2 bg-muted/50 rounded-lg text-sm text-muted-foreground"
+          >
+            <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin" />
+            <span>{t("loadingGeneratedImage")}</span>
           </div>
         )}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={`${API_BASE}${url}`}
-          alt={t("generatedImageAlt")}
-          width={width}
-          height={height}
-          className={cn(
-            "max-w-full rounded-lg transition-opacity",
-            imageLoaded ? "opacity-100" : "opacity-0 h-0",
-          )}
-          onLoad={() => setImageLoaded(true)}
-        />
+        {currentImageLoadState.failed ? (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <span>{t("generatedImageLoadFailed")}</span>
+          </div>
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={`${API_BASE}${url}`}
+            alt={t("generatedImageAlt")}
+            width={width}
+            height={height}
+            className={cn(
+              "max-w-full rounded-lg transition-opacity",
+              currentImageLoadState.loaded ? "opacity-100" : "opacity-0 h-0",
+            )}
+            onLoad={() => setImageLoadState({ key: imageKey, loaded: true, failed: false })}
+            onError={() => setImageLoadState({ key: imageKey, loaded: false, failed: true })}
+          />
+        )}
       </div>
     );
   }
@@ -71,6 +103,7 @@ export function ImageGenPlaceholder({
     <div
       role="status"
       aria-busy="true"
+      aria-label={t("generatingImage")}
       className="my-2 flex items-center gap-2 rounded-lg bg-muted/50 px-4 py-3 text-sm text-muted-foreground"
     >
       <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

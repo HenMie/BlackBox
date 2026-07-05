@@ -24145,3 +24145,62 @@ Non-claims:
 - This does not change prompt block drag logic, update payloads, delete
   confirmation, variable insertion, or role selection behavior.
 - This does not change prompt canvas persistence or add fallback save behavior.
+
+## 2026-07-04 UI Cycle JW - 审视
+
+Questions:
+
+1. Does completed image generation expose the browser image-loading phase?
+2. Does an image resource load failure surface as an explicit user-visible
+   error?
+3. Does the image placeholder reset load state when status or URL changes?
+
+Findings:
+
+- Pending/running image generation had a busy status, but completed image
+  loading only showed a spinner.
+- If the generated image resource failed to load, the spinner could remain
+  indefinitely.
+- The completed image loader icon was decorative but not hidden from assistive
+  technology.
+
+## 2026-07-04 UI Cycle JW - 执行
+
+Changes:
+
+- Added a named busy status for completed generated image resource loading.
+- Added explicit generated image load failure state with `role="alert"`.
+- Reset image load state by deriving it from `status` and `url`, avoiding an
+  effect-driven state reset.
+- Added localized copy for generated image loading and load failure.
+- Expanded image placeholder tests for pending, completed loading, load success,
+  and load failure.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/image-gen-placeholder.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/chat/image-gen-placeholder.tsx tests/components/chat/image-gen-placeholder.test.tsx`
+  passed after replacing the effect reset with derived keyed state.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/image-gen-placeholder.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 762 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JW - 提升
+
+Direction:
+
+- Generated media surfaces should distinguish provider job status from browser
+  resource loading status; both can fail independently.
+- Load-state reset should be derived from the media identity instead of an
+  effect that synchronously sets component state.
+
+Non-claims:
+
+- This does not change image generation job polling, media URLs, upload logic,
+  or generated image alt semantics.
+- This does not add fallback image loading or hide broken resource errors.
