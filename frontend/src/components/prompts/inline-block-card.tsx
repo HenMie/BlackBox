@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { type PromptBlock } from "@/hooks/use-prompts";
 import { HighlightTextarea } from "./highlight-textarea";
+import { getPromptRoleLabel } from "./prompt-role-label";
 import { VariablePicker } from "./variable-picker";
 
 type SaveStatus = "idle" | "saving" | "saved" | "error";
@@ -104,6 +105,7 @@ function InlineBlockCard({
   };
 
   const contentPreview = getContentPreview(block.content, t("contentPreview"));
+  const roleLabel = getPromptRoleLabel(t, block.role);
   const dragBlockLabel = t("dragBlockFor", { title: block.title });
   const toggleBlockLabel = t(expanded ? "collapseBlock" : "expandBlock", {
     title: block.title,
@@ -139,7 +141,7 @@ function InlineBlockCard({
 
           {/* Role badge */}
           <Badge variant="outline" className="text-xs shrink-0">
-            {block.role}
+            {roleLabel}
           </Badge>
 
           {/* Title + content preview (clickable to toggle) */}

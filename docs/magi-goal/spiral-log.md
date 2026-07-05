@@ -30714,3 +30714,62 @@ Non-claims:
 - This does not change prompt block persistence, sorting, deletion,
   enable/disable behavior, variable insertion, textarea editing, preview
   rendering, prompt assembly, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OA - 审视
+
+Questions:
+
+1. Do prompt block role badges use the same localized labels as the role
+   selector?
+2. Does the rendered preview list name blocks with localized roles instead of
+   raw API values?
+3. Can role display stay consistent without changing role persistence or
+   allowed role values?
+
+Findings:
+
+- The role selector already displayed localized labels for `system`, `user`,
+  and `assistant`.
+- The block row badge and rendered preview badge still showed raw role values.
+- Preview list item labels also used the raw role value, so zh-CN users could
+  still see English enum text in visible and accessible labels.
+
+## 2026-07-06 UI Cycle OA - 执行
+
+Changes:
+
+- Added a shared prompt role label helper for editor-facing role display.
+- Used localized role labels in inline block row badges.
+- Used localized role labels in rendered preview badges and preview list item
+  labels.
+- Extended prompt editor and preview tests to verify localized role labels.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed: 2 files / 16 tests.
+- `cd frontend && npm run lint -- src/components/prompts/inline-block-card.tsx src/components/prompts/prompt-preview.tsx src/components/prompts/prompt-role-label.ts tests/components/prompts/prompt-editor-controls.test.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/inline-block-card.tsx frontend/src/components/prompts/prompt-preview.tsx frontend/src/components/prompts/prompt-role-label.ts frontend/tests/components/prompts/prompt-editor-controls.test.tsx frontend/tests/components/prompts/prompt-preview.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 815 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OA - 提升
+
+Direction:
+
+- User-facing enum badges should share the same label source as the control
+  that edits them.
+- Accessible list labels should receive the same localized state users see on
+  screen.
+
+Non-claims:
+
+- This does not change prompt block role values, role persistence, role select
+  options, preview rendering content, prompt assembly, sorting, saving,
+  variable insertion, or backend prompt APIs.

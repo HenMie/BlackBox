@@ -11,6 +11,7 @@ import {
   type RenderedBlock,
   type RenderedSegment,
 } from "@/hooks/use-prompts";
+import { getPromptRoleLabel } from "./prompt-role-label";
 
 function renderPreviewContent(block: RenderedBlock) {
   if (!block.segments || block.segments.length === 0) {
@@ -156,23 +157,27 @@ function PromptPreview({
 
       {hasRenderedBlocks ? (
         <div className="space-y-2" role="list" aria-label={previewBlocksLabel}>
-          {previewResult.rendered_blocks.map((block: RenderedBlock) => (
-            <Card
-              key={block.block_id}
-              role="listitem"
-              aria-label={t("previewBlockLabel", { role: block.role, title: block.title })}
-            >
-              <CardContent className="p-3">
-                <div className="flex items-center gap-2 mb-1">
-                  <Badge variant="outline" className="text-xs">{block.role}</Badge>
-                  <span className="text-xs font-medium">{block.title}</span>
-                </div>
-                <pre className="text-xs whitespace-pre-wrap font-mono text-muted-foreground">
-                  {renderPreviewContent(block)}
-                </pre>
-              </CardContent>
-            </Card>
-          ))}
+          {previewResult.rendered_blocks.map((block: RenderedBlock) => {
+            const roleLabel = getPromptRoleLabel(t, block.role);
+
+            return (
+              <Card
+                key={block.block_id}
+                role="listitem"
+                aria-label={t("previewBlockLabel", { role: roleLabel, title: block.title })}
+              >
+                <CardContent className="p-3">
+                  <div className="flex items-center gap-2 mb-1">
+                    <Badge variant="outline" className="text-xs">{roleLabel}</Badge>
+                    <span className="text-xs font-medium">{block.title}</span>
+                  </div>
+                  <pre className="text-xs whitespace-pre-wrap font-mono text-muted-foreground">
+                    {renderPreviewContent(block)}
+                  </pre>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       ) : (
         <div

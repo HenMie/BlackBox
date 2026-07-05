@@ -321,6 +321,7 @@ describe("prompt editor controls", () => {
     const expandButton = screen.getByRole("button", { name: "expandBlock:Opening" });
     expect(expandButton).toHaveAttribute("title", "expandBlock:Opening");
     expect(expandButton).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("roleOptions.system")).toBeInTheDocument();
   });
 
   it("previews the first non-empty block content line when collapsed", () => {

@@ -8,6 +8,9 @@ import type { RenderPreviewResult } from "@/hooks/use-prompts";
 vi.mock("next-intl", () => ({
   useTranslations: () => {
     const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.role === "string" && typeof values?.title === "string") {
+        return `${key}:${values.role}:${values.title}`;
+      }
       if (typeof values?.name === "string") {
         return `${key}:${values.name}`;
       }
@@ -58,8 +61,9 @@ describe("PromptPreview", () => {
       .toBeInTheDocument();
     expect(screen.getByRole("list", { name: "previewBlocksFor:Warm Chat" }))
       .toBeInTheDocument();
-    expect(screen.getByRole("listitem", { name: "previewBlockLabel:test" }))
+    expect(screen.getByRole("listitem", { name: "previewBlockLabel:roleOptions.system:test" }))
       .toBeInTheDocument();
+    expect(screen.getByText("roleOptions.system")).toBeInTheDocument();
     expect(screen.getByTestId("prompt-preview-total-chars")).toHaveTextContent("34");
     expect(screen.getByTestId("prompt-preview-total-tokens")).toHaveTextContent("8");
   });
