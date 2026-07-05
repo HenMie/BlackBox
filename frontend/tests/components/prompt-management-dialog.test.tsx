@@ -348,6 +348,33 @@ describe("PromptManagementDialog", () => {
     confirmSpy.mockRestore();
   });
 
+  it("keeps the selected scheme after delete failures and names the recovery state", async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    deletePromptSchemeMock.mockRejectedValueOnce(new Error("delete service offline"));
+
+    await renderDialog({
+      chatSchemeId: "scheme-2",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: "promptManagement.deleteSchemeFor" }),
+    );
+
+    const alert = await screen.findByRole("alert", {
+      name: "promptManagement.deleteSchemeFailed",
+    });
+    expect(alert).toHaveAccessibleDescription("delete service offline");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+    expect(deletePromptSchemeMock).toHaveBeenCalledWith("scheme-2");
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(onChatSchemeChange).not.toHaveBeenCalledWith(null);
+
+    confirmSpy.mockRestore();
+  });
+
   it("shows a retryable scheme load failure without hiding existing schemes", async () => {
     const user = userEvent.setup();
     usePromptSchemesMock.mockReturnValue({
@@ -363,11 +390,19 @@ describe("PromptManagementDialog", () => {
       characterId: "char-1",
     });
 
-    expect(screen.getByRole("alert")).toHaveTextContent("scheme store offline");
-    expect(screen.getByRole("alert")).toHaveTextContent("promptManagement.schemeLoadFailed");
+    const alert = screen.getByRole("alert", {
+      name: "promptManagement.schemeLoadFailed",
+    });
+    expect(alert).toHaveAccessibleDescription("scheme store offline");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(screen.getByText("Default Chat")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "promptManagement.retryLoad" }));
+    const retryButton = within(alert).getByRole("button", {
+      name: "promptManagement.retryLoad",
+    });
+    expect(retryButton).toHaveAttribute("title", "promptManagement.retryLoad");
+
+    await user.click(retryButton);
 
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
@@ -447,8 +482,13 @@ describe("PromptManagementDialog", () => {
     createRequest.reject(new Error("template service offline"));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("template service offline");
+      expect(
+        screen.getByRole("alert", { name: "promptManagement.createSchemeFailed" }),
+      ).toHaveAccessibleDescription("template service offline");
     });
+    expect(
+      screen.getByRole("alert", { name: "promptManagement.createSchemeFailed" }),
+    ).toHaveAttribute("aria-live", "assertive");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(createPromptSchemeMock).not.toHaveBeenCalled();
   });

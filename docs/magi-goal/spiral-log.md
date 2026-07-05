@@ -27266,3 +27266,67 @@ Non-claims:
 - This does not change prompt block persistence, debounce timing, optimistic
   rollback logic, preview rendering, drag/drop behavior, batch request guards,
   or block creation payloads.
+
+## 2026-07-04 UI Cycle LX - 审视
+
+Questions:
+
+1. Does prompt-management scheme loading expose a stable failure category while
+   keeping existing schemes visible?
+2. Do create-scheme and delete-scheme failures identify the failed command?
+3. Are retry controls named consistently across visible, hover, and assistive
+   channels?
+
+Findings:
+
+- Scheme-load failures mixed concrete store detail and explanatory copy inside
+  an unnamed alert.
+- Create and delete scheme errors were stored as raw strings, so the alert did
+  not identify the failed command.
+- Scheme-load retry buttons had visible text but no title or explicit
+  `aria-label`.
+- Tests checked raw text for load/create failures and stale delete behavior,
+  but did not cover a visible delete failure recovery state.
+
+## 2026-07-04 UI Cycle LX - 执行
+
+Changes:
+
+- Added `PromptManagementAlertMessage` and `PromptManagementInlineAlert`.
+- Converted scheme-area `actionError` from string to structured title/detail
+  messages.
+- Named create-scheme and delete-scheme failures with their localized command
+  failure titles.
+- Reframed scheme-load failures as `schemeLoadFailed` titles with concrete hook
+  errors as descriptions.
+- Added retry button `aria-label` and `title` parity in scheme-load recovery.
+- Added a delete-failure test that keeps the selected scheme and verifies
+  alert name/description/liveness.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed: 1 file / 13 tests.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 783 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LX - 提升
+
+Direction:
+
+- Prompt scheme management should keep scheme loading, creation, and deletion
+  as separate recovery paths because each has a different next safe action.
+- Retryable scheme-load errors should preserve the currently visible scheme
+  list while clearly naming the degraded source.
+
+Non-claims:
+
+- This does not change prompt scheme APIs, selected scheme resolution, global
+  versus character-bound mode, create dialog lifecycle, stale request guards,
+  template editor behavior, or template/bound-character errors.

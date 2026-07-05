@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useId, useRef } from "react";
+import { useState, useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion } from "framer-motion";
 import { FileText, Plus, Trash2 } from "lucide-react";
@@ -57,6 +57,36 @@ function resolvePromptManagementError(error: unknown, fallback: string) {
     return error.trim();
   }
   return fallback;
+}
+
+interface PromptManagementAlertMessage {
+  title: string;
+  detail: string;
+}
+
+function PromptManagementInlineAlert({
+  title,
+  detail,
+  children,
+}: PromptManagementAlertMessage & {
+  children?: ReactNode;
+}) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-live="assertive"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+    >
+      <p id={titleId} className="font-medium">{title}</p>
+      <p id={detailId}>{detail}</p>
+      {children}
+    </div>
+  );
 }
 
 interface PromptManagementDialogProps {
@@ -201,7 +231,7 @@ function ScopeTabContent({
   const createRequestSeqRef = useRef(0);
   const activeCreateRequestRef = useRef<number | null>(null);
   const deletingSchemeIdRef = useRef<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<PromptManagementAlertMessage | null>(null);
   createOpenRef.current = createOpen;
 
   const handleCreateOpenChange = (open: boolean) => {
@@ -247,7 +277,10 @@ function ScopeTabContent({
       setNewName("");
     } catch (error) {
       if (!isCurrentCreateRequest()) return;
-      setActionError(resolvePromptManagementError(error, t("createSchemeFailed")));
+      setActionError({
+        title: t("createSchemeFailed"),
+        detail: resolvePromptManagementError(error, t("createSchemeFailed")),
+      });
     } finally {
       if (activeCreateRequestRef.current === requestSeq) {
         activeCreateRequestRef.current = null;
@@ -274,7 +307,10 @@ function ScopeTabContent({
       }
     } catch (error) {
       if (activeSchemeIdRef.current === requestSchemeId) {
-        setActionError(resolvePromptManagementError(error, t("deleteSchemeFailed")));
+        setActionError({
+          title: t("deleteSchemeFailed"),
+          detail: resolvePromptManagementError(error, t("deleteSchemeFailed")),
+        });
       }
     } finally {
       setDeletingSchemeId((current) =>
@@ -294,24 +330,25 @@ function ScopeTabContent({
   return (
     <div className="space-y-4">
       {schemesError ? (
-        <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          <p className="font-medium">{schemesError}</p>
-          <p className="text-xs text-muted-foreground">{t("schemeLoadFailed")}</p>
+        <PromptManagementInlineAlert
+          title={t("schemeLoadFailed")}
+          detail={schemesError}
+        >
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="h-8 rounded-lg bg-background/80 text-xs"
+            aria-label={t("retryLoad")}
+            title={t("retryLoad")}
             onClick={() => void refreshSchemes()}
           >
             {t("retryLoad")}
           </Button>
-        </div>
+        </PromptManagementInlineAlert>
       ) : null}
       {actionError && !createOpen ? (
-        <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {actionError}
-        </p>
+        <PromptManagementInlineAlert {...actionError} />
       ) : null}
       {/* Scheme selector row */}
       <div className="flex items-end gap-2 flex-wrap">
@@ -416,9 +453,7 @@ function ScopeTabContent({
             </DialogHeader>
             <div className="space-y-3 py-2">
               {actionError ? (
-                <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                  {actionError}
-                </p>
+                <PromptManagementInlineAlert {...actionError} />
               ) : null}
               <div className="space-y-1">
                 <Label htmlFor={createSchemeNameId}>{tc("schemeName")}</Label>
