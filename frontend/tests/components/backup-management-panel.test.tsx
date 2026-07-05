@@ -145,10 +145,13 @@ describe("BackupManagementPanel", () => {
     const user = userEvent.setup();
     render(<BackupManagementPanel />);
 
-    await user.click(screen.getByRole("button", { name: "settings.exportData" }));
+    const exportButton = screen.getByRole("button", { name: "settings.exportData" });
+    expect(exportButton).toHaveAttribute("title", "settings.exportData");
+    await user.click(exportButton);
 
     const exportingButton = await screen.findByRole("button", { name: "settings.exporting" });
     expect(exportingButton).toHaveAttribute("aria-busy", "true");
+    expect(exportingButton).toHaveAttribute("title", "settings.exporting");
 
     exportRequest.reject(new Error("export queue offline"));
 
@@ -165,12 +168,17 @@ describe("BackupManagementPanel", () => {
     const user = userEvent.setup();
     render(<BackupManagementPanel />);
 
-    await user.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
+    const restoreButton = screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" });
+    expect(restoreButton).toHaveAttribute("title", "settings.restore 2026-03-11.tar.gz");
+    await user.click(restoreButton);
 
     expect(screen.getByText("settings.restoreConfirm")).toBeInTheDocument();
     expect(restore).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "common.confirm" }));
+    expect(screen.getByRole("button", { name: "common.cancel" })).toHaveAttribute("title", "common.cancel");
+    const confirmButton = screen.getByRole("button", { name: "common.confirm" });
+    expect(confirmButton).toHaveAttribute("title", "common.confirm");
+    await user.click(confirmButton);
 
     await waitFor(() => {
       expect(restore).toHaveBeenCalledWith("2026-03-11.tar.gz");
@@ -209,6 +217,12 @@ describe("BackupManagementPanel", () => {
     const { container } = render(<BackupManagementPanel />);
     const input = container.querySelector('input[type="file"]');
     expect(input).not.toBeNull();
+    expect(screen.getByRole("button", { name: "settings.importData" })).toHaveAttribute(
+      "title",
+      "settings.importData",
+    );
+    expect(input).toHaveAttribute("aria-label", "settings.importData");
+    expect(input).toHaveAttribute("title", "settings.importData");
 
     const file = new File(["backup"], "archive.tgz", { type: "application/gzip" });
     fireEvent.change(input!, { target: { files: [file] } });
@@ -280,10 +294,13 @@ describe("BackupManagementPanel", () => {
     const user = userEvent.setup();
     render(<BackupManagementPanel />);
 
-    await user.click(screen.getByRole("button", { name: "settings.downloadExport job-ok.tar.gz" }));
+    const downloadButton = screen.getByRole("button", { name: "settings.downloadExport job-ok.tar.gz" });
+    expect(downloadButton).toHaveAttribute("title", "settings.downloadExport job-ok.tar.gz");
+    await user.click(downloadButton);
 
     const downloadingButton = await screen.findByRole("button", { name: "common.downloading job-ok.tar.gz" });
     expect(downloadingButton).toHaveAttribute("aria-busy", "true");
+    expect(downloadingButton).toHaveAttribute("title", "common.downloading job-ok.tar.gz");
 
     await act(async () => {
       downloadRequest.resolve();

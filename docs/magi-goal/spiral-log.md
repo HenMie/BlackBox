@@ -26894,3 +26894,62 @@ Non-claims:
 - This does not change backup/export/import APIs, polling intervals, archive
   creation, download invocation, restore confirmation, import confirmation,
   refresh behavior, or export history ordering.
+
+## 2026-07-04 UI Cycle LR - 审视
+
+Questions:
+
+1. Do backup controls keep visible, accessible, and title names aligned?
+2. Can hidden import file input be identified by tests and assistive tooling?
+3. Are destructive confirmation dialog actions named consistently?
+
+Findings:
+
+- Export, import, download, restore, and confirm dialog actions relied mostly
+  on visible text or `aria-label`, but not a matching title channel.
+- The hidden import file input had no explicit name or title.
+- Existing backup tests executed the flows but did not protect control-title
+  parity.
+
+## 2026-07-04 UI Cycle LR - 执行
+
+Changes:
+
+- Added shared label variables for export, import, download, restore, cancel,
+  and confirm actions.
+- Added matching `aria-label` and `title` values to export/import buttons and
+  confirmation actions.
+- Added `title` to download and restore row actions while preserving their
+  contextual filenames.
+- Added `aria-label` and `title` to the hidden import file input.
+- Updated backup tests to assert title parity for export/exporting, import
+  input, restore, confirm/cancel, and download/downloading states.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/backup-management-panel.test.tsx`
+  passed: 11 tests.
+- `cd frontend && npm run lint -- src/components/settings/backup-management-view.tsx tests/components/backup-management-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/backup-management-view.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 781 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LR - 提升
+
+Direction:
+
+- Recovery tools should make every high-impact operation inspectable before
+  activation: export, import, restore, download, and confirmation all need
+  stable command names.
+- Hidden file inputs still need explicit semantic naming because they are part
+  of the import workflow contract even when activated through a styled button.
+
+Non-claims:
+
+- This does not change selected files, accepted archive extensions, import
+  confirmation, restore confirmation, export/download handlers, busy timing, or
+  backup data mutations.

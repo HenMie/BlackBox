@@ -183,6 +183,8 @@ function ConfirmDialog({
 }) {
   const t = useTranslations("settings");
   const tc = useTranslations("common");
+  const cancelLabel = tc("cancel");
+  const confirmLabel = tc("confirm");
 
   return (
     <AlertDialog
@@ -203,8 +205,16 @@ function ConfirmDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>{tc("confirm")}</AlertDialogAction>
+          <AlertDialogCancel aria-label={cancelLabel} title={cancelLabel}>
+            {cancelLabel}
+          </AlertDialogCancel>
+          <AlertDialogAction
+            onClick={onConfirm}
+            aria-label={confirmLabel}
+            title={confirmLabel}
+          >
+            {confirmLabel}
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -234,6 +244,7 @@ function ManualExportSection({
 }) {
   const t = useTranslations("settings");
   const tc = useTranslations("common");
+  const exportLabel = busy || activeExportJobId ? t("exporting") : t("exportData");
 
   return (
     <SettingsPanelCard
@@ -243,9 +254,17 @@ function ManualExportSection({
       contentClassName="space-y-4"
       action={
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={onExport} disabled={busy} aria-busy={busy}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onExport}
+            disabled={busy}
+            aria-busy={busy}
+            aria-label={exportLabel}
+            title={exportLabel}
+          >
             <ArrowDownToLine className="size-4" aria-hidden="true" />
-            {busy || activeExportJobId ? t("exporting") : t("exportData")}
+            {exportLabel}
           </Button>
           {activeExportJobId ? <Badge>{t("exportPolling")}</Badge> : null}
         </div>
@@ -329,6 +348,7 @@ function AutomaticBackupSection({
   onRestore: (filename: string) => void;
 }) {
   const t = useTranslations("settings");
+  const importLabel = t("importData");
 
   return (
     <SettingsPanelCard
@@ -340,7 +360,7 @@ function AutomaticBackupSection({
         <div className="rounded-xl border border-border/60 bg-background px-4 py-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1.5">
-            <p className="text-sm font-medium text-foreground">{t("importData")}</p>
+            <p className="text-sm font-medium text-foreground">{importLabel}</p>
             <p className="text-xs leading-5 text-muted-foreground">支持 .tar.gz / .tgz</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -349,9 +369,11 @@ function AutomaticBackupSection({
               size="sm"
               onClick={() => fileInputRef.current?.click()}
               disabled={busy}
+              aria-label={importLabel}
+              title={importLabel}
             >
               <Upload className="size-4" />
-              {t("importData")}
+              {importLabel}
             </Button>
           </div>
         </div>
@@ -359,6 +381,8 @@ function AutomaticBackupSection({
           ref={fileInputRef}
           type="file"
           accept=".tar.gz,.tgz"
+          aria-label={importLabel}
+          title={importLabel}
           className="hidden"
           onChange={onImport}
         />
@@ -429,6 +453,7 @@ function ExportRow({
   const tc = useTranslations("common");
   const statusLabel = t(`exportStatus.${item.status}`);
   const statusVariant = exportStatusVariant(item.status);
+  const downloadLabel = `${downloading ? tc("downloading") : t("downloadExport")} ${item.filename ?? item.job_id}`;
 
   return (
     <Card className="rounded-xl border-border/60 bg-background shadow-none">
@@ -465,7 +490,8 @@ function ExportRow({
           onClick={onDownload}
           disabled={!item.download_ready || downloading}
           aria-busy={downloading}
-          aria-label={`${downloading ? tc("downloading") : t("downloadExport")} ${item.filename ?? item.job_id}`}
+          aria-label={downloadLabel}
+          title={downloadLabel}
           className="shrink-0"
         >
           {downloading ? tc("downloading") : t("downloadExport")}
@@ -485,6 +511,7 @@ function BackupRow({
   onRestore: () => void;
 }) {
   const t = useTranslations("settings");
+  const restoreLabel = `${t("restore")} ${backup.filename}`;
 
   return (
     <Card className="rounded-xl border-border/60 bg-background shadow-none">
@@ -501,7 +528,8 @@ function BackupRow({
           size="sm"
           onClick={onRestore}
           disabled={disabled}
-          aria-label={`${t("restore")} ${backup.filename}`}
+          aria-label={restoreLabel}
+          title={restoreLabel}
           className="shrink-0"
         >
           <FileUp className="size-4" aria-hidden="true" />
