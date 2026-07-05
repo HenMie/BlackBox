@@ -1488,6 +1488,7 @@
       "previewTitle": "Preview",
       "render": "Render",
       "refresh": "Refresh",
+      "previewLoading": "Rendering preview...",
       "previewHint": "Click Render to preview assembled prompt.",
       "deleteBlockConfirm": "Delete this block?",
       "newBlockTitle": "New Block",

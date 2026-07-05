@@ -23968,3 +23968,62 @@ Non-claims:
   dialog open/close state.
 - This does not change character-sidebar integration.
 - This does not add fallback deletion behavior.
+
+## 2026-07-04 UI Cycle JT - 审视
+
+Questions:
+
+1. Does prompt preview rendering expose a named in-progress state?
+2. Can a user distinguish an empty preview hint from an active render or refresh?
+3. Are decorative prompt-preview icons hidden from assistive technology?
+
+Findings:
+
+- Prompt preview loading was only represented by a spinner next to the title.
+- Existing rendered preview content stayed visible during refresh, but the
+  refresh state had no named live status.
+- The empty blocks illustration and add icon were decorative, but not hidden
+  from assistive technology.
+- The empty-state add action did not declare `type="button"` or a title.
+
+## 2026-07-04 UI Cycle JT - 执行
+
+Changes:
+
+- Added a shared preview header that exposes `previewLoading` with
+  `role="status"`, `aria-live="polite"`, and an explicit accessible label.
+- Marked preview containers busy while initial rendering or refresh is active.
+- Hid decorative preview icons from assistive technology.
+- Added explicit `type="button"` and title to the empty-state add action.
+- Expanded prompt preview tests for empty rendering, refresh-with-last-preview,
+  error display, and empty-state add action semantics.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 757 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JT - 提升
+
+Direction:
+
+- Prompt tooling should keep long-running render states visible and named even
+  when stale-but-useful preview content remains on screen.
+- Component tests should assert state semantics directly because spinner-only
+  feedback is easy to regress during UI cleanup.
+
+Non-claims:
+
+- This does not change prompt rendering, token counting, variable resolution, or
+  prompt block data structures.
+- This does not add a fallback preview path or suppress render errors.
+- This does not change prompt canvas save, delete, or reorder behavior.

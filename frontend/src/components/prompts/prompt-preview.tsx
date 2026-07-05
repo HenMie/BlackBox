@@ -40,6 +40,27 @@ function renderPreviewContent(block: RenderedBlock) {
   });
 }
 
+function PreviewHeader({ loading }: { loading: boolean }) {
+  const t = useTranslations("prompts.editor");
+
+  return (
+    <div className="flex items-center gap-2">
+      <h3 className="text-sm font-medium">{t("previewTitle")}</h3>
+      {loading ? (
+        <span
+          role="status"
+          aria-live="polite"
+          aria-label={t("previewLoading")}
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+        >
+          <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+          {t("previewLoading")}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function PromptPreview({
   previewResult,
   loading,
@@ -53,11 +74,8 @@ function PromptPreview({
 
   if (!previewResult) {
     return (
-      <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <h3 className="text-sm font-medium">{t("previewTitle")}</h3>
-          {loading && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
-        </div>
+      <div className="space-y-2" aria-busy={loading}>
+        <PreviewHeader loading={loading} />
         {error ? (
           <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {error}
@@ -69,11 +87,8 @@ function PromptPreview({
   }
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2">
-        <h3 className="text-sm font-medium">{t("previewTitle")}</h3>
-        {loading && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
-      </div>
+    <div className="space-y-2" aria-busy={loading}>
+      <PreviewHeader loading={loading} />
       {error ? (
         <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
@@ -122,14 +137,14 @@ function EmptyBlocksState({ onAdd }: { onAdd: () => void }) {
   return (
     <div className="flex flex-col items-center justify-center py-16 space-y-4">
       <div className="rounded-full bg-muted p-4">
-        <FileText className="size-8 text-muted-foreground" />
+        <FileText aria-hidden="true" className="size-8 text-muted-foreground" />
       </div>
       <div className="text-center space-y-1">
         <p className="text-sm font-medium">{t("emptyTitle")}</p>
         <p className="text-xs text-muted-foreground">{t("emptyDescription")}</p>
       </div>
-      <Button onClick={onAdd}>
-        <Plus className="size-4 mr-1" />
+      <Button type="button" title={t("addFirstBlock")} onClick={onAdd}>
+        <Plus aria-hidden="true" className="size-4 mr-1" />
         {t("addFirstBlock")}
       </Button>
     </div>

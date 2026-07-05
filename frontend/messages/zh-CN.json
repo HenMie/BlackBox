@@ -1488,6 +1488,7 @@
       "previewTitle": "预览",
       "render": "渲染",
       "refresh": "刷新",
+      "previewLoading": "正在渲染预览...",
       "previewHint": "点击渲染预览拼装后的提示词。",
       "deleteBlockConfirm": "删除这个块？",
       "newBlockTitle": "新块",

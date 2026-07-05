@@ -1,7 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
-import { PromptPreview } from "@/components/prompts/prompt-preview";
+import { EmptyBlocksState, PromptPreview } from "@/components/prompts/prompt-preview";
 import type { RenderPreviewResult } from "@/hooks/use-prompts";
 
 describe("PromptPreview", () => {
@@ -40,5 +41,48 @@ describe("PromptPreview", () => {
     expect(unresolvedKey.className).toContain("border-amber-500/30");
     expect(screen.getByTestId("prompt-preview-total-chars")).toHaveTextContent("34");
     expect(screen.getByTestId("prompt-preview-total-tokens")).toHaveTextContent("8");
+  });
+
+  it("announces loading while rendering an empty preview", () => {
+    render(<PromptPreview previewResult={null} loading={true} />);
+
+    expect(screen.getByRole("status", { name: "previewLoading" })).toBeInTheDocument();
+    expect(screen.getByText("previewHint").closest("[aria-busy='true']")).toBeInTheDocument();
+  });
+
+  it("keeps refresh state named while showing the last rendered preview", () => {
+    const previewResult: RenderPreviewResult = {
+      total_chars: 12,
+      total_token_estimate: 3,
+      rendered_blocks: [
+        {
+          block_id: "block-1",
+          role: "user",
+          title: "User block",
+          content: "Hello",
+          segments: [],
+        },
+      ],
+    };
+
+    render(<PromptPreview previewResult={previewResult} loading={true} error="Render failed" />);
+
+    expect(screen.getByRole("status", { name: "previewLoading" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Render failed");
+    expect(screen.getByTestId("prompt-preview-total-chars").closest("[aria-busy='true']")).toBeInTheDocument();
+  });
+
+  it("names the empty-state add action", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+
+    render(<EmptyBlocksState onAdd={onAdd} />);
+
+    const button = screen.getByRole("button", { name: "addFirstBlock" });
+    expect(button).toHaveAttribute("type", "button");
+    expect(button).toHaveAttribute("title", "addFirstBlock");
+
+    await user.click(button);
+    expect(onAdd).toHaveBeenCalledTimes(1);
   });
 });
