@@ -1502,6 +1502,10 @@
     "sidebar": {
       "title": "Templates",
       "empty": "No templates",
+      "emptyDescription": "Create the first template to organize prompts for chat, diary, or moments.",
+      "loading": "Loading prompt templates",
+      "createTemplate": "Create prompt template",
+      "openSidebar": "Open prompt template list",
       "searchPlaceholder": "Search templates...",
       "selectTemplateFor": "Select template {name}",
       "templateActionsFor": "Template actions for {name}"

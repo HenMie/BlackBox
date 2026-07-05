@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PromptSidebar } from "@/components/prompts/prompt-sidebar";
 import type { PromptTemplate } from "@/hooks/use-prompts";
@@ -39,11 +39,59 @@ function buildTemplate(overrides: Partial<PromptTemplate>): PromptTemplate {
 }
 
 describe("PromptSidebar", () => {
+  it("names loading and empty states with a direct create action", async () => {
+    const user = userEvent.setup();
+    const onCreate = vi.fn();
+    const { rerender } = render(
+      <PromptSidebar
+        templates={[]}
+        selectedId={null}
+        onSelect={vi.fn()}
+        onCreate={onCreate}
+        onDelete={vi.fn()}
+        onDuplicate={vi.fn()}
+        loading
+      />
+    );
+
+    const loadingStatus = screen.getByRole("status", {
+      name: "prompts.sidebar.loading",
+    });
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+    expect(loadingStatus).toHaveTextContent("prompts.sidebar.loading");
+    expect(loadingStatus).toHaveTextContent("common.loading");
+
+    rerender(
+      <PromptSidebar
+        templates={[]}
+        selectedId={null}
+        onSelect={vi.fn()}
+        onCreate={onCreate}
+        onDelete={vi.fn()}
+        onDuplicate={vi.fn()}
+        loading={false}
+      />
+    );
+
+    const emptyStatus = screen.getByRole("status", { name: "prompts.sidebar.empty" });
+    expect(emptyStatus).toHaveTextContent("prompts.sidebar.empty");
+    expect(emptyStatus).toHaveTextContent("prompts.sidebar.emptyDescription");
+    expect(
+      screen.getByRole("button", { name: "prompts.sidebar.openSidebar" }),
+    ).toHaveAttribute("title", "prompts.sidebar.openSidebar");
+
+    await user.click(
+      within(emptyStatus).getByRole("button", { name: "prompts.sidebar.createTemplate" }),
+    );
+    expect(onCreate).toHaveBeenCalledTimes(1);
+  });
+
   it("names template selection and action controls", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
     const onDuplicate = vi.fn();
     const onDelete = vi.fn();
+    const onCreate = vi.fn();
 
     render(
       <PromptSidebar
@@ -57,12 +105,19 @@ describe("PromptSidebar", () => {
         ]}
         selectedId="default-template"
         onSelect={onSelect}
-        onCreate={vi.fn()}
+        onCreate={onCreate}
         onDelete={onDelete}
         onDuplicate={onDuplicate}
         loading={false}
       />
     );
+
+    const createButton = screen.getByRole("button", {
+      name: "prompts.sidebar.createTemplate",
+    });
+    expect(createButton).toHaveAttribute("title", "prompts.sidebar.createTemplate");
+    await user.click(createButton);
+    expect(onCreate).toHaveBeenCalledTimes(1);
 
     const customSelect = screen.getByRole("button", {
       name: "prompts.sidebar.selectTemplateFor:Custom Chat",

@@ -27889,3 +27889,67 @@ Non-claims:
 - This does not change token history fetching, filters, pagination data
   semantics, token breakdown calculations, cost estimation, task-type mapping,
   backend accounting, or export behavior.
+
+## 2026-07-06 UI Cycle MH - 审视
+
+Questions:
+
+1. Does the prompt template sidebar expose loading and empty states as named
+   product states?
+2. Is the first-template path visible in the empty state instead of hidden
+   behind the header icon?
+3. Are icon-only entry points named for desktop create and mobile sidebar open
+   flows?
+
+Findings:
+
+- The loading state was plain muted text, so it did not clearly announce
+  prompt-template loading.
+- The empty state only said no templates and did not provide a direct create
+  action.
+- The header create button and mobile sheet trigger were icon-only without
+  enough explicit naming.
+
+## 2026-07-06 UI Cycle MH - 执行
+
+Changes:
+
+- Added localized sidebar loading, empty guidance, create-template, and
+  open-sidebar labels.
+- Named the header create button and mobile sheet trigger.
+- Reworked loading into a polite busy status.
+- Reworked empty state into a named status with explanatory copy and direct
+  create action.
+- Updated prompt sidebar tests for loading, empty, create, and mobile open
+  controls.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-sidebar.test.tsx`
+  passed: 1 file / 2 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-sidebar.tsx tests/components/prompts/prompt-sidebar.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-sidebar.tsx frontend/tests/components/prompts/prompt-sidebar.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 792 tests.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MH - 提升
+
+Direction:
+
+- Sidebar empty states should teach the next action in place instead of
+  requiring discovery of icon-only controls.
+- Prompt-template controls should name scope and action because they are
+  configuration surfaces, not decorative chrome.
+
+Non-claims:
+
+- This does not change prompt template fetching, create dialog behavior,
+  selection semantics, delete/duplicate APIs, scope sorting, sheet state, or
+  backend prompt rendering.

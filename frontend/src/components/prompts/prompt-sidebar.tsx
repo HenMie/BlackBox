@@ -47,28 +47,55 @@ function SidebarContent({
   const t = useTranslations("prompts");
   const ts = useTranslations("prompts.sidebar");
   const tc = useTranslations("common");
+  const createTemplateLabel = ts("createTemplate");
 
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
       <div className="flex items-center justify-between p-3 border-b">
         <h2 className="text-sm font-semibold">{ts("title")}</h2>
-        <Button variant="ghost" size="sm" onClick={onCreate}>
-          <Plus className="size-4" />
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onCreate}
+          aria-label={createTemplateLabel}
+          title={createTemplateLabel}
+        >
+          <Plus className="size-4" aria-hidden="true" />
         </Button>
       </div>
 
       {/* List */}
       <ScrollArea className="flex-1">
         {loading && (
-          <p className="text-xs text-muted-foreground p-3">{tc("loading")}</p>
+          <div
+            role="status"
+            aria-live="polite"
+            aria-busy="true"
+            aria-label={ts("loading")}
+            className="space-y-1 p-3"
+          >
+            <p className="text-xs font-medium text-foreground">{ts("loading")}</p>
+            <p className="text-xs text-muted-foreground">{tc("loading")}</p>
+          </div>
         )}
 
         {!loading && templates.length === 0 && (
-          <div className="flex flex-col items-center justify-center py-12 px-4">
-            <p className="text-sm text-muted-foreground text-center">
-              {ts("empty")}
-            </p>
+          <div
+            role="status"
+            aria-label={ts("empty")}
+            className="flex flex-col items-center justify-center gap-3 px-4 py-12 text-center"
+          >
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-foreground">{ts("empty")}</p>
+              <p className="text-xs leading-5 text-muted-foreground">
+                {ts("emptyDescription")}
+              </p>
+            </div>
+            <Button size="sm" variant="outline" onClick={onCreate}>
+              <Plus className="size-3.5" aria-hidden="true" />
+              {createTemplateLabel}
+            </Button>
           </div>
         )}
 
@@ -154,6 +181,8 @@ function SidebarContent({
 
 export function PromptSidebar(props: PromptSidebarProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
+  const ts = useTranslations("prompts.sidebar");
+  const openSidebarLabel = ts("openSidebar");
 
   return (
     <>
@@ -165,8 +194,8 @@ export function PromptSidebar(props: PromptSidebarProps) {
       {/* Mobile sheet */}
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetTrigger asChild className="md:hidden">
-          <Button variant="ghost" size="sm">
-            <Menu className="size-4" />
+          <Button variant="ghost" size="sm" aria-label={openSidebarLabel} title={openSidebarLabel}>
+            <Menu className="size-4" aria-hidden="true" />
           </Button>
         </SheetTrigger>
         <SheetContent side="left" className="w-72 p-0" showCloseButton={false}>

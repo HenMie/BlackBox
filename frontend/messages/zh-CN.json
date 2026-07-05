@@ -1502,6 +1502,10 @@
     "sidebar": {
       "title": "模板列表",
       "empty": "暂无模板",
+      "emptyDescription": "创建第一个模板后，可以为聊天、日记或动态分别组织提示词。",
+      "loading": "正在加载提示词模板",
+      "createTemplate": "新建提示词模板",
+      "openSidebar": "打开提示词模板列表",
       "searchPlaceholder": "搜索模板...",
       "selectTemplateFor": "选择模板 {name}",
       "templateActionsFor": "模板 {name} 的操作"
