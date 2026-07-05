@@ -38,4 +38,65 @@ describe("UserProfileEditorDialog", () => {
     );
     expect(screen.getByLabelText("birthday")).toHaveValue("2024-02-03");
   });
+
+  it("uses assertive alerts for save errors and polite status for success", () => {
+    const props = {
+      open: true,
+      editing: true,
+      form: {
+        ...EMPTY_USER_PROFILE_FORM,
+        username: "Avery",
+      },
+      saving: false,
+      onOpenChange: vi.fn(),
+      onSave: vi.fn(),
+      setForm: vi.fn(),
+    };
+
+    const { rerender } = render(
+      <UserProfileEditorDialog
+        {...props}
+        statusMessage={{ type: "error", text: "profile save failed" }}
+      />,
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("profile save failed");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+
+    rerender(
+      <UserProfileEditorDialog
+        {...props}
+        statusMessage={{ type: "success", text: "profile saved" }}
+      />,
+    );
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("profile saved");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("marks save controls as explicit buttons with pending state", () => {
+    render(
+      <UserProfileEditorDialog
+        open={true}
+        editing={true}
+        form={{
+          ...EMPTY_USER_PROFILE_FORM,
+          username: "Avery",
+        }}
+        saving={true}
+        onOpenChange={vi.fn()}
+        onSave={vi.fn()}
+        setForm={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "cancel" })).toHaveAttribute("type", "button");
+    const saveButton = screen.getByRole("button", { name: "saving" });
+    expect(saveButton).toHaveAttribute("type", "button");
+    expect(saveButton).toHaveAttribute("aria-busy", "true");
+    expect(saveButton).toHaveAttribute("title", "saving");
+  });
 });

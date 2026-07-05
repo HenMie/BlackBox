@@ -59,6 +59,7 @@ export function UserProfileEditorDialog({
 }: UserProfileEditorDialogProps) {
   const t = useTranslations("userProfile");
   const tc = useTranslations("common");
+  const saveButtonLabel = saving ? tc("saving") : editing ? tc("save") : tc("create");
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -121,8 +122,8 @@ export function UserProfileEditorDialog({
         <Separator />
         {statusMessage ? (
           <p
-            role="alert"
-            aria-live="polite"
+            role={statusMessage.type === "error" ? "alert" : "status"}
+            aria-live={statusMessage.type === "error" ? "assertive" : "polite"}
             className={
               statusMessage.type === "success"
                 ? "px-1 text-sm text-green-600"
@@ -133,14 +134,23 @@ export function UserProfileEditorDialog({
           </p>
         ) : null}
         <DialogFooter className="shrink-0">
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            disabled={saving}
+            title={tc("cancel")}
+          >
             {tc("cancel")}
           </Button>
           <Button
+            type="button"
             onClick={onSave}
             disabled={saving || !form.username.trim()}
+            aria-busy={saving}
+            title={saveButtonLabel}
           >
-            {saving ? tc("saving") : editing ? tc("save") : tc("create")}
+            {saveButtonLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

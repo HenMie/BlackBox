@@ -23852,3 +23852,61 @@ Non-claims:
   success refreshes, or failure toasts.
 - This does not change floating button placement or motion behavior.
 - This does not add fallback moment generation.
+
+## 2026-07-04 UI Cycle JR - 审视
+
+Questions:
+
+1. Does the user-profile editor distinguish success status from error alert?
+2. Are profile-editor errors announced assertively rather than politely?
+3. Are dialog footer buttons explicit native buttons with pending state?
+
+Findings:
+
+- Success and error messages both used `role="alert"`.
+- Error messages combined `role="alert"` with `aria-live="polite"`.
+- Cancel and save buttons did not set explicit `type="button"`.
+- The save button changed text while saving but did not expose `aria-busy` or
+  title state.
+
+## 2026-07-04 UI Cycle JR - 执行
+
+Changes:
+
+- Changed profile-editor status messages to use `role="status"` for success
+  and `role="alert"` for errors.
+- Set error live regions to assertive and success live regions to polite.
+- Added explicit `type="button"` to cancel and save buttons.
+- Added save-button `aria-busy` and title derived from the current visible
+  label.
+- Added tests for alert/status live-region semantics and pending save controls.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/user-profile-editor-dialog.test.tsx`
+  passed: 3 tests.
+- `cd frontend && npm run lint -- src/components/settings/user-profile-editor-dialog.tsx tests/components/settings/user-profile-editor-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/user-profile-editor-dialog.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 123 files / 752 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JR - 提升
+
+Direction:
+
+- Dialog feedback should reserve alerts for failures and use status semantics
+  for successful saves.
+- Form-adjacent dialogs should make footer button behavior explicit even when
+  they are not currently nested in a form.
+
+Non-claims:
+
+- This does not change profile-editor fields, avatar upload, save payloads, or
+  dialog open/close behavior.
+- This does not change validation rules or user-profile persistence.
+- This does not add fallback save behavior.
