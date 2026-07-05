@@ -64,6 +64,7 @@ export function ConversationProfileSelector({
   const hasProfile = Boolean(currentProfileId || currentProfileName);
   const profileLabel = currentProfile?.username ?? currentProfileName ?? t("noProfileBound");
   const changeProfileLabel = `${t("changeProfile")}: ${profileLabel}`;
+  const triggerLabel = saving ? t("changingProfile") : changeProfileLabel;
 
   const handleSelect = async (profileId: string) => {
     if (profileId === currentProfileId || saving) return;
@@ -116,22 +117,25 @@ export function ConversationProfileSelector({
           type="button"
           disabled={saving}
           aria-busy={saving}
-          aria-label={changeProfileLabel}
+          aria-label={triggerLabel}
           className="group inline-flex h-8 max-w-[7.5rem] items-center gap-1.5 rounded-full border border-transparent bg-background/28 pl-1 pr-1.5 text-left text-foreground/82 backdrop-blur-xl transition-[border-color,background-color,color] duration-200 hover:border-white/8 hover:bg-background/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-wait disabled:opacity-80 sm:max-w-[8.5rem] md:max-w-[10rem]"
-          title={changeProfileLabel}
+          title={triggerLabel}
         >
           <Avatar className="h-6 w-6 shrink-0 border border-white/8 bg-background/32">
             <AvatarImage src={currentProfile?.avatar_url ?? undefined} />
             <AvatarFallback className="bg-background/58 text-[11px] font-semibold text-primary">
               {hasProfile
                 ? profileLabel[0]?.toUpperCase()
-                : <User className="size-3.5 text-muted-foreground/78" />}
+                : <User aria-hidden="true" className="size-3.5 text-muted-foreground/78" />}
             </AvatarFallback>
           </Avatar>
           <span className="min-w-0 flex-1 truncate text-[13px] font-medium tracking-[0.01em] text-foreground/84">
             {profileLabel}
           </span>
-          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground/56 transition-transform duration-200 group-data-[state=open]:rotate-180 group-hover:text-foreground/74" />
+          <ChevronDown
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-muted-foreground/56 transition-transform duration-200 group-data-[state=open]:rotate-180 group-hover:text-foreground/74"
+          />
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -177,7 +181,7 @@ export function ConversationProfileSelector({
                   <span className="block truncate text-sm font-medium text-foreground/88">{p.username}</span>
                 </div>
                 {isSelected && (
-                  <Check className="size-3.5 shrink-0 text-[color:var(--ink-blue)]/80" />
+                  <Check aria-hidden="true" className="size-3.5 shrink-0 text-[color:var(--ink-blue)]/80" />
                 )}
               </button>
             );
@@ -191,7 +195,7 @@ export function ConversationProfileSelector({
               onClick={handleEditProfile}
               className="flex w-full items-center gap-2 rounded-[0.95rem] px-2.5 py-2 text-sm font-medium text-foreground/86 transition-colors hover:bg-background/42"
             >
-              <Pencil className="size-3.5" />
+              <Pencil aria-hidden="true" className="size-3.5" />
               {t("editCurrentProfile")}
             </button>
           ) : null}
@@ -200,7 +204,7 @@ export function ConversationProfileSelector({
             onClick={() => setOpen(false)}
             className="flex items-center gap-2 rounded-[0.95rem] px-2.5 py-2 text-sm font-medium text-primary transition-colors hover:bg-background/42"
           >
-            <Plus className="size-3.5" />
+            <Plus aria-hidden="true" className="size-3.5" />
             {t("createProfile")}
           </Link>
         </div>

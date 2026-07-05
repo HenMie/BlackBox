@@ -129,6 +129,10 @@ describe("ConversationProfileSelector", () => {
 
     await waitFor(() => {
       expect(within(dialog).getByRole("status")).toHaveTextContent("changingProfile");
+      expect(screen.getByRole("button", { name: "changingProfile" })).toHaveAttribute(
+        "title",
+        "changingProfile",
+      );
       expect(option).toBeDisabled();
     });
     await user.click(option);

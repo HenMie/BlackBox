@@ -23610,3 +23610,62 @@ Non-claims:
   validation, or error propagation.
 - This does not change avatar URL generation or file preview removal behavior.
 - This does not add upload fallback behavior.
+
+## 2026-07-04 UI Cycle JN - 审视
+
+Questions:
+
+1. Does the conversation profile trigger name reflect an in-flight profile
+   switch?
+2. Are profile-selector icons decorative rather than announced as content?
+3. Does the existing busy-state test cover both dialog status and trigger
+   semantics?
+
+Findings:
+
+- While a profile switch was saving, the disabled trigger still announced the
+  normal change-profile action.
+- Chevron, user fallback, selected-check, edit, and create icons were visual
+  markers and did not need accessible names.
+- The existing test covered duplicate-submit blocking but not the trigger name
+  during save.
+
+## 2026-07-04 UI Cycle JN - 执行
+
+Changes:
+
+- Changed the profile selector trigger label and title to the pending
+  `changingProfile` state while saving.
+- Hid decorative profile-selector icons from assistive technology.
+- Extended the busy-state regression test to assert the trigger's pending
+  label and title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-profile-selector.test.tsx`
+  passed: 9 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-profile-selector.tsx tests/components/chat/conversation-profile-selector.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-profile-selector.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 123 files / 749 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JN - 提升
+
+Direction:
+
+- Relationship and identity controls should distinguish a selectable action
+  from an action already being saved.
+- Visual selection markers should stay out of the accessible name when text
+  already carries the meaning.
+
+Non-claims:
+
+- This does not change profile fetching, profile switch requests, popover
+  lifetime, or stale-request guards.
+- This does not change edit-profile routing or create-profile routing.
+- This does not add fallback profile switching behavior.
