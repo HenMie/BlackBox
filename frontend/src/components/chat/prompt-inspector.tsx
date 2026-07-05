@@ -139,6 +139,7 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
           {copyAllError ? (
             <p
               role="alert"
+              aria-label={commonT("copyFailed")}
               className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
             >
               {copyAllError}
@@ -393,7 +394,11 @@ function IndividualCopyButton({
         )}
       </Button>
       {copyError ? (
-        <p role="alert" className="max-w-52 text-right text-[11px] leading-tight text-destructive">
+        <p
+          role="alert"
+          aria-label={copyFailedLabel}
+          className="max-w-52 text-right text-[11px] leading-tight text-destructive"
+        >
           {copyError}
         </p>
       ) : null}

@@ -24856,3 +24856,58 @@ Non-claims:
 
 - This does not change recall step generation, completion timing, error
   creation, auto-collapse timing, or memory retrieval behavior.
+
+## 2026-07-04 UI Cycle KI - 审视
+
+Questions:
+
+1. Do prompt inspector copy failures expose a stable alert name?
+2. Do full-prompt and individual-message copy failures keep the concrete error
+   text visible?
+3. Can tests distinguish a named copy failure from any unrelated alert?
+
+Findings:
+
+- Full-prompt and individual-message copy errors rendered as alerts, but the
+  alert surfaces were unnamed.
+- Existing tests only checked that an alert existed, not that the copy failure
+  route was identifiable.
+- Concrete clipboard error text was already preserved and should remain so.
+
+## 2026-07-04 UI Cycle KI - 执行
+
+Changes:
+
+- Added the shared `copyFailed` label as the accessible name for the full-prompt
+  copy failure alert.
+- Added the same failure label to individual raw-message copy alerts.
+- Updated prompt-inspector tests to query named copy-failure alerts while still
+  asserting concrete clipboard error text.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/prompt-inspector.test.tsx`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/components/chat/prompt-inspector.tsx tests/components/chat/prompt-inspector.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/prompt-inspector.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KI - 提升
+
+Direction:
+
+- Clipboard recovery paths should expose a stable failure category while keeping
+  provider/browser-specific error detail visible.
+- Prompt debugging tools should make copy failures machine-identifiable because
+  users often copy from this panel under time pressure.
+
+Non-claims:
+
+- This does not change prompt serialization, clipboard write behavior, copied
+  timeout timing, dialog layout, tab behavior, or concrete error extraction.

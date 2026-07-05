@@ -199,7 +199,7 @@ describe("PromptInspector", () => {
 
     await user.click(screen.getByRole("button", { name: "copyAll" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("clipboard blocked");
+    expect(await screen.findByRole("alert", { name: "copyFailed" })).toHaveTextContent("clipboard blocked");
     expect(screen.queryByRole("button", { name: "copied" })).not.toBeInTheDocument();
   });
 
@@ -219,7 +219,7 @@ describe("PromptInspector", () => {
     await user.click(screen.getByRole("tab", { name: "rawPrompt" }));
     await user.click(screen.getAllByRole("button", { name: "copy" })[0]);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("raw copy denied");
+    expect(await screen.findByRole("alert", { name: "copyFailed" })).toHaveTextContent("raw copy denied");
     expect(writeText).toHaveBeenCalledWith("system rules");
   });
 });
