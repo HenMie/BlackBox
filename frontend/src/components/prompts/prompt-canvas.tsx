@@ -109,7 +109,10 @@ const PromptCanvas = forwardRef<
   const [addBlockError, setAddBlockError] = useState<PromptCanvasAlertMessage | null>(null);
   const [addingBlock, setAddingBlock] = useState(false);
   const [batchUpdating, setBatchUpdating] = useState(false);
-  const addBlockLabel = addingBlock ? t("addingBlock") : t("addBlock");
+  const addBlockText = addingBlock ? t("addingBlock") : t("addBlock");
+  const addBlockLabel = addingBlock
+    ? t("addingBlockFor", { name: template.name })
+    : t("addBlockFor", { name: template.name });
   const batchActionsLabel = batchUpdating ? t("updatingBlocks") : t("batchActions");
   const expandAllBlocksLabel = t("expandAllBlocks");
   const collapseAllBlocksLabel = t("collapseAllBlocks");
@@ -566,7 +569,7 @@ const PromptCanvas = forwardRef<
                 ) : (
                   <Plus aria-hidden="true" className="size-3 mr-1" />
                 )}
-                {addBlockLabel}
+                {addBlockText}
               </Button>
             )}
           </div>
@@ -581,6 +584,7 @@ const PromptCanvas = forwardRef<
             onAdd={handleAddBlock}
             readOnly={readOnly}
             actionBusy={addingBlock}
+            templateName={template.name}
           />
         ) : readOnly ? (
           blocks.map((block) => (
@@ -629,6 +633,7 @@ const PromptCanvas = forwardRef<
           previewResult={preview}
           loading={previewLoading}
           error={previewError}
+          templateName={template.name}
         />
       </div>
     </div>

@@ -5,6 +5,21 @@ import userEvent from "@testing-library/user-event";
 import { EmptyBlocksState, PromptPreview } from "@/components/prompts/prompt-preview";
 import type { RenderPreviewResult } from "@/hooks/use-prompts";
 
+vi.mock("next-intl", () => ({
+  useTranslations: () => {
+    const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.name === "string") {
+        return `${key}:${values.name}`;
+      }
+      if (typeof values?.title === "string") {
+        return `${key}:${values.title}`;
+      }
+      return key;
+    };
+    return t;
+  },
+}));
+
 describe("PromptPreview", () => {
   it("highlights unresolved variables in preview blocks and shows shared stats", () => {
     const previewResult: RenderPreviewResult = {
@@ -30,7 +45,7 @@ describe("PromptPreview", () => {
       ],
     };
 
-    render(<PromptPreview previewResult={previewResult} loading={false} />);
+    render(<PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />);
 
     const resolved = screen.getByText("2026-03-05");
     const unresolved = screen.getByText("{{chat.current_input}}");
@@ -39,24 +54,28 @@ describe("PromptPreview", () => {
     expect(resolved.closest("span")?.className).toContain("bg-primary/15");
     expect(unresolved.closest("span")?.className).toContain("bg-amber-500/15");
     expect(unresolvedKey.className).toContain("border-amber-500/30");
-    expect(screen.getByRole("region", { name: "previewRegion" })).toBeInTheDocument();
-    expect(screen.getByRole("list", { name: "previewBlocks" })).toBeInTheDocument();
-    expect(screen.getByRole("listitem", { name: "previewBlockLabel" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "previewRegionFor:Warm Chat" }))
+      .toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "previewBlocksFor:Warm Chat" }))
+      .toBeInTheDocument();
+    expect(screen.getByRole("listitem", { name: "previewBlockLabel:test" }))
+      .toBeInTheDocument();
     expect(screen.getByTestId("prompt-preview-total-chars")).toHaveTextContent("34");
     expect(screen.getByTestId("prompt-preview-total-tokens")).toHaveTextContent("8");
   });
 
   it("announces loading while rendering an empty preview", () => {
-    render(<PromptPreview previewResult={null} loading={true} />);
+    render(<PromptPreview previewResult={null} loading={true} templateName="Warm Chat" />);
 
-    expect(screen.getByRole("status", { name: "previewLoading" })).toBeInTheDocument();
-    const pendingStatus = screen.getByRole("status", { name: "previewPendingTitle" });
+    expect(screen.getByRole("status", { name: "previewLoadingFor:Warm Chat" }))
+      .toHaveAttribute("title", "previewLoadingFor:Warm Chat");
+    const pendingStatus = screen.getByRole("status", {
+      name: "previewPendingTitleFor:Warm Chat",
+    });
     expect(pendingStatus).toHaveAccessibleDescription("previewPendingDescription");
     expect(pendingStatus.closest("[aria-busy='true']")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "previewRegion" })).toHaveAttribute(
-      "aria-busy",
-      "true",
-    );
+    expect(screen.getByRole("region", { name: "previewRegionFor:Warm Chat" }))
+      .toHaveAttribute("aria-busy", "true");
   });
 
   it("explains when the rendered preview contains no blocks", () => {
@@ -66,13 +85,16 @@ describe("PromptPreview", () => {
       rendered_blocks: [],
     };
 
-    render(<PromptPreview previewResult={previewResult} loading={false} />);
+    render(<PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />);
 
-    const emptyPreview = screen.getByRole("status", { name: "previewEmptyTitle" });
+    const emptyPreview = screen.getByRole("status", {
+      name: "previewEmptyTitleFor:Warm Chat",
+    });
     expect(emptyPreview).toHaveAccessibleDescription("previewEmptyDescription");
     expect(screen.getByTestId("prompt-preview-total-chars")).toHaveTextContent("0");
     expect(screen.getByTestId("prompt-preview-total-tokens")).toHaveTextContent("0");
-    expect(screen.queryByRole("list", { name: "previewBlocks" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "previewBlocksFor:Warm Chat" }))
+      .not.toBeInTheDocument();
   });
 
   it("keeps refresh state named while showing the last rendered preview", () => {
@@ -90,9 +112,17 @@ describe("PromptPreview", () => {
       ],
     };
 
-    render(<PromptPreview previewResult={previewResult} loading={true} error="Render failed" />);
+    render(
+      <PromptPreview
+        previewResult={previewResult}
+        loading={true}
+        error="Render failed"
+        templateName="Warm Chat"
+      />,
+    );
 
-    expect(screen.getByRole("status", { name: "previewLoading" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "previewLoadingFor:Warm Chat" }))
+      .toBeInTheDocument();
     const alert = screen.getByRole("alert", { name: "previewFailed" });
     expect(alert).toHaveAccessibleDescription("Render failed");
     expect(alert).toHaveTextContent("Render failed");
@@ -100,46 +130,53 @@ describe("PromptPreview", () => {
   });
 
   it("names preview errors before a rendered preview exists", () => {
-    render(<PromptPreview previewResult={null} loading={false} error="Variables unavailable" />);
+    render(
+      <PromptPreview
+        previewResult={null}
+        loading={false}
+        error="Variables unavailable"
+        templateName="Warm Chat"
+      />,
+    );
 
     const alert = screen.getByRole("alert", { name: "previewFailed" });
     expect(alert).toHaveAccessibleDescription("Variables unavailable");
     expect(alert).toHaveTextContent("Variables unavailable");
-    expect(screen.getByRole("status", { name: "previewPendingTitle" })).toHaveAccessibleDescription(
-      "previewPendingDescription",
-    );
+    expect(screen.getByRole("status", { name: "previewPendingTitleFor:Warm Chat" }))
+      .toHaveAccessibleDescription("previewPendingDescription");
   });
 
   it("names the empty-state add action", async () => {
     const user = userEvent.setup();
     const onAdd = vi.fn();
 
-    render(<EmptyBlocksState onAdd={onAdd} />);
+    render(<EmptyBlocksState onAdd={onAdd} templateName="Warm Chat" />);
 
-    const emptyStatus = screen.getByRole("status", { name: "emptyTitle" });
-    expect(emptyStatus).toHaveAccessibleDescription("emptyDescription");
-    const button = screen.getByRole("button", { name: "addFirstBlock" });
+    const emptyStatus = screen.getByRole("status", { name: "emptyTitleFor:Warm Chat" });
+    expect(emptyStatus).toHaveAccessibleDescription("emptyDescriptionFor:Warm Chat");
+    const button = screen.getByRole("button", { name: "addFirstBlockFor:Warm Chat" });
     expect(button).toHaveAttribute("type", "button");
-    expect(button).toHaveAttribute("title", "addFirstBlock");
+    expect(button).toHaveAttribute("title", "addFirstBlockFor:Warm Chat");
 
     await user.click(button);
     expect(onAdd).toHaveBeenCalledTimes(1);
   });
 
   it("marks the empty-state add action busy", () => {
-    render(<EmptyBlocksState onAdd={vi.fn()} actionBusy />);
+    render(<EmptyBlocksState onAdd={vi.fn()} actionBusy templateName="Warm Chat" />);
 
-    const button = screen.getByRole("button", { name: "addingBlock" });
+    const button = screen.getByRole("button", { name: "addingBlockFor:Warm Chat" });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("aria-busy", "true");
-    expect(button).toHaveAttribute("title", "addingBlock");
+    expect(button).toHaveAttribute("title", "addingBlockFor:Warm Chat");
   });
 
   it("keeps read-only empty block states informative without an add action", () => {
-    render(<EmptyBlocksState readOnly />);
+    render(<EmptyBlocksState readOnly templateName="Warm Chat" />);
 
-    const emptyStatus = screen.getByRole("status", { name: "emptyTitle" });
-    expect(emptyStatus).toHaveAccessibleDescription("emptyReadOnlyDescription");
-    expect(screen.queryByRole("button", { name: "addFirstBlock" })).not.toBeInTheDocument();
+    const emptyStatus = screen.getByRole("status", { name: "emptyTitleFor:Warm Chat" });
+    expect(emptyStatus).toHaveAccessibleDescription("emptyReadOnlyDescriptionFor:Warm Chat");
+    expect(screen.queryByRole("button", { name: "addFirstBlockFor:Warm Chat" }))
+      .not.toBeInTheDocument();
   });
 });

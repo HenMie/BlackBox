@@ -20,6 +20,9 @@ const promptApiMocks = vi.hoisted(() => ({
 vi.mock("next-intl", () => ({
   useTranslations: () => {
     const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.name === "string") {
+        return `${key}:${values.name}`;
+      }
       if (typeof values?.title === "string") {
         return `${key}:${values.title}`;
       }
@@ -125,9 +128,10 @@ describe("PromptCanvas", () => {
   it("shows an informative read-only empty block state", () => {
     render(<PromptCanvas template={makeTemplate()} readOnly />);
 
-    const emptyStatus = screen.getByRole("status", { name: "emptyTitle" });
-    expect(emptyStatus).toHaveAccessibleDescription("emptyReadOnlyDescription");
-    expect(screen.queryByRole("button", { name: "addFirstBlock" })).not.toBeInTheDocument();
+    const emptyStatus = screen.getByRole("status", { name: "emptyTitleFor:Warm Chat" });
+    expect(emptyStatus).toHaveAccessibleDescription("emptyReadOnlyDescriptionFor:Warm Chat");
+    expect(screen.queryByRole("button", { name: "addFirstBlockFor:Warm Chat" }))
+      .not.toBeInTheDocument();
   });
 
   it("ignores stale preview failures after the template changes", async () => {
@@ -189,8 +193,8 @@ describe("PromptCanvas", () => {
 
     render(<PromptCanvas template={makeTemplate()} />);
 
-    const addButton = screen.getByRole("button", { name: "addBlock" });
-    expect(addButton).toHaveAttribute("title", "addBlock");
+    const addButton = screen.getByRole("button", { name: "addBlockFor:Warm Chat" });
+    expect(addButton).toHaveAttribute("title", "addBlockFor:Warm Chat");
 
     await user.click(addButton);
 
@@ -211,14 +215,14 @@ describe("PromptCanvas", () => {
 
     render(<PromptCanvas template={makeTemplate()} />);
 
-    await user.click(screen.getByRole("button", { name: "addFirstBlock" }));
+    await user.click(screen.getByRole("button", { name: "addFirstBlockFor:Warm Chat" }));
 
-    const busyButtons = screen.getAllByRole("button", { name: "addingBlock" });
+    const busyButtons = screen.getAllByRole("button", { name: "addingBlockFor:Warm Chat" });
     expect(busyButtons).toHaveLength(2);
     for (const button of busyButtons) {
       expect(button).toBeDisabled();
       expect(button).toHaveAttribute("aria-busy", "true");
-      expect(button).toHaveAttribute("title", "addingBlock");
+      expect(button).toHaveAttribute("title", "addingBlockFor:Warm Chat");
     }
 
     await user.click(busyButtons[0]);

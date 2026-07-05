@@ -29284,3 +29284,70 @@ Non-claims:
 - This does not change debounced update timing, setting values or ranges,
   preset filtering, read-only behavior, template name editing, duplication,
   prompt blocks, preview rendering, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle ND - 审视
+
+Questions:
+
+1. Does the preview panel identify which template its rendered output belongs
+   to?
+2. Do empty-block states and add-block actions name the template they will
+   modify?
+3. Can preview and block-creation clarity improve without changing preview
+   rendering, save timing, or block CRUD behavior?
+
+Findings:
+
+- The template header settings now name the current template, but the preview
+  region, preview loading status, preview block list, and preview empty status
+  still used generic names.
+- Empty-block states and add-block actions also used generic labels, even
+  though `PromptCanvas` already owns the current template name.
+- Existing prompt preview and prompt canvas tests asserted generic preview and
+  add-block labels, so the contract did not protect template-targeted preview
+  and creation actions.
+
+## 2026-07-06 UI Cycle ND - 执行
+
+Changes:
+
+- Passed the current template name from `PromptCanvas` into `PromptPreview` and
+  `EmptyBlocksState`.
+- Added localized template-specific labels for preview loading, preview region,
+  pending preview state, empty preview state, rendered preview block list,
+  empty block state, add block, add first block, and add-block busy state.
+- Kept toolbar and button visible text compact while applying precise
+  template-specific accessible labels and titles.
+- Updated prompt preview and prompt canvas tests to assert the new
+  template-targeted naming.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 2 files / 18 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-preview.test.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 807 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle ND - 提升
+
+Direction:
+
+- Preview and creation controls in dense editors should name the artifact they
+  affect, not only the generic operation.
+- The visible surface can remain compact when accessible names and titles carry
+  the specific target.
+
+Non-claims:
+
+- This does not change render preview API calls, preview debounce timing,
+  rendered segment highlighting, block create payloads, block ordering,
+  read-only gating, error resolution, or backend prompt APIs.

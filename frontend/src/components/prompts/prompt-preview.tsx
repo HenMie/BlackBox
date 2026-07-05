@@ -41,8 +41,15 @@ function renderPreviewContent(block: RenderedBlock) {
   });
 }
 
-function PreviewHeader({ loading }: { loading: boolean }) {
+function PreviewHeader({
+  loading,
+  templateName,
+}: {
+  loading: boolean;
+  templateName: string;
+}) {
   const t = useTranslations("prompts.editor");
+  const loadingLabel = t("previewLoadingFor", { name: templateName });
 
   return (
     <div className="flex items-center gap-2">
@@ -51,7 +58,8 @@ function PreviewHeader({ loading }: { loading: boolean }) {
         <span
           role="status"
           aria-live="polite"
-          aria-label={t("previewLoading")}
+          aria-label={loadingLabel}
+          title={loadingLabel}
           className="inline-flex items-center gap-1 text-xs text-muted-foreground"
         >
           <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
@@ -66,10 +74,12 @@ function PromptPreview({
   previewResult,
   loading,
   error,
+  templateName,
 }: {
   previewResult: RenderPreviewResult | null;
   loading: boolean;
   error?: string | null;
+  templateName: string;
 }) {
   const t = useTranslations("prompts.editor");
   const previewErrorTitleId = useId();
@@ -78,6 +88,10 @@ function PromptPreview({
   const pendingDetailId = useId();
   const emptyPreviewTitleId = useId();
   const emptyPreviewDetailId = useId();
+  const previewRegionLabel = t("previewRegionFor", { name: templateName });
+  const pendingTitle = t("previewPendingTitleFor", { name: templateName });
+  const emptyPreviewTitle = t("previewEmptyTitleFor", { name: templateName });
+  const previewBlocksLabel = t("previewBlocksFor", { name: templateName });
   const previewError = error ? (
     <div
       role="alert"
@@ -94,8 +108,8 @@ function PromptPreview({
 
   if (!previewResult) {
     return (
-      <section className="space-y-2" aria-busy={loading} aria-label={t("previewRegion")}>
-        <PreviewHeader loading={loading} />
+      <section className="space-y-2" aria-busy={loading} aria-label={previewRegionLabel}>
+        <PreviewHeader loading={loading} templateName={templateName} />
         {previewError}
         <div
           role="status"
@@ -105,7 +119,7 @@ function PromptPreview({
           className="rounded-md border border-dashed border-border bg-muted/30 px-3 py-2 text-xs"
         >
           <p id={pendingTitleId} className="font-medium text-foreground">
-            {t("previewPendingTitle")}
+            {pendingTitle}
           </p>
           <p id={pendingDetailId} className="mt-1 text-muted-foreground">
             {t("previewPendingDescription")}
@@ -118,8 +132,8 @@ function PromptPreview({
   const hasRenderedBlocks = previewResult.rendered_blocks.length > 0;
 
   return (
-    <section className="space-y-2" aria-busy={loading} aria-label={t("previewRegion")}>
-      <PreviewHeader loading={loading} />
+    <section className="space-y-2" aria-busy={loading} aria-label={previewRegionLabel}>
+      <PreviewHeader loading={loading} templateName={templateName} />
       {previewError}
 
       {/* Stats */}
@@ -141,7 +155,7 @@ function PromptPreview({
       </div>
 
       {hasRenderedBlocks ? (
-        <div className="space-y-2" role="list" aria-label={t("previewBlocks")}>
+        <div className="space-y-2" role="list" aria-label={previewBlocksLabel}>
           {previewResult.rendered_blocks.map((block: RenderedBlock) => (
             <Card
               key={block.block_id}
@@ -169,7 +183,7 @@ function PromptPreview({
           className="rounded-md border border-dashed border-border bg-muted/30 px-3 py-2 text-xs"
         >
           <p id={emptyPreviewTitleId} className="font-medium text-foreground">
-            {t("previewEmptyTitle")}
+            {emptyPreviewTitle}
           </p>
           <p id={emptyPreviewDetailId} className="mt-1 text-muted-foreground">
             {t("previewEmptyDescription")}
@@ -184,16 +198,24 @@ function EmptyBlocksState({
   onAdd,
   readOnly = false,
   actionBusy = false,
+  templateName,
 }: {
   onAdd?: () => void;
   readOnly?: boolean;
   actionBusy?: boolean;
+  templateName: string;
 }) {
   const t = useTranslations("prompts.editor");
   const titleId = useId();
   const detailId = useId();
-  const description = readOnly ? t("emptyReadOnlyDescription") : t("emptyDescription");
-  const actionLabel = actionBusy ? t("addingBlock") : t("addFirstBlock");
+  const title = t("emptyTitleFor", { name: templateName });
+  const description = readOnly
+    ? t("emptyReadOnlyDescriptionFor", { name: templateName })
+    : t("emptyDescriptionFor", { name: templateName });
+  const actionLabel = actionBusy
+    ? t("addingBlockFor", { name: templateName })
+    : t("addFirstBlockFor", { name: templateName });
+  const actionText = actionBusy ? t("addingBlock") : t("addFirstBlock");
 
   return (
     <div
@@ -206,7 +228,7 @@ function EmptyBlocksState({
         <FileText aria-hidden="true" className="size-8 text-muted-foreground" />
       </div>
       <div className="text-center space-y-1">
-        <p id={titleId} className="text-sm font-medium">{t("emptyTitle")}</p>
+        <p id={titleId} className="text-sm font-medium">{title}</p>
         <p id={detailId} className="text-xs text-muted-foreground">{description}</p>
       </div>
       {!readOnly && onAdd ? (
@@ -223,7 +245,7 @@ function EmptyBlocksState({
           ) : (
             <Plus aria-hidden="true" className="size-4 mr-1" />
           )}
-          {actionLabel}
+          {actionText}
         </Button>
       ) : null}
     </div>
