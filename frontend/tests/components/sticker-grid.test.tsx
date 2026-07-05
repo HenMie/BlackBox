@@ -284,6 +284,47 @@ describe("StickerGrid", () => {
     );
   });
 
+  it("keeps the rename dialog open and names rename failures", async () => {
+    const user = userEvent.setup();
+    let rejectRename!: (reason?: unknown) => void;
+    const renameRequest = new Promise<never>((_, reject) => {
+      rejectRename = reject;
+    });
+    updatePackMock.mockReturnValueOnce(renameRequest);
+
+    render(<StickerGrid />);
+
+    await user.click(screen.getByRole("button", { name: "旅行贴纸" }));
+    await user.click(screen.getByRole("button", { name: "renamePack" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const nameInput = within(dialog).getByRole("textbox", { name: "packName" });
+    expect(nameInput).toHaveAttribute("title", "packName");
+    await user.clear(nameInput);
+    await user.type(nameInput, "旅行改名");
+
+    const saveButton = within(dialog).getByRole("button", { name: "save" });
+    expect(saveButton).toHaveAttribute("title", "save");
+    expect(within(dialog).getByRole("button", { name: "cancel" })).toHaveAttribute("title", "cancel");
+    await user.click(saveButton);
+
+    await waitFor(() => {
+      const savingButton = within(dialog).getByRole("button", { name: "saving" });
+      expect(savingButton).toHaveAttribute("aria-busy", "true");
+      expect(savingButton).toHaveAttribute("title", "saving");
+    });
+
+    rejectRename(new Error("pack name locked"));
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert", { name: "renamePackFailed" })).toHaveAccessibleDescription(
+        "pack name locked",
+      );
+    });
+    expect(updatePackMock).toHaveBeenCalledWith("pack-1", "旅行改名");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
   it("shows pack loading errors with a retry action", async () => {
     const user = userEvent.setup();
     state.packsError = "sticker service offline";

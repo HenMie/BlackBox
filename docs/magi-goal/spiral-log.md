@@ -26714,3 +26714,63 @@ Non-claims:
 - This does not change upload behavior, auto-tag API calls, locale passing,
   generated tags, manual tag validation, save callbacks, dialog reset behavior,
   or sticker persistence.
+
+## 2026-07-04 UI Cycle LO - 审视
+
+Questions:
+
+1. Does the sticker pack rename dialog name its failure category?
+2. Are rename input and save/cancel actions aligned across accessible and title
+   channels?
+3. Does the dialog satisfy the underlying Dialog accessibility contract?
+
+Findings:
+
+- Rename failures were shown as a plain alert with only raw error text.
+- The rename input and save/cancel actions had visible names but no title
+  channel.
+- The save action did not expose a busy state while the rename request was in
+  flight.
+- A focused test surfaced a missing Dialog description warning for the rename
+  dialog.
+
+## 2026-07-04 UI Cycle LO - 执行
+
+Changes:
+
+- Reused `StickerInlineError` for rename-pack failures.
+- Added consistent `aria-label` and `title` values to the rename input and
+  rename dialog actions.
+- Added `aria-busy` and saving-state naming to the rename submit action.
+- Added an sr-only rename dialog description with English and Chinese copy.
+- Added coverage for rename failure naming, busy submit state, input title, and
+  dialog persistence after failure.
+
+Verification:
+
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"`
+  passed.
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  passed: 11 tests.
+- `cd frontend && npm run lint -- src/components/sticker-grid.tsx tests/components/sticker-grid.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 780 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LO - 提升
+
+Direction:
+
+- Management dialogs should always name the action that failed and keep the
+  user's editing context open.
+- Dialog shell contracts should be treated as feature quality, not test noise,
+  because they determine whether assistive users receive enough context.
+
+Non-claims:
+
+- This does not change rename validation, update API calls, refresh timing,
+  selected pack behavior, dialog open/close rules, or pack persistence.

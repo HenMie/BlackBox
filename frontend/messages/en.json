@@ -1607,6 +1607,7 @@
     "addStickerFailed": "Failed to add sticker. Please try again.",
     "renamePack": "Rename Pack",
     "renamePackDialogTitle": "Rename Sticker Pack",
+    "renamePackDialogDesc": "Update the name shown for this sticker pack.",
     "renamePackFailed": "Failed to rename pack",
     "deletePack": "Delete Pack",
     "deletePackFor": "Delete pack {name}",

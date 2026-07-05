@@ -1607,6 +1607,7 @@
     "addStickerFailed": "添加贴纸失败，请稍后重试。",
     "renamePack": "重命名分组",
     "renamePackDialogTitle": "重命名贴纸分组",
+    "renamePackDialogDesc": "更新该贴纸分组在列表中的显示名称。",
     "renamePackFailed": "重命名分组失败",
     "deletePack": "删除分组",
     "deletePackFor": "删除分组 {name}",

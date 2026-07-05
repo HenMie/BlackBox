@@ -117,6 +117,9 @@ export function StickerGrid() {
   const renamePackLabel = t("renamePack");
   const addStickerLabel = t("addSticker");
   const retryLoadLabel = t("retryLoad");
+  const renamePackNameLabel = t("packName");
+  const renameCancelLabel = tc("cancel");
+  const renameSubmitLabel = renamingPack ? tc("saving") : tc("save");
   const packListError = packActionError || packsError;
   const packListErrorTitle = packActionError ? t("createPackFailed") : t("loadPacksFailed");
 
@@ -442,12 +445,17 @@ export function StickerGrid() {
               <DialogContent className="border-paper-border/55 bg-[linear-gradient(180deg,oklch(1_0_0/0.4),transparent_20%),var(--paper)] p-6 shadow-none sm:max-w-md">
                 <DialogHeader className="paper-divider border-b border-paper-border/45 pb-3">
                   <DialogTitle>{t("renamePackDialogTitle")}</DialogTitle>
+                  <DialogDescription className="sr-only">
+                    {t("renamePackDialogDesc")}
+                  </DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleRenamePackSubmit} className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="rename-pack-name">{t("packName")}</Label>
+                    <Label htmlFor="rename-pack-name">{renamePackNameLabel}</Label>
                     <Input
                       id="rename-pack-name"
+                      aria-label={renamePackNameLabel}
+                      title={renamePackNameLabel}
                       value={renamePackName}
                       onChange={(e) => setRenamePackName(e.target.value)}
                       required
@@ -457,7 +465,10 @@ export function StickerGrid() {
                     />
                   </div>
                   {renamePackError && (
-                    <p role="alert" className="text-sm text-destructive">{renamePackError}</p>
+                    <StickerInlineError
+                      title={t("renamePackFailed")}
+                      detail={renamePackError}
+                    />
                   )}
                   <DialogFooter>
                     <Button
@@ -465,14 +476,19 @@ export function StickerGrid() {
                       variant="outline"
                       onClick={() => setRenamePackOpen(false)}
                       disabled={renamingPack}
+                      aria-label={renameCancelLabel}
+                      title={renameCancelLabel}
                     >
-                      {tc("cancel")}
+                      {renameCancelLabel}
                     </Button>
                     <Button
                       type="submit"
                       disabled={renamingPack || !renamePackName.trim()}
+                      aria-busy={renamingPack}
+                      aria-label={renameSubmitLabel}
+                      title={renameSubmitLabel}
                     >
-                      {renamingPack ? tc("saving") : tc("save")}
+                      {renameSubmitLabel}
                     </Button>
                   </DialogFooter>
                 </form>
