@@ -1521,7 +1521,9 @@
       "openSidebar": "Open prompt template list",
       "searchPlaceholder": "Search templates...",
       "selectTemplateFor": "Select template {name}",
-      "templateActionsFor": "Template actions for {name}"
+      "templateActionsFor": "Template actions for {name}",
+      "duplicateTemplateFor": "Duplicate template {name}",
+      "deleteTemplateFor": "Delete template {name}"
     },
     "defaultTemplate": "Default Template",
     "defaultTemplateReadonly": "Default templates are read-only. Duplicate to customize.",

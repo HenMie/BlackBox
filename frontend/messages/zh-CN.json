@@ -1521,7 +1521,9 @@
       "openSidebar": "打开提示词模板列表",
       "searchPlaceholder": "搜索模板...",
       "selectTemplateFor": "选择模板 {name}",
-      "templateActionsFor": "模板 {name} 的操作"
+      "templateActionsFor": "模板 {name} 的操作",
+      "duplicateTemplateFor": "复制模板 {name}",
+      "deleteTemplateFor": "删除模板 {name}"
     },
     "defaultTemplate": "默认模板",
     "defaultTemplateReadonly": "默认模板不可编辑，可复制后修改",

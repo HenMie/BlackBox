@@ -28657,3 +28657,65 @@ Non-claims:
 - This does not change prompt template loading requests, list sorting, template
   selection, create/duplicate/delete behavior, mobile sheet behavior, prompt
   preview, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle MT - 审视
+
+Questions:
+
+1. Do prompt template row menu actions name the target template, not just the
+   generic action?
+2. Does the menu preserve the compact visual labels while exposing precise
+   action names to assistive technology and tooltips?
+3. Does the change keep duplicate/delete behavior unchanged while reducing
+   ambiguity in dense template lists?
+
+Findings:
+
+- The template row actions trigger already named the target template, but the
+  menu items themselves were still generic `Duplicate` and `Delete` actions.
+- In a dense prompt template list, a generic destructive menu item makes the
+  final action less explicit than the trigger that opened it.
+- Existing tests verified the actions fired, but not that menu items carried a
+  target-specific accessible name or title.
+
+## 2026-07-06 UI Cycle MT - 执行
+
+Changes:
+
+- Added localized sidebar labels for `duplicateTemplateFor` and
+  `deleteTemplateFor` in English and Chinese.
+- Applied target-specific accessible labels and titles to duplicate and delete
+  menu items while keeping the compact visible text unchanged.
+- Updated prompt-sidebar tests to assert the specific menu item names, titles,
+  and unchanged duplicate/delete callbacks.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-sidebar.test.tsx`
+  passed: 1 file / 2 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-sidebar.tsx tests/components/prompts/prompt-sidebar.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-sidebar.tsx frontend/tests/components/prompts/prompt-sidebar.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 805 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MT - 提升
+
+Direction:
+
+- Dense template-management menus should name both the operation and the target
+  resource at the action point, not only at the menu trigger.
+- Compact visual copy can remain terse when `aria-label` and title preserve the
+  full task semantics for keyboard, screen-reader, and tooltip users.
+
+Non-claims:
+
+- This does not change template menu layout, default-template delete gating,
+  duplicate/delete request behavior, template selection, loading states, prompt
+  preview, or backend prompt APIs.

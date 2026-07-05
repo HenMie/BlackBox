@@ -143,12 +143,26 @@ describe("PromptSidebar", () => {
     );
 
     await user.click(actionsButton);
-    await user.click(screen.getByRole("menuitem", { name: "prompts.duplicate" }));
+    const duplicateItem = screen.getByRole("menuitem", {
+      name: "prompts.sidebar.duplicateTemplateFor:Custom Chat",
+    });
+    expect(duplicateItem).toHaveAttribute(
+      "title",
+      "prompts.sidebar.duplicateTemplateFor:Custom Chat",
+    );
+    await user.click(duplicateItem);
 
     expect(onDuplicate).toHaveBeenCalledWith("custom-template");
 
     await user.click(actionsButton);
-    await user.click(screen.getByRole("menuitem", { name: "common.delete" }));
+    const deleteItem = screen.getByRole("menuitem", {
+      name: "prompts.sidebar.deleteTemplateFor:Custom Chat",
+    });
+    expect(deleteItem).toHaveAttribute(
+      "title",
+      "prompts.sidebar.deleteTemplateFor:Custom Chat",
+    );
+    await user.click(deleteItem);
 
     expect(onDelete).toHaveBeenCalledWith("custom-template");
   });

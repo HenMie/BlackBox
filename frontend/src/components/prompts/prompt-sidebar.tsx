@@ -113,6 +113,8 @@ function SidebarContent({
           }).map((tpl) => {
             const selectTemplateLabel = ts("selectTemplateFor", { name: tpl.name });
             const templateActionsLabel = ts("templateActionsFor", { name: tpl.name });
+            const duplicateTemplateLabel = ts("duplicateTemplateFor", { name: tpl.name });
+            const deleteTemplateLabel = ts("deleteTemplateFor", { name: tpl.name });
 
             return (
               <div
@@ -162,13 +164,19 @@ function SidebarContent({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => onDuplicate(tpl.id)}>
+                    <DropdownMenuItem
+                      aria-label={duplicateTemplateLabel}
+                      title={duplicateTemplateLabel}
+                      onClick={() => onDuplicate(tpl.id)}
+                    >
                       <Copy className="mr-2 size-3.5" />
                       {t("duplicate")}
                     </DropdownMenuItem>
                     {!tpl.is_default && (
                       <DropdownMenuItem
                         variant="destructive"
+                        aria-label={deleteTemplateLabel}
+                        title={deleteTemplateLabel}
                         onClick={() => onDelete(tpl.id)}
                       >
                         <Trash2 className="mr-2 size-3.5" />
