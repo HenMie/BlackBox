@@ -132,8 +132,9 @@ describe("BackupManagementPanel", () => {
     render(<BackupManagementPanel />);
 
     expect(screen.getByRole("button", { name: "settings.downloadExport job-failed" })).toBeDisabled();
-    expect(screen.getByRole("alert")).toHaveTextContent("boom");
-    expect(screen.queryByText("settings.exportFailed")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert", { name: "settings.exportFailed" })).toHaveAccessibleDescription(
+      "boom",
+    );
   });
 
   it("shows the concrete export start failure", async () => {
@@ -151,7 +152,7 @@ describe("BackupManagementPanel", () => {
 
     exportRequest.reject(new Error("export queue offline"));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await screen.findByRole("alert", { name: "settings.exportFailed" })).toHaveAccessibleDescription(
       "export queue offline",
     );
     expect(refresh).not.toHaveBeenCalled();
@@ -191,7 +192,7 @@ describe("BackupManagementPanel", () => {
     await waitFor(() => {
       expect(restore).toHaveBeenCalledWith("2026-03-11.tar.gz");
     });
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await screen.findByRole("alert", { name: "settings.restoreFailed" })).toHaveAccessibleDescription(
       "restore staging failed",
     );
     expect(refresh).not.toHaveBeenCalled();
@@ -242,7 +243,7 @@ describe("BackupManagementPanel", () => {
     await waitFor(() => {
       expect(importData).toHaveBeenCalledWith(expect.objectContaining({ name: "archive.tgz" }));
     });
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await screen.findByRole("alert", { name: "settings.importFailed" })).toHaveAccessibleDescription(
       "import archive rejected",
     );
     expect(refresh).not.toHaveBeenCalled();
@@ -292,6 +293,44 @@ describe("BackupManagementPanel", () => {
     expect(downloadExport).toHaveBeenCalledWith("job-ok", "job-ok.tar.gz");
     expect(screen.getByRole("status")).toHaveTextContent("settings.downloadStarted");
   });
+
+  it("shows the concrete download failure by action", async () => {
+    vi.useRealTimers();
+    downloadExport.mockRejectedValueOnce(new Error("download token expired"));
+    mockHook.mockReturnValue({
+      backups: [],
+      exports: [
+        {
+          job_id: "job-ok",
+          status: "completed",
+          filename: "job-ok.tar.gz",
+          size_bytes: 123,
+          created_at: "2026-03-11T00:00:00Z",
+          updated_at: "2026-03-11T00:00:01Z",
+          error_message: null,
+          download_ready: true,
+        },
+      ],
+      loading: false,
+      refreshError: null,
+      refresh,
+      restore,
+      startExport,
+      getJobStatus,
+      downloadExport,
+      importData,
+    });
+
+    const user = userEvent.setup();
+    render(<BackupManagementPanel />);
+
+    await user.click(screen.getByRole("button", { name: "settings.downloadExport job-ok.tar.gz" }));
+
+    expect(await screen.findByRole("alert", { name: "settings.downloadFailed" })).toHaveAccessibleDescription(
+      "download token expired",
+    );
+  });
+
   it("shows an explicit alert when refresh fails instead of empty-state fallback", () => {
     vi.useRealTimers();
     mockHook.mockReturnValue({
@@ -309,7 +348,7 @@ describe("BackupManagementPanel", () => {
 
     render(<BackupManagementPanel />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("common.error");
+    expect(screen.getByRole("alert", { name: "common.error" })).toHaveAccessibleDescription("request failed");
     expect(screen.queryByText("settings.noExports")).not.toBeInTheDocument();
   });
 

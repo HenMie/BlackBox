@@ -1,6 +1,6 @@
 "use client";
 
-import type { ChangeEvent, RefObject } from "react";
+import { useId, type ChangeEvent, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 import {
   Archive,
@@ -30,6 +30,39 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+
+function BackupInlineAlert({
+  title,
+  detail,
+  className,
+}: {
+  title: string;
+  detail: string;
+  className?: string;
+}) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className={cn(
+        "rounded-lg border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm leading-6 text-destructive",
+        className,
+      )}
+    >
+      <div className="flex items-start gap-2.5">
+        <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        <div>
+          <p id={titleId} className="font-medium">{title}</p>
+          <p id={detailId}>{detail}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export interface BackupManagementViewProps {
   actionMsg: BackupActionMessage | null;
@@ -218,16 +251,16 @@ function ManualExportSection({
         </div>
       }
     >
-      {actionMsg ? (
+      {actionMsg?.type === "error" ? (
+        <BackupInlineAlert
+          title={actionMsg.title ?? tc("error")}
+          detail={actionMsg.text}
+        />
+      ) : actionMsg ? (
         <div
-          role={actionMsg.type === "error" ? "alert" : "status"}
-          aria-live={actionMsg.type === "error" ? "assertive" : "polite"}
-          className={cn(
-            "rounded-lg border px-4 py-3 text-sm leading-6",
-            actionMsg.type === "error"
-              ? "border-destructive/20 bg-destructive/10 text-destructive"
-              : "border-border/60 bg-background/92 text-muted-foreground",
-          )}
+          role="status"
+          aria-live="polite"
+          className="rounded-lg border border-border/60 bg-background/92 px-4 py-3 text-sm leading-6 text-muted-foreground"
         >
           {actionMsg.text}
         </div>
@@ -252,15 +285,7 @@ function ManualExportSection({
       ) : null}
 
       {refreshError ? (
-        <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm leading-6 text-destructive">
-          <div className="flex items-start gap-2.5">
-            <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <div>
-              <p className="font-medium">{tc("error")}</p>
-              <p>{refreshError.message}</p>
-            </div>
-          </div>
-        </div>
+        <BackupInlineAlert title={tc("error")} detail={refreshError.message} />
       ) : null}
 
       {loading ? (
@@ -426,7 +451,13 @@ function ExportRow({
             </span>
             <span>{item.size_bytes ? `${item.size_bytes} B` : t("exportSizePending")}</span>
           </div>
-          {item.error_message ? <p role="alert" className="text-xs text-destructive">{item.error_message}</p> : null}
+          {item.error_message ? (
+            <BackupInlineAlert
+              title={t("exportFailed")}
+              detail={item.error_message}
+              className="border-0 bg-transparent px-0 py-0 text-xs"
+            />
+          ) : null}
         </div>
         <Button
           variant="outline"

@@ -8,6 +8,7 @@ export const EXPORT_POLL_INTERVAL_MS = 1500;
 
 export type BackupActionMessage = Readonly<{
   type: "success" | "error";
+  title?: string;
   text: string;
 }>;
 
@@ -170,6 +171,7 @@ function createExportActions({
       } catch (error) {
         setActionMsg({
           type: "error",
+          title: t("exportFailed"),
           text: resolveBackupActionError(error, t("exportFailed")),
         });
       } finally {
@@ -185,6 +187,7 @@ function createExportActions({
       } catch (error) {
         setActionMsg({
           type: "error",
+          title: t("downloadFailed"),
           text: resolveBackupActionError(error, t("downloadFailed")),
         });
       } finally {
@@ -197,7 +200,11 @@ function createExportActions({
       await refresh();
     },
     async handleExportFailed(message: string | null) {
-      setActionMsg({ type: "error", text: message || t("exportFailed") });
+      setActionMsg({
+        type: "error",
+        title: t("exportFailed"),
+        text: message || t("exportFailed"),
+      });
       setActiveExportJobId(null);
       await refresh();
     },
@@ -260,6 +267,7 @@ function createImportRestoreActions({
         const fallback = confirmAction.type === "restore" ? t("restoreFailed") : t("importFailed");
         setActionMsg({
           type: "error",
+          title: fallback,
           text: resolveBackupActionError(error, fallback),
         });
       } finally {

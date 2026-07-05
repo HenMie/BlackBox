@@ -26833,3 +26833,64 @@ Non-claims:
 - This does not change table scheme loading, refresh behavior, pinned table
   defaults, localStorage keys, save semantics, compact layout, or table data
   rendering.
+
+## 2026-07-04 UI Cycle LQ - 审视
+
+Questions:
+
+1. Do backup actions identify whether export, download, restore, or import
+   failed?
+2. Are concrete backup errors exposed as details rather than replacing the
+   failure category?
+3. Does export history identify failed jobs without relying on raw text alone?
+
+Findings:
+
+- Backup action errors were stored as plain text, so the view could not name
+  export, download, restore, and import failures separately.
+- Export history item failures were displayed as an unnamed alert.
+- Refresh failures used `common.error` visibly but did not bind the concrete
+  message as the alert description.
+- Tests asserted raw text presence, leaving failure categories unprotected.
+
+## 2026-07-04 UI Cycle LQ - 执行
+
+Changes:
+
+- Added an optional `title` to backup action messages.
+- Set action error titles for export, download, export polling, restore, and
+  import failures.
+- Added `BackupInlineAlert` to bind title/detail error semantics.
+- Used named alerts for action errors, refresh errors, and export-history item
+  failures.
+- Added download-failure coverage and updated backup tests to assert alert
+  names/descriptions.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/backup-management-panel.test.tsx`
+  passed: 11 tests.
+- `cd frontend && npm run lint -- src/components/settings/backup-management-controller.ts src/components/settings/backup-management-view.tsx tests/components/backup-management-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/backup-management-view.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 781 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LQ - 提升
+
+Direction:
+
+- Backup recovery paths should always separate action category from concrete
+  failure detail because users need to know whether to retry export, download,
+  restore, or import.
+- Failed export history rows should carry a visible failure label even when the
+  row is already disabled for download.
+
+Non-claims:
+
+- This does not change backup/export/import APIs, polling intervals, archive
+  creation, download invocation, restore confirmation, import confirmation,
+  refresh behavior, or export history ordering.
