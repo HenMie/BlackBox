@@ -96,6 +96,8 @@ describe("VariablePicker", () => {
 
     await user.click(screen.getByRole("button", { name: "variables.insert" }));
 
+    expect(screen.getByRole("textbox", { name: "variables.search" })).toHaveFocus();
+
     const loadingStatus = screen.getByRole("status", { name: "variables.loading" });
     expect(loadingStatus).toHaveAccessibleDescription("variables.loadingDescription");
     expect(loadingStatus).toHaveAttribute("aria-busy", "true");
@@ -340,8 +342,11 @@ describe("VariablePicker", () => {
     const trigger = screen.getByRole("button", { name: "variables.insertForBlock:Opening" });
     expect(trigger).toHaveAttribute("title", "variables.insertForBlock:Opening");
     await user.click(trigger);
-    expect(screen.getByRole("textbox", { name: "variables.searchForBlock:Opening" }))
-      .toHaveAttribute("title", "variables.searchForBlock:Opening");
+    const searchInput = screen.getByRole("textbox", {
+      name: "variables.searchForBlock:Opening",
+    });
+    expect(searchInput).toHaveAttribute("title", "variables.searchForBlock:Opening");
+    expect(searchInput).toHaveFocus();
 
     const namespaceButton = await screen.findByRole("button", {
       name: "variables.expandNamespaceForBlock:variables.ns.chat:1:Opening",

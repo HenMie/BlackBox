@@ -145,6 +145,10 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
         side="bottom"
         sideOffset={4}
         collisionPadding={8}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          searchInputRef.current?.focus();
+        }}
         style={{ maxHeight: PICKER_MAX_HEIGHT_CSS }}
       >
         {configuring ? (

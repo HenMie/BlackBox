@@ -29979,3 +29979,66 @@ Non-claims:
   insertion, parameter configuration, inserted token syntax, popover lifecycle,
   block content updates, variable catalog loading, retry behavior, localized
   copy, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NO - 审视
+
+Questions:
+
+1. When the variable picker opens, does focus land on the search input, the
+   first control that continues the task?
+2. Does the same opening focus behavior hold when the picker is opened for a
+   specific prompt block?
+3. Can opening focus improve keyboard flow without changing search, filtering,
+   or insertion behavior?
+
+Findings:
+
+- The picker is search-first: the first visible control is the search field and
+  recent recovery paths already return focus there.
+- Opening the popover did not explicitly direct focus to the search input, so
+  keyboard users could start from the trigger or popover content rather than
+  the task control.
+- The existing loading and target-block tests open the picker and can assert
+  the first focus target directly.
+
+## 2026-07-06 UI Cycle NO - 执行
+
+Changes:
+
+- Directed Radix popover open autofocus to the variable search input.
+- Reused the existing search input ref that also supports clear-search focus
+  recovery.
+- Updated generic and target-block variable picker tests to assert initial
+  search focus.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 14 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 810 tests.
+- `cd frontend && npm run build` passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NO - 提升
+
+Direction:
+
+- Search-first popovers should put focus directly on the search field when
+  opened.
+- Focus rules should be consistent across entry, recovery, and contextual
+  variants.
+
+Non-claims:
+
+- This does not change variable filtering, namespace expansion, variable
+  insertion, parameter configuration, inserted token syntax, popover lifecycle,
+  block content updates, variable catalog loading, retry behavior, localized
+  copy, or backend prompt APIs.
