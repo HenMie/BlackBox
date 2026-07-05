@@ -78,7 +78,8 @@ describe("ConversationProfileSelector", () => {
     );
 
     await user.click(screen.getByRole("button", { name: /工作模式/i }));
-    const option = await screen.findByRole("button", { name: /长期关系记录档案（超长名称测试）/i });
+    const dialog = await screen.findByRole("dialog", { name: "selectProfile" });
+    const option = within(dialog).getByRole("button", { name: /长期关系记录档案（超长名称测试）/i });
     expect(option).toHaveAttribute("title", "长期关系记录档案（超长名称测试）");
     await user.click(option);
 
@@ -128,7 +129,9 @@ describe("ConversationProfileSelector", () => {
     await user.click(option);
 
     await waitFor(() => {
-      expect(within(dialog).getByRole("status")).toHaveTextContent("changingProfile");
+      const status = within(dialog).getByRole("status", { name: "changingProfile" });
+      expect(status).toHaveAttribute("aria-busy", "true");
+      expect(status).toHaveTextContent("changingProfile");
       expect(screen.getByRole("button", { name: "changingProfile" })).toHaveAttribute(
         "title",
         "changingProfile",
@@ -203,11 +206,16 @@ describe("ConversationProfileSelector", () => {
 
     await user.click(screen.getByRole("button", { name: /工作模式/i }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("button", { name: "editCurrentProfile" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "createProfile" })).toHaveAttribute(
+    expect(within(dialog).getByRole("button", { name: "editCurrentProfile" })).toHaveAttribute(
+      "title",
+      "editCurrentProfile",
+    );
+    const createLink = within(dialog).getByRole("link", { name: "createProfile" });
+    expect(createLink).toHaveAttribute(
       "href",
       "/settings?panel=profile",
     );
+    expect(createLink).toHaveAttribute("title", "createProfile");
 
     await user.click(document.body);
 

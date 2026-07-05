@@ -122,7 +122,7 @@ export function ConversationProfileSelector({
           title={triggerLabel}
         >
           <Avatar className="h-6 w-6 shrink-0 border border-white/8 bg-background/32">
-            <AvatarImage src={currentProfile?.avatar_url ?? undefined} />
+            <AvatarImage src={currentProfile?.avatar_url ?? undefined} alt="" />
             <AvatarFallback className="bg-background/58 text-[11px] font-semibold text-primary">
               {hasProfile
                 ? profileLabel[0]?.toUpperCase()
@@ -139,12 +139,18 @@ export function ConversationProfileSelector({
         </button>
       </PopoverTrigger>
       <PopoverContent
+        aria-label={t("selectProfile")}
         className="ui-paper-dialog w-[min(17rem,calc(100vw-1rem))] overflow-hidden rounded-[1.1rem] border-white/10 bg-background/88 p-1.5 backdrop-blur-2xl"
         align="end"
         sideOffset={8}
       >
         {saving ? (
-          <p role="status" className="px-2.5 py-2 text-xs text-muted-foreground">
+          <p
+            role="status"
+            aria-busy="true"
+            aria-label={t("changingProfile")}
+            className="px-2.5 py-2 text-xs text-muted-foreground"
+          >
             {t("changingProfile")}
           </p>
         ) : null}
@@ -172,7 +178,7 @@ export function ConversationProfileSelector({
                 )}
               >
                 <Avatar className="h-8 w-8 shrink-0 border border-white/10">
-                  <AvatarImage src={p.avatar_url ?? undefined} />
+                  <AvatarImage src={p.avatar_url ?? undefined} alt="" />
                   <AvatarFallback className="bg-background/58 text-[10px] font-medium text-primary">
                     {p.username[0]?.toUpperCase()}
                   </AvatarFallback>
@@ -193,6 +199,8 @@ export function ConversationProfileSelector({
             <button
               type="button"
               onClick={handleEditProfile}
+              aria-label={t("editCurrentProfile")}
+              title={t("editCurrentProfile")}
               className="flex w-full items-center gap-2 rounded-[0.95rem] px-2.5 py-2 text-sm font-medium text-foreground/86 transition-colors hover:bg-background/42"
             >
               <Pencil aria-hidden="true" className="size-3.5" />
@@ -202,6 +210,8 @@ export function ConversationProfileSelector({
           <Link
             href="/settings?panel=profile"
             onClick={() => setOpen(false)}
+            aria-label={t("createProfile")}
+            title={t("createProfile")}
             className="flex items-center gap-2 rounded-[0.95rem] px-2.5 py-2 text-sm font-medium text-primary transition-colors hover:bg-background/42"
           >
             <Plus aria-hidden="true" className="size-3.5" />

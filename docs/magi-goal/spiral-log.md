@@ -24507,3 +24507,64 @@ Non-claims:
 
 - This does not change chat routing, panel layout, onboarding copy,
   conversation resume behavior, memory surfaces, or motion behavior.
+
+## 2026-07-04 UI Cycle KC - 审视
+
+Questions:
+
+1. Is the conversation profile popover named as a profile-selection surface?
+2. Does the in-flight profile switch status expose a busy state and stable
+   status name?
+3. Are edit/create profile recovery actions titled consistently?
+4. Are avatar images decorative when adjacent text already names the profile?
+
+Findings:
+
+- The profile popover relied on its contents for naming instead of declaring a
+  dialog label.
+- The changing-profile status was visible but did not expose `aria-busy` or a
+  named status target.
+- Edit and create profile actions had visible text but no matching titles.
+- Avatar images in the selector duplicated adjacent profile names when images
+  were available.
+
+## 2026-07-04 UI Cycle KC - 执行
+
+Changes:
+
+- Labeled the profile switch popover with the existing select-profile copy.
+- Added `aria-busy` and an explicit accessible name to the changing-profile
+  status.
+- Added matching labels/titles to edit-current-profile and create-profile
+  actions.
+- Marked profile avatar images as decorative with empty alt text.
+- Extended conversation-profile-selector tests for dialog naming, busy status,
+  and recovery action titles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-profile-selector.test.tsx`
+  passed: 9 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-profile-selector.tsx tests/components/chat/conversation-profile-selector.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-profile-selector.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KC - 提升
+
+Direction:
+
+- Identity switching is a trust-sensitive chat control; the popover should be
+  named and stateful rather than acting as an anonymous menu.
+- Avatars beside profile names should add recognition visually without
+  repeating the same name to assistive technology.
+
+Non-claims:
+
+- This does not change profile switching persistence, stale request handling,
+  profile editing, settings navigation, or profile list ordering.
