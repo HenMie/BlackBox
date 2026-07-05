@@ -28910,3 +28910,66 @@ Non-claims:
   locking, block ordering, block deletion, add-block behavior, preview
   rendering, variable insertion, prompt template loading, or backend prompt
   APIs.
+
+## 2026-07-06 UI Cycle MX - 审视
+
+Questions:
+
+1. Do icon-only expand/collapse-all controls explain that they operate on all
+   prompt blocks?
+2. Does the global expand/collapse affordance match the target specificity now
+   used by row actions and batch menu items?
+3. Does this keep block expansion behavior unchanged while reducing ambiguity
+   in the prompt editor toolbar?
+
+Findings:
+
+- Individual block expand/collapse labels already included the concrete block
+  title, but toolbar expand/collapse-all buttons still used generic
+  `Expand All` and `Collapse All`.
+- Because these controls are icon-only, their accessible name and tooltip are
+  the only exposed task wording.
+- Existing prompt-canvas tests did not prove the toolbar controls named prompt
+  blocks as their target.
+
+## 2026-07-06 UI Cycle MX - 执行
+
+Changes:
+
+- Added localized complete labels for expanding and collapsing all prompt
+  blocks.
+- Applied those labels to the toolbar icon buttons' accessible names and
+  titles while keeping the compact icon-only UI unchanged.
+- Added prompt-canvas test coverage for the expand-all and collapse-all control
+  names and titles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 10 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 806 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MX - 提升
+
+Direction:
+
+- Icon-only toolbar controls in prompt editing should name both the operation
+  and the affected resource.
+- Target-specific naming should be consistent across row controls, batch menu
+  items, and toolbar shortcuts.
+
+Non-claims:
+
+- This does not change expand/collapse state behavior, batch enable/disable
+  request semantics, block deletion, add-block behavior, preview rendering,
+  variable insertion, prompt template loading, or backend prompt APIs.

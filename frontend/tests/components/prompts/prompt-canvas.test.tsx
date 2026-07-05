@@ -328,6 +328,15 @@ describe("PromptCanvas", () => {
     expect(batchActionsButton).toHaveAttribute("title", "batchActions");
   });
 
+  it("names expand and collapse all block controls", () => {
+    render(<PromptCanvas template={makeTemplate([promptBlock])} />);
+
+    expect(screen.getByRole("button", { name: "expandAllBlocks" }))
+      .toHaveAttribute("title", "expandAllBlocks");
+    expect(screen.getByRole("button", { name: "collapseAllBlocks" }))
+      .toHaveAttribute("title", "collapseAllBlocks");
+  });
+
   it("flushes pending title edits through the ref and exposes failures", async () => {
     const user = userEvent.setup();
     const canvasRef = createRef<PromptCanvasRef>();

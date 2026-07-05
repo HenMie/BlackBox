@@ -111,6 +111,8 @@ const PromptCanvas = forwardRef<
   const [batchUpdating, setBatchUpdating] = useState(false);
   const addBlockLabel = addingBlock ? t("addingBlock") : t("addBlock");
   const batchActionsLabel = batchUpdating ? t("updatingBlocks") : t("batchActions");
+  const expandAllBlocksLabel = t("expandAllBlocks");
+  const collapseAllBlocksLabel = t("collapseAllBlocks");
   const enableAllBlocksLabel = t("enableAllBlocks");
   const disableAllBlocksLabel = t("disableAllBlocks");
   const committedBlocksRef = useRef<PromptBlock[]>(template.blocks);
@@ -497,8 +499,8 @@ const PromptCanvas = forwardRef<
                   variant="ghost"
                   size="sm"
                   onClick={handleExpandAll}
-                  aria-label={t("expandAll")}
-                  title={t("expandAll")}
+                  aria-label={expandAllBlocksLabel}
+                  title={expandAllBlocksLabel}
                 >
                   <ChevronsDown className="size-3.5" />
                 </Button>
@@ -506,8 +508,8 @@ const PromptCanvas = forwardRef<
                   variant="ghost"
                   size="sm"
                   onClick={handleCollapseAll}
-                  aria-label={t("collapseAll")}
-                  title={t("collapseAll")}
+                  aria-label={collapseAllBlocksLabel}
+                  title={collapseAllBlocksLabel}
                 >
                   <ChevronsUp className="size-3.5" />
                 </Button>
