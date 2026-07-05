@@ -359,6 +359,7 @@ function ParamConfigPanel({
 }) {
   const params = variable.parameters!;
   const firstParamInputRef = useRef<HTMLInputElement>(null);
+  const previewId = useId();
 
   useEffect(() => {
     firstParamInputRef.current?.focus();
@@ -379,6 +380,16 @@ function ParamConfigPanel({
       })
     : t("variables.insertConfiguredVariableFor", {
         key: variable.full_key,
+      });
+  const previewLabel = targetTitle
+    ? t("variables.configuredPreviewForBlock", {
+        key: variable.full_key,
+        preview,
+        title: targetTitle,
+      })
+    : t("variables.configuredPreviewForVariable", {
+        key: variable.full_key,
+        preview,
       });
   const backLabel = targetTitle
     ? t("variables.backToVariablesForBlock", {
@@ -437,7 +448,12 @@ function ParamConfigPanel({
 
       {/* Preview + Insert */}
       <div className="space-y-2 pt-1 border-t">
-        <code className="block text-[10px] font-mono text-muted-foreground break-all">
+        <code
+          id={previewId}
+          aria-label={previewLabel}
+          title={previewLabel}
+          className="block text-[10px] font-mono text-muted-foreground break-all"
+        >
           {preview}
         </code>
         <Button
@@ -445,6 +461,7 @@ function ParamConfigPanel({
           className="w-full h-7 text-xs"
           onClick={onInsert}
           aria-label={insertConfiguredLabel}
+          aria-describedby={previewId}
           title={insertConfiguredLabel}
         >
           <Check className="size-3 mr-1" />

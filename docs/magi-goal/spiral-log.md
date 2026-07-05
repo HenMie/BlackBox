@@ -30536,3 +30536,63 @@ Non-claims:
   searching, variable insertion, parameter value defaults, inserted token
   syntax, popover lifecycle, block content updates, variable catalog loading,
   retry behavior, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NX - 审视
+
+Questions:
+
+1. Can users verify the exact configured variable token before insertion
+   without relying only on visual code text?
+2. Can the insert action expose the current configured preview to assistive
+   technology?
+3. Can parameter edits keep the insert action's described output synchronized?
+
+Findings:
+
+- The parameter panel already rendered the generated token preview.
+- The preview had no localized semantic label or inspectable title.
+- The insert button described the action but not the exact token that would be
+  inserted after parameter edits.
+
+## 2026-07-06 UI Cycle NX - 执行
+
+Changes:
+
+- Added localized configured-preview labels for general and block-targeted
+  variable configuration.
+- Gave the preview code element a stable id, accessible label, and title.
+- Associated the configured insert button with the live preview through
+  `aria-describedby`.
+- Extended the parameter-panel test to verify the preview label and that the
+  insert action description updates after editing a parameter value.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 17 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 813 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NX - 提升
+
+Direction:
+
+- Preview text in compact configuration panels should be treated as state that
+  names downstream actions, not merely as visual decoration.
+- Action labels should remain concise, while accessible descriptions can carry
+  the exact output that will be produced.
+
+Non-claims:
+
+- This does not change variable filtering, namespace expansion rules, variable
+  insertion syntax, parameter defaults, popover lifecycle, block content
+  updates, variable catalog loading, retry behavior, or backend prompt APIs.

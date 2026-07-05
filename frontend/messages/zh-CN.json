@@ -1648,6 +1648,8 @@
     "configureVariableForBlock": "为块「{title}」配置变量 {key}",
     "insertConfiguredVariableFor": "插入已配置变量：{key}",
     "insertConfiguredVariableForBlock": "向块「{title}」插入已配置变量 {key}",
+    "configuredPreviewForVariable": "变量 {key} 的配置预览：{preview}",
+    "configuredPreviewForBlock": "块「{title}」中变量 {key} 的配置预览：{preview}",
     "backToVariables": "返回变量列表",
     "backToVariablesForVariable": "从变量 {key} 返回变量列表",
     "backToVariablesForBlock": "从块「{title}」中的变量 {key} 返回变量列表",

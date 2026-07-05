@@ -1648,6 +1648,8 @@
     "configureVariableForBlock": "Configure variable {key} for block: {title}",
     "insertConfiguredVariableFor": "Insert configured variable: {key}",
     "insertConfiguredVariableForBlock": "Insert configured variable {key} into block: {title}",
+    "configuredPreviewForVariable": "Configured preview for {key}: {preview}",
+    "configuredPreviewForBlock": "Configured preview for {key} in block {title}: {preview}",
     "backToVariables": "Back to variables",
     "backToVariablesForVariable": "Back to variables from: {key}",
     "backToVariablesForBlock": "Back to variables for block {title} from: {key}",

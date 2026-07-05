@@ -15,6 +15,16 @@ vi.mock("next-intl", () => ({
       ) {
         return `${key}:${values.key}:${values.param}:${values.title}`;
       }
+      if (
+        typeof values?.key === "string" &&
+        typeof values?.preview === "string" &&
+        typeof values?.title === "string"
+      ) {
+        return `${key}:${values.key}:${values.preview}:${values.title}`;
+      }
+      if (typeof values?.key === "string" && typeof values?.preview === "string") {
+        return `${key}:${values.key}:${values.preview}`;
+      }
       if (typeof values?.key === "string" && typeof values?.param === "string") {
         return `${key}:${values.key}:${values.param}`;
       }
@@ -549,6 +559,23 @@ describe("VariablePicker", () => {
       "title",
       "variables.insertConfiguredVariableForBlock:chat.recent:Opening",
     );
+    const configuredPreview = screen.getByText("{{chat.recent(turns=3)}}");
+    expect(configuredPreview).toHaveAttribute(
+      "title",
+      "variables.configuredPreviewForBlock:chat.recent:{{chat.recent(turns=3)}}:Opening",
+    );
+    expect(configuredPreview).toHaveAccessibleName(
+      "variables.configuredPreviewForBlock:chat.recent:{{chat.recent(turns=3)}}:Opening",
+    );
+    const insertConfiguredButton = screen.getByRole("button", {
+      name: "variables.insertConfiguredVariableForBlock:chat.recent:Opening",
+    });
+    expect(insertConfiguredButton).toHaveAccessibleDescription("{{chat.recent(turns=3)}}");
+
+    await user.clear(firstParameterInput);
+    await user.type(firstParameterInput, "7");
+
+    expect(insertConfiguredButton).toHaveAccessibleDescription("{{chat.recent(turns=7)}}");
 
     await user.click(backButton);
 
