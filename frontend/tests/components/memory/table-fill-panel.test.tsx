@@ -358,4 +358,45 @@ describe("TableFillPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("apply transaction rejected");
     expect(screen.getByText("Follow up")).toBeInTheDocument();
   });
+
+  it("announces failed manual fill instruction results", async () => {
+    mockTableFillState = {
+      ...mockTableFillState,
+      response: {
+        instructions: [
+          {
+            op: "update",
+            table: "tasks",
+            record_id: "task-123456",
+            data: { status: "done" },
+          },
+        ],
+      },
+    };
+
+    const { rerender } = render(<TableFillPanel characterId="char-1" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "manualFill" }));
+    fireEvent.click(screen.getByRole("button", { name: "fillApplySelected" }));
+
+    expect(applyMock).toHaveBeenCalledWith([
+      {
+        op: "update",
+        table: "tasks",
+        record_id: "task-123456",
+        data: { status: "done" },
+      },
+    ]);
+
+    mockTableFillState = {
+      ...mockTableFillState,
+      applyResult: {
+        results: [{ index: 0, success: false, error: "row locked" }],
+      },
+    };
+
+    rerender(<TableFillPanel characterId="char-1" />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("row locked");
+  });
 });

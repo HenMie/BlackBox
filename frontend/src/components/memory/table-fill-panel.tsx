@@ -1048,9 +1048,15 @@ function ManualFillTab({
                         )}
                         {result &&
                           (result.success ? (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-green-500 ml-auto" />
+                            <CheckCircle2
+                              className="h-3.5 w-3.5 text-green-500 ml-auto"
+                              aria-hidden="true"
+                            />
                           ) : (
-                            <XCircle className="h-3.5 w-3.5 text-red-500 ml-auto" />
+                            <XCircle
+                              className="h-3.5 w-3.5 text-red-500 ml-auto"
+                              aria-hidden="true"
+                            />
                           ))}
                       </div>
                       {instruction.data &&
@@ -1071,7 +1077,7 @@ function ManualFillTab({
                           </div>
                         )}
                       {result && !result.success && result.error && (
-                        <p className="text-xs text-red-500 ml-6">{result.error}</p>
+                        <p role="alert" className="text-xs text-destructive ml-6">{result.error}</p>
                       )}
                     </div>
                   );

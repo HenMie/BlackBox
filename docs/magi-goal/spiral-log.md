@@ -23132,3 +23132,60 @@ Non-claims:
 - This does not change table-fill generation or apply APIs.
 - This does not change instruction grouping or operation styling.
 - This does not add retry, fallback, or partial-apply behavior.
+
+## 2026-07-04 UI Cycle JF - 审视
+
+Questions:
+
+1. Does the inline manual table-fill panel expose row-level apply failures with
+   the same semantics as the dialog preview?
+2. Does a failed instruction result remain tied to the original selected
+   instruction after apply mapping is established?
+3. Are result icons decorative rather than duplicate state announcements?
+
+Findings:
+
+- The inline manual fill panel still rendered per-row apply failures as plain
+  red text.
+- Success/failure icons were visual status markers without `aria-hidden`.
+- Existing tests covered global apply failure, but not row-level apply result
+  announcements after selection mapping.
+
+## 2026-07-04 UI Cycle JF - 执行
+
+Changes:
+
+- Marked failed manual fill instruction result messages with `role="alert"`.
+- Hid manual fill result success/failure icons from assistive technology.
+- Added a regression test that applies a selected instruction, then rerenders
+  with a failed apply result and asserts the concrete row error is announced.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed: 11 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 122 files / 742 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JF - 提升
+
+Direction:
+
+- Inline and dialog versions of the same workflow should share equivalent error
+  visibility, especially for partial batch failures.
+- Tests for mapped batch results should exercise the user action that creates
+  the mapping, not only static hook state.
+
+Non-claims:
+
+- This does not change table-fill generation, application payloads, or retry
+  behavior.
+- This does not change grouping, table selection, or operation styling.
+- This does not introduce fallback apply results.
