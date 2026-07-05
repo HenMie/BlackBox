@@ -363,7 +363,10 @@ describe("MessageList", () => {
     await user.click(screen.getAllByRole("button", { name: "delete" }).at(-1)!);
 
     await waitFor(() => {
-      expect(within(dialog).getByRole("alert")).toHaveTextContent("delete denied");
+      const alert = within(dialog).getByRole("alert", { name: "deleteFailed" });
+      const detail = within(alert).getByText("delete denied");
+      expect(alert).toHaveAttribute("aria-describedby", detail.id);
+      expect(alert).toHaveTextContent("delete denied");
     });
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
@@ -420,7 +423,7 @@ describe("MessageList", () => {
 
     render(<MessageList conversationId="conv-1" />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("errorNoModel");
+    expect(screen.getByRole("alert", { name: "errorNoModel" })).toHaveTextContent("errorNoModel");
     expect(screen.getByRole("link", { name: "goToSettings" })).toHaveAttribute("href", "/settings");
   });
 
@@ -432,7 +435,9 @@ describe("MessageList", () => {
 
     render(<MessageList conversationId="conv-1" />);
 
-    const alert = screen.getByRole("alert");
+    const alert = screen.getByRole("alert", { name: "loadOlderMessagesFailed" });
+    const detail = screen.getByText("older page unavailable");
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
     expect(alert).toHaveTextContent("loadOlderMessagesFailed");
     expect(alert).toHaveTextContent("older page unavailable");
     expect(screen.queryByRole("button", { name: "scrollUpForMore" })).not.toBeInTheDocument();

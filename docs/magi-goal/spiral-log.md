@@ -25081,3 +25081,65 @@ Non-claims:
 
 - This does not change generated image URLs, API base resolution, image load
   state reset, `onLoad`/`onError` behavior, dimensions, or image alt text.
+
+## 2026-07-04 UI Cycle KM - 审视
+
+Questions:
+
+1. Can message-list alerts identify whether the failure is chat configuration,
+   older-message loading, or deletion?
+2. Are concrete backend/client error details still visible and bound to the
+   alert?
+3. Do retry and recovery actions keep their existing names and behavior?
+
+Findings:
+
+- Older-message loading failures had visible title/detail but no
+  `aria-labelledby`/`aria-describedby` binding.
+- Delete failures inside the confirmation dialog exposed concrete text but no
+  named failure category.
+- The chat error banner exposed recovery links, but the alert itself was not
+  explicitly named by the visible error message.
+
+## 2026-07-04 UI Cycle KM - 执行
+
+Changes:
+
+- Added stable IDs for older-message load failure title/detail.
+- Bound older-message load failure alerts through `aria-labelledby` and
+  `aria-describedby`.
+- Added a screen-reader-only delete failure category and bound concrete delete
+  errors as alert detail.
+- Named the chat error banner with its visible error message.
+- Updated message-list tests for named chat, older-message, and delete failure
+  alerts.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/message-list.test.tsx`
+  passed: 19 tests.
+- `cd frontend && npm run lint -- src/components/chat/message-list.tsx tests/components/chat/message-list.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/message-list.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KM - 提升
+
+Direction:
+
+- Message-list failures should be categorized by recovery route: configuration
+  errors go to settings, older-message errors retry pagination, and delete
+  errors stay inside confirmation.
+- Confirmation-dialog errors need a compact category plus concrete detail
+  because users are already in a destructive workflow.
+
+Non-claims:
+
+- This does not change virtual scrolling, pagination triggers, retry behavior,
+  delete execution, delete confirmation content, settings routing, or store
+  error mapping.

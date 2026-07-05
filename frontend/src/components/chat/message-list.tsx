@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useLayoutEffect, useCallback, useMemo, useState } from "react";
+import { useRef, useEffect, useId, useLayoutEffect, useCallback, useMemo, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslations } from "next-intl";
 import { AlertCircle, Loader2, MessageSquareDashed, Settings } from "lucide-react";
@@ -71,6 +71,10 @@ export function MessageList({
   const olderMessagesError = useChatStore((s) => s.olderMessagesError);
   const conversations = useChatStore((s) => s.conversations);
   const { profiles } = useUserProfiles();
+  const olderMessagesErrorTitleId = useId();
+  const olderMessagesErrorDetailId = useId();
+  const deleteActionErrorTitleId = useId();
+  const deleteActionErrorDetailId = useId();
   const currentConversation = useMemo(
     () => conversations.find((c) => c.id === conversationId),
     [conversations, conversationId]
@@ -419,10 +423,12 @@ export function MessageList({
         {olderMessagesError && !loadingOlder && (
           <div
             role="alert"
+            aria-labelledby={olderMessagesErrorTitleId}
+            aria-describedby={olderMessagesErrorDetailId}
             className="mx-auto my-2 flex max-w-lg flex-col items-center gap-2 rounded-2xl border border-destructive/25 bg-destructive/5 px-4 py-3 text-center text-xs"
           >
-            <p className="font-medium text-destructive">{t("loadOlderMessagesFailed")}</p>
-            <p className="text-muted-foreground">{olderMessagesError}</p>
+            <p id={olderMessagesErrorTitleId} className="font-medium text-destructive">{t("loadOlderMessagesFailed")}</p>
+            <p id={olderMessagesErrorDetailId} className="text-muted-foreground">{olderMessagesError}</p>
             <button
               type="button"
               onClick={loadOlderMessages}
@@ -587,9 +593,15 @@ export function MessageList({
                 : pendingDeleteMessage?.content?.trim() || tc("delete")}
             </AlertDialogDescription>
             {deleteActionError ? (
-              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {deleteActionError}
-              </p>
+              <div
+                role="alert"
+                aria-labelledby={deleteActionErrorTitleId}
+                aria-describedby={deleteActionErrorDetailId}
+                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              >
+                <span id={deleteActionErrorTitleId} className="sr-only">{t("deleteFailed")}</span>
+                <p id={deleteActionErrorDetailId}>{deleteActionError}</p>
+              </div>
             ) : null}
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -621,6 +633,7 @@ function ChatErrorBanner({
   error: string;
   t: ReturnType<typeof useTranslations>;
 }) {
+  const messageId = useId();
   const needsSettings =
     error.includes("No model configured") ||
     error.includes("No valid API key");
@@ -635,10 +648,14 @@ function ChatErrorBanner({
   }
 
   return (
-    <div role="alert" className="mx-4 my-3 flex flex-col gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+    <div
+      role="alert"
+      aria-labelledby={messageId}
+      className="mx-4 my-3 flex flex-col gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+    >
       <div className="flex items-start gap-2.5">
         <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        <span>{message}</span>
+        <span id={messageId}>{message}</span>
       </div>
       {needsSettings && (
         <Link
