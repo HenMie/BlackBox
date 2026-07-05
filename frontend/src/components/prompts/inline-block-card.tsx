@@ -249,6 +249,7 @@ function InlineBlockCard({
                 {!readOnly && (
                   <VariablePicker
                     scope={scope ?? "chat"}
+                    targetTitle={block.title}
                     onInsert={(variable) => {
                       onUpdate(block.id, {
                         content: block.content + `{{${variable}}}`,

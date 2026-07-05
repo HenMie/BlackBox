@@ -16,12 +16,13 @@ import { usePromptVariables, type VariableNamespace, type Variable, type Variabl
 
 interface VariablePickerProps {
   scope: string;
+  targetTitle?: string;
   onInsert: (variable: string) => void;
 }
 
 const PICKER_MAX_HEIGHT_CSS = "min(var(--radix-popover-content-available-height, 400px), 320px)";
 
-function VariablePicker({ scope, onInsert }: VariablePickerProps) {
+function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
   const t = useTranslations();
   const { namespaces, loading, error, refresh } = usePromptVariables(scope);
   const [open, setOpen] = useState(false);
@@ -32,6 +33,9 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
   const loadErrorTitleId = useId();
   const loadErrorDetailId = useId();
   const trimmedSearch = search.trim();
+  const triggerLabel = targetTitle
+    ? t("variables.insertForBlock", { title: targetTitle })
+    : t("variables.insert");
 
   const filteredNamespaces = useMemo(() => {
     if (!trimmedSearch) return namespaces;
@@ -102,8 +106,8 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
           variant="outline"
           size="sm"
           className="h-6 gap-1 text-xs px-2"
-          aria-label={t("variables.insert")}
-          title={t("variables.insert")}
+          aria-label={triggerLabel}
+          title={triggerLabel}
         >
           <Code className="size-3" />
           {t("variables.insert")}
@@ -124,6 +128,7 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
             onParamChange={(name, value) => setParamValues((prev) => ({ ...prev, [name]: value }))}
             onInsert={handleParamInsert}
             onBack={handleBack}
+            targetTitle={targetTitle}
             t={t}
           />
         ) : (
@@ -227,6 +232,7 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
                       }
                       onToggle={() => toggleNs(ns.namespace)}
                       onInsert={handleVariableClick}
+                      targetTitle={targetTitle}
                       t={t}
                     />
                   ))}
@@ -283,6 +289,7 @@ function ParamConfigPanel({
   onParamChange,
   onInsert,
   onBack,
+  targetTitle,
   t,
 }: {
   variable: Variable;
@@ -290,6 +297,7 @@ function ParamConfigPanel({
   onParamChange: (name: string, value: string) => void;
   onInsert: () => void;
   onBack: () => void;
+  targetTitle?: string;
   t: ReturnType<typeof useTranslations>;
 }) {
   const params = variable.parameters!;
@@ -301,9 +309,14 @@ function ParamConfigPanel({
   });
   const suffix = `(${parts.join(",")})`;
   const preview = `{{${variable.full_key}${suffix}}}`;
-  const insertConfiguredLabel = t("variables.insertConfiguredVariableFor", {
-    key: variable.full_key,
-  });
+  const insertConfiguredLabel = targetTitle
+    ? t("variables.insertConfiguredVariableForBlock", {
+        key: variable.full_key,
+        title: targetTitle,
+      })
+    : t("variables.insertConfiguredVariableFor", {
+        key: variable.full_key,
+      });
 
   return (
     <div
@@ -400,12 +413,14 @@ function NamespaceGroup({
   expanded,
   onToggle,
   onInsert,
+  targetTitle,
   t,
 }: {
   ns: VariableNamespace;
   expanded: boolean;
   onToggle: () => void;
   onInsert: (v: Variable) => void;
+  targetTitle?: string;
   t: ReturnType<typeof useTranslations>;
 }) {
   return (
@@ -430,9 +445,22 @@ function NamespaceGroup({
         <div className="ml-3 border-l pl-1">
           {ns.variables.map((v) => {
             const hasParameters = Boolean(v.parameters && v.parameters.length > 0);
-            const actionLabel = hasParameters
-              ? t("variables.configureVariableFor", { key: v.full_key })
-              : t("variables.insertVariableFor", { key: v.full_key });
+            let actionLabel: string;
+            if (targetTitle) {
+              actionLabel = hasParameters
+                ? t("variables.configureVariableForBlock", {
+                    key: v.full_key,
+                    title: targetTitle,
+                  })
+                : t("variables.insertVariableForBlock", {
+                    key: v.full_key,
+                    title: targetTitle,
+                  });
+            } else {
+              actionLabel = hasParameters
+                ? t("variables.configureVariableFor", { key: v.full_key })
+                : t("variables.insertVariableFor", { key: v.full_key });
+            }
 
             return (
               <button

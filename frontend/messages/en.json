@@ -1639,9 +1639,13 @@
   },
   "variables": {
     "insert": "Insert Variable",
+    "insertForBlock": "Insert variable into block: {title}",
     "insertVariableFor": "Insert variable: {key}",
+    "insertVariableForBlock": "Insert variable {key} into block: {title}",
     "configureVariableFor": "Configure variable: {key}",
+    "configureVariableForBlock": "Configure variable {key} for block: {title}",
     "insertConfiguredVariableFor": "Insert configured variable: {key}",
+    "insertConfiguredVariableForBlock": "Insert configured variable {key} into block: {title}",
     "backToVariables": "Back to variables",
     "search": "Search variables...",
     "noResults": "No matching variables found",

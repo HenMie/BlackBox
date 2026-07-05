@@ -29351,3 +29351,72 @@ Non-claims:
 - This does not change render preview API calls, preview debounce timing,
   rendered segment highlighting, block create payloads, block ordering,
   read-only gating, error resolution, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NE - 审视
+
+Questions:
+
+1. Does the variable insertion entry point identify which prompt block will
+   receive the variable?
+2. Do direct variable insertion and parameterized insertion actions stay clear
+   after the picker is opened from a specific block?
+3. Can the picker become target-aware without changing the variable catalog,
+   inserted token syntax, or block content update behavior?
+
+Findings:
+
+- Expanded prompt block fields now name the block they edit, but the variable
+  picker trigger still used the generic `Insert Variable` name beside the
+  block content field.
+- Variable rows and the final parameterized insert button named the variable
+  key, but not the block that would receive the inserted token.
+- `InlineBlockCard` already owns the current block title, so the variable
+  picker can receive that target without changing its loading or insertion
+  logic.
+
+## 2026-07-06 UI Cycle NE - 执行
+
+Changes:
+
+- Added an optional `targetTitle` prop to `VariablePicker`.
+- Passed the current block title from `InlineBlockCard` into the variable
+  picker.
+- Added localized target-aware labels for the picker trigger, direct variable
+  insertion, parameterized variable configuration, and configured variable
+  insertion.
+- Preserved generic labels when `VariablePicker` is used without a target
+  block.
+- Updated variable picker and prompt editor control tests to assert the
+  target-aware labels.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 11 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx src/components/prompts/inline-block-card.tsx tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/src/components/prompts/inline-block-card.tsx frontend/tests/components/prompts/variable-picker.test.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 807 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NE - 提升
+
+Direction:
+
+- Inline tools beside a repeated editor field should name both the operation
+  and the field/block they will affect.
+- Component APIs can remain reusable by making target context optional, while
+  dense editor integrations provide it.
+
+Non-claims:
+
+- This does not change variable catalog loading, search filtering, namespace
+  expansion, parameter defaults, inserted token syntax, popover lifecycle,
+  block content concatenation, save timing, preview refresh, or backend prompt
+  APIs.

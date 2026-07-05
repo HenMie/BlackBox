@@ -1639,9 +1639,13 @@
   },
   "variables": {
     "insert": "插入变量",
+    "insertForBlock": "向块「{title}」插入变量",
     "insertVariableFor": "插入变量：{key}",
+    "insertVariableForBlock": "向块「{title}」插入变量 {key}",
     "configureVariableFor": "配置变量：{key}",
+    "configureVariableForBlock": "为块「{title}」配置变量 {key}",
     "insertConfiguredVariableFor": "插入已配置变量：{key}",
+    "insertConfiguredVariableForBlock": "向块「{title}」插入已配置变量 {key}",
     "backToVariables": "返回变量列表",
     "search": "搜索变量...",
     "noResults": "未找到匹配的变量",

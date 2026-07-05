@@ -8,6 +8,12 @@ import { server } from "../../mocks/server";
 vi.mock("next-intl", () => ({
   useTranslations: () => {
     const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.key === "string" && typeof values?.title === "string") {
+        return `${key}:${values.key}:${values.title}`;
+      }
+      if (typeof values?.title === "string") {
+        return `${key}:${values.title}`;
+      }
       if (typeof values?.key === "string") {
         return `${key}:${values.key}`;
       }
@@ -212,9 +218,11 @@ describe("VariablePicker", () => {
       ),
     );
 
-    render(<VariablePicker scope="chat" onInsert={vi.fn()} />);
+    render(<VariablePicker scope="chat" targetTitle="Opening" onInsert={vi.fn()} />);
 
-    await user.click(screen.getByRole("button", { name: "variables.insert" }));
+    const trigger = screen.getByRole("button", { name: "variables.insertForBlock:Opening" });
+    expect(trigger).toHaveAttribute("title", "variables.insertForBlock:Opening");
+    await user.click(trigger);
     const namespaceButton = await screen.findByRole("button", { name: /variables.ns.chat/ });
     expect(namespaceButton).toHaveAttribute("aria-expanded", "false");
     expect(namespaceButton).toHaveAttribute("title", "variables.ns.chat");
@@ -222,11 +230,11 @@ describe("VariablePicker", () => {
     expect(namespaceButton).toHaveAttribute("aria-expanded", "true");
 
     const variableButton = screen.getByRole("button", {
-      name: "variables.configureVariableFor:chat.recent",
+      name: "variables.configureVariableForBlock:chat.recent:Opening",
     });
     expect(variableButton).toHaveAttribute(
       "title",
-      "variables.configureVariableFor:chat.recent",
+      "variables.configureVariableForBlock:chat.recent:Opening",
     );
     await user.click(variableButton);
 
@@ -237,8 +245,13 @@ describe("VariablePicker", () => {
       screen.getByRole("spinbutton", { name: "variables.chat.recent.turns" }),
     ).toHaveValue(3);
     expect(
-      screen.getByRole("button", { name: "variables.insertConfiguredVariableFor:chat.recent" }),
-    ).toHaveAttribute("title", "variables.insertConfiguredVariableFor:chat.recent");
+      screen.getByRole("button", {
+        name: "variables.insertConfiguredVariableForBlock:chat.recent:Opening",
+      }),
+    ).toHaveAttribute(
+      "title",
+      "variables.insertConfiguredVariableForBlock:chat.recent:Opening",
+    );
   });
 
   it("names direct variable insertion actions with the variable key", async () => {
@@ -266,15 +279,18 @@ describe("VariablePicker", () => {
       ),
     );
 
-    render(<VariablePicker scope="chat" onInsert={onInsert} />);
+    render(<VariablePicker scope="chat" targetTitle="Opening" onInsert={onInsert} />);
 
-    await user.click(screen.getByRole("button", { name: "variables.insert" }));
+    await user.click(screen.getByRole("button", { name: "variables.insertForBlock:Opening" }));
     await user.click(await screen.findByRole("button", { name: /variables.ns.system/ }));
 
     const variableButton = screen.getByRole("button", {
-      name: "variables.insertVariableFor:system.date",
+      name: "variables.insertVariableForBlock:system.date:Opening",
     });
-    expect(variableButton).toHaveAttribute("title", "variables.insertVariableFor:system.date");
+    expect(variableButton).toHaveAttribute(
+      "title",
+      "variables.insertVariableForBlock:system.date:Opening",
+    );
 
     await user.click(variableButton);
 
