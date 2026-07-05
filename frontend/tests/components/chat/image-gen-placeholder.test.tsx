@@ -17,9 +17,10 @@ describe("ImageGenPlaceholder", () => {
       />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "image worker crashed",
-    );
+    const alert = screen.getByRole("alert", { name: "chat.imageGenerationFailed" });
+    const detail = screen.getByText("image worker crashed");
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
+    expect(alert).toHaveTextContent("image worker crashed");
   });
 
   it("marks pending image generation as busy status", () => {
@@ -66,9 +67,10 @@ describe("ImageGenPlaceholder", () => {
     const image = screen.getByRole("img", { name: "chat.generatedImageAlt" });
     fireEvent.error(image);
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "chat.generatedImageLoadFailed",
-    );
+    const alert = screen.getByRole("alert", { name: "chat.generatedImageLoadFailed" });
+    const detail = screen.getByText("chat.generatedImageLoadFailed");
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
+    expect(alert).toHaveTextContent("chat.generatedImageLoadFailed");
     expect(screen.queryByRole("status", { name: "chat.loadingGeneratedImage" })).not.toBeInTheDocument();
   });
 });

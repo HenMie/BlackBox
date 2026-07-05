@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, ImageIcon, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -34,6 +34,8 @@ export function ImageGenPlaceholder({
   error,
 }: ImageGenPlaceholderProps) {
   const t = useTranslations("chat");
+  const loadFailureId = useId();
+  const generationFailureId = useId();
   const imageKey = `${status}:${url ?? ""}`;
   const [imageLoadState, setImageLoadState] = useState<ImageLoadState>(() => ({
     key: imageKey,
@@ -62,10 +64,12 @@ export function ImageGenPlaceholder({
         {currentImageLoadState.failed ? (
           <div
             role="alert"
+            aria-label={t("generatedImageLoadFailed")}
+            aria-describedby={loadFailureId}
             className="flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
           >
             <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
-            <span>{t("generatedImageLoadFailed")}</span>
+            <span id={loadFailureId}>{t("generatedImageLoadFailed")}</span>
           </div>
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
@@ -87,13 +91,17 @@ export function ImageGenPlaceholder({
   }
 
   if (status === "failed") {
+    const failureMessage = error || t("imageGenerationFailed");
+
     return (
       <div
         role="alert"
+        aria-label={t("imageGenerationFailed")}
+        aria-describedby={generationFailureId}
         className="my-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
       >
         <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>{error || t("imageGenerationFailed")}</span>
+        <span id={generationFailureId}>{failureMessage}</span>
       </div>
     );
   }

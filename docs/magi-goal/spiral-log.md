@@ -25026,3 +25026,58 @@ Non-claims:
 
 - This does not change profile loading, profile selection, request sequencing,
   stale request handling, popover closing, edit routing, or settings links.
+
+## 2026-07-04 UI Cycle KL - 审视
+
+Questions:
+
+1. Are image generation failures and generated-image load failures
+   distinguishable as alert categories?
+2. Does a concrete image worker error remain visible as detail?
+3. Do tests verify that loading status is removed after image load failure?
+
+Findings:
+
+- Generating and generated-image loading statuses were already named.
+- Failed generation and failed image load alerts were visible but unnamed.
+- The generation-failure path already preserved concrete error text and should
+  continue to do so.
+
+## 2026-07-04 UI Cycle KL - 执行
+
+Changes:
+
+- Added stable generated IDs for image generation and image load failure detail.
+- Named generated-image load failure alerts with `generatedImageLoadFailed`.
+- Named image generation failure alerts with `imageGenerationFailed`.
+- Bound visible failure messages through `aria-describedby`.
+- Updated image-gen-placeholder tests to query named alerts and verify detail
+  binding.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/image-gen-placeholder.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/chat/image-gen-placeholder.tsx tests/components/chat/image-gen-placeholder.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/image-gen-placeholder.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KL - 提升
+
+Direction:
+
+- Visual generation has two distinct failure points: provider/job failure and
+  generated asset loading failure. The UI should keep those categories separate.
+- Concrete worker/provider details should remain visible under the category so
+  users can report or retry with the actual failure reason.
+
+Non-claims:
+
+- This does not change generated image URLs, API base resolution, image load
+  state reset, `onLoad`/`onError` behavior, dimensions, or image alt text.
