@@ -1570,6 +1570,8 @@
       "previewBlocks": "已渲染的提示词块",
       "previewBlocksFor": "模板「{name}」已渲染的提示词块",
       "previewBlockLabel": "{role} 块：{title}",
+      "resolvedVariableLabel": "已解析变量 {key}：{value}",
+      "unresolvedVariableLabel": "未解析变量 {key}：{value}",
       "deleteBlockConfirm": "删除这个块？",
       "newBlockTitle": "新块",
       "blocksTitle": "块（{count}）",

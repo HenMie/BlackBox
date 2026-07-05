@@ -11,6 +11,9 @@ vi.mock("next-intl", () => ({
       if (typeof values?.role === "string" && typeof values?.title === "string") {
         return `${key}:${values.role}:${values.title}`;
       }
+      if (typeof values?.key === "string" && typeof values?.value === "string") {
+        return `${key}:${values.key}:${values.value}`;
+      }
       if (typeof values?.name === "string") {
         return `${key}:${values.name}`;
       }
@@ -55,8 +58,26 @@ describe("PromptPreview", () => {
     const unresolvedKey = screen.getByText("chat.current_input");
 
     expect(resolved.closest("span")?.className).toContain("bg-primary/15");
+    expect(resolved.closest("span")).toHaveAttribute(
+      "aria-label",
+      "resolvedVariableLabel:system.date:2026-03-05",
+    );
+    expect(resolved.closest("span")).toHaveAttribute(
+      "title",
+      "resolvedVariableLabel:system.date:2026-03-05",
+    );
     expect(unresolved.closest("span")?.className).toContain("bg-amber-500/15");
+    expect(unresolved.closest("span")).toHaveAttribute(
+      "aria-label",
+      "unresolvedVariableLabel:chat.current_input:{{chat.current_input}}",
+    );
+    expect(unresolved.closest("span")).toHaveAttribute(
+      "title",
+      "unresolvedVariableLabel:chat.current_input:{{chat.current_input}}",
+    );
     expect(unresolvedKey.className).toContain("border-amber-500/30");
+    expect(unresolvedKey).toHaveAttribute("aria-hidden", "true");
+    expect(unresolvedKey).toHaveAttribute("title", "chat.current_input");
     expect(screen.getByRole("region", { name: "previewRegionFor:Warm Chat" }))
       .toBeInTheDocument();
     expect(screen.getByRole("list", { name: "previewBlocksFor:Warm Chat" }))

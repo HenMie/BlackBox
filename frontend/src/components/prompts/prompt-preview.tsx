@@ -13,7 +13,7 @@ import {
 } from "@/hooks/use-prompts";
 import { getPromptRoleLabel } from "./prompt-role-label";
 
-function renderPreviewContent(block: RenderedBlock) {
+function renderPreviewContent(block: RenderedBlock, t: ReturnType<typeof useTranslations>) {
   if (!block.segments || block.segments.length === 0) {
     return block.content;
   }
@@ -28,12 +28,25 @@ function renderPreviewContent(block: RenderedBlock) {
     const keyClassName = isResolved
       ? "ml-1 align-middle rounded border border-primary/30 bg-background/70 px-1 text-[10px] text-muted-foreground"
       : "ml-1 align-middle rounded border border-amber-500/30 bg-background/70 px-1 text-[10px] text-muted-foreground";
+    const variableKey = segment.full_key ?? segment.text;
+    const segmentLabel = t(
+      isResolved ? "resolvedVariableLabel" : "unresolvedVariableLabel",
+      {
+        key: variableKey,
+        value: segment.text,
+      },
+    );
 
     return (
-      <span key={index} className={segmentClassName}>
+      <span
+        key={index}
+        aria-label={segmentLabel}
+        className={segmentClassName}
+        title={segmentLabel}
+      >
         {segment.text}
         {segment.full_key && (
-          <span className={keyClassName}>
+          <span aria-hidden="true" className={keyClassName} title={segment.full_key}>
             {segment.full_key}
           </span>
         )}
@@ -172,7 +185,7 @@ function PromptPreview({
                     <span className="text-xs font-medium">{block.title}</span>
                   </div>
                   <pre className="text-xs whitespace-pre-wrap font-mono text-muted-foreground">
-                    {renderPreviewContent(block)}
+                    {renderPreviewContent(block, t)}
                   </pre>
                 </CardContent>
               </Card>

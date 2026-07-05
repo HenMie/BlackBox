@@ -1570,6 +1570,8 @@
       "previewBlocks": "Rendered prompt blocks",
       "previewBlocksFor": "Rendered prompt blocks for template: {name}",
       "previewBlockLabel": "{role} block: {title}",
+      "resolvedVariableLabel": "Resolved variable {key}: {value}",
+      "unresolvedVariableLabel": "Unresolved variable {key}: {value}",
       "deleteBlockConfirm": "Delete this block?",
       "newBlockTitle": "New Block",
       "blocksTitle": "Blocks ({count})",
