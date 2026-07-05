@@ -92,7 +92,10 @@ describe("AdminUsersPage", () => {
 
     render(<AdminUsersPage />);
 
-    await user.click(screen.getByRole("switch"));
+    const registrationSwitch = screen.getByRole("switch", { name: "switchLabel" });
+    expect(registrationSwitch).toHaveAttribute("title", "switchLabel");
+
+    await user.click(registrationSwitch);
 
     await waitFor(() => {
       expect(mocks.updateSettings).toHaveBeenCalledWith({
@@ -108,9 +111,9 @@ describe("AdminUsersPage", () => {
 
     render(<AdminUsersPage />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "registration settings unavailable",
-    );
+    const alert = screen.getByRole("alert", { name: "settingsLoadFailed" });
+    expect(alert).toHaveAccessibleDescription("registration settings unavailable");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
   });
 
   it("keeps the create dialog open and shows the concrete create failure", async () => {

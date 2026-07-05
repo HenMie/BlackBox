@@ -241,6 +241,7 @@
       "impact": "Disabling this only blocks public signup. Admin-created users continue to work.",
       "enabled": "Enabled",
       "disabled": "Disabled",
+      "settingsLoadFailed": "Registration settings load failed",
       "switchLabel": "Allow signup"
     }
   },

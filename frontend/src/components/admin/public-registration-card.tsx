@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,6 +14,30 @@ interface PublicRegistrationCardProps {
   saving: boolean;
   settings: AdminSystemSettings | null;
   onToggle: (checked: boolean) => void;
+}
+
+function PublicRegistrationInlineAlert({
+  title,
+  detail,
+}: {
+  title: string;
+  detail: string;
+}) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-live="assertive"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+    >
+      <p id={titleId} className="font-medium">{title}</p>
+      <p id={detailId}>{detail}</p>
+    </div>
+  );
 }
 
 export function PublicRegistrationCard({
@@ -41,7 +66,12 @@ export function PublicRegistrationCard({
           </div>
           <p className="text-sm text-muted-foreground">{t("description")}</p>
           <p className="text-xs text-muted-foreground">{t("impact")}</p>
-          {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
+          {error ? (
+            <PublicRegistrationInlineAlert
+              title={t("settingsLoadFailed")}
+              detail={error}
+            />
+          ) : null}
         </div>
 
         <div className="flex items-center gap-3 self-start rounded-xl border border-paper-border/25 bg-paper-muted/45 px-3 py-2">
@@ -50,10 +80,12 @@ export function PublicRegistrationCard({
             <Skeleton className="h-6 w-11 rounded-full" />
           ) : (
             <Switch
-              aria-label={t("title")}
+              aria-busy={saving}
+              aria-label={t("switchLabel")}
               checked={enabled}
               disabled={saving || !settings}
               onCheckedChange={onToggle}
+              title={t("switchLabel")}
             />
           )}
         </div>

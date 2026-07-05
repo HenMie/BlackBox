@@ -27137,3 +27137,66 @@ Non-claims:
 - This does not change task-default APIs, preset filtering, task type mapping,
   save timing, refresh timing, stale-selection preservation, or default-model
   routing behavior.
+
+## 2026-07-04 UI Cycle LV - 审视
+
+Questions:
+
+1. Does the public-registration card distinguish settings-load failures from
+   the registration switch itself?
+2. Is the registration switch named by its actual action rather than only by
+   the surrounding card title?
+3. Do tests verify the error category and switch command name?
+
+Findings:
+
+- Public-registration settings errors rendered as raw unnamed alerts.
+- The switch was accessible by the card title, while the visible adjacent copy
+  named the actual action.
+- The switch had no hover title, so mouse and assistive command names could
+  drift.
+- Tests asserted the raw error text and could toggle the switch, but did not
+  verify the error name, description, liveness, or switch title.
+
+## 2026-07-04 UI Cycle LV - 执行
+
+Changes:
+
+- Added `PublicRegistrationInlineAlert` with assertive title/detail semantics.
+- Added localized `settingsLoadFailed` copy for registration-control failures.
+- Named registration settings load failures with a stable alert title while
+  keeping hook-provided detail as the description.
+- Renamed the public-registration switch to the concrete `switchLabel` action.
+- Added switch `title` and `aria-busy` parity for saving state visibility.
+- Updated admin-users tests for switch name/title and alert
+  name/description/liveness.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  passed: 1 file / 5 tests.
+- `cd frontend && npm run lint -- src/components/admin/public-registration-card.tsx src/app/admin/users/page.tsx tests/components/admin/admin-users-page.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/admin/public-registration-card.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 782 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LV - 提升
+
+Direction:
+
+- Security and access-control settings should keep the object title, action
+  name, and failure category distinct so operators can tell whether the control
+  is unavailable or the setting itself failed to load.
+- Switches should expose their direct action label across visible, hover, and
+  assistive channels.
+
+Non-claims:
+
+- This does not change public-registration persistence, admin user queries,
+  settings refresh behavior, toggle timing, disabled-state logic, or any user
+  create/delete flows.

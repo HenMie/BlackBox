@@ -241,6 +241,7 @@
       "impact": "关闭后仅影响公开注册，不影响管理员在后台创建用户。",
       "enabled": "已开启",
       "disabled": "已关闭",
+      "settingsLoadFailed": "注册设置加载失败",
       "switchLabel": "允许注册"
     }
   },
