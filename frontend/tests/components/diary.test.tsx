@@ -110,11 +110,15 @@ describe("DiaryCalendar", () => {
       />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent("diary date index offline");
-    expect(screen.getByRole("alert")).toHaveTextContent("datesLoadFailed");
-    expect(screen.getByRole("button", { name: "2026-02-05" })).toBeInTheDocument();
+    const alert = screen.getByRole("alert", { name: "datesLoadFailed" });
+    const detail = screen.getByText("diary date index offline");
+    const retryButton = screen.getByRole("button", { name: "retryLoad" });
 
-    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
+    expect(screen.getByRole("button", { name: "2026-02-05" })).toBeInTheDocument();
+    expect(retryButton).toHaveAttribute("title", "retryLoad");
+
+    await user.click(retryButton);
 
     expect(onRetryMonth).toHaveBeenCalledWith(2026, 2);
   });
@@ -151,7 +155,10 @@ describe("DiaryEntryView", () => {
       <DiaryEntryView entry={null} loading={false} error="Failed to load diary entry" selectedDate="2026-02-15" />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Failed to load diary entry");
+    const alert = screen.getByRole("alert", { name: "entryLoadFailed" });
+    const detail = screen.getByText("Failed to load diary entry");
+
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
   });
 
   it("shows placeholder when no entry and no date selected", () => {

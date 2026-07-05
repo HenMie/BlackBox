@@ -25198,3 +25198,62 @@ Non-claims:
 - This does not change moment fetching, refresh timing, infinite-scroll
   sentinel behavior, enrichment, empty states, moment action handlers, or
   pagination.
+
+## 2026-07-04 UI Cycle KO - 审视
+
+Questions:
+
+1. Can diary failures distinguish month date-index loading from entry loading?
+2. Are concrete backend/client error details bound to the right alert?
+3. Does the date-index retry action remain explicit and test-covered?
+
+Findings:
+
+- The month date-index load failure had visible category/detail text, but the
+  alert itself was unnamed.
+- The entry load failure exposed the concrete error as the alert text, but did
+  not identify the failed diary surface as the alert category.
+- The date-index retry button had an explicit type, but no title contract in
+  tests.
+
+## 2026-07-04 UI Cycle KO - 执行
+
+Changes:
+
+- Added stable IDs for diary date-index failure title/detail.
+- Bound the month date-index alert with `aria-labelledby` and
+  `aria-describedby`.
+- Added a title to the date-index retry action.
+- Bound diary entry load failures to the `entryLoadFailed` category while
+  keeping the concrete error as alert detail.
+- Updated diary tests to query named alerts and verify detail/retry semantics.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/diary.test.tsx`
+  passed: 9 tests.
+- `cd frontend && npm run lint -- src/components/diary.tsx tests/components/diary.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/diary.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KO - 提升
+
+Direction:
+
+- Social diary failures should name the failed surface first, then expose the
+  concrete backend detail, because date-index recovery and entry recovery are
+  different user decisions.
+- Retry controls inside memory/calendar surfaces should have the same explicit
+  command semantics as chat recovery controls.
+
+Non-claims:
+
+- This does not change month navigation, diary-date fetching, entry fetching,
+  keyboard grid navigation, selected-date state, empty-entry rendering, or
+  skeleton behavior.
