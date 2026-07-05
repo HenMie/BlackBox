@@ -24,7 +24,7 @@ describe("TypedFieldInput", () => {
       />,
     );
 
-    expect(screen.getByRole("textbox", { name: "Mood" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Mood" })).toHaveAttribute("title", "Mood");
   });
 
   it("names boolean selects from the memory field label", () => {
@@ -39,6 +39,30 @@ describe("TypedFieldInput", () => {
 
     expect(
       screen.getByRole("combobox", { name: "Archived" }),
-    ).toBeInTheDocument();
+    ).toHaveAttribute("title", "Archived");
+  });
+
+  it("names select triggers and custom value inputs separately", () => {
+    render(
+      <TypedFieldInput
+        column={makeColumn({
+          name: "Status",
+          ui_type: "select",
+          examples: ["open", "closed"],
+        })}
+        value="custom"
+        onChange={vi.fn()}
+        ariaLabel="Status"
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveAttribute(
+      "title",
+      "Status",
+    );
+    expect(screen.getByRole("textbox", { name: "Status customValue" })).toHaveAttribute(
+      "title",
+      "Status customValue",
+    );
   });
 });

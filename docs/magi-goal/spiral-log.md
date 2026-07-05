@@ -26535,3 +26535,60 @@ Non-claims:
 
 - This does not change save/cancel callbacks, disabled behavior, form layout,
   validation timing, parent error construction, or memory data persistence.
+
+## 2026-07-04 UI Cycle LL - 审视
+
+Questions:
+
+1. Do typed memory field controls keep their visible, accessible, and title names
+   aligned?
+2. Are select controls and custom-value inputs distinguishable when both are
+   rendered?
+3. Can this improve atomic form usability without changing coercion logic?
+
+Findings:
+
+- Text inputs and selects had accessible names, but no title channel.
+- Select fields with known options also render a custom-value input, but tests
+  did not verify that those two controls remain separately named.
+- Existing tests covered text and boolean naming only.
+
+## 2026-07-04 UI Cycle LL - 执行
+
+Changes:
+
+- Added `title` attributes matching accessible labels to text, textarea,
+  number/date/time/datetime, boolean select, and option select controls.
+- Added a shared custom-value label for select fallback inputs and applied it to
+  both `aria-label` and `title`.
+- Expanded typed-field tests to assert titles for text and boolean controls.
+- Added select/custom-input coverage to ensure both controls stay separately
+  named.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/typed-field-input.test.tsx`
+  passed: 3 tests.
+- `cd frontend && npm run lint -- src/components/memory/typed-field-input.tsx tests/components/memory/typed-field-input.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/typed-field-input.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 777 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LL - 提升
+
+Direction:
+
+- Atomic memory field controls should preserve the same semantic name across
+  keyboard, assistive, and hover inspection paths.
+- Composite select/custom editors need separate control names so users can tell
+  whether they are choosing a known value or entering a custom value.
+
+Non-claims:
+
+- This does not change field type resolution, date/time normalization, numeric
+  coercion, boolean coercion, select option resolution, custom value behavior,
+  disabled behavior, or memory save behavior.

@@ -139,11 +139,13 @@ export function TypedFieldInput({
   const options = resolveSelectOptions(column);
   const placeholder = column.ui_placeholder || column.description || column.name;
   const controlLabel = ariaLabel || column.name || placeholder || column.key;
+  const customValueLabel = `${controlLabel} ${t("customValue")}`;
 
   if (uiType === "textarea") {
     return (
       <Textarea
         aria-label={controlLabel}
+        title={controlLabel}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
@@ -158,6 +160,7 @@ export function TypedFieldInput({
     return (
       <Input
         aria-label={controlLabel}
+        title={controlLabel}
         type={inputType}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -174,7 +177,7 @@ export function TypedFieldInput({
         onValueChange={(next) => onChange(next === EMPTY_BOOL_TOKEN ? "" : next)}
         disabled={disabled}
       >
-        <SelectTrigger className="w-full" aria-label={controlLabel}>
+        <SelectTrigger className="w-full" aria-label={controlLabel} title={controlLabel}>
           <SelectValue placeholder={placeholder || t("customValuePlaceholder")} />
         </SelectTrigger>
         <SelectContent>
@@ -197,7 +200,7 @@ export function TypedFieldInput({
             }}
             disabled={disabled}
           >
-            <SelectTrigger className="w-full" aria-label={controlLabel}>
+            <SelectTrigger className="w-full" aria-label={controlLabel} title={controlLabel}>
               <SelectValue placeholder={placeholder || t("customValuePlaceholder")} />
             </SelectTrigger>
             <SelectContent>
@@ -211,7 +214,8 @@ export function TypedFieldInput({
           </Select>
         )}
         <Input
-          aria-label={`${controlLabel} ${t("customValue")}`}
+          aria-label={customValueLabel}
+          title={customValueLabel}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={t("customValuePlaceholder")}
@@ -224,6 +228,7 @@ export function TypedFieldInput({
   return (
     <Input
       aria-label={controlLabel}
+      title={controlLabel}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
