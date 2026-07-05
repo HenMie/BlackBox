@@ -25737,3 +25737,61 @@ Non-claims:
 
 - This does not change character loading, refresh behavior, delete API calls,
   dialog open/close behavior, edit/create flows, selection, or list rendering.
+
+## 2026-07-04 UI Cycle KX - 审视
+
+Questions:
+
+1. Can chat import distinguish target-conversation load failures from import
+   execution failures?
+2. Are missing-profile import blockers named as import failures while keeping
+   the concrete profile message?
+3. Do upload and retry actions expose stable button titles?
+
+Findings:
+
+- Target-conversation load failures were visible but unnamed.
+- Import errors were stored as a single text string, which mixed the category
+  and detail into one unstructured alert.
+- Missing profiles blocked import correctly, but the alert had no recovery
+  category.
+
+## 2026-07-04 UI Cycle KX - 执行
+
+Changes:
+
+- Introduced immutable import error state for target-list loading.
+- Split import results into success text and named error result state.
+- Bound load errors to `importLoadConversationsFailed` and import blockers to
+  `importFailed` with accessible detail text.
+- Added explicit retry/upload button titles.
+- Updated chat-import tests to verify named alerts, detail binding, and button
+  title contracts.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed: 7 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 770 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle KX - 提升
+
+Direction:
+
+- Import recovery should first tell the user whether the target picker failed
+  to load or the selected file failed to import.
+- Missing profile is a prerequisite blocker inside import, so it should remain
+  concrete while still being grouped under import failure.
+
+Non-claims:
+
+- This does not change import formats, file input behavior, conversation
+  creation, import API calls, stale request guards, target selection, or
+  success refresh behavior.

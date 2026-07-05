@@ -81,11 +81,13 @@ describe("ChatImportSection", () => {
     renderSection();
 
     expect(screen.getByRole("combobox", { name: "importFormat" })).toBeInTheDocument();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "conversation index offline",
-    );
+    const alert = await screen.findByRole("alert", { name: "importLoadConversationsFailed" });
+    expect(alert).toHaveAccessibleDescription("conversation index offline");
+    expect(alert).toHaveTextContent("conversation index offline");
 
-    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+    const retryButton = screen.getByRole("button", { name: "retryLoad" });
+    expect(retryButton).toHaveAttribute("title", "retryLoad");
+    await user.click(retryButton);
 
     await waitFor(() => {
       expect(apiMock).toHaveBeenCalledTimes(2);
@@ -234,7 +236,9 @@ describe("ChatImportSection", () => {
 
     uploadChatFile(container);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("noProfiles");
+    const alert = await screen.findByRole("alert", { name: "importFailed" });
+    expect(alert).toHaveAccessibleDescription("noProfiles");
+    expect(alert).toHaveTextContent("noProfiles");
     expect(apiMock).toHaveBeenCalledTimes(1);
   });
 
@@ -257,12 +261,13 @@ describe("ChatImportSection", () => {
 
     uploadChatFile(container);
 
-    const alert = await screen.findByRole("alert");
+    const alert = await screen.findByRole("alert", { name: "importFailed" });
+    expect(alert).toHaveAccessibleDescription("importFailed: unsupported archive");
     expect(alert).toHaveTextContent("importFailed: unsupported archive");
     expect(alert).toHaveAttribute("aria-live", "assertive");
-    expect(
-      screen.getByRole("button", { name: "importSelectFile" }),
-    ).not.toBeDisabled();
+    const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
+    expect(uploadButton).toHaveAttribute("title", "importSelectFile");
+    expect(uploadButton).not.toBeDisabled();
   });
 
   it("announces successful import and refreshes the conversation list", async () => {
