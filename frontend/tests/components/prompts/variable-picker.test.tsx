@@ -212,6 +212,16 @@ describe("VariablePicker", () => {
     const noResultsStatus = screen.getByRole("status", { name: "variables.noResults" });
     expect(noResultsStatus).toHaveAccessibleDescription("variables.noResultsFor:missing");
     expect(screen.queryByText("variables.ns.system")).not.toBeInTheDocument();
+
+    const clearButton = screen.getByRole("button", {
+      name: "variables.clearSearchForQuery:missing",
+    });
+    expect(clearButton).toHaveAttribute("title", "variables.clearSearchForQuery:missing");
+    await user.click(clearButton);
+
+    expect(screen.getByRole("textbox", { name: "variables.search" })).toHaveValue("");
+    expect(screen.queryByRole("status", { name: "variables.noResults" })).not.toBeInTheDocument();
+    expect(screen.getByText("variables.ns.system")).toBeInTheDocument();
   });
 
   it("keeps the target block in search miss descriptions", async () => {
@@ -253,6 +263,41 @@ describe("VariablePicker", () => {
       "variables.noResultsForBlock:missing:Opening",
     );
     expect(screen.queryByText("variables.ns.system")).not.toBeInTheDocument();
+
+    const clearButton = screen.getByRole("button", {
+      name: "variables.clearSearchForBlock:missing:Opening",
+    });
+    expect(clearButton).toHaveAttribute(
+      "title",
+      "variables.clearSearchForBlock:missing:Opening",
+    );
+    await user.click(clearButton);
+
+    expect(screen.getByRole("textbox", { name: "variables.searchForBlock:Opening" }))
+      .toHaveValue("");
+    expect(screen.queryByRole("status", { name: "variables.noResults" })).not.toBeInTheDocument();
+    expect(screen.getByText("variables.ns.system")).toBeInTheDocument();
+  });
+
+  it("does not offer search clearing for an empty variable catalog", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/v1/prompts/variables", () =>
+        HttpResponse.json({
+          namespaces: [],
+        }),
+      ),
+    );
+
+    render(<VariablePicker scope="chat" onInsert={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "variables.insert" }));
+
+    const noResultsStatus = await screen.findByRole("status", {
+      name: "variables.noResults",
+    });
+    expect(noResultsStatus).toHaveAccessibleDescription("variables.emptyCatalog");
+    expect(screen.queryByRole("button", { name: /variables.clearSearch/ })).not.toBeInTheDocument();
   });
 
   it("names the parameter panel back action", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useMemo } from "react";
+import { useId, useState, useMemo, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import {
   Popover,
@@ -50,6 +50,12 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
         })
       : t("variables.noResultsFor", { query: trimmedSearch })
     : emptyCatalogDescription;
+  const clearSearchLabel = targetTitle
+    ? t("variables.clearSearchForBlock", {
+        query: trimmedSearch,
+        title: targetTitle,
+      })
+    : t("variables.clearSearchForQuery", { query: trimmedSearch });
 
   const filteredNamespaces = useMemo(() => {
     if (!trimmedSearch) return namespaces;
@@ -200,6 +206,20 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
                 <VariablePickerStatus
                   title={t("variables.noResults")}
                   description={noResultsDescription}
+                  action={
+                    trimmedSearch ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setSearch("")}
+                        aria-label={clearSearchLabel}
+                        title={clearSearchLabel}
+                        className="h-7 text-xs"
+                      >
+                        {t("variables.clearSearch")}
+                      </Button>
+                    ) : undefined
+                  }
                 />
               ) : (
                 <div className="p-1">
@@ -260,11 +280,13 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
 function VariablePickerStatus({
   title,
   description,
+  action,
   busy = false,
   compact = false,
 }: {
   title: string;
   description: string;
+  action?: ReactNode;
   busy?: boolean;
   compact?: boolean;
 }) {
@@ -290,6 +312,7 @@ function VariablePickerStatus({
       <p id={descriptionId} className="text-muted-foreground">
         {description}
       </p>
+      {action ? <div className="pt-1">{action}</div> : null}
     </div>
   );
 }

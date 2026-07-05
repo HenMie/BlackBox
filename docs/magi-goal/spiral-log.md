@@ -29853,3 +29853,67 @@ Non-claims:
   insertion, parameter configuration, inserted token syntax, popover lifecycle,
   block content updates, variable catalog loading, retry behavior, or backend
   prompt APIs.
+
+## 2026-07-06 UI Cycle NM - 审视
+
+Questions:
+
+1. When a variable search has no matches, does the picker offer a direct
+   recovery action instead of only telling the user to clear the search?
+2. Does that recovery action preserve the current query and target block in its
+   accessible name?
+3. Can the action stay absent for a genuinely empty catalog so it does not imply
+   that clearing a search will create variables?
+
+Findings:
+
+- The no-results copy said users could clear the search, but the popover did
+  not provide a clear-search action.
+- Manual recovery required moving focus back into the search input and deleting
+  the query, which is unnecessary friction in a compact picker.
+- The empty catalog path uses the same status component, so the clear action
+  needs an explicit search-query guard.
+
+## 2026-07-06 UI Cycle NM - 执行
+
+Changes:
+
+- Added a secondary clear-search action to the variable picker no-results
+  status when a search query is active.
+- Added localized clear-search labels with query and optional target block
+  context.
+- Extended the shared status component with an optional action slot.
+- Updated tests to verify clearing restores the visible variable list and that
+  the action is absent for a genuinely empty catalog.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 14 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 810 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NM - 提升
+
+Direction:
+
+- Empty states that suggest a recovery path should provide that path inline
+  when the action is local, reversible, and low risk.
+- Recovery actions in contextual popovers should use precise accessible labels
+  while keeping the visible button compact.
+
+Non-claims:
+
+- This does not change variable filtering, namespace expansion, variable
+  insertion, parameter configuration, inserted token syntax, popover lifecycle,
+  block content updates, variable catalog loading, retry behavior, or backend
+  prompt APIs.
