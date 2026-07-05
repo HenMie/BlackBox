@@ -353,8 +353,10 @@ function ParamConfigPanel({
           <ParamField
             key={p.name}
             param={p}
+            variableKey={variable.full_key}
             value={paramValues[p.name] ?? p.default}
             onChange={(val) => onParamChange(p.name, val)}
+            targetTitle={targetTitle}
             t={t}
           />
         ))}
@@ -382,16 +384,30 @@ function ParamConfigPanel({
 
 function ParamField({
   param,
+  variableKey,
   value,
   onChange,
+  targetTitle,
   t,
 }: {
   param: VariableParameter;
+  variableKey: string;
   value: string;
   onChange: (val: string) => void;
+  targetTitle?: string;
   t: ReturnType<typeof useTranslations>;
 }) {
   const inputId = useId();
+  const paramLabel = targetTitle
+    ? t("variables.parameterForBlock", {
+        key: variableKey,
+        param: param.name,
+        title: targetTitle,
+      })
+    : t("variables.parameterForVariable", {
+        key: variableKey,
+        param: param.name,
+      });
 
   return (
     <div className="space-y-1">
@@ -400,6 +416,8 @@ function ParamField({
       </Label>
       <Input
         id={inputId}
+        aria-label={paramLabel}
+        title={paramLabel}
         className="h-7 text-xs"
         type={param.type === "int" ? "number" : "text"}
         min={param.min_value ?? undefined}

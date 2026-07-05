@@ -1651,6 +1651,8 @@
     "backToVariables": "Back to variables",
     "search": "Search variables...",
     "searchForBlock": "Search variables for block: {title}",
+    "parameterForVariable": "{param} parameter for variable: {key}",
+    "parameterForBlock": "{param} parameter for variable {key} in block: {title}",
     "noResults": "No matching variables found",
     "noResultsFor": "No variables match \"{query}\". Try another keyword or clear the search.",
     "emptyCatalog": "This prompt scope has no variables available yet.",

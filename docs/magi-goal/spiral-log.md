@@ -29603,3 +29603,66 @@ Non-claims:
 - This does not change variable catalog loading, search filtering, namespace
   expansion, parameter configuration, inserted token syntax, popover lifecycle,
   block content updates, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NI - 审视
+
+Questions:
+
+1. In the variable parameter panel, does each parameter input say which variable
+   it configures?
+2. When the picker was opened from a specific prompt block, does the parameter
+   input retain that block context?
+3. Can the visible parameter label stay concise while the field remains precise
+   for inspection and assistive technology?
+
+Findings:
+
+- The parameter panel already named the configured variable in the insert
+  button, but the parameter input itself was named only by its description key.
+- A dense parameter panel can contain multiple numeric/text inputs; field-level
+  labels should name the variable and, when available, the target block.
+- The existing parameter-panel test asserted only the generic parameter label,
+  so the target context was not protected.
+
+## 2026-07-06 UI Cycle NI - 执行
+
+Changes:
+
+- Added localized labels for variable parameter inputs with variable key and
+  optional target block context.
+- Passed the configured variable key and target block title into `ParamField`.
+- Applied the target-aware label to each parameter input `aria-label` and
+  `title` while preserving the compact visible description label.
+- Updated the variable picker test to assert the target-aware parameter input
+  name and title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 12 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 808 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NI - 提升
+
+Direction:
+
+- Field-level labels inside nested configuration panels should name both the
+  configured object and the destination when the workflow is contextual.
+- Visible labels can remain compact descriptions when accessible labels carry
+  the full operational context.
+
+Non-claims:
+
+- This does not change parameter defaults, numeric min/max behavior, parameter
+  serialization, inserted token syntax, variable search/filtering, popover
+  lifecycle, block content updates, or backend prompt APIs.

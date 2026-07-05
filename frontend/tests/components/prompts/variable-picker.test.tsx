@@ -8,6 +8,16 @@ import { server } from "../../mocks/server";
 vi.mock("next-intl", () => ({
   useTranslations: () => {
     const t = (key: string, values?: Record<string, unknown>) => {
+      if (
+        typeof values?.key === "string" &&
+        typeof values?.param === "string" &&
+        typeof values?.title === "string"
+      ) {
+        return `${key}:${values.key}:${values.param}:${values.title}`;
+      }
+      if (typeof values?.key === "string" && typeof values?.param === "string") {
+        return `${key}:${values.key}:${values.param}`;
+      }
       if (typeof values?.key === "string" && typeof values?.title === "string") {
         return `${key}:${values.key}:${values.title}`;
       }
@@ -245,8 +255,18 @@ describe("VariablePicker", () => {
       screen.getByRole("button", { name: "variables.backToVariables" }),
     ).toHaveAttribute("title", "variables.backToVariables");
     expect(
-      screen.getByRole("spinbutton", { name: "variables.chat.recent.turns" }),
+      screen.getByRole("spinbutton", {
+        name: "variables.parameterForBlock:chat.recent:turns:Opening",
+      }),
     ).toHaveValue(3);
+    expect(
+      screen.getByRole("spinbutton", {
+        name: "variables.parameterForBlock:chat.recent:turns:Opening",
+      }),
+    ).toHaveAttribute(
+      "title",
+      "variables.parameterForBlock:chat.recent:turns:Opening",
+    );
     expect(
       screen.getByRole("button", {
         name: "variables.insertConfiguredVariableForBlock:chat.recent:Opening",
