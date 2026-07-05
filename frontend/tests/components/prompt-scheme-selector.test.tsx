@@ -6,6 +6,11 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   createPromptScheme: vi.fn(),
   createTemplate: vi.fn(),
+  schemeState: {
+    schemes: [] as Array<{ id: string; name: string; is_default: boolean; bound_character_count: number }>,
+    loading: false,
+    error: null as string | null,
+  },
 }));
 
 vi.mock("next-intl", () => ({
@@ -14,9 +19,9 @@ vi.mock("next-intl", () => ({
 
 vi.mock("@/hooks/use-prompt-schemes", () => ({
   usePromptSchemes: () => ({
-    schemes: [],
-    loading: false,
-    error: null,
+    schemes: mocks.schemeState.schemes,
+    loading: mocks.schemeState.loading,
+    error: mocks.schemeState.error,
     refresh: mocks.refresh,
   }),
   createPromptScheme: (...args: unknown[]) => mocks.createPromptScheme(...args),
@@ -43,6 +48,33 @@ describe("PromptSchemeSelector", () => {
     mocks.refresh.mockReset().mockResolvedValue(undefined);
     mocks.createPromptScheme.mockReset().mockResolvedValue({ id: "scheme-new" });
     mocks.createTemplate.mockReset().mockResolvedValue({ id: "tpl-new" });
+    mocks.schemeState.schemes = [];
+    mocks.schemeState.loading = false;
+    mocks.schemeState.error = null;
+  });
+
+  it("names scheme load failures and exposes retry", async () => {
+    const user = userEvent.setup();
+    mocks.schemeState.error = "scheme index offline";
+
+    render(
+      <PromptSchemeSelector
+        scope="chat"
+        value={null}
+        onChange={vi.fn()}
+        label="Prompt scheme"
+      />,
+    );
+
+    const alert = screen.getByRole("alert", { name: "character.schemeLoadFailed" });
+    expect(alert).toHaveAccessibleDescription("scheme index offline");
+    expect(alert).toHaveTextContent("scheme index offline");
+    const retryButton = screen.getByRole("button", { name: "character.retryLoad" });
+    expect(retryButton).toHaveAttribute("title", "character.retryLoad");
+
+    await user.click(retryButton);
+
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
   });
 
   it("names the create pending state", async () => {
@@ -76,7 +108,9 @@ describe("PromptSchemeSelector", () => {
     createRequest.reject(new Error("template service offline"));
 
     await waitFor(() => {
-      expect(within(dialog).getByRole("alert")).toHaveTextContent("template service offline");
+      const alert = within(dialog).getByRole("alert", { name: "character.createSchemeFailed" });
+      expect(alert).toHaveAccessibleDescription("template service offline");
+      expect(alert).toHaveTextContent("template service offline");
     });
     expect(mocks.createPromptScheme).not.toHaveBeenCalled();
   });

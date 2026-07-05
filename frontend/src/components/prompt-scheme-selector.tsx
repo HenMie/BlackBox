@@ -45,8 +45,9 @@ interface ScopedNameState {
 }
 
 interface ScopedCreateError {
-  scope: PromptScope;
-  message: string;
+  readonly scope: PromptScope;
+  readonly title: string;
+  readonly message: string;
 }
 
 interface CreateRequestState {
@@ -78,6 +79,10 @@ export function PromptSchemeSelector({
   const tc = useTranslations("common");
   const selectLabelId = useId();
   const createSchemeNameId = useId();
+  const loadErrorTitleId = useId();
+  const loadErrorDetailId = useId();
+  const createErrorTitleId = useId();
+  const createErrorDetailId = useId();
   const { schemes, loading, error, refresh } = usePromptSchemes(scope);
   const scopeRef = useRef(scope);
   const createRequestSeqRef = useRef(0);
@@ -95,7 +100,7 @@ export function PromptSchemeSelector({
   const newName = newNameState.scope === scope ? newNameState.value : "";
   const creating = creatingState?.scope === scope;
   const createError =
-    createErrorState?.scope === scope ? createErrorState.message : null;
+    createErrorState?.scope === scope ? createErrorState : null;
 
   // Auto-select default scheme when required and no value selected
   useEffect(() => {
@@ -161,9 +166,11 @@ export function PromptSchemeSelector({
       );
     } catch (error) {
       if (!isCurrentRequest()) return;
+      const fallback = t("createSchemeFailed");
       setCreateErrorState({
         scope: requestScope,
-        message: resolveSchemeSelectorError(error, t("createSchemeFailed")),
+        title: fallback,
+        message: resolveSchemeSelectorError(error, fallback),
       });
     } finally {
       setCreatingState((current) =>
@@ -231,14 +238,20 @@ export function PromptSchemeSelector({
         </Button>
       </div>
       {error ? (
-        <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-          <p className="font-medium">{error}</p>
-          <p className="text-muted-foreground">{t("schemeLoadFailed")}</p>
+        <div
+          role="alert"
+          aria-labelledby={loadErrorTitleId}
+          aria-describedby={loadErrorDetailId}
+          className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+        >
+          <p id={loadErrorDetailId} className="font-medium">{error}</p>
+          <p id={loadErrorTitleId} className="text-muted-foreground">{t("schemeLoadFailed")}</p>
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="h-8 rounded-lg bg-background/80 text-xs"
+            title={t("retryLoad")}
             onClick={() => void refresh()}
           >
             {t("retryLoad")}
@@ -255,9 +268,17 @@ export function PromptSchemeSelector({
           </DialogHeader>
           <div className="space-y-3 py-2">
             {createError ? (
-              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {createError}
-              </p>
+              <div
+                role="alert"
+                aria-labelledby={createErrorTitleId}
+                aria-describedby={createErrorDetailId}
+                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              >
+                <p id={createErrorTitleId} className="sr-only">
+                  {createError.title}
+                </p>
+                <p id={createErrorDetailId}>{createError.message}</p>
+              </div>
             ) : null}
             <div className="space-y-1">
               <Label htmlFor={createSchemeNameId}>{t("schemeName")}</Label>

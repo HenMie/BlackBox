@@ -25848,3 +25848,61 @@ Non-claims:
 
 - This does not change preview rendering, variable highlighting, token/character
   stats, loading behavior, empty-state behavior, or prompt data fetching.
+
+## 2026-07-04 UI Cycle KZ - 审视
+
+Questions:
+
+1. Can the prompt scheme selector distinguish scheme-list load failures from
+   create-dialog failures?
+2. Does the create dialog preserve the concrete template/scheme creation
+   failure as alert detail?
+3. Is the load retry action named beyond visible text?
+
+Findings:
+
+- Scheme load errors were rendered as unnamed alerts with the hook error and a
+  visible fallback line.
+- Create errors were scoped by prompt scope, but stored only a message.
+- Tests covered create pending and stale completions, but not load-failure
+  recovery.
+
+## 2026-07-04 UI Cycle KZ - 执行
+
+Changes:
+
+- Added stable title/detail IDs for scheme load and create-dialog alerts.
+- Extended scoped create errors to immutable `{ scope, title, message }` state.
+- Bound load failures to `schemeLoadFailed` and create failures to
+  `createSchemeFailed`.
+- Added a retry title for load recovery.
+- Added load-failure coverage and updated create-failure assertions.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-scheme-selector.test.tsx`
+  passed: 3 tests.
+- `cd frontend && npm run lint -- src/components/prompt-scheme-selector.tsx tests/components/prompt-scheme-selector.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-scheme-selector.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 772 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle KZ - 提升
+
+Direction:
+
+- Prompt scheme selection should separate list recovery from creation recovery,
+  because one asks the user to retry loading and the other keeps the dialog
+  open for name/template correction.
+- Scope-local create errors should keep their category when the selector
+  changes between chat, diary, and moment.
+
+Non-claims:
+
+- This does not change scheme fetching, default auto-selection, create request
+  order, stale request guards, dialog lifecycle, select behavior, or template
+  creation semantics.
