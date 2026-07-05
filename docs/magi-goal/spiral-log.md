@@ -27397,3 +27397,59 @@ Non-claims:
 - This does not change template fetch/update/duplicate APIs, bound-character
   fetch timing, EditorHeader production behavior, prompt canvas behavior,
   selected scheme handling, or retry side effects.
+
+## 2026-07-04 UI Cycle LZ - 审视
+
+Questions:
+
+1. Does table-fill preview distinguish a single suggested change failure from
+   an overall apply failure?
+2. Are row-level backend errors still visible without becoming unnamed alerts?
+3. Do tests verify alert names and descriptions for both failure scopes?
+
+Findings:
+
+- Failed instruction results rendered backend detail as a raw unnamed alert.
+- Overall apply failures already had a visible title, but lacked explicit
+  title/detail accessibility bindings and assertive liveness.
+- Tests checked raw text only, so row-level and whole-apply failure semantics
+  were not enforced.
+
+## 2026-07-04 UI Cycle LZ - 执行
+
+Changes:
+
+- Added `TableFillInlineAlert` with title/detail ID bindings.
+- Added localized `tableFillRowError` for individual suggested-change failures.
+- Replaced row-level and whole-apply raw alerts with named inline alerts.
+- Kept backend failure details as alert descriptions.
+- Updated table-fill-preview tests for alert name/description/liveness.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-preview.test.tsx`
+  passed: 1 file / 3 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-preview.tsx tests/components/memory/table-fill-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-preview.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 785 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LZ - 提升
+
+Direction:
+
+- AI table-fill review should separate per-row failures from whole-apply
+  failures because users may retry or inspect them differently.
+- The preview should preserve concrete row errors while keeping the operation
+  category stable and screen-reader addressable.
+
+Non-claims:
+
+- This does not change fill instruction grouping, apply payloads, apply-result
+  interpretation, success/partial-success summary logic, dialog actions, or AI
+  generation behavior.

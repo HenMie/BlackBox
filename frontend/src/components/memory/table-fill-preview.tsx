@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { useTranslations } from "next-intl";
 import { ChevronDown, CheckCircle2, XCircle } from "lucide-react";
 import {
@@ -35,6 +36,24 @@ const OP_STYLES: Record<string, { surface: string; variant: "default" | "seconda
   update: { surface: "border-blue-500/30 bg-blue-500/5", variant: "secondary" },
   delete: { surface: "border-red-500/30 bg-red-500/5", variant: "destructive" },
 };
+
+function TableFillInlineAlert({ title, detail }: { title: string; detail: string }) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-live="assertive"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className="space-y-1 text-sm text-destructive"
+    >
+      <p id={titleId} className="font-medium">{title}</p>
+      <p id={detailId} className="text-xs">{detail}</p>
+    </div>
+  );
+}
 
 export function TableFillPreview({
   open,
@@ -141,7 +160,10 @@ export function TableFillPreview({
                           </div>
                         )}
                         {result && !result.success && result.error && (
-                          <p role="alert" className="text-xs text-destructive">{result.error}</p>
+                          <TableFillInlineAlert
+                            title={t("tableFillRowError")}
+                            detail={result.error}
+                          />
                         )}
                       </div>
                     );
@@ -151,10 +173,7 @@ export function TableFillPreview({
             )}
 
             {error && (
-              <div role="alert" className="space-y-1 text-sm text-destructive">
-                <p className="font-medium">{t("tableFillError")}</p>
-                <p className="text-xs">{error}</p>
-              </div>
+              <TableFillInlineAlert title={t("tableFillError")} detail={error} />
             )}
 
             {hasResults && (

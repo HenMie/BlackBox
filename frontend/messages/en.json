@@ -637,6 +637,7 @@
     "dismissTableFillSuggestion": "Dismiss table-fill suggestion",
     "noSuggestions": "No suggestions generated",
     "tableFillError": "Table fill failed",
+    "tableFillRowError": "Suggested change failed",
     "applied": "Applied",
     "failed": "Failed",
     "table": "Table",

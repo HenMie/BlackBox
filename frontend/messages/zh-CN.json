@@ -637,6 +637,7 @@
     "dismissTableFillSuggestion": "关闭填表建议",
     "noSuggestions": "AI 未生成任何建议",
     "tableFillError": "填表失败",
+    "tableFillRowError": "单条建议应用失败",
     "applied": "已应用",
     "failed": "失败",
     "table": "表",

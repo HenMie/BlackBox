@@ -69,7 +69,9 @@ describe("TableFillPreview", () => {
       />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent("row locked");
+    const alert = screen.getByRole("alert", { name: "tableFillRowError" });
+    expect(alert).toHaveAccessibleDescription("row locked");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
   });
 
   it("announces apply failures with concrete details", () => {
@@ -93,8 +95,8 @@ describe("TableFillPreview", () => {
       />,
     );
 
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent(/tableFillError/);
-    expect(alert).toHaveTextContent("table fill backend crashed");
+    const alert = screen.getByRole("alert", { name: "tableFillError" });
+    expect(alert).toHaveAccessibleDescription("table fill backend crashed");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
   });
 });
