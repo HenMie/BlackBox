@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,8 @@ interface JsonFieldEditorProps {
 
 export function JsonFieldEditor({ value, onChange, disabled }: JsonFieldEditorProps) {
   const t = useTranslations("memory");
+  const keyErrorTitleId = useId();
+  const keyErrorDetailId = useId();
   const [keyError, setKeyError] = useState<string | null>(null);
   const entries = Object.entries(value);
 
@@ -44,14 +46,14 @@ export function JsonFieldEditor({ value, onChange, disabled }: JsonFieldEditorPr
   }
 
   function handleRemove(key: string) {
-    const rest = { ...value };
-    delete rest[key];
+    const rest = Object.fromEntries(
+      Object.entries(value).filter(([entryKey]) => entryKey !== key),
+    );
     setKeyError(null);
     onChange(rest);
   }
 
   function handleAdd() {
-    // Find a unique key name
     let idx = 0;
     let newKey = "";
     do {
@@ -101,9 +103,15 @@ export function JsonFieldEditor({ value, onChange, disabled }: JsonFieldEditorPr
         );
       })}
       {keyError ? (
-        <p role="alert" className="text-xs text-destructive">
-          {keyError}
-        </p>
+        <div
+          role="alert"
+          aria-labelledby={keyErrorTitleId}
+          aria-describedby={keyErrorDetailId}
+          className="space-y-0.5 text-xs text-destructive"
+        >
+          <p id={keyErrorTitleId} className="font-medium">{t("propertyKeyError")}</p>
+          <p id={keyErrorDetailId}>{keyError}</p>
+        </div>
       ) : null}
       <Button
         type="button"
@@ -111,6 +119,8 @@ export function JsonFieldEditor({ value, onChange, disabled }: JsonFieldEditorPr
         size="sm"
         onClick={handleAdd}
         disabled={disabled}
+        aria-label={t("addProperty")}
+        title={t("addProperty")}
       >
         {t("addProperty")}
       </Button>

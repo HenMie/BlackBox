@@ -20,6 +20,10 @@ describe("JsonFieldEditor", () => {
     expect(
       screen.getByRole("button", { name: "removeProperty - first" }),
     ).toHaveAttribute("title", "removeProperty - first");
+    expect(screen.getByRole("button", { name: "addProperty" })).toHaveAttribute(
+      "title",
+      "addProperty",
+    );
 
     fireEvent.change(screen.getByRole("textbox", { name: "key - first" }), {
       target: { value: "renamed" },
@@ -27,6 +31,29 @@ describe("JsonFieldEditor", () => {
 
     expect(onChange).toHaveBeenCalledWith({ renamed: "1", second: "2" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("adds a unique empty property and removes properties immutably", () => {
+    const onChange = vi.fn();
+
+    render(
+      <JsonFieldEditor
+        value={{ "": "draft", key_1: "taken" }}
+        onChange={onChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "addProperty" }));
+
+    expect(onChange).toHaveBeenCalledWith({
+      "": "draft",
+      key_1: "taken",
+      key_2: "",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "removeProperty - 1" }));
+
+    expect(onChange).toHaveBeenLastCalledWith({ key_1: "taken" });
   });
 
   it("blocks duplicate property keys instead of overwriting values", () => {
@@ -44,6 +71,8 @@ describe("JsonFieldEditor", () => {
     });
 
     expect(onChange).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent("duplicatePropertyKey");
+    expect(screen.getByRole("alert", { name: "propertyKeyError" })).toHaveAccessibleDescription(
+      "duplicatePropertyKey",
+    );
   });
 });

@@ -590,6 +590,7 @@
     "sourceAiDiscarded": "AI Discarded",
     "addProperty": "Add Property",
     "removeProperty": "Remove",
+    "propertyKeyError": "Property key error",
     "duplicatePropertyKey": "This property key already exists.",
     "openInSettings": "Manage in Settings",
     "selectCharacter": "Select Character",

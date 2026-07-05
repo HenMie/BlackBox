@@ -26421,3 +26421,62 @@ Non-claims:
 - This does not change prompt scheme lookup endpoints, stale request handling,
   filtering of the current character, warning visibility conditions, avatar
   rendering, retry request semantics, or edit/save behavior.
+
+## 2026-07-04 UI Cycle LJ - 审视
+
+Questions:
+
+1. Does the JSON field editor name duplicate-key validation errors clearly?
+2. Are add/remove property actions consistently named and titled?
+3. Can property removal avoid local mutation while preserving output behavior?
+
+Findings:
+
+- Duplicate-key errors were exposed as a bare alert with only the detail text.
+- The add-property action used visible text but had no title/explicit label.
+- Remove actions were already row-scoped, but the removal implementation used a
+  copied object plus `delete`.
+- Tests covered rename and duplicate protection, but not unique-key generation
+  for new properties or removal output.
+
+## 2026-07-04 UI Cycle LJ - 执行
+
+Changes:
+
+- Added a named duplicate-key alert with title/detail ID bindings.
+- Added `propertyKeyError` copy in English and Chinese.
+- Added `aria-label` and `title` to the add-property action.
+- Replaced copied-object deletion with `Object.fromEntries` filtering.
+- Expanded tests to cover add action naming, unique key generation, immutable
+  removal output, and duplicate-key alert name/description.
+
+Verification:
+
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"`
+  passed.
+- `cd frontend && npm test -- --run tests/components/memory/json-field-editor.test.tsx`
+  passed: 3 tests.
+- `cd frontend && npm run lint -- src/components/memory/json-field-editor.tsx tests/components/memory/json-field-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/json-field-editor.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 776 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LJ - 提升
+
+Direction:
+
+- Low-level dynamic form editors should expose validation as named errors,
+  because these controls often sit inside larger dialogs where context is easy
+  to lose.
+- Add/remove helpers should keep accessible action names symmetrical and avoid
+  mutable update patterns.
+
+Non-claims:
+
+- This does not change JSON value shape, key rename semantics, duplicate-key
+  rules, generated key naming, disabled behavior, field layout, or parent save
+  behavior.
