@@ -375,11 +375,13 @@ describe("VariablePicker", () => {
     );
     await user.click(variableButton);
 
-    expect(
-      screen.getByRole("button", {
-        name: "variables.backToVariablesForBlock:chat.recent:Opening",
-      }),
-    ).toHaveAttribute("title", "variables.backToVariablesForBlock:chat.recent:Opening");
+    const backButton = screen.getByRole("button", {
+      name: "variables.backToVariablesForBlock:chat.recent:Opening",
+    });
+    expect(backButton).toHaveAttribute(
+      "title",
+      "variables.backToVariablesForBlock:chat.recent:Opening",
+    );
     const firstParameterInput = screen.getByRole("spinbutton", {
       name: "variables.parameterForBlock:chat.recent:turns:Opening",
     });
@@ -397,6 +399,18 @@ describe("VariablePicker", () => {
       "title",
       "variables.insertConfiguredVariableForBlock:chat.recent:Opening",
     );
+
+    await user.click(backButton);
+
+    const restoredSearchInput = screen.getByRole("textbox", {
+      name: "variables.searchForBlock:Opening",
+    });
+    expect(restoredSearchInput).toHaveFocus();
+    expect(
+      screen.getByRole("button", {
+        name: "variables.collapseNamespaceForBlock:variables.ns.chat:1:Opening",
+      }),
+    ).toHaveAttribute("aria-expanded", "true");
   });
 
   it("names direct variable insertion actions with the variable key", async () => {

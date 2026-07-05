@@ -31,6 +31,7 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
   const [configuring, setConfiguring] = useState<Variable | null>(null);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const focusSearchAfterBackRef = useRef(false);
   const loadErrorTitleId = useId();
   const loadErrorDetailId = useId();
   const trimmedSearch = search.trim();
@@ -57,6 +58,12 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
         title: targetTitle,
       })
     : t("variables.clearSearchForQuery", { query: trimmedSearch });
+
+  useEffect(() => {
+    if (configuring || !focusSearchAfterBackRef.current) return;
+    focusSearchAfterBackRef.current = false;
+    searchInputRef.current?.focus();
+  }, [configuring]);
 
   const filteredNamespaces = useMemo(() => {
     if (!trimmedSearch) return namespaces;
@@ -116,6 +123,7 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
   };
 
   const handleBack = () => {
+    focusSearchAfterBackRef.current = true;
     setConfiguring(null);
     setParamValues({});
   };

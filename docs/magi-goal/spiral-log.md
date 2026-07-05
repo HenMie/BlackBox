@@ -30104,3 +30104,65 @@ Non-claims:
   insertion, parameter value defaults, inserted token syntax, popover lifecycle,
   block content updates, variable catalog loading, retry behavior, localized
   copy, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NQ - 审视
+
+Questions:
+
+1. After returning from parameter configuration, does focus land on a stable
+   control in the restored variable list?
+2. Can the back action avoid leaving focus on a button that was removed by the
+   panel transition?
+3. Can the returned list keep its current namespace expansion while restoring
+   search focus?
+
+Findings:
+
+- Entering the parameter panel now focuses the first parameter input, but the
+  back action still replaces the active panel with the list.
+- The search input is the stable task control at the top of the restored list
+  and already carries target-block context in its accessible name.
+- The parameter-panel test can prove both focus restoration and that the
+  expanded namespace remains expanded after returning.
+
+## 2026-07-06 UI Cycle NQ - 执行
+
+Changes:
+
+- Added a one-shot focus restoration flag for parameter-panel back navigation.
+- Focused the variable search input after the list is restored from the
+  parameter panel.
+- Updated the parameter-panel test to click the back action, assert restored
+  search focus, and confirm the namespace stays expanded.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 14 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 810 tests.
+- `cd frontend && npm run build` passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NQ - 提升
+
+Direction:
+
+- Back navigation inside transient panels should restore focus to the stable
+  parent-surface control that can continue the task.
+- Panel-return behavior should preserve local orientation state such as
+  expanded groups while restoring keyboard orientation.
+
+Non-claims:
+
+- This does not change variable filtering, namespace expansion rules, variable
+  insertion, parameter value defaults, inserted token syntax, popover lifecycle,
+  block content updates, variable catalog loading, retry behavior, localized
+  copy, or backend prompt APIs.
