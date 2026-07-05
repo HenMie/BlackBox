@@ -28847,3 +28847,66 @@ Non-claims:
 - This does not change block ordering, block save debounce behavior,
   add-block behavior, preview rendering, variable insertion, default-template
   read-only gating, prompt template loading, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle MW - 审视
+
+Questions:
+
+1. Do prompt block batch menu items explain that they operate on prompt blocks,
+   not an unspecified set of objects?
+2. Can the visible menu copy stay compact while assistive names and tooltips
+   carry the complete operation semantics?
+3. Does this keep batch enable/disable request behavior unchanged while making
+   dense editor actions clearer?
+
+Findings:
+
+- The batch action trigger already exposed `Batch Actions` and a busy state,
+  but the menu items themselves were only generic `Enable All` and
+  `Disable All`.
+- In a dense prompt editor, generic batch menu labels make the operation object
+  implicit at the action point.
+- Existing tests verified batch behavior and busy locking, but did not prove
+  complete menu item names or tooltips.
+
+## 2026-07-06 UI Cycle MW - 执行
+
+Changes:
+
+- Added localized complete labels for enabling and disabling all prompt blocks.
+- Applied those complete labels to batch menu item accessible names and titles
+  while keeping the compact visible labels unchanged.
+- Updated prompt-canvas tests to assert both batch menu item names and titles
+  before exercising the existing batch update path.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 805 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MW - 提升
+
+Direction:
+
+- Prompt editor batch actions should name the affected resource at the menu
+  item level, not only rely on surrounding editor context.
+- Compact visible copy is acceptable when accessible names and tooltips carry
+  the full task semantics for keyboard and screen-reader users.
+
+Non-claims:
+
+- This does not change batch enable/disable request semantics, duplicate-action
+  locking, block ordering, block deletion, add-block behavior, preview
+  rendering, variable insertion, prompt template loading, or backend prompt
+  APIs.

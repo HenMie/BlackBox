@@ -111,6 +111,8 @@ const PromptCanvas = forwardRef<
   const [batchUpdating, setBatchUpdating] = useState(false);
   const addBlockLabel = addingBlock ? t("addingBlock") : t("addBlock");
   const batchActionsLabel = batchUpdating ? t("updatingBlocks") : t("batchActions");
+  const enableAllBlocksLabel = t("enableAllBlocks");
+  const disableAllBlocksLabel = t("disableAllBlocks");
   const committedBlocksRef = useRef<PromptBlock[]>(template.blocks);
   const templateIdRef = useRef(template.id);
   templateIdRef.current = template.id;
@@ -528,10 +530,18 @@ const PromptCanvas = forwardRef<
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => handleBatchToggle(true)}>
+                      <DropdownMenuItem
+                        aria-label={enableAllBlocksLabel}
+                        title={enableAllBlocksLabel}
+                        onClick={() => handleBatchToggle(true)}
+                      >
                         {t("enableAll")}
                       </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => handleBatchToggle(false)}>
+                      <DropdownMenuItem
+                        aria-label={disableAllBlocksLabel}
+                        title={disableAllBlocksLabel}
+                        onClick={() => handleBatchToggle(false)}
+                      >
                         {t("disableAll")}
                       </DropdownMenuItem>
                     </DropdownMenuContent>

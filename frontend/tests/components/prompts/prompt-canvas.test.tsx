@@ -271,7 +271,13 @@ describe("PromptCanvas", () => {
     expect(batchActionsButton).toHaveAttribute("title", "batchActions");
 
     await user.click(batchActionsButton);
-    await user.click(await screen.findByRole("menuitem", { name: "enableAll" }));
+    const enableAllItem = await screen.findByRole("menuitem", {
+      name: "enableAllBlocks",
+    });
+    expect(enableAllItem).toHaveAttribute("title", "enableAllBlocks");
+    expect(screen.getByRole("menuitem", { name: "disableAllBlocks" }))
+      .toHaveAttribute("title", "disableAllBlocks");
+    await user.click(enableAllItem);
 
     let alert: HTMLElement | null = null;
     await waitFor(() => {
@@ -294,7 +300,11 @@ describe("PromptCanvas", () => {
 
     const batchActionsButton = screen.getByRole("button", { name: "batchActions" });
     await user.click(batchActionsButton);
-    await user.click(await screen.findByRole("menuitem", { name: "enableAll" }));
+    const enableAllItem = await screen.findByRole("menuitem", {
+      name: "enableAllBlocks",
+    });
+    expect(enableAllItem).toHaveAttribute("title", "enableAllBlocks");
+    await user.click(enableAllItem);
 
     expect(batchActionsButton).toHaveAttribute("aria-busy", "true");
     expect(batchActionsButton).toHaveAccessibleName("updatingBlocks");
