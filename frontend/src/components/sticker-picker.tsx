@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useId } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { Smile, Search, Settings } from "lucide-react";
@@ -37,6 +37,10 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
   const t = useTranslations("stickers");
   const loadPackFailedText = t("loadPackFailed");
   const searchFailedText = t("searchFailed");
+  const searchErrorTitleId = useId();
+  const searchErrorDetailId = useId();
+  const packErrorTitleId = useId();
+  const packErrorDetailId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const { packs, loading: packsLoading, createPack } = useStickerPacks();
@@ -205,10 +209,17 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
           <ScrollArea className="h-60">
             {query.trim() && searchError ? (
               <div className={cn("p-4", searchResults.length === 0 && "flex h-full items-center justify-center")}>
-                <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-center text-xs text-destructive">
-                  <p>{searchError}</p>
+                <div
+                  role="alert"
+                  aria-labelledby={searchErrorTitleId}
+                  aria-describedby={searchErrorDetailId}
+                  className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-center text-xs text-destructive"
+                >
+                  <span id={searchErrorTitleId} className="sr-only">{searchFailedText}</span>
+                  <p id={searchErrorDetailId}>{searchError}</p>
                   <Button
                     type="button"
+                    title={t("retryLoad")}
                     variant="outline"
                     size="sm"
                     className="h-7 px-2 text-xs"
@@ -227,10 +238,17 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
               </div>
             ) : !query.trim() && packLoadError ? (
               <div className="flex h-full items-center justify-center p-4">
-                <div role="alert" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-center text-xs text-destructive">
-                  <p>{packLoadError}</p>
+                <div
+                  role="alert"
+                  aria-labelledby={packErrorTitleId}
+                  aria-describedby={packErrorDetailId}
+                  className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-center text-xs text-destructive"
+                >
+                  <span id={packErrorTitleId} className="sr-only">{loadPackFailedText}</span>
+                  <p id={packErrorDetailId}>{packLoadError}</p>
                   <Button
                     type="button"
+                    title={t("retryLoad")}
                     variant="outline"
                     size="sm"
                     className="h-7 px-2 text-xs"

@@ -154,11 +154,14 @@ describe("StickerPicker", () => {
 
     await user.click(screen.getByRole("button", { name: "manageStickers" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "pack storage offline",
-    );
+    const alert = await screen.findByRole("alert", { name: "loadPackFailed" });
+    const detail = screen.getByText("pack storage offline");
+    const retryButton = screen.getByRole("button", { name: "retryLoad" });
 
-    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
+    expect(retryButton).toHaveAttribute("title", "retryLoad");
+
+    await user.click(retryButton);
 
     expect(await screen.findByAltText("happy, wave")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -174,12 +177,15 @@ describe("StickerPicker", () => {
     await user.click(screen.getByRole("button", { name: "manageStickers" }));
     await user.type(screen.getByLabelText("searchPlaceholder"), "wave");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "search index offline",
-    );
+    const alert = await screen.findByRole("alert", { name: "searchFailed" });
+    const detail = screen.getByText("search index offline");
+    const retryButton = screen.getByRole("button", { name: "retryLoad" });
+
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
+    expect(retryButton).toHaveAttribute("title", "retryLoad");
 
     mocks.search.mockClear();
-    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+    await user.click(retryButton);
 
     expect(mocks.search).toHaveBeenCalledWith("wave");
   });
@@ -194,9 +200,10 @@ describe("StickerPicker", () => {
     await user.click(screen.getByRole("button", { name: "manageStickers" }));
     await user.type(screen.getByLabelText("searchPlaceholder"), "wave");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "search index offline",
-    );
+    const alert = await screen.findByRole("alert", { name: "searchFailed" });
+    const detail = screen.getByText("search index offline");
+
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
     expect(screen.getByAltText("happy, wave")).toBeInTheDocument();
   });
 

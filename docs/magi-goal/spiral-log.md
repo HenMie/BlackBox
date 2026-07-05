@@ -25445,3 +25445,61 @@ Non-claims:
 - This does not change upload request behavior, media hook error mapping,
   object URL creation/revocation, file input reset, preview rendering,
   accepted MIME types, upload size limits, or remove-file actions.
+
+## 2026-07-04 UI Cycle KS - 审视
+
+Questions:
+
+1. Can the sticker picker distinguish pack-load failures from search failures?
+2. Are retained search results preserved while failure details remain bound to
+   the alert?
+3. Are retry buttons named consistently beyond visible text?
+
+Findings:
+
+- Pack-load and search failures both displayed concrete text in unnamed
+  alerts.
+- Search failures could retain previous results, but the alert had no category
+  or bound detail.
+- Retry buttons already had clear visible text and explicit `type`, but lacked
+  a title contract in tests.
+
+## 2026-07-04 UI Cycle KS - 执行
+
+Changes:
+
+- Added stable IDs for sticker search failure title/detail.
+- Added stable IDs for sticker pack-load failure title/detail.
+- Bound search alerts to `searchFailed` and pack alerts to `loadPackFailed`.
+- Added retry button titles for both failure paths.
+- Updated sticker-picker tests to verify named alerts, detail binding, and
+  retry titles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-picker.test.tsx`
+  passed: 7 tests.
+- `cd frontend && npm run lint -- src/components/sticker-picker.tsx tests/components/sticker-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-picker.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 769 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KS - 提升
+
+Direction:
+
+- Sticker recovery should separate pack retrieval and search retrieval, because
+  one is a library browsing problem and the other is an index/query problem.
+- Retained results under failure are useful, but need a clearly named failure
+  category so users do not confuse stale results with fresh success.
+
+Non-claims:
+
+- This does not change sticker search behavior, pack loading, default pack
+  creation, quick upload, sticker selection, popover behavior, pack tab state,
+  or retained search-result rendering.
