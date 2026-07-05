@@ -113,6 +113,8 @@ describe("UserProfilesPanel", () => {
     expect(screen.getByText("userProfile.noProfiles")).toBeInTheDocument();
     const addButtons = screen.getAllByRole("button", { name: "userProfile.addProfile" });
     expect(addButtons.length).toBeGreaterThanOrEqual(2);
+    expect(addButtons[0]).toHaveAttribute("title", "userProfile.addProfile");
+    expect(addButtons[1]).toHaveAttribute("title", "userProfile.addProfile");
 
     await user.click(addButtons[1]);
     expect(mocks.loadConversations).toHaveBeenCalledWith("all");
@@ -292,6 +294,12 @@ describe("UserProfilesPanel", () => {
     await user.click(averyDefaultButton);
 
     expect(averyDefaultButton).toHaveAttribute("aria-busy", "true");
+    expect(averyDefaultButton).toHaveAttribute("aria-label", "userProfile.settingDefaultFor.Avery");
+    expect(averyDefaultButton).toHaveAttribute("title", "userProfile.settingDefaultFor.Avery");
+    expect(screen.getByRole("button", { name: "userProfile.settingDefault" })).toHaveAttribute(
+      "title",
+      "userProfile.settingDefaultFor.Avery",
+    );
     expect(rileyDefaultButton).toBeDisabled();
 
     await user.click(rileyDefaultButton);

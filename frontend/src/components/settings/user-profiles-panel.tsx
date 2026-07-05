@@ -240,8 +240,8 @@ export function UserProfilesPanel() {
         title={ts("userProfiles")}
         description={ts("userProfilesDesc")}
         action={
-          <Button onClick={openCreate} className="rounded-lg px-4">
-            <Plus className="mr-1 size-4" />
+          <Button onClick={openCreate} className="rounded-lg px-4" title={t("addProfile")}>
+            <Plus aria-hidden="true" className="mr-1 size-4" />
             {t("addProfile")}
           </Button>
         }
@@ -262,7 +262,7 @@ export function UserProfilesPanel() {
         <Card className="overflow-hidden rounded-xl border border-destructive/30 bg-destructive/10 shadow-none">
           <CardContent className="flex flex-col items-center gap-4 px-6 py-10 text-center">
             <div className="flex size-14 items-center justify-center rounded-xl border border-destructive/30 bg-background/80 text-destructive">
-              <UserRound className="size-6" />
+              <UserRound aria-hidden="true" className="size-6" />
             </div>
             <div className="space-y-1">
               <p role="alert" className="text-base font-medium text-destructive">{error}</p>
@@ -277,14 +277,14 @@ export function UserProfilesPanel() {
         <Card className="overflow-hidden rounded-xl border border-dashed border-border/70 bg-background/96 shadow-none">
           <CardContent className="flex flex-col items-center gap-4 px-6 py-10 text-center">
             <div className="flex size-14 items-center justify-center rounded-xl border border-border/70 bg-background/90 text-primary">
-              <UserRound className="size-6" />
+              <UserRound aria-hidden="true" className="size-6" />
             </div>
             <div className="space-y-1">
               <p className="text-base font-medium text-foreground">{t("noProfiles")}</p>
               <p className="text-sm text-muted-foreground">{ts("userProfilesDesc")}</p>
             </div>
-            <Button onClick={openCreate} variant="outline" className="rounded-lg">
-              <Plus className="mr-1 size-4" />
+            <Button onClick={openCreate} variant="outline" className="rounded-lg" title={t("addProfile")}>
+              <Plus aria-hidden="true" className="mr-1 size-4" />
               {t("addProfile")}
             </Button>
           </CardContent>
@@ -403,6 +403,10 @@ function ProfileCard({
   const canDelete = !profile.is_default && profilesCount > 1 && bindCount === 0;
   const editTitle = t("editProfileFor", { name: profileName });
   const setDefaultTitle = t("setDefaultFor", { name: profileName });
+  const isDefaulting = defaultingId === profile.id;
+  const defaultActionTitle = isDefaulting
+    ? t("settingDefaultFor", { name: profileName })
+    : setDefaultTitle;
   const deleteTitle = canDelete
     ? t("deleteProfileFor", { name: profileName })
     : t("cannotDeleteBoundFor", { name: profileName, count: bindCount });
@@ -477,7 +481,7 @@ function ProfileCard({
                 title={editTitle}
                 aria-label={editTitle}
               >
-                <Pencil className="size-3.5" />
+                <Pencil aria-hidden="true" className="size-3.5" />
               </Button>
               {!profile.is_default ? (
                 <Button
@@ -488,11 +492,11 @@ function ProfileCard({
                     onSetDefault();
                   }}
                   disabled={defaultingId !== null}
-                  aria-busy={defaultingId === profile.id}
-                  title={setDefaultTitle}
-                  aria-label={setDefaultTitle}
+                  aria-busy={isDefaulting}
+                  title={defaultActionTitle}
+                  aria-label={defaultActionTitle}
                 >
-                  <Star className="size-3.5" />
+                  <Star aria-hidden="true" className="size-3.5" />
                 </Button>
               ) : null}
               {!profile.is_default && profilesCount > 1 ? (
@@ -507,7 +511,7 @@ function ProfileCard({
                   title={deleteTitle}
                   aria-label={deleteTitle}
                 >
-                  <Trash2 className="size-3.5" />
+                  <Trash2 aria-hidden="true" className="size-3.5" />
                 </Button>
               ) : null}
             </div>
@@ -537,6 +541,15 @@ function SelectedProfileWorkbench({
 }) {
   const t = useTranslations("userProfile");
   const canDelete = !profile.is_default && profilesCount > 1 && bindCount === 0;
+  const profileName = profile.username.trim() || t("notProvided");
+  const isDefaulting = defaultingId === profile.id;
+  const editTitle = t("editProfileFor", { name: profileName });
+  const defaultActionTitle = isDefaulting
+    ? t("settingDefaultFor", { name: profileName })
+    : t("setDefaultFor", { name: profileName });
+  const deleteTitle = canDelete
+    ? t("deleteProfileFor", { name: profileName })
+    : t("cannotDeleteBoundFor", { name: profileName, count: bindCount });
 
   return (
         <Card className="overflow-hidden rounded-xl border-border/60 bg-background/96 shadow-none">
@@ -567,13 +580,13 @@ function SelectedProfileWorkbench({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <ProfileSection
-            icon={<CalendarDays className="size-3.5" />}
+            icon={<CalendarDays aria-hidden="true" className="size-3.5" />}
             label={t("birthday")}
             content={profile.birthday}
             emptyText={t("notProvided")}
           />
           <ProfileSection
-            icon={<MessageSquareQuote className="size-3.5" />}
+            icon={<MessageSquareQuote aria-hidden="true" className="size-3.5" />}
             label={t("signature")}
             content={profile.signature}
             emptyText={t("notProvided")}
@@ -581,7 +594,7 @@ function SelectedProfileWorkbench({
         </div>
 
         <ProfileSection
-          icon={<UserRound className="size-3.5" />}
+          icon={<UserRound aria-hidden="true" className="size-3.5" />}
           label={t("persona")}
           content={profile.persona}
           emptyText={t("notProvided")}
@@ -589,8 +602,8 @@ function SelectedProfileWorkbench({
         />
 
         <div className="flex flex-wrap gap-2">
-          <Button onClick={onEdit} className="rounded-lg px-4">
-            <Pencil className="size-4" />
+          <Button onClick={onEdit} className="rounded-lg px-4" title={editTitle}>
+            <Pencil aria-hidden="true" className="size-4" />
             {t("editProfile")}
           </Button>
           {!profile.is_default ? (
@@ -598,11 +611,12 @@ function SelectedProfileWorkbench({
               variant="outline"
               onClick={onSetDefault}
               disabled={defaultingId !== null}
-              aria-busy={defaultingId === profile.id}
+              aria-busy={isDefaulting}
+              title={defaultActionTitle}
               className="rounded-lg px-4"
             >
-              <Star className="size-4" />
-              {t("setDefault")}
+              <Star aria-hidden="true" className="size-4" />
+              {isDefaulting ? t("settingDefault") : t("setDefault")}
             </Button>
           ) : null}
           {!profile.is_default && profilesCount > 1 ? (
@@ -610,9 +624,10 @@ function SelectedProfileWorkbench({
               variant="outline"
               onClick={onDelete}
               disabled={!canDelete}
+              title={deleteTitle}
               className="rounded-lg px-4 text-destructive hover:text-destructive"
             >
-              <Trash2 className="size-4" />
+              <Trash2 aria-hidden="true" className="size-4" />
               {t("deleteProfile")}
             </Button>
           ) : null}

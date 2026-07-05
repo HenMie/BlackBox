@@ -1391,6 +1391,8 @@
     "default": "Default",
     "setDefault": "Set as Default",
     "setDefaultFor": "Set {name} as default",
+    "settingDefault": "Setting default...",
+    "settingDefaultFor": "Setting {name} as default...",
     "boundCount": "Used in {count} conversation(s)",
     "deleteProfile": "Delete Profile",
     "deleteProfileFor": "Delete profile {name}",

@@ -1391,6 +1391,8 @@
     "default": "默认",
     "setDefault": "设为默认",
     "setDefaultFor": "将 {name} 设为默认",
+    "settingDefault": "设为默认中...",
+    "settingDefaultFor": "正在将 {name} 设为默认...",
     "boundCount": "已绑定 {count} 个对话",
     "deleteProfile": "删除人设",
     "deleteProfileFor": "删除人设 {name}",

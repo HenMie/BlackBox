@@ -23731,3 +23731,69 @@ Non-claims:
   or switch API behavior.
 - This does not change stale-request guards or confirmation-dialog lifetimes.
 - This does not add fallback conversation data.
+
+## 2026-07-04 UI Cycle JP - 审视
+
+Questions:
+
+1. Do user-profile default actions expose a distinct pending label?
+2. Do the icon-only and text-plus-icon default actions avoid duplicate
+   accessible names?
+3. Are user-profile panel icons decorative when surrounding text carries the
+   meaning?
+
+Findings:
+
+- The set-default icon button exposed `aria-busy`, but its name still read as
+  the normal set-default action while the request was pending.
+- The detail workbench text button did not show a pending label while setting a
+  default profile.
+- Applying the same named `aria-label` to both icon and text buttons would make
+  duplicate controls, so the detail button should keep visible text as its
+  accessible name.
+- Add, empty-state, section, edit, default, and delete icons were decorative.
+
+## 2026-07-04 UI Cycle JP - 执行
+
+Changes:
+
+- Added `settingDefault` and `settingDefaultFor` messages in English and
+  Chinese.
+- Updated profile-card set-default icon buttons to use the pending name and
+  title while saving.
+- Updated the selected-profile workbench set-default button to show pending
+  visible text while keeping the name distinct from the icon button.
+- Added titles to add-profile buttons and workbench action buttons.
+- Hid decorative user-profile panel icons from assistive technology.
+- Extended user-profile panel tests for add-profile titles and set-default
+  pending names.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/user-profiles-panel.test.tsx`
+  passed: 8 tests.
+- `cd frontend && npm run lint -- src/components/settings/user-profiles-panel.tsx tests/components/settings/user-profiles-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/user-profiles-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 123 files / 750 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JP - 提升
+
+Direction:
+
+- Identity-management controls should name the exact pending identity action,
+  especially for default selection that affects future conversations.
+- When the same action appears as both icon-only and text button, use titles
+  for extra context without duplicating accessible names.
+
+Non-claims:
+
+- This does not change user-profile create, update, delete, set-default, or
+  conversation-binding behavior.
+- This does not change profile selection state or deletion constraints.
+- This does not add fallback profile data.
