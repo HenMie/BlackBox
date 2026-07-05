@@ -23431,3 +23431,62 @@ Non-claims:
   ordering.
 - This does not change memory generation, retrieval, or persistence behavior.
 - This does not add fallback progress states.
+
+## 2026-07-04 UI Cycle JK - 审视
+
+Questions:
+
+1. Does the memory health notice distinguish confirmed stale memory from a
+   failed health refresh?
+2. Can users still open memory rebuild when health refresh fails without seeing
+   misleading stale-copy?
+3. Are health notice icons decorative rather than announced as content?
+
+Findings:
+
+- If health refresh failed without stale health data, the notice still used the
+  stale-memory title and description.
+- The rebuild action remained available, but the state framing implied a stale
+  summary that had not actually been confirmed.
+- Notice icons were visual markers and did not need accessible names.
+
+## 2026-07-04 UI Cycle JK - 执行
+
+Changes:
+
+- Split the notice copy between confirmed stale health and health-refresh
+  failure.
+- Kept the memory rebuild entry available for both stale and refresh-failed
+  states.
+- Hid decorative health notice icons from assistive technology.
+- Added a regression test for refresh failure without stale health data.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/memory-health-notice.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/chat/memory-health-notice.tsx tests/components/chat/memory-health-notice.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/memory-health-notice.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 123 files / 747 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JK - 提升
+
+Direction:
+
+- Trust surfaces should separate known degraded state from unknown state caused
+  by a failed refresh.
+- Recovery CTAs can stay available, but the copy should not overclaim what the
+  system has verified.
+
+Non-claims:
+
+- This does not change memory health fetching, stale detection, or rebuild
+  routing.
+- This does not change which tables are reported as stale.
+- This does not add fallback health data.

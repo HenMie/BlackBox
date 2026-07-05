@@ -63,6 +63,22 @@ describe("MemoryHealthNotice", () => {
     expect(onOpenRebuild).toHaveBeenCalledTimes(1);
   });
 
+  it("shows fetch failure copy without implying stale memory when health is missing", () => {
+    render(
+      <MemoryHealthNotice
+        health={null}
+        error="Failed to fetch memory health"
+        onOpenRebuild={vi.fn()}
+      />,
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("memoryHealthFetchError");
+    expect(alert).toHaveTextContent("memoryHealthFetchErrorDetail");
+    expect(alert).not.toHaveTextContent("memoryHealthStaleTitle");
+    expect(screen.getByRole("button", { name: "openMemoryRebuild" })).toBeInTheDocument();
+  });
+
   it("stays hidden when memory health is healthy and no error exists", () => {
     const { container } = render(
       <MemoryHealthNotice

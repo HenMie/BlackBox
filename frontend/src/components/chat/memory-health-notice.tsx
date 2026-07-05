@@ -36,7 +36,12 @@ export function MemoryHealthNotice({
     return null;
   }
 
+  const hasStaleHealth = !!health?.is_stale;
   const staleTables = (health?.stale_tables ?? []).map((table) => formatTableLabel(table, tm));
+  const title = hasStaleHealth ? t("memoryHealthStaleTitle") : t("memoryHealthFetchError");
+  const description = hasStaleHealth
+    ? t("memoryHealthStaleDesc")
+    : t("memoryHealthFetchErrorDetail", { detail: error ?? "" });
 
   return (
     <div
@@ -45,18 +50,18 @@ export function MemoryHealthNotice({
       aria-busy={loading}
       className={cn(
         "mx-3 mt-3 rounded-[1rem] border px-4 py-3 text-sm shadow-none",
-        health?.is_stale
+        hasStaleHealth
           ? "border-paper-border/24 bg-paper/86 text-foreground"
           : "border-paper-border/18 bg-transparent text-muted-foreground",
       )}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 gap-2.5">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-primary/80" />
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-primary/80" aria-hidden="true" />
           <div className="min-w-0 space-y-1.5">
-            <p className="font-medium text-foreground">{t("memoryHealthStaleTitle")}</p>
+            <p className="font-medium text-foreground">{title}</p>
             <p className="text-xs leading-5 text-muted-foreground">
-              {t("memoryHealthStaleDesc")}
+              {description}
             </p>
             {staleTables.length > 0 && (
               <div className="flex flex-wrap gap-1.5 pt-0.5">
@@ -67,7 +72,7 @@ export function MemoryHealthNotice({
                 ))}
               </div>
             )}
-            {error && (
+            {error && hasStaleHealth && (
               <div className="space-y-1 text-xs text-muted-foreground">
                 <p>{t("memoryHealthFetchError")}</p>
                 <p>{t("memoryHealthFetchErrorDetail", { detail: error })}</p>
@@ -83,7 +88,7 @@ export function MemoryHealthNotice({
           onClick={onOpenRebuild}
           className="shrink-0 rounded-md border-paper-border/24 bg-transparent shadow-none hover:bg-paper-muted/52"
         >
-          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} aria-hidden="true" />
           {t("openMemoryRebuild")}
         </Button>
       </div>
