@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useCallback, useMemo } from "react";
+import { useEffect, useRef, useCallback, useId, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, Sparkles } from "lucide-react";
 import { MomentCard } from "@/components/moment-card";
@@ -18,6 +18,8 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
     useMomentsFeed(characterId);
   const { toggleLike, addComment, loadInteractions } = useMomentActions();
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const errorTitleId = useId();
+  const errorDetailId = useId();
   const t = useTranslations("moments");
   const ts = useTranslations("social");
 
@@ -124,14 +126,21 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
         <div className="flex flex-1 items-center justify-center px-4 py-8 md:px-6">
           <div
             role="alert"
+            aria-labelledby={errorTitleId}
+            aria-describedby={errorMessage ? errorDetailId : undefined}
             className="social-feed-state-card w-full max-w-lg rounded-[28px] bg-card/95 p-8 text-center backdrop-blur-sm"
           >
             <div className="mx-auto mb-4 inline-flex size-16 items-center justify-center rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
               <Sparkles className="size-8" />
             </div>
-            <h3 className="text-lg font-semibold text-foreground">{t("loadFailed")}</h3>
+            <h3 id={errorTitleId} className="text-lg font-semibold text-foreground">
+              {t("loadFailed")}
+            </h3>
             {errorMessage ? (
-              <p className="mt-2 rounded-2xl border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm leading-6 text-destructive">
+              <p
+                id={errorDetailId}
+                className="mt-2 rounded-2xl border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm leading-6 text-destructive"
+              >
                 {t("errorDetail", { message: errorMessage })}
               </p>
             ) : null}
@@ -140,7 +149,14 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
                 ? ts("emptyStateHintSelected", { name: selectedCharacter?.name ?? ts("moments") })
                 : ts("emptyStateHintAll")}
             </p>
-            <Button className="mt-5 rounded-full px-5" variant="outline" size="sm" onClick={refresh}>
+            <Button
+              type="button"
+              title={ts("retry")}
+              className="mt-5 rounded-full px-5"
+              variant="outline"
+              size="sm"
+              onClick={refresh}
+            >
               {ts("retry")}
             </Button>
           </div>

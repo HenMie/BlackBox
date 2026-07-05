@@ -25143,3 +25143,58 @@ Non-claims:
 - This does not change virtual scrolling, pagination triggers, retry behavior,
   delete execution, delete confirmation content, settings routing, or store
   error mapping.
+
+## 2026-07-04 UI Cycle KN - 审视
+
+Questions:
+
+1. Does the social moments feed failure identify the failed surface?
+2. Is the concrete feed load error bound as alert detail?
+3. Is the retry action explicitly typed and named?
+
+Findings:
+
+- The feed load failure rendered as an alert, but it was unnamed.
+- The concrete error detail was visible, but not bound to the alert.
+- The retry action relied on visible text only and lacked an explicit button
+  type/title.
+
+## 2026-07-04 UI Cycle KN - 执行
+
+Changes:
+
+- Added stable IDs for the feed load failure title and detail.
+- Bound the moments-feed alert with `aria-labelledby` and
+  `aria-describedby`.
+- Added explicit `type="button"` and title to the retry action.
+- Updated moments-feed tests to query the named alert and verify detail/retry
+  semantics.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/moments-feed.test.tsx`
+  passed: 8 tests.
+- `cd frontend && npm run lint -- src/components/moments-feed.tsx tests/components/moments-feed.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/moments-feed.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KN - 提升
+
+Direction:
+
+- Feed-level failures should be named as route-level social recovery states
+  because they affect whether the user trusts the relationship timeline.
+- Retry actions on state cards should be explicit commands even when the
+  visible text is short.
+
+Non-claims:
+
+- This does not change moment fetching, refresh timing, infinite-scroll
+  sentinel behavior, enrichment, empty states, moment action handlers, or
+  pagination.

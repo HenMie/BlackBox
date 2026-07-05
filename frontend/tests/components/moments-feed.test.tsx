@@ -186,10 +186,14 @@ describe("MomentsFeed", () => {
 
     render(<MomentsFeed characterMap={characterMap} />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("loadFailed");
-    expect(screen.getByRole("alert")).toHaveTextContent("errorDetail");
-    expect(screen.getByRole("alert")).toHaveTextContent("Storage is temporarily unavailable");
-    expect(screen.getByRole("button", { name: "retry" })).toBeInTheDocument();
+    const alert = screen.getByRole("alert", { name: "loadFailed" });
+    const detail = screen.getByText("errorDetail:Storage is temporarily unavailable");
+    const retryButton = screen.getByRole("button", { name: "retry" });
+
+    expect(alert).toHaveTextContent("Storage is temporarily unavailable");
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
+    expect(retryButton).toHaveAttribute("type", "button");
+    expect(retryButton).toHaveAttribute("title", "retry");
   });
 
   it("uses a feed-loading label when loading more moments", () => {
