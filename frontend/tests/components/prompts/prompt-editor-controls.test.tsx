@@ -148,8 +148,8 @@ describe("prompt editor controls", () => {
     );
   });
 
-  it("names inline block role selector", () => {
-    render(
+  it("names inline block card controls", () => {
+    const { rerender } = render(
       <InlineBlockCard
         block={block}
         expanded
@@ -161,6 +161,9 @@ describe("prompt editor controls", () => {
     );
 
     expect(screen.getByRole("combobox", { name: "fields.role" })).toBeInTheDocument();
+    const collapseButton = screen.getByRole("button", { name: "collapseBlock" });
+    expect(collapseButton).toHaveAttribute("title", "collapseBlock");
+    expect(collapseButton).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: "dragBlock" })).toHaveAttribute(
       "title",
       "dragBlock",
@@ -169,9 +172,9 @@ describe("prompt editor controls", () => {
       "type",
       "button",
     );
-    expect(screen.getByRole("switch", { name: "blockEnabled" })).toHaveAttribute(
+    expect(screen.getByRole("switch", { name: "blockInclusion" })).toHaveAttribute(
       "title",
-      "blockEnabled",
+      "blockInclusion",
     );
     expect(screen.getByRole("button", { name: "blockActions" })).toHaveAttribute(
       "title",
@@ -181,6 +184,21 @@ describe("prompt editor controls", () => {
       "type",
       "button",
     );
+
+    rerender(
+      <InlineBlockCard
+        block={block}
+        expanded={false}
+        onToggleExpand={vi.fn()}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        saveStatus="idle"
+      />,
+    );
+
+    const expandButton = screen.getByRole("button", { name: "expandBlock" });
+    expect(expandButton).toHaveAttribute("title", "expandBlock");
+    expect(expandButton).toHaveAttribute("aria-expanded", "false");
   });
 
   it("names inline block save status indicators", () => {

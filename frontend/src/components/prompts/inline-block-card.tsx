@@ -82,7 +82,10 @@ function InlineBlockCard({
       (block.content.split("\n")[0].length > 60 ? "..." : "")
     : t("contentPreview");
   const dragBlockLabel = t("dragBlock");
-  const blockEnabledLabel = t("blockEnabled", { title: block.title });
+  const toggleBlockLabel = t(expanded ? "collapseBlock" : "expandBlock", {
+    title: block.title,
+  });
+  const blockInclusionLabel = t("blockInclusion", { title: block.title });
   const blockActionsLabel = t("blockActions");
   const savedLabel = t("saved");
   const saveFailedLabel = t("saveFailed");
@@ -113,7 +116,12 @@ function InlineBlockCard({
 
           {/* Title + content preview (clickable to toggle) */}
           <CollapsibleTrigger asChild>
-            <button type="button" className="flex items-center gap-2 flex-1 min-w-0 text-left">
+            <button
+              type="button"
+              aria-label={toggleBlockLabel}
+              title={toggleBlockLabel}
+              className="flex items-center gap-2 flex-1 min-w-0 text-left"
+            >
               <span className="text-sm font-medium truncate">
                 {block.title}
               </span>
@@ -164,8 +172,8 @@ function InlineBlockCard({
             checked={block.enabled}
             disabled={readOnly}
             onCheckedChange={(v) => onUpdate(block.id, { enabled: v })}
-            aria-label={blockEnabledLabel}
-            title={blockEnabledLabel}
+            aria-label={blockInclusionLabel}
+            title={blockInclusionLabel}
           />
 
           {/* Three-dot dropdown menu */}

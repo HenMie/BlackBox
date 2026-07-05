@@ -28148,3 +28148,67 @@ Non-claims:
 - This does not change variable API requests, scope filtering, namespace
   expansion, parameter defaults, variable insertion format, retry behavior, or
   prompt rendering.
+
+## 2026-07-06 UI Cycle ML - 审视
+
+Questions:
+
+1. Does each prompt block expose an explicit expand/collapse action instead of
+   relying on the visible title as an unnamed trigger?
+2. Does the enabled switch describe the underlying product behavior rather than
+   only saying "enable"?
+3. Do compact block controls keep the same naming discipline as larger prompt
+   management surfaces?
+
+Findings:
+
+- The block title row toggled expansion but its control name did not describe
+  whether it would expand or collapse the block.
+- The enabled switch used action phrasing, which was less precise once the
+  switch was already on.
+- Tests covered drag, action, and save-status naming, but not the block
+  expand/collapse trigger.
+
+## 2026-07-06 UI Cycle ML - 执行
+
+Changes:
+
+- Added localized block-level expand and collapse labels for prompt blocks.
+- Named the prompt block title trigger with the current expand/collapse action
+  and matching tooltip.
+- Renamed the enabled switch semantics to "include block in prompt" so the
+  switch state carries enabled/disabled truth.
+- Updated prompt editor control tests to cover block expansion labels,
+  `aria-expanded`, and the prompt-inclusion switch name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 2 files / 13 tests.
+- `cd frontend && npm run lint -- src/components/prompts/inline-block-card.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/inline-block-card.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 801 tests.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle ML - 提升
+
+Direction:
+
+- Dense editor controls should name the user's next action and the product
+  concept separately: expand/collapse is an action, while prompt inclusion is a
+  persistent block property.
+- Prompt editing should stay understandable under assistive technology and
+  keyboard navigation, not only through visual proximity.
+
+Non-claims:
+
+- This does not change prompt block persistence, drag/drop behavior, autosave
+  timing, preview rendering, variable insertion, enabled-state semantics, or
+  block ordering.
