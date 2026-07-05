@@ -228,6 +228,56 @@ describe("VariablePicker", () => {
     expect(screen.getByText("variables.ns.system")).toBeInTheDocument();
   });
 
+  it("clears a matching search from the search field control", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/v1/prompts/variables", () =>
+        HttpResponse.json({
+          namespaces: [
+            {
+              namespace: "system",
+              description_key: "variables.ns.system",
+              variables: [
+                {
+                  key: "date",
+                  full_key: "system.date",
+                  description_key: "variables.system.date",
+                  scopes: ["chat"],
+                  parameters: null,
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    render(<VariablePicker scope="chat" onInsert={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "variables.insert" }));
+    expect(await screen.findByText("variables.ns.system")).toBeInTheDocument();
+
+    const searchInput = screen.getByRole("textbox", { name: "variables.search" });
+    await user.type(searchInput, "date");
+
+    expect(
+      screen.getByRole("button", { name: "variables.insertVariableFor:system.date" }),
+    ).toBeInTheDocument();
+
+    const clearButton = screen.getByRole("button", {
+      name: "variables.clearSearchForQuery:date",
+    });
+    expect(clearButton).toHaveAttribute("title", "variables.clearSearchForQuery:date");
+    expect(clearButton).toHaveAttribute("data-variant", "ghost");
+    expect(clearButton).toHaveAttribute("data-size", "icon-xs");
+
+    await user.click(clearButton);
+
+    expect(searchInput).toHaveValue("");
+    expect(searchInput).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /variables.clearSearch/ })).not.toBeInTheDocument();
+  });
+
   it("keeps the target block in search miss descriptions", async () => {
     const user = userEvent.setup();
     server.use(

@@ -30289,3 +30289,65 @@ Non-claims:
   insertion, parameter value defaults, inserted token syntax, popover lifecycle,
   block content updates, variable catalog loading, retry behavior, localized
   copy, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NT - 审视
+
+Questions:
+
+1. Can users clear a variable search even when the current query still has
+   matching results?
+2. Can the clear action live in one stable location instead of appearing only
+   inside the no-results state?
+3. Can the search clear behavior stay keyboard-friendly and target-aware
+   without changing filtering or insertion semantics?
+
+Findings:
+
+- The search clear action existed only in the no-results empty state.
+- When a query still matched variables, users had to manually delete text from
+  the search input.
+- Moving the clear action into the search field keeps the action discoverable
+  across matching and no-result states while avoiding duplicate clear buttons.
+
+## 2026-07-06 UI Cycle NT - 执行
+
+Changes:
+
+- Added an inline search clear button to the variable search field when a
+  meaningful query is present.
+- Removed the no-results state's duplicate clear action so the clear control
+  has a single stable location.
+- Added test coverage for clearing a matching search from the search field
+  while preserving focus and shared button metadata.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 15 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 811 tests.
+- `cd frontend && npm run build` passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NT - 提升
+
+Direction:
+
+- Query controls should keep corrective actions next to the field that owns
+  the state, not only inside downstream empty states.
+- Stable control placement matters more than repeating the same action in each
+  result branch.
+
+Non-claims:
+
+- This does not change variable filtering, namespace expansion rules, variable
+  insertion, parameter value defaults, inserted token syntax, popover lifecycle,
+  block content updates, variable catalog loading, retry behavior, localized
+  copy, or backend prompt APIs.

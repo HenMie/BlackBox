@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
-import { Code, Search, ChevronRight, ArrowLeft, Check } from "lucide-react";
+import { Code, Search, X, ChevronRight, ArrowLeft, Check } from "lucide-react";
 import { usePromptVariables, type VariableNamespace, type Variable, type VariableParameter } from "@/hooks/use-prompt-variables";
 
 interface VariablePickerProps {
@@ -35,6 +35,7 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
   const loadErrorTitleId = useId();
   const loadErrorDetailId = useId();
   const trimmedSearch = search.trim();
+  const showClearSearch = trimmedSearch.length > 0;
   const triggerLabel = targetTitle
     ? t("variables.insertForBlock", { title: targetTitle })
     : t("variables.insert");
@@ -182,8 +183,21 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
                   placeholder={t("variables.search")}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="h-7 pl-7 text-xs"
+                  className="h-7 pl-7 pr-7 text-xs"
                 />
+                {showClearSearch ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={handleClearSearch}
+                    aria-label={clearSearchLabel}
+                    title={clearSearchLabel}
+                    className="absolute right-1 top-1/2 size-5 -translate-y-1/2 rounded-sm"
+                  >
+                    <X className="size-3" />
+                  </Button>
+                ) : null}
               </div>
             </div>
 
@@ -225,20 +239,6 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
                 <VariablePickerStatus
                   title={t("variables.noResults")}
                   description={noResultsDescription}
-                  action={
-                    trimmedSearch ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={handleClearSearch}
-                        aria-label={clearSearchLabel}
-                        title={clearSearchLabel}
-                        className="h-7 text-xs"
-                      >
-                        {t("variables.clearSearch")}
-                      </Button>
-                    ) : undefined
-                  }
                 />
               ) : (
                 <div className="p-1">
