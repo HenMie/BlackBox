@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useId, useState, useMemo, useRef, type ReactNode, type Ref } from "react";
 import { useTranslations } from "next-intl";
 import {
   Popover,
@@ -346,6 +346,11 @@ function ParamConfigPanel({
   t: ReturnType<typeof useTranslations>;
 }) {
   const params = variable.parameters!;
+  const firstParamInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    firstParamInputRef.current?.focus();
+  }, [variable.full_key]);
 
   // Build preview string — always show all parameters
   const parts = params.map((p) => {
@@ -398,7 +403,7 @@ function ParamConfigPanel({
 
       {/* Parameter fields */}
       <div className="space-y-2">
-        {params.map((p) => (
+        {params.map((p, index) => (
           <ParamField
             key={p.name}
             param={p}
@@ -406,6 +411,7 @@ function ParamConfigPanel({
             value={paramValues[p.name] ?? p.default}
             onChange={(val) => onParamChange(p.name, val)}
             targetTitle={targetTitle}
+            inputRef={index === 0 ? firstParamInputRef : undefined}
             t={t}
           />
         ))}
@@ -437,6 +443,7 @@ function ParamField({
   value,
   onChange,
   targetTitle,
+  inputRef,
   t,
 }: {
   param: VariableParameter;
@@ -444,6 +451,7 @@ function ParamField({
   value: string;
   onChange: (val: string) => void;
   targetTitle?: string;
+  inputRef?: Ref<HTMLInputElement>;
   t: ReturnType<typeof useTranslations>;
 }) {
   const inputId = useId();
@@ -464,6 +472,7 @@ function ParamField({
         {t(param.description_key)}
       </Label>
       <Input
+        ref={inputRef}
         id={inputId}
         aria-label={paramLabel}
         title={paramLabel}

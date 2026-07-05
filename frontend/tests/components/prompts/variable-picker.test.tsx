@@ -380,16 +380,12 @@ describe("VariablePicker", () => {
         name: "variables.backToVariablesForBlock:chat.recent:Opening",
       }),
     ).toHaveAttribute("title", "variables.backToVariablesForBlock:chat.recent:Opening");
-    expect(
-      screen.getByRole("spinbutton", {
-        name: "variables.parameterForBlock:chat.recent:turns:Opening",
-      }),
-    ).toHaveValue(3);
-    expect(
-      screen.getByRole("spinbutton", {
-        name: "variables.parameterForBlock:chat.recent:turns:Opening",
-      }),
-    ).toHaveAttribute(
+    const firstParameterInput = screen.getByRole("spinbutton", {
+      name: "variables.parameterForBlock:chat.recent:turns:Opening",
+    });
+    expect(firstParameterInput).toHaveFocus();
+    expect(firstParameterInput).toHaveValue(3);
+    expect(firstParameterInput).toHaveAttribute(
       "title",
       "variables.parameterForBlock:chat.recent:turns:Opening",
     );

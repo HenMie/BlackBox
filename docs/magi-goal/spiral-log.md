@@ -30042,3 +30042,65 @@ Non-claims:
   insertion, parameter configuration, inserted token syntax, popover lifecycle,
   block content updates, variable catalog loading, retry behavior, localized
   copy, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NP - 审视
+
+Questions:
+
+1. After choosing a configurable variable, does focus move to the parameter
+   field that continues the task?
+2. Can the parameter panel avoid leaving focus on a list item that was removed
+   by the panel transition?
+3. Can this focus handoff stay local to the parameter configuration surface
+   without changing variable selection or insertion semantics?
+
+Findings:
+
+- Configurable variables replace the list with a parameter form, but the
+  transition did not name a new focus target.
+- The first parameter input is the next required task control and already has a
+  precise accessible name.
+- The existing parameter-panel test can prove the focus handoff without adding
+  broad integration setup.
+
+## 2026-07-06 UI Cycle NP - 执行
+
+Changes:
+
+- Added a first-parameter input ref inside the parameter configuration panel.
+- Focused the first parameter input when the panel mounts for the selected
+  variable.
+- Updated the parameter-panel test to assert that the first parameter field
+  receives focus after selecting a configurable variable.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 14 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 810 tests.
+- `cd frontend && npm run build` passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NP - 提升
+
+Direction:
+
+- Panel transitions that replace the active control should name the next task
+  control explicitly.
+- Configuration flows should move keyboard focus to the first editable field
+  when the user's next step is data entry.
+
+Non-claims:
+
+- This does not change variable filtering, namespace expansion, variable
+  insertion, parameter value defaults, inserted token syntax, popover lifecycle,
+  block content updates, variable catalog loading, retry behavior, localized
+  copy, or backend prompt APIs.
