@@ -38,13 +38,30 @@ describe("MemoryWriteProgress", () => {
       enabled: true,
     });
     expect(screen.getByText("writeEnqueued")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("writeEnqueued");
     expect(container.firstChild).toHaveClass("bg-paper-muted/36");
+  });
+
+  it("announces writeback connection failures", () => {
+    useWritebackStatusMock.mockReturnValue({
+      steps: [],
+      currentStep: null,
+      isDone: false,
+      hasError: true,
+    });
+
+    render(<MemoryWriteProgress messageId="assistant-msg-error" enabled={true} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("writeConnectionError");
   });
 
   it("renders step progress when writeback steps arrive", () => {
     useWritebackStatusMock.mockReturnValue({
       steps: [
         { step: "embedding", status: "running", detail: {} },
+        { step: "storing", status: "completed", detail: {} },
+        { step: "auto_filling", status: "skipped", detail: {} },
+        { step: "summarizing", status: "error", detail: {} },
       ],
       currentStep: { step: "embedding", status: "running", detail: {} },
       isDone: false,
@@ -55,6 +72,10 @@ describe("MemoryWriteProgress", () => {
 
     expect(screen.getByText("writeInProgress")).toBeInTheDocument();
     expect(screen.getByText("writeStepEmbedding")).toBeInTheDocument();
+    expect(screen.getByTitle("writeStepRunning")).toHaveTextContent("writeStepRunning");
+    expect(screen.getByTitle("writeStepCompleted")).toHaveTextContent("writeStepCompleted");
+    expect(screen.getByTitle("writeStepSkipped")).toHaveTextContent("writeStepSkipped");
+    expect(screen.getByTitle("writeStepError")).toHaveTextContent("writeStepError");
   });
 
   it("renders completion state when done", () => {

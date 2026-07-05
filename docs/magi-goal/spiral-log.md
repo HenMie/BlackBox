@@ -23370,3 +23370,64 @@ Non-claims:
   handling.
 - This does not change branch ordering or active branch selection.
 - This does not introduce fallback branch switching behavior.
+
+## 2026-07-04 UI Cycle JJ - 审视
+
+Questions:
+
+1. Do memory writeback and recall progress steps expose each step status beyond
+   icon color and motion?
+2. Is an enqueued writeback state announced as status, and is a connection
+   failure announced as an error?
+3. Are progress icons decorative rather than duplicate or unnamed controls?
+
+Findings:
+
+- Step rows showed running/completed/skipped/error status only through icons and
+  color.
+- Writeback enqueue and connection-error empty states had visible text but no
+  status/alert semantics.
+- Progress icons were decorative but not consistently hidden from assistive
+  technology.
+
+## 2026-07-04 UI Cycle JJ - 执行
+
+Changes:
+
+- Added localized step-status labels for writeback and recall progress.
+- Added screen-reader-only status labels beside each step status icon.
+- Marked writeback enqueue as a polite status and connection failure as an
+  alert.
+- Hid decorative writeback/recall progress icons from assistive technology.
+- Added regression tests for writeback status/alert semantics and readable
+  step status labels in both progress components.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/memory-write-progress.test.tsx tests/components/chat/memory-recall-progress.test.tsx`
+  passed: 9 tests.
+- `cd frontend && npm run lint -- src/components/chat/memory-write-progress.tsx src/components/chat/memory-recall-progress.tsx tests/components/chat/memory-write-progress.test.tsx tests/components/chat/memory-recall-progress.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/memory-write-progress.tsx frontend/src/components/chat/memory-recall-progress.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 123 files / 746 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JJ - 提升
+
+Direction:
+
+- Memory trust surfaces should make system progress and failures understandable
+  through text semantics, not only animation and color.
+- Compact progress rows should keep visual quietness while exposing full state
+  to assistive technology.
+
+Non-claims:
+
+- This does not change writeback or recall event streams, polling, or step
+  ordering.
+- This does not change memory generation, retrieval, or persistence behavior.
+- This does not add fallback progress states.

@@ -18,6 +18,10 @@ vi.mock("next-intl", () => ({
       recallStepChunkContext: "Chunk Context",
       recallStepRecentSummary: "Recent Summary",
       recallStepDone: "Done",
+      recallStepRunning: "Running",
+      recallStepCompleted: "Completed",
+      recallStepSkipped: "Skipped",
+      recallStepError: "Error",
     };
     return translations[key] || key;
   },
@@ -70,6 +74,7 @@ describe("MemoryRecallProgress", () => {
       { step: "structured_rerank", status: "completed", timestamp: new Date().toISOString() },
       { step: "chat_rerank", status: "running", timestamp: new Date().toISOString() },
       { step: "recent_summary", status: "skipped", timestamp: new Date().toISOString() },
+      { step: "vector_retrieval", status: "error", timestamp: new Date().toISOString() },
     ];
     render(<MemoryRecallProgress steps={steps} isComplete={false} />);
     expect(screen.getByText("Recalling memories...")).toBeInTheDocument();
@@ -77,6 +82,11 @@ describe("MemoryRecallProgress", () => {
     expect(screen.getByText("Structured Rerank")).toBeInTheDocument();
     expect(screen.getByText("Chat Rerank")).toBeInTheDocument();
     expect(screen.getByText("Recent Summary")).toBeInTheDocument();
+    expect(screen.getByText("Vector Retrieval")).toBeInTheDocument();
+    expect(screen.getAllByTitle("Completed")).toHaveLength(2);
+    expect(screen.getByTitle("Running")).toHaveTextContent("Running");
+    expect(screen.getByTitle("Skipped")).toHaveTextContent("Skipped");
+    expect(screen.getByTitle("Error")).toHaveTextContent("Error");
   });
 
   it("shows complete label when isComplete is true", () => {

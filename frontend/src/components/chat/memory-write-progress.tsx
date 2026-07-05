@@ -26,13 +26,13 @@ import { useState, useEffect } from "react";
 import { useWritebackStatus } from "@/hooks/use-writeback-status";
 
 const WRITE_STEP_ICONS: Record<string, React.ReactNode> = {
-  chunking: <Scissors className="h-3.5 w-3.5" />,
-  embedding: <Zap className="h-3.5 w-3.5" />,
-  storing: <Database className="h-3.5 w-3.5" />,
-  compressing: <Minimize2 className="h-3.5 w-3.5" />,
-  auto_filling: <Table className="h-3.5 w-3.5" />,
-  summarizing: <FileText className="h-3.5 w-3.5" />,
-  done: <Check className="h-3.5 w-3.5" />,
+  chunking: <Scissors className="h-3.5 w-3.5" aria-hidden="true" />,
+  embedding: <Zap className="h-3.5 w-3.5" aria-hidden="true" />,
+  storing: <Database className="h-3.5 w-3.5" aria-hidden="true" />,
+  compressing: <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />,
+  auto_filling: <Table className="h-3.5 w-3.5" aria-hidden="true" />,
+  summarizing: <FileText className="h-3.5 w-3.5" aria-hidden="true" />,
+  done: <Check className="h-3.5 w-3.5" aria-hidden="true" />,
 };
 
 const WRITE_STEP_KEYS: Record<string, string> = {
@@ -45,19 +45,45 @@ const WRITE_STEP_KEYS: Record<string, string> = {
   done: "writeStepDone",
 };
 
-function StatusIcon({ status }: { status: string }) {
+function resolveWriteStatusLabel(status: string, t: ReturnType<typeof useTranslations>) {
   switch (status) {
     case "running":
-      return <Loader2 className="h-3 w-3 animate-spin text-primary" />;
+      return t("writeStepRunning");
     case "completed":
-      return <Check className="h-3 w-3 text-emerald-400" />;
+      return t("writeStepCompleted");
     case "skipped":
-      return <SkipForward className="h-3 w-3 text-muted-foreground/50" />;
+      return t("writeStepSkipped");
     case "error":
-      return <AlertCircle className="h-3 w-3 text-destructive" />;
+      return t("writeStepError");
+    default:
+      return status;
+  }
+}
+
+function StatusIcon({ status, label }: { status: string; label: string }) {
+  let icon: React.ReactNode = null;
+  switch (status) {
+    case "running":
+      icon = <Loader2 className="h-3 w-3 animate-spin text-primary" aria-hidden="true" />;
+      break;
+    case "completed":
+      icon = <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />;
+      break;
+    case "skipped":
+      icon = <SkipForward className="h-3 w-3 text-muted-foreground/50" aria-hidden="true" />;
+      break;
+    case "error":
+      icon = <AlertCircle className="h-3 w-3 text-destructive" aria-hidden="true" />;
+      break;
     default:
       return null;
   }
+  return (
+    <span className="inline-flex items-center" title={label}>
+      {icon}
+      <span className="sr-only">{label}</span>
+    </span>
+  );
 }
 
 interface MemoryWriteProgressProps {
@@ -84,6 +110,8 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
   if (steps.length === 0 && enabled) {
     return (
       <motion.div
+        role={hasError ? "alert" : "status"}
+        aria-live={hasError ? "assertive" : "polite"}
         initial={{ opacity: 0, height: 0 }}
         animate={{ opacity: 1, height: "auto" }}
         exit={{ opacity: 0, height: 0 }}
@@ -92,12 +120,12 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
       >
         {hasError ? (
           <>
-            <AlertCircle className="h-3 w-3 text-destructive" />
+            <AlertCircle className="h-3 w-3 text-destructive" aria-hidden="true" />
             <span className="text-muted-foreground">{t("writeConnectionError")}</span>
           </>
         ) : (
           <>
-            <Clock className="h-3 w-3 text-muted-foreground" />
+            <Clock className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
             <span className="text-muted-foreground">{t("writeEnqueued")}</span>
           </>
         )}
@@ -117,11 +145,11 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
     >
       <Collapsible open={isOpen} onOpenChange={setIsOpen}>
         <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-lg border border-paper-border/24 bg-paper-muted/44 px-3 py-1.5 text-xs transition-colors hover:bg-paper-muted/64">
-          <PenTool className="h-3.5 w-3.5 text-blue-400" />
+          <PenTool className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
           <span className="text-muted-foreground font-medium">
             {isDone ? t("writeComplete") : t("writeInProgress")}
           </span>
-          {!isDone && <Loader2 className="h-3 w-3 animate-spin text-primary ml-auto" />}
+          {!isDone && <Loader2 className="h-3 w-3 animate-spin text-primary ml-auto" aria-hidden="true" />}
           {isDone && (
             <span className="ml-auto text-[10px] text-muted-foreground/60">
               {visibleSteps.filter((s) => s.status === "completed").length}/{visibleSteps.length}
@@ -140,12 +168,12 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
                   className="flex items-center gap-2 py-0.5"
                 >
                   <span className="text-muted-foreground/60">
-                    {WRITE_STEP_ICONS[step.step] ?? <FileText className="h-3.5 w-3.5" />}
+                    {WRITE_STEP_ICONS[step.step] ?? <FileText className="h-3.5 w-3.5" aria-hidden="true" />}
                   </span>
                   <span className={`text-xs flex-1 ${step.status === "skipped" ? "text-muted-foreground/40 line-through" : "text-muted-foreground"}`}>
                     {t(WRITE_STEP_KEYS[step.step] ?? step.step)}
                   </span>
-                  <StatusIcon status={step.status} />
+                  <StatusIcon status={step.status} label={resolveWriteStatusLabel(step.status, t)} />
                 </motion.div>
               ))}
             </AnimatePresence>
