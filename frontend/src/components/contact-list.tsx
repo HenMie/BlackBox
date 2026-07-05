@@ -47,6 +47,11 @@ function resolveContactErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+interface ContactListErrorState {
+  readonly title: string;
+  readonly message: string;
+}
+
 export function ContactList({
   characters,
   refreshCharacters,
@@ -59,6 +64,8 @@ export function ContactList({
   const tCharacter = useTranslations("character");
   const tProfile = useTranslations("userProfile");
   const searchInputId = useId();
+  const contactErrorTitleId = useId();
+  const contactErrorDetailId = useId();
   const conversations = useChatStore((s) => s.conversations);
   const currentConversationId = useChatStore((s) => s.currentConversationId);
   const loadConversations = useChatStore((s) => s.loadConversations);
@@ -69,9 +76,9 @@ export function ContactList({
   const [charDialogOpen, setCharDialogOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
-  const [loadingError, setLoadingError] = useState("");
+  const [loadingError, setLoadingError] = useState<ContactListErrorState | null>(null);
   const [hasAnimated, setHasAnimated] = useState(false);
-  const [conversationError, setConversationError] = useState("");
+  const [conversationError, setConversationError] = useState<ContactListErrorState | null>(null);
   const [creatingConversationFor, setCreatingConversationFor] = useState<string | null>(null);
   const [selectingConversationId, setSelectingConversationId] = useState<string | null>(null);
   const createRequestSeqRef = useRef(0);
@@ -85,11 +92,15 @@ export function ContactList({
     let animationTimer: ReturnType<typeof setTimeout> | null = null;
     let cancelled = false;
     setLoading(true);
-    setLoadingError("");
+    setLoadingError(null);
     loadConversations()
       .catch((error) => {
         if (cancelled) return;
-        setLoadingError(resolveContactErrorMessage(error, t("loadConversationsFailed")));
+        const fallback = t("loadConversationsFailed");
+        setLoadingError({
+          title: fallback,
+          message: resolveContactErrorMessage(error, fallback),
+        });
       })
       .finally(() => {
         if (cancelled) return;
@@ -193,13 +204,17 @@ export function ContactList({
   const handleSelectConv = useCallback(
     async (convId: string) => {
       if (selectingConversationId) return;
-      setConversationError("");
+      setConversationError(null);
       setSelectingConversationId(convId);
       try {
         await selectConversation(convId);
         onSelectConversation?.(convId);
       } catch (error) {
-        setConversationError(resolveContactErrorMessage(error, t("selectConversationFailed")));
+        const fallback = t("selectConversationFailed");
+        setConversationError({
+          title: fallback,
+          message: resolveContactErrorMessage(error, fallback),
+        });
       } finally {
         setSelectingConversationId(null);
       }
@@ -214,7 +229,7 @@ export function ContactList({
       createRequestSeqRef.current = requestSeq;
       const requestCharacterId = characterId;
       const requestDefaultProfileId = defaultProfile?.id ?? "";
-      setConversationError("");
+      setConversationError(null);
       setCreatingConversationFor(requestCharacterId);
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, "0");
@@ -243,14 +258,13 @@ export function ContactList({
       } catch (error) {
         if (createRequestSeqRef.current !== requestSeq) return;
 
-        setConversationError(
-          resolveContactErrorMessage(
-            error,
-            createdConversationId
-              ? t("selectConversationFailed")
-              : t("newConversationFailed"),
-          ),
-        );
+        const fallback = createdConversationId
+          ? t("selectConversationFailed")
+          : t("newConversationFailed");
+        setConversationError({
+          title: fallback,
+          message: resolveContactErrorMessage(error, fallback),
+        });
       } finally {
         if (createRequestSeqRef.current !== requestSeq) return;
 
@@ -268,7 +282,7 @@ export function ContactList({
   const handlePrepareFirstConversation = useCallback((characterId: string) => {
     if (creatingConversationFor) return;
 
-    setConversationError("");
+    setConversationError(null);
     setCollapsedOverrides((prev) => ({
       ...prev,
       [characterId]: false,
@@ -277,7 +291,7 @@ export function ContactList({
     setSelectedProfileId(defaultProfile?.id ?? "");
   }, [creatingConversationFor, defaultProfile?.id]);
 
-  const contactError = conversationError || loadingError;
+  const contactError = conversationError ?? loadingError;
   const isCreatingConversation = creatingConversationFor !== null;
 
   return (
@@ -321,9 +335,17 @@ export function ContactList({
       </div>
       {contactError ? (
         <div className="px-4 pb-2">
-          <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            {contactError}
-          </p>
+          <div
+            role="alert"
+            aria-labelledby={contactErrorTitleId}
+            aria-describedby={contactErrorDetailId}
+            className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            <p id={contactErrorTitleId} className="sr-only">
+              {contactError.title}
+            </p>
+            <p id={contactErrorDetailId}>{contactError.message}</p>
+          </div>
         </div>
       ) : null}
 

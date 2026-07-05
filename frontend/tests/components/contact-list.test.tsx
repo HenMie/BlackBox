@@ -210,7 +210,9 @@ describe("ContactList", () => {
     await renderContactList();
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("Conversation index unavailable");
+      const alert = screen.getByRole("alert", { name: "loadConversationsFailed" });
+      expect(alert).toHaveAccessibleDescription("Conversation index unavailable");
+      expect(alert).toHaveTextContent("Conversation index unavailable");
     });
   });
 
@@ -222,7 +224,9 @@ describe("ContactList", () => {
     await user.click(screen.getByTestId("conversation-item-conv-1"));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("Conversation disappeared");
+      const alert = screen.getByRole("alert", { name: "selectConversationFailed" });
+      expect(alert).toHaveAccessibleDescription("Conversation disappeared");
+      expect(alert).toHaveTextContent("Conversation disappeared");
     });
   });
 
@@ -324,7 +328,9 @@ describe("ContactList", () => {
     await user.click(screen.getAllByRole("button", { name: "newChat" })[1]);
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("Profile mismatch");
+      const alert = screen.getByRole("alert", { name: "newConversationFailed" });
+      expect(alert).toHaveAccessibleDescription("Profile mismatch");
+      expect(alert).toHaveTextContent("Profile mismatch");
     });
     expect(screen.getByRole("combobox", { name: "selectProfile" })).toBeInTheDocument();
   });
@@ -343,7 +349,9 @@ describe("ContactList", () => {
     await user.click(screen.getAllByRole("button", { name: "newChat" })[1]);
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("selectConversationFailed");
+      const alert = screen.getByRole("alert", { name: "selectConversationFailed" });
+      expect(alert).toHaveAccessibleDescription("selectConversationFailed");
+      expect(alert).toHaveTextContent("selectConversationFailed");
     });
     expect(mockCreateConversation).toHaveBeenCalledTimes(1);
     expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");

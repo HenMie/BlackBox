@@ -25561,3 +25561,64 @@ Non-claims:
 
 - This does not change conversation fetching, creation, switching, stale
   request guards, profile selection, popover/dialog open state, or routing.
+
+## 2026-07-04 UI Cycle KU - 审视
+
+Questions:
+
+1. Can the contact list distinguish conversation-load, select, and create
+   failures?
+2. Does the main chat-entry alert expose a stable category while preserving the
+   backend or thrown error detail?
+3. Do tests cover the create-then-select failure fallback separately from
+   plain create failure?
+
+Findings:
+
+- Contact list errors were stored as plain strings, so load/select/create
+  recovery categories collapsed into one unnamed alert.
+- The create flow already chose `newConversationFailed` versus
+  `selectConversationFailed`, but that distinction was not exposed to assistive
+  technology.
+- Existing tests asserted visible text only, leaving the category/detail
+  relationship unverified.
+
+## 2026-07-04 UI Cycle KU - 执行
+
+Changes:
+
+- Introduced immutable `{ title, message }` contact-list error state.
+- Preserved `loadConversationsFailed`, `selectConversationFailed`, and
+  `newConversationFailed` as source-level categories.
+- Bound the shared contact-list alert with stable title/detail IDs.
+- Updated contact-list tests to verify named alerts and accessible descriptions
+  for load, select, create, and create-then-select failures.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/contact-list.test.tsx`
+  passed: 17 tests.
+- `cd frontend && npm run lint -- src/components/contact-list.tsx tests/components/contact-list.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/contact-list.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 769 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle KU - 提升
+
+Direction:
+
+- Chat-entry recovery should tell the user whether the list failed to load, an
+  existing conversation failed to open, or a new thread failed during creation.
+- When create succeeds but opening the created thread fails, the UI should keep
+  the selector open and name the problem as a selection failure, not a creation
+  failure.
+
+Non-claims:
+
+- This does not change conversation grouping, sorting, search filtering,
+  collapse behavior, profile selection, new-character dialog behavior, or chat
+  store request sequencing.
