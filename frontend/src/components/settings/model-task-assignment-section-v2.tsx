@@ -7,6 +7,7 @@ import {
   motion,
 } from "framer-motion";
 import {
+  AlertCircle,
   Brain,
   ChevronDown,
   ChevronUp,
@@ -14,6 +15,7 @@ import {
   Eye,
   Image,
   MessageSquare,
+  RefreshCw,
   Search,
   Sparkles,
   Table,
@@ -87,6 +89,53 @@ interface ModelTaskAssignmentSectionProps {
   presetsVersion: number;
 }
 
+function ModelAssignmentAlert({
+  title,
+  message,
+  description,
+  actionLabel,
+  onAction,
+  className,
+}: {
+  title: string;
+  message: string;
+  description?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  className?: string;
+}) {
+  return (
+    <div
+      role="alert"
+      aria-label={title}
+      aria-live="assertive"
+      className={cn(
+        "rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3",
+        className,
+      )}
+    >
+      <div className="flex gap-3">
+        <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="space-y-1">
+            <p className="text-sm font-medium text-destructive">{title}</p>
+            {description ? (
+              <p className="text-sm leading-5 text-destructive/90">{description}</p>
+            ) : null}
+            <p className="break-words text-sm leading-5 text-destructive/90">{message}</p>
+          </div>
+          {actionLabel && onAction ? (
+            <Button variant="outline" size="sm" onClick={onAction}>
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+              {actionLabel}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ModelTaskAssignmentSectionV2({ presetsVersion }: ModelTaskAssignmentSectionProps) {
   const {
     profiles,
@@ -130,12 +179,13 @@ export function ModelTaskAssignmentSectionV2({ presetsVersion }: ModelTaskAssign
       contentClassName="space-y-4"
     >
       {emptyLoadError ? (
-        <div role="alert" className="space-y-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3">
-          <p className="text-sm text-destructive">{emptyLoadError.message}</p>
-          <Button variant="outline" size="sm" onClick={emptyLoadError.onRetry}>
-            {t("retryLoad")}
-          </Button>
-        </div>
+        <ModelAssignmentAlert
+          title={t("modelAssignmentLoadErrorTitle")}
+          message={emptyLoadError.message}
+          description={t("modelAssignmentLoadErrorDesc")}
+          actionLabel={t("retryLoad")}
+          onAction={emptyLoadError.onRetry}
+        />
       ) : null}
 
       {!emptyLoadError ? (
@@ -146,14 +196,34 @@ export function ModelTaskAssignmentSectionV2({ presetsVersion }: ModelTaskAssign
       </div>
 
       {presets.length === 0 ? (
-        <div className="rounded-2xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm">
+        <div className="rounded-xl border border-amber-400/40 bg-amber-50 px-4 py-3 text-sm dark:bg-amber-500/10">
           <p className="font-medium text-foreground">{t("modelAssignmentBlockedTitle")}</p>
           <p className="mt-1 text-muted-foreground">{t("addPresetFirst")}</p>
         </div>
       ) : null}
 
-      {profilesError ? <p role="alert" className="text-xs text-destructive">{profilesError}</p> : null}
-      {presetsError ? <p role="alert" className="text-xs text-destructive">{presetsError}</p> : null}
+      {profilesError ? (
+        <ModelAssignmentAlert
+          title={`${t("modelAssignmentPartialLoadErrorTitle")}: ${t("modelAssignmentProfilesLoadErrorLabel")}`}
+          message={profilesError}
+          description={t("modelAssignmentPartialLoadErrorDesc", {
+            source: t("modelAssignmentProfilesLoadErrorLabel"),
+          })}
+          actionLabel={t("retryLoad")}
+          onAction={refresh}
+        />
+      ) : null}
+      {presetsError ? (
+        <ModelAssignmentAlert
+          title={`${t("modelAssignmentPartialLoadErrorTitle")}: ${t("modelAssignmentPresetsLoadErrorLabel")}`}
+          message={presetsError}
+          description={t("modelAssignmentPartialLoadErrorDesc", {
+            source: t("modelAssignmentPresetsLoadErrorLabel"),
+          })}
+          actionLabel={t("retryLoad")}
+          onAction={refreshPresets}
+        />
+      ) : null}
 
       <div className="hidden md:block" role="region" aria-label={t("bulkReviewTitle")}>
         <DesktopTableView
@@ -311,7 +381,14 @@ function DesktopTableView({
         })}
       </div>
 
-      {error ? <p role="alert" className="px-4 py-2 text-xs text-destructive">{error}</p> : null}
+      {error ? (
+        <ModelAssignmentAlert
+          title={t("modelAssignmentSaveErrorTitle")}
+          message={error}
+          description={t("modelAssignmentSaveErrorDesc")}
+          className="mx-4 mb-4 mt-3"
+        />
+      ) : null}
     </div>
   );
 }
@@ -493,7 +570,15 @@ function MobileTaskRow({
         </Button>
       </div>
 
-      {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
+      {error ? (
+        <ModelAssignmentAlert
+          title={t("modelAssignmentMobileSaveErrorTitle", {
+            task: t(`taskTypes.${task.translationKey}`),
+          })}
+          message={error}
+          description={t("modelAssignmentSaveErrorDesc")}
+        />
+      ) : null}
     </div>
   );
 }

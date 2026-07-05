@@ -27695,3 +27695,68 @@ Non-claims:
 - This does not change character fetching, create/edit dialog behavior,
   deletion API calls, delete confirmation copy, selection callbacks, avatar
   rendering, sorting, or refresh semantics.
+
+## 2026-07-06 UI Cycle ME - 审视
+
+Questions:
+
+1. Does model task assignment explain failures with enough context to recover?
+2. Can cached assignment data remain usable when a background refresh fails?
+3. Do bulk and mobile save failures make it clear that unsaved edits are still
+   retained?
+
+Findings:
+
+- Full load failure had a retry action, but no named title or explanation of
+  why assignment was blocked.
+- Cached profile/preset refresh failures were rendered as small red text, so
+  the table stayed usable but the recovery path was easy to miss.
+- Desktop bulk-save and mobile row-save failures exposed the raw error but did
+  not explain that pending edits remain selected for another attempt.
+
+## 2026-07-06 UI Cycle ME - 执行
+
+Changes:
+
+- Added a shared model-assignment alert component with icon, title,
+  description, concrete error text, assertive liveness, and optional retry
+  action.
+- Replaced cached refresh failure red text with named retryable alerts while
+  keeping desktop and mobile assignment views available.
+- Upgraded desktop bulk-save and mobile row-save failures to named alerts that
+  state unsaved changes remain selected.
+- Added localized English and Chinese copy for load, partial-refresh, and save
+  failure states.
+- Added tests that lock cached refresh recovery, alert names, retry actions,
+  and save-failure guidance.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed: 1 file / 11 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-task-assignment-section-v2.tsx tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-task-assignment-section-v2.tsx frontend/tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 791 tests.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after validation.
+
+## 2026-07-06 UI Cycle ME - 提升
+
+Direction:
+
+- Model routing is a trust surface: cached data should remain usable, but stale
+  or failed refreshes need named recovery actions instead of incidental red
+  text.
+- Save failures should preserve the user's queued choices and say so directly,
+  because the next best action is usually a retry or a smaller adjustment.
+
+Non-claims:
+
+- This does not change model profile fetching, preset filtering, assignment API
+  payloads, follow-admin semantics, admin defaults, mobile grouping, or backend
+  provider validation.
