@@ -884,6 +884,7 @@
     "recallEventsKeepError": "Events keep count cannot exceed events recall count.",
     "recallTasksKeepError": "Tasks keep count cannot exceed tasks recall count.",
     "recallChatKeepError": "Chat keep count cannot exceed chat recall count.",
+    "recallValidationFailed": "Invalid recall settings",
     "recallRecentSummaryKeepError": "Recent summary keep count cannot exceed recent summary load turns."
   },
   "diary": {

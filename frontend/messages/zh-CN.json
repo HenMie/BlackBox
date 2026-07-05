@@ -884,6 +884,7 @@
     "recallEventsKeepError": "事件保留数不能大于事件召回数。",
     "recallTasksKeepError": "任务保留数不能大于任务召回数。",
     "recallChatKeepError": "聊天原文保留数不能大于聊天原文召回数。",
+    "recallValidationFailed": "召回参数不合法",
     "recallRecentSummaryKeepError": "近期摘要保留数不能大于近期摘要回看轮数。"
   },
   "diary": {

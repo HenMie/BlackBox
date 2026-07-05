@@ -45,9 +45,14 @@ describe("MemoryRecallConfig", () => {
 
     render(<MemoryRecallConfig characterId="char-1" />);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("recall config store unavailable");
+    expect(
+      await screen.findByRole("alert", { name: "memoryLoadFailed" }),
+    ).toHaveAccessibleDescription("recall config store unavailable");
     expect(screen.queryByText("recallSectionStructured")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "retryLoad" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "retryLoad" })).toHaveAttribute(
+      "title",
+      "retryLoad",
+    );
   });
 
   it("ignores stale load completions after switching characters", async () => {
@@ -122,7 +127,9 @@ describe("MemoryRecallConfig", () => {
     fireEvent.change(charactersRecallInput, { target: { value: "9" } });
     await user.click(screen.getByRole("button", { name: "save" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("recall config write denied");
+    expect(
+      await screen.findByRole("alert", { name: "recallSaveFailed" }),
+    ).toHaveAccessibleDescription("recall config write denied");
     expect(screen.getByText("recallSectionStructured")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "save" })).toBeEnabled();
   });
@@ -141,9 +148,9 @@ describe("MemoryRecallConfig", () => {
       name: "recallCharactersKeep",
     }), { target: { value: "20" } });
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "recallCharactersKeepError",
-    );
+    expect(
+      await screen.findByRole("alert", { name: "recallValidationFailed" }),
+    ).toHaveAccessibleDescription("recallCharactersKeepError");
     expect(screen.getByRole("button", { name: "save" })).toBeDisabled();
   });
 

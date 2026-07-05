@@ -187,7 +187,14 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
     return (
       <div className="space-y-3">
         <MemoryInlineError title={t("memoryLoadFailed")} detail={loadError} />
-        <Button size="sm" variant="outline" onClick={loadConfig} disabled={loading}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={loadConfig}
+          disabled={loading}
+          aria-label={t("retryLoad")}
+          title={t("retryLoad")}
+        >
           {loading ? tc("loading") : t("retryLoad")}
         </Button>
       </div>
@@ -318,7 +325,13 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
         />
       </div>
 
-      {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
+      {error ? (
+        <MemoryInlineError
+          title={t("recallValidationFailed")}
+          detail={error}
+          className="border-transparent bg-transparent p-0 text-xs"
+        />
+      ) : null}
 
       <div className="flex items-center gap-2 pt-1">
         <Button

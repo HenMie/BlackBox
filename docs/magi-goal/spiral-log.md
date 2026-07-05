@@ -26078,3 +26078,60 @@ Non-claims:
 - This does not change memory loading, create/update/delete/status request
   order, stale request handling, pagination, record rendering, visibility
   persistence, audit rendering, vector viewing, or recall configuration.
+
+## 2026-07-04 UI Cycle LD - 审视
+
+Questions:
+
+1. Does memory recall configuration distinguish backend load/save failures from
+   local validation failures?
+2. Is retry discoverable as the same action by visible text, title, and
+   accessible name?
+3. Does the validation error still block saving while keeping edits visible?
+
+Findings:
+
+- Load and save errors used `MemoryInlineError`, which now provides named
+  alerts.
+- Local validation still used a plain alert without a failure category.
+- The load retry button relied on visible text only.
+
+## 2026-07-04 UI Cycle LD - 执行
+
+Changes:
+
+- Added `recallValidationFailed` copy in English and Chinese.
+- Rendered local recall validation errors through `MemoryInlineError`.
+- Added explicit `aria-label` and `title` to the recall-config retry action.
+- Updated tests to assert named load, save, and validation alerts with
+  accessible descriptions.
+
+Verification:
+
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"`
+  passed.
+- `cd frontend && npm test -- --run tests/components/memory/memory-recall-config.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-recall-config.tsx tests/components/memory/memory-recall-config.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-recall-config.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 772 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LD - 提升
+
+Direction:
+
+- Recall tuning should separate system failures from invalid local parameter
+  combinations; the user needs to know whether to retry or correct numbers.
+- Recovery controls should keep the same name across visible, title, and
+  accessible channels.
+
+Non-claims:
+
+- This does not change recall defaults, constraints, validation rules,
+  load/save request order, stale request guards, toast behavior, dirty state,
+  reset behavior, or persistence payloads.
