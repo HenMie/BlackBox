@@ -23490,3 +23490,59 @@ Non-claims:
   routing.
 - This does not change which tables are reported as stale.
 - This does not add fallback health data.
+
+## 2026-07-04 UI Cycle JL - 审视
+
+Questions:
+
+1. Does the chat import panel announce empty target-conversation state as an
+   operational status?
+2. Are import errors announced assertively instead of politely?
+3. Are upload icons decorative rather than part of the accessible action name?
+
+Findings:
+
+- Empty target-conversation state was visible text but not exposed as a status.
+- Import failures used `role="alert"` while still setting `aria-live="polite"`.
+- The upload icon was decorative and did not need to be exposed.
+
+## 2026-07-04 UI Cycle JL - 执行
+
+Changes:
+
+- Marked the no-existing-conversations import state as `role="status"`.
+- Changed import failure live-region politeness to assertive while preserving
+  success as polite status.
+- Hid the upload icon from assistive technology.
+- Updated import-panel tests for the no-conversation status and assertive
+  failure alert.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed: 7 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 123 files / 747 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JL - 提升
+
+Direction:
+
+- Import workflows should announce state transitions that affect where data
+  will land.
+- Error live regions should not dilute alert semantics with polite
+  announcements.
+
+Non-claims:
+
+- This does not change import APIs, file parsing, target conversation
+  selection, or stale-request guards.
+- This does not change automatic new-conversation creation behavior.
+- This does not add fallback import behavior.

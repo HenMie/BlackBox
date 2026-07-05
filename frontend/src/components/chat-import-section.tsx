@@ -218,7 +218,7 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
               {t("importLoadingConversations")}
             </p>
           ) : conversations.length === 0 ? (
-            <p className="text-xs text-muted-foreground">{t("importNoConversations")}</p>
+            <p role="status" className="text-xs text-muted-foreground">{t("importNoConversations")}</p>
           ) : (
             <Select
               value={targetId}
@@ -255,14 +255,14 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
           aria-busy={importing}
           onClick={() => fileRef.current?.click()}
         >
-          <Upload className="size-4 mr-2" />
+          <Upload className="size-4 mr-2" aria-hidden="true" />
           {importing ? t("importUploading") : t("importSelectFile")}
         </Button>
 
         {result && (
           <p
             role={result.type === "error" ? "alert" : "status"}
-            aria-live="polite"
+            aria-live={result.type === "error" ? "assertive" : "polite"}
             className={`text-sm ${result.type === "success" ? "text-green-600" : "text-destructive"}`}
           >
             {result.text}

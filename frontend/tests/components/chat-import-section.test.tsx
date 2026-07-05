@@ -155,7 +155,9 @@ describe("ChatImportSection", () => {
 
     rerender(<ChatImportSection characterId="char-new" />);
 
-    await screen.findByText("importNoConversations");
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("importNoConversations");
+    });
 
     uploadChatFile(container);
 
@@ -226,7 +228,9 @@ describe("ChatImportSection", () => {
     apiMock.mockResolvedValueOnce([]);
     const { container } = renderSection();
 
-    await screen.findByText("importNoConversations");
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("importNoConversations");
+    });
 
     uploadChatFile(container);
 
@@ -253,9 +257,9 @@ describe("ChatImportSection", () => {
 
     uploadChatFile(container);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "importFailed: unsupported archive",
-    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("importFailed: unsupported archive");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(
       screen.getByRole("button", { name: "importSelectFile" }),
     ).not.toBeDisabled();
