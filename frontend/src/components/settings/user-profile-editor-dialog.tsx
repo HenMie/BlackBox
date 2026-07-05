@@ -1,6 +1,6 @@
 "use client";
 
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { useId, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useTranslations } from "next-intl";
 import { AvatarUploader } from "@/components/avatar-uploader";
 import { Button } from "@/components/ui/button";
@@ -40,11 +40,30 @@ interface UserProfileEditorDialogProps {
   saving: boolean;
   statusMessage?: {
     type: "success" | "error";
+    title?: string;
     text: string;
   } | null;
   onOpenChange: (open: boolean) => void;
   onSave: () => void;
   setForm: Dispatch<SetStateAction<UserProfileFormState>>;
+}
+
+function ProfileEditorInlineAlert({ title, detail }: { title: string; detail: string }) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-live="assertive"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+    >
+      <p id={titleId} className="font-medium">{title}</p>
+      <p id={detailId}>{detail}</p>
+    </div>
+  );
 }
 
 export function UserProfileEditorDialog({
@@ -87,6 +106,7 @@ export function UserProfileEditorDialog({
               placeholder={t("usernamePlaceholder")}
               maxLength={100}
               aria-label={t("username")}
+              title={t("username")}
             />
           </FormField>
           <FormField label={t("persona")}>
@@ -97,6 +117,7 @@ export function UserProfileEditorDialog({
               rows={4}
               className="min-h-24 max-h-40 resize-y overflow-y-auto [field-sizing:fixed]"
               aria-label={t("persona")}
+              title={t("persona")}
             />
           </FormField>
           <FormField label={t("signature")}>
@@ -108,6 +129,7 @@ export function UserProfileEditorDialog({
               placeholder={t("signaturePlaceholder")}
               maxLength={200}
               aria-label={t("signature")}
+              title={t("signature")}
             />
           </FormField>
           <FormField label={t("birthday")}>
@@ -116,19 +138,21 @@ export function UserProfileEditorDialog({
               value={form.birthday}
               onChange={(event) => setForm((value) => ({ ...value, birthday: event.target.value }))}
               aria-label={t("birthday")}
+              title={t("birthday")}
             />
           </FormField>
         </div>
         <Separator />
-        {statusMessage ? (
+        {statusMessage?.type === "error" ? (
+          <ProfileEditorInlineAlert
+            title={statusMessage.title ?? t("saveFailed")}
+            detail={statusMessage.text}
+          />
+        ) : statusMessage ? (
           <p
-            role={statusMessage.type === "error" ? "alert" : "status"}
-            aria-live={statusMessage.type === "error" ? "assertive" : "polite"}
-            className={
-              statusMessage.type === "success"
-                ? "px-1 text-sm text-green-600"
-                : "px-1 text-sm text-destructive"
-            }
+            role="status"
+            aria-live="polite"
+            className="px-1 text-sm text-green-600"
           >
             {statusMessage.text}
           </p>
@@ -139,6 +163,7 @@ export function UserProfileEditorDialog({
             variant="outline"
             onClick={() => onOpenChange(false)}
             disabled={saving}
+            aria-label={tc("cancel")}
             title={tc("cancel")}
           >
             {tc("cancel")}
@@ -148,6 +173,7 @@ export function UserProfileEditorDialog({
             onClick={onSave}
             disabled={saving || !form.username.trim()}
             aria-busy={saving}
+            aria-label={saveButtonLabel}
             title={saveButtonLabel}
           >
             {saveButtonLabel}

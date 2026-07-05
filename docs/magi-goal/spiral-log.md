@@ -27015,3 +27015,62 @@ Non-claims:
 - This does not change profile create/update/delete/default APIs, selected
   profile behavior, conversation binding rules, dialog save flow, stale request
   guards, or profile persistence.
+
+## 2026-07-04 UI Cycle LT - 审视
+
+Questions:
+
+1. Does the user-profile editor dialog name save failures with a stable action
+   category?
+2. Do profile editor fields keep visible, accessible, and title names aligned?
+3. Do dialog actions expose the same command names while pending?
+
+Findings:
+
+- Editor save failures were announced as alerts, but only contained raw detail
+  text.
+- Profile editor fields had accessible names but no title channel.
+- Cancel/save buttons had visible labels and save title, but not matching
+  `aria-label` values.
+- Tests verified field names and alert liveness, but not alert names,
+  descriptions, or field-title parity.
+
+## 2026-07-04 UI Cycle LT - 执行
+
+Changes:
+
+- Added `ProfileEditorInlineAlert` with title/detail ID bindings.
+- Extended editor status messages with an optional `title`.
+- Named save failures with `statusMessage.title` or `saveFailed` fallback while
+  keeping concrete details as descriptions.
+- Added title parity to username, persona, signature, and birthday fields.
+- Added `aria-label` parity to cancel and save actions.
+- Updated editor-dialog tests for field titles, alert name/description, and
+  button aria/title parity.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/user-profile-editor-dialog.test.tsx tests/components/settings/user-profiles-panel.test.tsx`
+  passed: 2 files / 12 tests.
+- `cd frontend && npm run lint -- src/components/settings/user-profile-editor-dialog.tsx src/components/settings/user-profiles-panel.tsx tests/components/settings/user-profile-editor-dialog.test.tsx tests/components/settings/user-profiles-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/user-profile-editor-dialog.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 782 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LT - 提升
+
+Direction:
+
+- Profile editing should preserve a stable command name across keyboard,
+  assistive, hover, and error recovery paths.
+- Dialog-level save failures should be categorized by the failed action while
+  keeping backend detail visible as the description.
+
+Non-claims:
+
+- This does not change profile form state, avatar upload, save callbacks,
+  validation, dialog open/close behavior, or profile persistence.

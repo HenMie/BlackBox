@@ -30,13 +30,17 @@ describe("UserProfileEditorDialog", () => {
     );
 
     expect(screen.getByRole("textbox", { name: "username" })).toHaveValue("Avery");
+    expect(screen.getByRole("textbox", { name: "username" })).toHaveAttribute("title", "username");
     expect(screen.getByRole("textbox", { name: "persona" })).toHaveValue(
       "Keeps a tidy archive.",
     );
+    expect(screen.getByRole("textbox", { name: "persona" })).toHaveAttribute("title", "persona");
     expect(screen.getByRole("textbox", { name: "signature" })).toHaveValue(
       "Warm and concise.",
     );
+    expect(screen.getByRole("textbox", { name: "signature" })).toHaveAttribute("title", "signature");
     expect(screen.getByLabelText("birthday")).toHaveValue("2024-02-03");
+    expect(screen.getByLabelText("birthday")).toHaveAttribute("title", "birthday");
   });
 
   it("uses assertive alerts for save errors and polite status for success", () => {
@@ -56,12 +60,12 @@ describe("UserProfileEditorDialog", () => {
     const { rerender } = render(
       <UserProfileEditorDialog
         {...props}
-        statusMessage={{ type: "error", text: "profile save failed" }}
+        statusMessage={{ type: "error", title: "saveFailed", text: "profile save failed" }}
       />,
     );
 
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("profile save failed");
+    const alert = screen.getByRole("alert", { name: "saveFailed" });
+    expect(alert).toHaveAccessibleDescription("profile save failed");
     expect(alert).toHaveAttribute("aria-live", "assertive");
 
     rerender(
@@ -93,10 +97,14 @@ describe("UserProfileEditorDialog", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "cancel" })).toHaveAttribute("type", "button");
+    const cancelButton = screen.getByRole("button", { name: "cancel" });
+    expect(cancelButton).toHaveAttribute("type", "button");
+    expect(cancelButton).toHaveAttribute("aria-label", "cancel");
+    expect(cancelButton).toHaveAttribute("title", "cancel");
     const saveButton = screen.getByRole("button", { name: "saving" });
     expect(saveButton).toHaveAttribute("type", "button");
     expect(saveButton).toHaveAttribute("aria-busy", "true");
+    expect(saveButton).toHaveAttribute("aria-label", "saving");
     expect(saveButton).toHaveAttribute("title", "saving");
   });
 });
