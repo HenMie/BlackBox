@@ -29542,3 +29542,64 @@ Non-claims:
 - This does not change character binding APIs, avatar ordering, visible avatar
   limit, template settings, duplicate behavior, prompt blocks, preview
   rendering, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NH - 审视
+
+Questions:
+
+1. After opening the variable picker from a specific prompt block, does the
+   search field still preserve the target block context?
+2. Can the search field become target-aware without adding visual noise to the
+   compact popover?
+3. Is the target-aware search state covered by a focused interaction test?
+
+Findings:
+
+- The variable picker trigger and variable insertion actions already named the
+  target block.
+- The popover search field still exposed the generic `Search variables...`
+  label after the picker opened from a specific block.
+- The placeholder can remain visually concise while the accessible name and
+  title carry the block-specific context.
+
+## 2026-07-06 UI Cycle NH - 执行
+
+Changes:
+
+- Added a localized target-aware variable search label.
+- Applied that label to the variable picker search input `aria-label` and
+  `title` when `targetTitle` is present.
+- Preserved the generic search label for standalone variable picker usage.
+- Updated the variable picker test to assert the block-specific search field
+  name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 12 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 808 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NH - 提升
+
+Direction:
+
+- When a contextual tool opens a nested workflow, the first field inside that
+  workflow should preserve the same target context as the trigger.
+- Compact placeholders can stay generic when accessible labels carry the
+  specific target.
+
+Non-claims:
+
+- This does not change variable catalog loading, search filtering, namespace
+  expansion, parameter configuration, inserted token syntax, popover lifecycle,
+  block content updates, or backend prompt APIs.

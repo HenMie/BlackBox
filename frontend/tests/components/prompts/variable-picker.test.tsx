@@ -223,6 +223,9 @@ describe("VariablePicker", () => {
     const trigger = screen.getByRole("button", { name: "variables.insertForBlock:Opening" });
     expect(trigger).toHaveAttribute("title", "variables.insertForBlock:Opening");
     await user.click(trigger);
+    expect(screen.getByRole("textbox", { name: "variables.searchForBlock:Opening" }))
+      .toHaveAttribute("title", "variables.searchForBlock:Opening");
+
     const namespaceButton = await screen.findByRole("button", { name: /variables.ns.chat/ });
     expect(namespaceButton).toHaveAttribute("aria-expanded", "false");
     expect(namespaceButton).toHaveAttribute("title", "variables.ns.chat");

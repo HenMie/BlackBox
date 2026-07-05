@@ -1650,6 +1650,7 @@
     "insertConfiguredVariableForBlock": "Insert configured variable {key} into block: {title}",
     "backToVariables": "Back to variables",
     "search": "Search variables...",
+    "searchForBlock": "Search variables for block: {title}",
     "noResults": "No matching variables found",
     "noResultsFor": "No variables match \"{query}\". Try another keyword or clear the search.",
     "emptyCatalog": "This prompt scope has no variables available yet.",

@@ -36,6 +36,9 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
   const triggerLabel = targetTitle
     ? t("variables.insertForBlock", { title: targetTitle })
     : t("variables.insert");
+  const searchLabel = targetTitle
+    ? t("variables.searchForBlock", { title: targetTitle })
+    : t("variables.search");
 
   const filteredNamespaces = useMemo(() => {
     if (!trimmedSearch) return namespaces;
@@ -138,7 +141,8 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
               <div className="relative">
                 <Search className="absolute left-2 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
                 <Input
-                  aria-label={t("variables.search")}
+                  aria-label={searchLabel}
+                  title={searchLabel}
                   placeholder={t("variables.search")}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}

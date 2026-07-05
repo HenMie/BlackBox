@@ -1650,6 +1650,7 @@
     "insertConfiguredVariableForBlock": "向块「{title}」插入已配置变量 {key}",
     "backToVariables": "返回变量列表",
     "search": "搜索变量...",
+    "searchForBlock": "搜索块「{title}」可插入的变量",
     "noResults": "未找到匹配的变量",
     "noResultsFor": "没有变量匹配“{query}”。请换一个关键词或清空搜索。",
     "emptyCatalog": "当前提示词范围还没有可用变量。",
