@@ -26245,3 +26245,59 @@ Non-claims:
 - This does not change token summary or history fetching, date-range filters,
   task-type filtering, pagination, ledger rendering, chart rendering, stats
   cards, or hook behavior.
+
+## 2026-07-04 UI Cycle LG - 审视
+
+Questions:
+
+1. Does the token ledger table expose its table identity to assistive
+   technology?
+2. Are loading and empty ledger states announced as status states?
+3. Do pagination controls carry consistent visible, title, and accessible names?
+
+Findings:
+
+- The ledger table had visible headers but no table-level accessible name.
+- Loading and empty states were plain text, so they were harder to distinguish
+  from ordinary copy.
+- Previous/next buttons relied on visible text only, and the table had no direct
+  unit test.
+
+## 2026-07-04 UI Cycle LG - 执行
+
+Changes:
+
+- Added a table-level label using the ledger title.
+- Marked loading and empty states as status regions, with loading carrying
+  `aria-busy`.
+- Added explicit `aria-label` and `title` to previous/next pagination controls.
+- Added dedicated token-ledger-table coverage for status states, table naming,
+  and pagination actions.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/token-ledger-table.test.tsx`
+  passed: 2 tests.
+- `cd frontend && npm run lint -- src/components/token-ledger-table.tsx tests/components/token-ledger-table.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/token-ledger-table.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 774 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LG - 提升
+
+Direction:
+
+- Ledger tables should be navigable as named data surfaces, not only visual rows
+  inside a card.
+- Pagination controls should keep their same name across visible text, title,
+  and accessible channels.
+
+Non-claims:
+
+- This does not change token history fetching, pagination offsets, task
+  filtering, row aggregation, date/cost formatting, column visibility, or
+  page-count semantics.

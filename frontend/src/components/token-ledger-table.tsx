@@ -56,16 +56,24 @@ export function TokenLedgerTable({
   };
 
   if (loading) {
-    return <p className="py-8 text-center text-sm text-muted-foreground">{tc("loading")}</p>;
+    return (
+      <p role="status" aria-busy="true" className="py-8 text-center text-sm text-muted-foreground">
+        {tc("loading")}
+      </p>
+    );
   }
 
   if (entries.length === 0) {
-    return <p className="py-8 text-center text-sm text-muted-foreground">{t("noData")}</p>;
+    return (
+      <p role="status" className="py-8 text-center text-sm text-muted-foreground">
+        {t("noData")}
+      </p>
+    );
   }
 
   return (
     <div>
-      <Table>
+      <Table aria-label={t("title")}>
         <TableHeader>
           <TableRow>
             <TableHead>{t("time")}</TableHead>
@@ -127,6 +135,8 @@ export function TokenLedgerTable({
           size="sm"
           disabled={page === 0}
           onClick={() => onPageChange(page - 1)}
+          aria-label={t("prev")}
+          title={t("prev")}
         >
           {t("prev")}
         </Button>
@@ -138,6 +148,8 @@ export function TokenLedgerTable({
           size="sm"
           disabled={entries.length < pageSize}
           onClick={() => onPageChange(page + 1)}
+          aria-label={t("next")}
+          title={t("next")}
         >
           {t("next")}
         </Button>
