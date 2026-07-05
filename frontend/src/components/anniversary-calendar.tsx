@@ -25,6 +25,11 @@ interface AnniversaryFormState {
   note: string;
 }
 
+interface CalendarActionErrorState {
+  readonly title: string;
+  readonly message: string;
+}
+
 function resolveCalendarActionError(error: unknown, fallback: string) {
   if (error instanceof ApiError && error.message.trim()) {
     return error.message;
@@ -45,6 +50,10 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
   const anniversaryTitleId = `${fieldIdPrefix}-anniversary-title`;
   const anniversaryDateId = `${fieldIdPrefix}-anniversary-date`;
   const anniversaryNoteId = `${fieldIdPrefix}-anniversary-note`;
+  const monthLoadErrorTitleId = `${fieldIdPrefix}-month-load-error-title`;
+  const monthLoadErrorDetailId = `${fieldIdPrefix}-month-load-error-detail`;
+  const actionErrorTitleId = `${fieldIdPrefix}-action-error-title`;
+  const actionErrorDetailId = `${fieldIdPrefix}-action-error-detail`;
   const {
     items,
     loading,
@@ -68,7 +77,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
     date: toDateString(today.getFullYear(), today.getMonth() + 1, today.getDate()),
     note: "",
   });
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<CalendarActionErrorState | null>(null);
   const characterIdRef = useRef(characterId);
   const saveRequestSeqRef = useRef(0);
   const deleteRequestSeqRef = useRef(0);
@@ -158,7 +167,11 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
       setDialogOpen(false);
     } catch (error) {
       if (!isCurrentCalendarRequest(requestSeq, requestCharacterId, saveRequestSeqRef)) return;
-      setActionError(resolveCalendarActionError(error, tc("saveFailed")));
+      const title = tc("saveFailed");
+      setActionError({
+        title,
+        message: resolveCalendarActionError(error, title),
+      });
     } finally {
       if (isCurrentCalendarRequest(requestSeq, requestCharacterId, saveRequestSeqRef)) {
         setSaving(false);
@@ -184,7 +197,11 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
       setDialogOpen(false);
     } catch (error) {
       if (!isCurrentCalendarRequest(requestSeq, requestCharacterId, deleteRequestSeqRef)) return;
-      setActionError(resolveCalendarActionError(error, tc("deleteFailed")));
+      const title = tc("deleteFailed");
+      setActionError({
+        title,
+        message: resolveCalendarActionError(error, title),
+      });
     } finally {
       if (isCurrentCalendarRequest(requestSeq, requestCharacterId, deleteRequestSeqRef)) {
         setSaving(false);
@@ -266,11 +283,17 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
             <span aria-busy={loading}>{loading ? t("loadingMonth") : selectedDate}</span>
           </div>
           {error ? (
-            <div role="alert" className="space-y-2 rounded-[1rem] border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              <p className="font-medium">{error}</p>
-              <p className="text-muted-foreground">{t("itemsLoadFailed")}</p>
+            <div
+              role="alert"
+              aria-labelledby={monthLoadErrorTitleId}
+              aria-describedby={monthLoadErrorDetailId}
+              className="space-y-2 rounded-[1rem] border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              <p id={monthLoadErrorDetailId} className="font-medium">{error}</p>
+              <p id={monthLoadErrorTitleId} className="text-muted-foreground">{t("itemsLoadFailed")}</p>
               <Button
                 type="button"
+                title={t("retryLoad")}
                 variant="outline"
                 size="sm"
                 className="h-8 rounded-lg bg-background/80 text-xs"
@@ -398,9 +421,15 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
 
           <div className="space-y-3">
             {actionError ? (
-              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {actionError}
-              </p>
+              <div
+                role="alert"
+                aria-labelledby={actionErrorTitleId}
+                aria-describedby={actionErrorDetailId}
+                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              >
+                <span id={actionErrorTitleId} className="sr-only">{actionError.title}</span>
+                <p id={actionErrorDetailId}>{actionError.message}</p>
+              </div>
             ) : null}
             <div className="space-y-2">
               <Label htmlFor={anniversaryTitleId}>{t("anniversaryTitle")}</Label>

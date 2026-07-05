@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AnniversaryCalendar } from "@/components/anniversary-calendar";
 
@@ -101,8 +101,10 @@ describe("AnniversaryCalendar", () => {
     });
     refreshMonth.mockClear();
 
-    expect(screen.getByRole("alert")).toHaveTextContent("calendar backend offline");
-    expect(screen.getByRole("alert")).toHaveTextContent("itemsLoadFailed");
+    const loadAlert = screen.getByRole("alert", { name: "itemsLoadFailed" });
+    const loadDetail = screen.getByText("calendar backend offline");
+
+    expect(loadAlert).toHaveAttribute("aria-describedby", loadDetail.id);
     expect(screen.getByText("相识纪念")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "showFestivals" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "previousMonth" })).toHaveAttribute(
@@ -114,7 +116,10 @@ describe("AnniversaryCalendar", () => {
       "nextMonth",
     );
 
-    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+    const retryButton = screen.getByRole("button", { name: "retryLoad" });
+    expect(retryButton).toHaveAttribute("title", "retryLoad");
+
+    await user.click(retryButton);
 
     expect(refreshMonth).toHaveBeenCalledTimes(1);
   });
@@ -135,9 +140,38 @@ describe("AnniversaryCalendar", () => {
     await user.click(screen.getByRole("button", { name: "save" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("title is locked");
+      expect(
+        within(screen.getByRole("dialog")).getByRole("alert", { name: "saveFailed" }),
+      ).toHaveTextContent("title is locked");
     });
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    const dialog = screen.getByRole("dialog");
+    const alert = within(dialog).getByRole("alert", { name: "saveFailed" });
+    const detail = within(dialog).getByText("title is locked");
+
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
+  });
+
+  it("keeps the anniversary dialog open and names concrete delete failures", async () => {
+    const user = userEvent.setup();
+    const deleteAnniversary = vi.fn().mockRejectedValueOnce(new Error("delete is locked"));
+    renderCalendar({ deleteAnniversary });
+
+    await user.click(screen.getByRole("button", { name: /相识纪念/ }));
+    await user.click(screen.getByRole("button", { name: "deleteAnniversary" }));
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole("dialog")).getByRole("alert", { name: "deleteFailed" }),
+      ).toHaveTextContent("delete is locked");
+    });
+
+    const dialog = screen.getByRole("dialog");
+    const alert = within(dialog).getByRole("alert", { name: "deleteFailed" });
+    const detail = within(dialog).getByText("delete is locked");
+
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
+    expect(deleteAnniversary).toHaveBeenCalledWith("evt-1");
   });
 
   it("clears pending save state on character change and ignores the previous failure", async () => {

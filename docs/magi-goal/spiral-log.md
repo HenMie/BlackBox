@@ -25257,3 +25257,68 @@ Non-claims:
 - This does not change month navigation, diary-date fetching, entry fetching,
   keyboard grid navigation, selected-date state, empty-entry rendering, or
   skeleton behavior.
+
+## 2026-07-04 UI Cycle KP - 审视
+
+Questions:
+
+1. Can the anniversary calendar distinguish month load failures from dialog
+   action failures?
+2. Are save and delete failures labeled by the correct action category?
+3. Does the real common translation set contain the delete failure fallback
+   used by the component?
+
+Findings:
+
+- The month load alert showed both detail and category, but the alert itself
+  was unnamed.
+- Dialog action failures stored only one string, so save and delete failures
+  could not carry separate alert categories.
+- The delete failure path used `common.deleteFailed`, but the key was missing
+  from both English and Chinese common messages.
+
+## 2026-07-04 UI Cycle KP - 执行
+
+Changes:
+
+- Added stable IDs for calendar month-load failure title/detail.
+- Bound the month-load alert with `aria-labelledby` and `aria-describedby`.
+- Added a title to the month retry action.
+- Changed dialog action errors to store immutable `{title, message}` state so
+  save and delete failures have distinct alert names.
+- Added `common.deleteFailed` to English and Chinese messages.
+- Added delete-failure coverage and updated calendar tests to query named
+  alerts with bound detail.
+
+Verification:
+
+- Initial targeted calendar test exposed an over-specific card query; the test
+  was corrected to query the real accessible card name by title regex.
+- `cd frontend && npm test -- --run tests/components/anniversary-calendar.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/anniversary-calendar.tsx tests/components/anniversary-calendar.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/anniversary-calendar.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 769 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KP - 提升
+
+Direction:
+
+- Calendar recovery should keep load failures, save failures, and delete
+  failures as separate categories because each has a different user decision.
+- Shared fallback copy must exist in real locale files before components depend
+  on it; tests should cover the path that uses the fallback.
+
+Non-claims:
+
+- This does not change calendar fetch scheduling, visible item filtering,
+  festival toggling, selected-date logic, create/update/delete request order,
+  stale request guards, or dialog open/close behavior.

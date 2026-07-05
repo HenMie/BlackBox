@@ -20,6 +20,7 @@
     "saveFailed": "Save failed",
     "createFailed": "Create failed",
     "copyFailed": "Copy failed",
+    "deleteFailed": "Delete failed",
     "validationFailed": "Validation failed",
     "name": "Name",
     "comingSoon": "Coming soon",

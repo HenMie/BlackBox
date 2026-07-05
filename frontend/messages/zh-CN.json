@@ -20,6 +20,7 @@
     "saveFailed": "保存失败",
     "createFailed": "创建失败",
     "copyFailed": "复制失败",
+    "deleteFailed": "删除失败",
     "validationFailed": "验证失败",
     "name": "名称",
     "comingSoon": "开发中",
