@@ -104,12 +104,21 @@ export function EditorHeader({
   }
 
   const visibleChars = boundCharacters.slice(0, 3);
-  const extraCount = Math.max(0, boundCharacters.length - 3);
+  const hiddenChars = boundCharacters.slice(3);
+  const extraCount = hiddenChars.length;
   const editTemplateNameLabel = t("editTemplateNameFor", { name: template.name });
   const templateNameFieldLabel = t("templateNameFor", { name: template.name });
   const duplicateTemplateLabel = duplicateBusy
     ? t("duplicatingTemplate")
     : t("duplicateTemplateFor", { name: template.name });
+  const moreBoundCharactersLabel =
+    extraCount > 0
+      ? t("moreBoundCharactersFor", {
+          count: extraCount,
+          name: template.name,
+          names: hiddenChars.map((char) => char.name).join(", "),
+        })
+      : "";
   const scopeLabel = t("scopeFor", { name: template.name });
   const modelPresetLabel = t("editor.modelPresetFor", { name: template.name });
   const temperatureLabel = t("editor.temperatureFor", { name: template.name });
@@ -198,9 +207,21 @@ export function EditorHeader({
                   </Tooltip>
                 ))}
                 {extraCount > 0 && (
-                  <div className="flex items-center justify-center h-6 w-6 rounded-full bg-muted border-2 border-background text-[10px] font-medium">
-                    +{extraCount}
-                  </div>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <div
+                        role="img"
+                        aria-label={moreBoundCharactersLabel}
+                        title={moreBoundCharactersLabel}
+                        className="flex items-center justify-center h-6 w-6 rounded-full bg-muted border-2 border-background text-[10px] font-medium"
+                      >
+                        +{extraCount}
+                      </div>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p className="text-xs">{moreBoundCharactersLabel}</p>
+                    </TooltipContent>
+                  </Tooltip>
                 )}
               </div>
             </TooltipProvider>

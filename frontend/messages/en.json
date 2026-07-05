@@ -1498,6 +1498,7 @@
     "templateNamePlaceholder": "e.g. Main Chat Prompt",
     "scope": "Scope",
     "scopeFor": "Scope for template: {name}",
+    "moreBoundCharactersFor": "{count} more characters bound to {name}: {names}",
     "failedToCreate": "Failed to create",
     "deleteConfirm": "Delete template \"{name}\"?",
     "duplicate": "Duplicate",

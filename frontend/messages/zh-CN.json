@@ -1498,6 +1498,7 @@
     "templateNamePlaceholder": "例如：主聊天提示词",
     "scope": "作用域",
     "scopeFor": "模板「{name}」的作用域",
+    "moreBoundCharactersFor": "模板「{name}」还有 {count} 个绑定角色：{names}",
     "failedToCreate": "创建失败",
     "deleteConfirm": "删除模板 \"{name}\"？",
     "duplicate": "复制",

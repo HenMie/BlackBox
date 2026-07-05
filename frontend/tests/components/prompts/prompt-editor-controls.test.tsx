@@ -8,6 +8,13 @@ import type { PromptBlock, TemplateWithBlocks } from "@/hooks/use-prompts";
 vi.mock("next-intl", () => ({
   useTranslations: () => {
     const t = (key: string, values?: Record<string, unknown>) => {
+      if (
+        typeof values?.name === "string" &&
+        typeof values?.count === "number" &&
+        typeof values?.names === "string"
+      ) {
+        return `${key}:${values.name}:${values.count}:${values.names}`;
+      }
       if (typeof values?.name === "string") {
         return `${key}:${values.name}`;
       }
@@ -170,6 +177,34 @@ describe("prompt editor controls", () => {
     expect(screen.getByRole("textbox", { name: "templateNameFor:Warm Chat" })).toHaveAttribute(
       "title",
       "templateNameFor:Warm Chat",
+    );
+  });
+
+  it("names collapsed bound character avatars", () => {
+    render(
+      <EditorHeader
+        template={template}
+        boundCharacters={[
+          { id: "char-1", name: "Mei", avatar_url: null },
+          { id: "char-2", name: "Noa", avatar_url: null },
+          { id: "char-3", name: "Sol", avatar_url: null },
+          { id: "char-4", name: "Yu", avatar_url: null },
+          { id: "char-5", name: "Rin", avatar_url: null },
+        ]}
+        onNameChange={vi.fn()}
+        onScopeChange={vi.fn()}
+        onDuplicate={vi.fn()}
+        onTemplateUpdate={vi.fn()}
+      />,
+    );
+
+    const moreCharacters = screen.getByRole("img", {
+      name: "moreBoundCharactersFor:Warm Chat:2:Yu, Rin",
+    });
+    expect(moreCharacters).toHaveTextContent("+2");
+    expect(moreCharacters).toHaveAttribute(
+      "title",
+      "moreBoundCharactersFor:Warm Chat:2:Yu, Rin",
     );
   });
 

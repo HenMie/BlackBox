@@ -29479,3 +29479,66 @@ Non-claims:
 - This does not change template rename save semantics, trimming behavior, blur
   save, Enter/Escape keyboard handling, scope/model settings, duplicate
   behavior, prompt blocks, preview rendering, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NG - 审视
+
+Questions:
+
+1. Does the bound-character avatar group explain which characters are hidden
+   when more than three characters are bound to a template?
+2. Can the collapsed `+N` marker become understandable without changing the
+   avatar count, template binding state, or header layout?
+3. Is the hidden-character summary covered by a test instead of relying on
+   visual inspection?
+
+Findings:
+
+- Visible bound-character avatars already had individual tooltips, but the
+  overflow marker only exposed `+N`.
+- When several characters are bound to one template, the collapsed marker
+  should carry the names it represents so the binding state stays inspectable
+  in a dense header.
+- Existing prompt editor control tests did not cover the overflow avatar
+  state.
+
+## 2026-07-06 UI Cycle NG - 执行
+
+Changes:
+
+- Derived the hidden bound-character list from the existing avatar overflow
+  split.
+- Added localized labels for the collapsed bound-character marker, including
+  template name, hidden count, and hidden character names.
+- Exposed that label through `aria-label`, `title`, and tooltip content.
+- Added a prompt editor controls test for the collapsed bound-character marker.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 1 file / 7 tests.
+- `cd frontend && npm run lint -- src/components/prompts/editor-header.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/editor-header.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 808 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NG - 提升
+
+Direction:
+
+- Dense summary markers should carry the concrete state they compress, not only
+  a count.
+- Repeated compact header details can stay visually quiet while exposing enough
+  semantic detail for inspection and assistive technology.
+
+Non-claims:
+
+- This does not change character binding APIs, avatar ordering, visible avatar
+  limit, template settings, duplicate behavior, prompt blocks, preview
+  rendering, or backend prompt APIs.
