@@ -512,6 +512,12 @@ describe("VariablePicker", () => {
       "title",
       "variables.insertVariableForBlock:system.date:Opening",
     );
+    const variableToken = screen.getByText("{{system.date}}");
+    expect(variableToken).toHaveAttribute("title", "{{system.date}}");
+    expect(variableToken).toHaveClass("truncate");
+    const variableDescription = screen.getByText("variables.system.date");
+    expect(variableDescription).toHaveAttribute("title", "variables.system.date");
+    expect(variableDescription).toHaveClass("truncate");
 
     await user.click(variableButton);
 

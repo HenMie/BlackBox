@@ -557,6 +557,8 @@ function NamespaceGroup({
         <div className="ml-3 border-l pl-1">
           {ns.variables.map((v) => {
             const hasParameters = Boolean(v.parameters && v.parameters.length > 0);
+            const variableToken = `{{${v.full_key}}}`;
+            const variableDescription = t(v.description_key);
             let actionLabel: string;
             if (targetTitle) {
               actionLabel = hasParameters
@@ -583,11 +585,17 @@ function NamespaceGroup({
                 title={actionLabel}
                 className="flex items-start gap-2 w-full px-2 py-1.5 text-left hover:bg-accent/50 rounded-sm transition-colors group min-w-0 overflow-hidden"
               >
-                <code className="text-[11px] font-mono text-primary bg-primary/10 px-1 py-0.5 rounded shrink-0 max-w-[60%] truncate">
-                  {`{{${v.full_key}}}`}
+                <code
+                  className="max-w-[60%] shrink-0 truncate rounded bg-primary/10 px-1 py-0.5 font-mono text-[11px] text-primary"
+                  title={variableToken}
+                >
+                  {variableToken}
                 </code>
-                <span className="text-[11px] text-muted-foreground group-hover:text-foreground leading-tight pt-0.5 truncate min-w-0">
-                  {t(v.description_key)}
+                <span
+                  className="min-w-0 truncate pt-0.5 text-[11px] leading-tight text-muted-foreground group-hover:text-foreground"
+                  title={variableDescription}
+                >
+                  {variableDescription}
                 </span>
                 {v.parameters && v.parameters.length > 0 && (
                   <Badge variant="outline" className="ml-auto h-4 px-1 text-[9px] shrink-0">

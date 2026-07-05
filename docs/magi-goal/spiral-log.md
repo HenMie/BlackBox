@@ -30351,3 +30351,65 @@ Non-claims:
   insertion, parameter value defaults, inserted token syntax, popover lifecycle,
   block content updates, variable catalog loading, retry behavior, localized
   copy, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NU - 审视
+
+Questions:
+
+1. Can truncated variable-list tokens expose their full value directly?
+2. Can truncated variable descriptions stay inspectable without changing the
+   row action label?
+3. Can the list-row affordance improve while preserving insertion and
+   configuration behavior?
+
+Findings:
+
+- Variable-list rows already truncate the token and description to protect the
+  compact popover layout.
+- The row button title describes the action, not the exact visible token or
+  description text.
+- Adding `title` metadata to the truncated child elements preserves direct
+  inspection without changing the button's accessible action name.
+
+## 2026-07-06 UI Cycle NU - 执行
+
+Changes:
+
+- Reused explicit variable token and description strings in variable-list row
+  rendering.
+- Added full-value `title` metadata to the truncated token and description
+  elements.
+- Extended the direct-insertion test to verify the list-row token and
+  description remain inspectable while retaining truncation.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 15 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 811 tests.
+- `cd frontend && npm run build` passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NU - 提升
+
+Direction:
+
+- Compact rows can keep aggressive truncation only when the exact truncated
+  content remains available at the element that owns it.
+- Action labels should describe actions; content metadata should expose the
+  content itself.
+
+Non-claims:
+
+- This does not change variable filtering, namespace expansion rules, variable
+  insertion, parameter value defaults, inserted token syntax, popover lifecycle,
+  block content updates, variable catalog loading, retry behavior, localized
+  copy, or backend prompt APIs.
