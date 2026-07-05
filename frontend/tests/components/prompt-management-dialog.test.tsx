@@ -276,7 +276,103 @@ describe("PromptManagementDialog", () => {
     });
 
     expect(screen.getByRole("combobox", { name: "promptManagement.selectScheme" })).toBeInTheDocument();
-    expect(screen.getByText("promptManagement.createScheme")).toBeInTheDocument();
+    const createButton = screen.getByRole("button", {
+      name: "promptManagement.createScheme",
+    });
+    expect(createButton).toHaveAttribute("title", "promptManagement.createScheme");
+  });
+
+  it("names the initial scheme loading state", async () => {
+    usePromptSchemesMock.mockReturnValue({
+      schemes: [],
+      loading: true,
+      error: null,
+      refresh: mockRefresh,
+    });
+
+    await renderDialog({
+      chatSchemeId: null,
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    const loadingStatus = screen.getByRole("status", {
+      name: "promptManagement.schemeLoading",
+    });
+    expect(loadingStatus).toHaveAccessibleDescription(
+      "promptManagement.schemeLoadingDescription",
+    );
+    expect(screen.getByRole("combobox", { name: "promptManagement.selectScheme" })).toBeDisabled();
+  });
+
+  it("guides users to create the first scheme when none exist", async () => {
+    const user = userEvent.setup();
+    usePromptSchemesMock.mockReturnValue({
+      schemes: [],
+      loading: false,
+      error: null,
+      refresh: mockRefresh,
+    });
+
+    await renderDialog({
+      chatSchemeId: null,
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    const emptyStatus = screen.getByRole("status", {
+      name: "promptManagement.schemeEmptyTitle",
+    });
+    expect(emptyStatus).toHaveAccessibleDescription(
+      "promptManagement.schemeEmptyDescription",
+    );
+
+    const createButton = within(emptyStatus).getByRole("button", {
+      name: "promptManagement.createScheme",
+    });
+    expect(createButton).toHaveAttribute("title", "promptManagement.createScheme");
+
+    await user.click(createButton);
+
+    expect(screen.getByRole("textbox", { name: "character.schemeName" })).toBeInTheDocument();
+  });
+
+  it("explains an unselected scheme when schemes are available", async () => {
+    await renderDialog({
+      chatSchemeId: null,
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    const selectStatus = screen.getByRole("status", {
+      name: "promptManagement.selectSchemeHint",
+    });
+    expect(selectStatus).toHaveAccessibleDescription(
+      "promptManagement.selectSchemeDescription",
+    );
+  });
+
+  it("explains when a selected scheme has no linked template", async () => {
+    usePromptSchemesMock.mockReturnValue({
+      schemes: [{ ...mockSchemes[1], id: "scheme-without-template", template_id: null }],
+      loading: false,
+      error: null,
+      refresh: mockRefresh,
+    });
+
+    await renderDialog({
+      chatSchemeId: "scheme-without-template",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    const noTemplateStatus = screen.getByRole("status", {
+      name: "promptManagement.noTemplate",
+    });
+    expect(noTemplateStatus).toHaveAccessibleDescription(
+      "promptManagement.noTemplateDescription",
+    );
+    expect(screen.queryByTestId("prompt-canvas")).not.toBeInTheDocument();
   });
 
   it("names delete scheme action and blocks duplicate deletes while pending", async () => {

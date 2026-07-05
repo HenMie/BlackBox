@@ -28019,3 +28019,67 @@ Non-claims:
 - This does not change preview rendering requests, debounce timing, variable
   resolution, autosave behavior, block creation/deletion/reorder logic, default
   template mutability, or backend prompt rendering.
+
+## 2026-07-06 UI Cycle MJ - 审视
+
+Questions:
+
+1. Does the prompt management dialog clearly distinguish scheme loading, no
+   schemes, no selected scheme, and selected scheme without a template?
+2. Can a user recover from the empty-scheme state without searching the header
+   row for the create action?
+3. Are prompt-scheme setup states named as product states rather than silent
+   decorative placeholders?
+
+Findings:
+
+- The dialog disabled the scheme selector while loading, but the body did not
+  name that the current scope was loading prompt schemes.
+- When no schemes existed, the body still used the same generic select-scheme
+  hint instead of explaining that the first scheme must be created.
+- A selected scheme with no template showed a single line of muted text without
+  explaining the recovery path.
+
+## 2026-07-06 UI Cycle MJ - 执行
+
+Changes:
+
+- Added a shared inline status component for prompt-management body states.
+- Added named loading, empty-scheme, unselected-scheme, and no-template states.
+- Added localized descriptions for each state in English and Chinese.
+- Named the create-scheme buttons and surfaced a direct create action inside
+  the empty-scheme state.
+- Updated prompt-management dialog tests for loading, empty, unselected, and
+  missing-template states.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed: 1 file / 19 tests.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/tests/components/prompt-management-dialog.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 799 tests.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MJ - 提升
+
+Direction:
+
+- Setup surfaces should separate absence from inaction: no schemes, no
+  selection, and no linked template each need distinct recovery language.
+- Configuration UI should keep controls available in the header row, but the
+  empty body should still carry the next action when that action is the only
+  meaningful path forward.
+
+Non-claims:
+
+- This does not change prompt scheme fetching, auto-selection behavior, scheme
+  creation/deletion APIs, template loading, scheme impact checks, tab state,
+  or prompt rendering.

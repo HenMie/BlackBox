@@ -64,6 +64,12 @@ interface PromptManagementAlertMessage {
   detail: string;
 }
 
+interface PromptManagementStatusMessage {
+  title: string;
+  detail?: string;
+  action?: ReactNode;
+}
+
 function PromptManagementInlineAlert({
   title,
   detail,
@@ -85,6 +91,40 @@ function PromptManagementInlineAlert({
       <p id={titleId} className="font-medium">{title}</p>
       <p id={detailId}>{detail}</p>
       {children}
+    </div>
+  );
+}
+
+function PromptManagementInlineStatus({
+  title,
+  detail,
+  action,
+}: PromptManagementStatusMessage) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-labelledby={titleId}
+      aria-describedby={detail ? detailId : undefined}
+      className="flex items-center justify-center py-12"
+    >
+      <div className="max-w-sm space-y-3 text-center">
+        <div className="mx-auto w-fit rounded-full bg-muted p-4">
+          <FileText aria-hidden="true" className="size-8 text-muted-foreground" />
+        </div>
+        <div className="space-y-1">
+          <p id={titleId} className="text-sm font-medium">{title}</p>
+          {detail ? (
+            <p id={detailId} className="text-xs leading-5 text-muted-foreground">
+              {detail}
+            </p>
+          ) : null}
+        </div>
+        {action ? <div className="flex justify-center">{action}</div> : null}
+      </div>
     </div>
   );
 }
@@ -326,6 +366,7 @@ function ScopeTabContent({
   const deleteSchemeLabel = activeScheme
     ? t("deleteSchemeFor", { name: activeScheme.name })
     : t("deleteScheme");
+  const createSchemeLabel = t("createScheme");
 
   return (
     <div className="space-y-4">
@@ -384,10 +425,12 @@ function ScopeTabContent({
           variant="outline"
           size="sm"
           onClick={() => handleCreateOpenChange(true)}
+          aria-label={createSchemeLabel}
+          title={createSchemeLabel}
           className="shrink-0"
         >
-          <Plus className="size-3.5 mr-1" />
-          {t("createScheme")}
+          <Plus aria-hidden="true" className="size-3.5 mr-1" />
+          {createSchemeLabel}
         </Button>
 
         {activeSchemeId && activeScheme && !activeScheme.is_default && (
@@ -417,30 +460,45 @@ function ScopeTabContent({
       <Separator />
 
       {/* Template editor */}
-      {activeSchemeId && templateId ? (
+      {schemesLoading && schemes.length === 0 ? (
+        <PromptManagementInlineStatus
+          title={t("schemeLoading")}
+          detail={t("schemeLoadingDescription")}
+        />
+      ) : schemes.length === 0 ? (
+        <PromptManagementInlineStatus
+          title={t("schemeEmptyTitle")}
+          detail={t("schemeEmptyDescription")}
+          action={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-label={createSchemeLabel}
+              title={createSchemeLabel}
+              onClick={() => handleCreateOpenChange(true)}
+            >
+              <Plus aria-hidden="true" className="size-3.5 mr-1" />
+              {createSchemeLabel}
+            </Button>
+          }
+        />
+      ) : activeSchemeId && templateId ? (
         <TemplateEditor
           key={templateId}
           templateId={templateId}
           characterId={characterId}
         />
       ) : activeSchemeId && !templateId ? (
-        <div className="flex items-center justify-center py-12">
-          <div className="text-center space-y-2">
-            <div className="rounded-full bg-muted p-4 mx-auto w-fit">
-              <FileText className="size-8 text-muted-foreground" />
-            </div>
-            <p className="text-sm text-muted-foreground">{t("noTemplate")}</p>
-          </div>
-        </div>
+        <PromptManagementInlineStatus
+          title={t("noTemplate")}
+          detail={t("noTemplateDescription")}
+        />
       ) : (
-        <div className="flex items-center justify-center py-12">
-          <div className="text-center space-y-2">
-            <div className="rounded-full bg-muted p-4 mx-auto w-fit">
-              <FileText className="size-8 text-muted-foreground" />
-            </div>
-            <p className="text-sm font-medium">{t("selectSchemeHint")}</p>
-          </div>
-        </div>
+        <PromptManagementInlineStatus
+          title={t("selectSchemeHint")}
+          detail={t("selectSchemeDescription")}
+        />
       )}
 
       {/* Create scheme dialog */}
