@@ -24382,3 +24382,67 @@ Non-claims:
 
 - This does not change media upload, media URL resolution, attachment layout,
   table-fill apply behavior, or generated markdown rendering.
+
+## 2026-07-04 UI Cycle KA - 审视
+
+Questions:
+
+1. Does the older-message loading indicator announce itself beyond a spinner?
+2. Are retry/load-more message list controls named and titled consistently?
+3. Does range-delete selection expose a grouped operation surface?
+4. Do actionable chat error recovery links keep icons decorative and labels
+   stable?
+
+Findings:
+
+- Older-message loading used only a spinner without a status label.
+- Retry and manual load-more controls were visible, but did not carry matching
+  titles for hover/readability.
+- The range-delete footer grouped destructive actions visually, but lacked a
+  toolbar label tied to the selected count.
+- Chat error icons were decorative but still exposed to assistive technology.
+
+## 2026-07-04 UI Cycle KA - 执行
+
+Changes:
+
+- Added an `aria-busy` status region and screen-reader text for older-message
+  loading.
+- Added explicit labels/titles to older-message retry and manual load-more
+  actions.
+- Promoted the range-delete footer to a named toolbar and made its buttons
+  explicit `type="button"` controls.
+- Reused the computed delete action label for the confirmation button title,
+  accessible name, and visible text.
+- Hid decorative chat error icons and titled the settings recovery link.
+- Extended message-list tests for loading status, older-message controls,
+  selection toolbar semantics, and settings recovery naming.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/message-list.test.tsx`
+  passed: 19 tests.
+- `cd frontend && npm run lint -- src/components/chat/message-list.tsx tests/components/chat/message-list.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/message-list.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KA - 提升
+
+Direction:
+
+- Message-list infrastructure should expose state transitions as first-class
+  interface feedback, because older loading, retry, and delete range selection
+  are recovery-oriented flows.
+- Destructive selection surfaces should be grouped by intent, not only by
+  layout, so the selected-count context travels with the action buttons.
+
+Non-claims:
+
+- This does not change virtualized message measurement, pagination triggers,
+  delete execution, memory health refresh behavior, or chat error matching.

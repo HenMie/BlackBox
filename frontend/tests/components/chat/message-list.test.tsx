@@ -437,7 +437,35 @@ describe("MessageList", () => {
     expect(alert).toHaveTextContent("older page unavailable");
     expect(screen.queryByRole("button", { name: "scrollUpForMore" })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "retryLoadOlderMessages" }));
+    const retryButton = screen.getByRole("button", { name: "retryLoadOlderMessages" });
+    expect(retryButton).toHaveAttribute("title", "retryLoadOlderMessages");
+    await user.click(retryButton);
+
+    expect(mockLoadOlderMessages).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces older-message loading state", () => {
+    mockMessages = [makeMessage("msg-1", "assistant", "Hello")];
+    mockHasOlderMessages = true;
+    mockLoadingOlder = true;
+
+    render(<MessageList conversationId="conv-1" />);
+
+    const loadingStatus = screen.getByRole("status", { name: "loadingOlderMessages" });
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("names the manual older-message load action", async () => {
+    const user = userEvent.setup();
+    mockMessages = [makeMessage("msg-1", "assistant", "Hello")];
+    mockHasOlderMessages = true;
+
+    render(<MessageList conversationId="conv-1" />);
+
+    const loadMoreButton = screen.getByRole("button", { name: "scrollUpForMore" });
+    expect(loadMoreButton).toHaveAttribute("type", "button");
+    expect(loadMoreButton).toHaveAttribute("title", "scrollUpForMore");
+    await user.click(loadMoreButton);
 
     expect(mockLoadOlderMessages).toHaveBeenCalledTimes(1);
   });
@@ -452,12 +480,26 @@ describe("MessageList", () => {
 
     const user = userEvent.setup();
     await user.click(getMessageActionButton("deleteFromHere"));
-    expect(screen.getByText("deleteSelectedCount")).toBeInTheDocument();
+    const selectionToolbar = screen.getByRole("toolbar", { name: "deleteSelectedCount" });
+    expect(within(selectionToolbar).getByText("deleteSelectedCount")).toBeInTheDocument();
+    expect(within(selectionToolbar).getByRole("button", { name: "cancel" })).toHaveAttribute("type", "button");
+    expect(within(selectionToolbar).getByRole("button", { name: "delete" })).toHaveAttribute("type", "button");
 
     mockMessages = [makeMessage("msg-2", "assistant", "Second")];
     rerender(<MessageList conversationId="conv-1" />);
 
     expect(screen.queryByText("deleteSelectedCount")).not.toBeInTheDocument();
+  });
+
+  it("names the actionable settings recovery link inside chat errors", () => {
+    mockMessages = [makeMessage("msg-1", "assistant", "Hello")];
+    mockStoreError = "No valid API key";
+
+    render(<MessageList conversationId="conv-1" />);
+
+    const settingsLink = screen.getByRole("link", { name: "goToSettings" });
+    expect(settingsLink).toHaveAttribute("href", "/settings");
+    expect(settingsLink).toHaveAttribute("title", "goToSettings");
   });
 
 

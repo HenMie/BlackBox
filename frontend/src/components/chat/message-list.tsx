@@ -120,6 +120,10 @@ export function MessageList({
     if (idx === -1) return new Set<string>();
     return new Set(visibleMessages.slice(idx).map((m) => m.id));
   }, [selectAnchorId, visibleMessages]);
+  const selectedCountLabel = t("deleteSelectedCount", { count: selectedIds.size });
+  const pendingDeleteActionLabel = deletingMessages
+    ? t("deletingMessages")
+    : pendingDelete?.mode === "range" ? t("deleteFromHere") : tc("delete");
 
   const clearPendingDelete = useCallback(() => {
     setPendingDelete(null);
@@ -402,8 +406,14 @@ export function MessageList({
       >
         {/* Loading older messages indicator */}
         {loadingOlder && (
-          <div className="flex items-center justify-center py-3 text-muted-foreground">
-            <Loader2 className="size-4 animate-spin text-muted-foreground" />
+          <div
+            role="status"
+            aria-busy="true"
+            aria-label={t("loadingOlderMessages")}
+            className="flex items-center justify-center py-3 text-muted-foreground"
+          >
+            <Loader2 aria-hidden="true" className="size-4 animate-spin text-muted-foreground" />
+            <span className="sr-only">{t("loadingOlderMessages")}</span>
           </div>
         )}
         {olderMessagesError && !loadingOlder && (
@@ -416,6 +426,8 @@ export function MessageList({
             <button
               type="button"
               onClick={loadOlderMessages}
+              aria-label={t("retryLoadOlderMessages")}
+              title={t("retryLoadOlderMessages")}
               className="rounded-full bg-background/70 px-3 py-1 font-medium text-[color:var(--theme-shell-accent)] transition-colors hover:bg-background"
             >
               {t("retryLoadOlderMessages")}
@@ -427,6 +439,8 @@ export function MessageList({
             <button
               type="button"
               onClick={loadOlderMessages}
+              aria-label={t("scrollUpForMore")}
+              title={t("scrollUpForMore")}
               className="rounded-full bg-background/52 px-3 py-1 text-xs text-[color:var(--theme-shell-accent)] transition-colors hover:bg-background/70 hover:text-[color:var(--theme-shell-accent)]"
             >
               {t("scrollUpForMore")}
@@ -518,17 +532,29 @@ export function MessageList({
       </div>
       {/* 勾选删除底部操作栏 */}
       {selectMode && (
-        <div className="flex items-center justify-between border-t border-white/8 bg-background/64 px-4 py-3 backdrop-blur-xl">
+        <div
+          role="toolbar"
+          aria-label={selectedCountLabel}
+          className="flex items-center justify-between border-t border-white/8 bg-background/64 px-4 py-3 backdrop-blur-xl"
+        >
           <span className="text-sm text-muted-foreground">
-            {t("deleteSelectedCount", { count: selectedIds.size })}
+            {selectedCountLabel}
           </span>
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={handleCancelSelect}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              title={tc("cancel")}
+              onClick={handleCancelSelect}
+            >
               {tc("cancel")}
             </Button>
             <Button
+              type="button"
               variant="destructive"
               size="sm"
+              title={tc("delete")}
               onClick={handleConfirmDelete}
               disabled={selectedIds.size === 0}
             >
@@ -572,14 +598,14 @@ export function MessageList({
               className="border border-destructive/40 bg-destructive text-destructive-foreground hover:bg-destructive/90"
               disabled={deletingMessages}
               aria-busy={deletingMessages}
+              aria-label={pendingDeleteActionLabel}
+              title={pendingDeleteActionLabel}
               onClick={(event) => {
                 event.preventDefault();
                 void handleExecuteDelete();
               }}
             >
-              {deletingMessages
-                ? t("deletingMessages")
-                : pendingDelete?.mode === "range" ? t("deleteFromHere") : tc("delete")}
+              {pendingDeleteActionLabel}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -611,15 +637,17 @@ function ChatErrorBanner({
   return (
     <div role="alert" className="mx-4 my-3 flex flex-col gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
       <div className="flex items-start gap-2.5">
-        <AlertCircle className="mt-0.5 size-4 shrink-0" />
+        <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         <span>{message}</span>
       </div>
       {needsSettings && (
         <Link
           href="/settings"
+          aria-label={t("goToSettings")}
+          title={t("goToSettings")}
           className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/85"
         >
-          <Settings className="size-3.5" />
+          <Settings aria-hidden="true" className="size-3.5" />
           {t("goToSettings")}
         </Link>
       )}
