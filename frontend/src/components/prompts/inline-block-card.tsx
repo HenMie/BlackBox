@@ -40,6 +40,9 @@ import { VariablePicker } from "./variable-picker";
 
 type SaveStatus = "idle" | "saving" | "saved" | "error";
 
+const CONTENT_PREVIEW_MAX_CHARS = 60;
+const CONTENT_PREVIEW_TRUNCATION = "...";
+
 interface InlineBlockCardProps {
   block: PromptBlock;
   expanded: boolean;
@@ -49,6 +52,29 @@ interface InlineBlockCardProps {
   onUpdate: (id: string, data: Partial<PromptBlock>) => void;
   onDelete: (id: string, title: string) => void;
   saveStatus: SaveStatus;
+}
+
+function getContentPreview(content: string, emptyLabel: string) {
+  const firstContentLine = content
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+
+  if (!firstContentLine) {
+    return {
+      text: emptyLabel,
+      title: emptyLabel,
+    };
+  }
+
+  const shouldTruncate = firstContentLine.length > CONTENT_PREVIEW_MAX_CHARS;
+
+  return {
+    text: shouldTruncate
+      ? `${firstContentLine.slice(0, CONTENT_PREVIEW_MAX_CHARS)}${CONTENT_PREVIEW_TRUNCATION}`
+      : firstContentLine,
+    title: firstContentLine,
+  };
 }
 
 function InlineBlockCard({
@@ -77,10 +103,7 @@ function InlineBlockCard({
     opacity: isDragging ? 0.5 : 1,
   };
 
-  const contentPreview = block.content.trim()
-    ? block.content.split("\n")[0].slice(0, 60) +
-      (block.content.split("\n")[0].length > 60 ? "..." : "")
-    : t("contentPreview");
+  const contentPreview = getContentPreview(block.content, t("contentPreview"));
   const dragBlockLabel = t("dragBlockFor", { title: block.title });
   const toggleBlockLabel = t(expanded ? "collapseBlock" : "expandBlock", {
     title: block.title,
@@ -131,8 +154,11 @@ function InlineBlockCard({
                 {block.title}
               </span>
               {!expanded && (
-                <span className="text-xs text-muted-foreground truncate hidden sm:inline">
-                  {contentPreview}
+                <span
+                  className="text-xs text-muted-foreground truncate hidden sm:inline"
+                  title={contentPreview.title}
+                >
+                  {contentPreview.text}
                 </span>
               )}
             </button>

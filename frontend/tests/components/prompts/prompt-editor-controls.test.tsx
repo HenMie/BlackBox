@@ -323,6 +323,28 @@ describe("prompt editor controls", () => {
     expect(expandButton).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("previews the first non-empty block content line when collapsed", () => {
+    const previewLine =
+      "This preview starts after blank lines and keeps enough context for the collapsed block row.";
+
+    render(
+      <InlineBlockCard
+        block={{
+          ...block,
+          content: `\n   \n  ${previewLine}\nSecond line stays out of the collapsed preview.`,
+        }}
+        expanded={false}
+        onToggleExpand={vi.fn()}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        saveStatus="idle"
+      />,
+    );
+
+    const previewText = screen.getByText(`${previewLine.slice(0, 60)}...`);
+    expect(previewText).toHaveAttribute("title", previewLine);
+  });
+
   it("names inline block save status indicators", () => {
     const { rerender } = render(
       <InlineBlockCard

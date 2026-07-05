@@ -30655,3 +30655,62 @@ Non-claims:
   insertion syntax, parameter defaults, parameter panel behavior, popover
   lifecycle, block content updates, variable catalog loading, retry behavior,
   or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NZ - 审视
+
+Questions:
+
+1. Does the collapsed prompt-block row show a meaningful preview when content
+   starts with blank lines?
+2. Can users inspect the full first content line when the compact row truncates
+   it?
+3. Can this improve collapsed editing context without changing block save,
+   reorder, variable insertion, or backend behavior?
+
+Findings:
+
+- The collapsed row preview was derived from `block.content.split("\n")[0]`.
+- If a block started with blank lines, the row could render an empty preview
+  even though meaningful content existed below.
+- Long previews were visually truncated, but the compact text had no `title`
+  exposing the complete first content line.
+
+## 2026-07-06 UI Cycle NZ - 执行
+
+Changes:
+
+- Added a small preview derivation helper for prompt block rows.
+- Collapsed previews now use the first non-empty trimmed content line.
+- Truncated previews keep the full first content line in the preview text
+  `title`.
+- Added coverage for leading blank lines plus long collapsed preview content.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 1 file / 8 tests.
+- `cd frontend && npm run lint -- src/components/prompts/inline-block-card.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/inline-block-card.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 815 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NZ - 提升
+
+Direction:
+
+- Collapsed editing rows should summarize the first meaningful content, not
+  merely the first physical line.
+- Compact previews that truncate text should retain an inspectable full value
+  when no richer disclosure is needed.
+
+Non-claims:
+
+- This does not change prompt block persistence, sorting, deletion,
+  enable/disable behavior, variable insertion, textarea editing, preview
+  rendering, prompt assembly, or backend prompt APIs.
