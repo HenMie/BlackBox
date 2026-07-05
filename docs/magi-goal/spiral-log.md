@@ -23314,3 +23314,59 @@ Non-claims:
   behavior.
 - This does not change backup retention, file format, or job status mapping.
 - This does not add retry or fallback backup paths.
+
+## 2026-07-04 UI Cycle JI - 审视
+
+Questions:
+
+1. Can users read concrete branch load and switch errors without losing the
+   detail to truncation?
+2. Does retryable branch-load failure preserve the full backend message while
+   staying compact inside a chat bubble?
+3. Does branch-switch failure keep the exact message available for inspection?
+
+Findings:
+
+- Branch load errors and branch switch errors were alerts, but both used
+  truncation that could hide the concrete failure reason.
+- The alert text content was available to assistive technology, but the visible
+  UI could still cut off the operational detail.
+
+## 2026-07-04 UI Cycle JI - 执行
+
+Changes:
+
+- Replaced branch error truncation with bounded wrapping and word breaking.
+- Preserved the full branch error text in `title` for direct inspection.
+- Added regression assertions that branch load and switch errors keep
+  `break-words` and do not reintroduce `truncate`.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/branch-navigator.test.tsx`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/components/chat/branch-navigator.tsx tests/components/chat/branch-navigator.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/branch-navigator.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 123 files / 745 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JI - 提升
+
+Direction:
+
+- Chat-adjacent operational errors should stay readable in-place; compact UI
+  should wrap bounded text instead of hiding the reason.
+- Concrete backend failure details should remain visible unless the user
+  explicitly collapses them.
+
+Non-claims:
+
+- This does not change branch loading, switching, retry, or stale-request
+  handling.
+- This does not change branch ordering or active branch selection.
+- This does not introduce fallback branch switching behavior.

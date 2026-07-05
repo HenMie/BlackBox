@@ -79,7 +79,9 @@ export const BranchNavigator = memo(function BranchNavigator({
         className="flex max-w-full items-center gap-1 rounded-md border border-destructive/25 bg-destructive/10 px-1.5 py-1 text-[11px] text-destructive"
       >
         <GitBranch className="h-3 w-3 shrink-0" aria-hidden="true" />
-        <span className="max-w-[12rem] truncate">{loadError}</span>
+        <span title={loadError} className="max-w-[min(24rem,80vw)] whitespace-normal break-words">
+          {loadError}
+        </span>
         <Button
           type="button"
           size="icon-xs"
@@ -186,7 +188,11 @@ export const BranchNavigator = memo(function BranchNavigator({
         </Button>
       </div>
       {switchError ? (
-        <p role="alert" className="max-w-[12rem] truncate rounded-md border border-destructive/25 bg-destructive/10 px-1.5 py-1 text-[11px] text-destructive">
+        <p
+          role="alert"
+          title={switchError}
+          className="max-w-[min(24rem,80vw)] whitespace-normal break-words rounded-md border border-destructive/25 bg-destructive/10 px-1.5 py-1 text-[11px] text-destructive"
+        >
           {switchError}
         </p>
       ) : null}

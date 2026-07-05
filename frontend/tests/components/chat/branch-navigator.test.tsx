@@ -111,6 +111,8 @@ describe("BranchNavigator", () => {
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent("branches unavailable");
     });
+    expect(screen.getByTitle("branches unavailable")).toHaveClass("break-words");
+    expect(screen.getByTitle("branches unavailable")).not.toHaveClass("truncate");
 
     const retryButton = screen.getByRole("button", { name: "retryBranchLoad" });
     expect(retryButton).toHaveAttribute("title", "retryBranchLoad");
@@ -145,6 +147,8 @@ describe("BranchNavigator", () => {
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent("switch blocked");
     });
+    expect(screen.getByRole("alert")).toHaveAttribute("title", "switch blocked");
+    expect(screen.getByRole("alert")).not.toHaveClass("truncate");
     expect(mockSwitchBranch).toHaveBeenCalledWith("conv-1", "msg-2");
   });
 
