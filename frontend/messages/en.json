@@ -1174,6 +1174,7 @@
       "loadFailed": "Failed to load token usage. Please try again later.",
       "retryLoad": "Reload",
       "byTaskType": "By Task Type",
+      "dailyBreakdown": "Daily token usage breakdown",
       "barTitle": "{date}: {tokens} total · Regular {regularInput} · Cache write {cacheWrite} · Cache read {cacheRead} · Completion {completion}"
     },
     "tokenDetail": {

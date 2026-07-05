@@ -1,8 +1,18 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TokenUsageChart } from "@/components/token-usage-chart";
 import type { TokenUsageSummary } from "@/hooks/use-token-usage";
+
+vi.mock("next-intl", () => ({
+  useLocale: () => "en-US",
+  useTranslations: () => (key: string, values?: Record<string, string>) => {
+    if (key === "barTitle" && values) {
+      return `${values.date}: ${values.tokens} total · Regular ${values.regularInput} · Cache write ${values.cacheWrite} · Cache read ${values.cacheRead} · Completion ${values.completion}`;
+    }
+    return key;
+  },
+}));
 
 let mockSummary: TokenUsageSummary[] = [];
 let mockLoading = false;
@@ -35,7 +45,7 @@ describe("TokenUsageChart", () => {
   it("shows no data state when empty and not loading", () => {
     render(<TokenUsageChart />);
 
-    expect(screen.getByText("noData")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("noData");
   });
 
   it("shows loading state", () => {
@@ -43,7 +53,7 @@ describe("TokenUsageChart", () => {
 
     render(<TokenUsageChart />);
 
-    expect(screen.getByText("loading")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("loading");
   });
 
   it("renders bar chart when data is present", () => {
@@ -74,6 +84,20 @@ describe("TokenUsageChart", () => {
 
     expect(screen.getByText("2026-02-01")).toBeInTheDocument();
     expect(screen.getByText("2026-02-02")).toBeInTheDocument();
+    const chart = screen.getByRole("list", { name: "dailyBreakdown" });
+    expect(
+      within(chart).getByRole("listitem", {
+        name: "2026-02-01: 150 total · Regular 70 · Cache write 20 · Cache read 10 · Completion 50",
+      }),
+    ).toHaveAttribute(
+      "title",
+      "2026-02-01: 150 total · Regular 70 · Cache write 20 · Cache read 10 · Completion 50",
+    );
+    expect(
+      within(chart).getByRole("listitem", {
+        name: "2026-02-02: 300 total · Regular 130 · Cache write 30 · Cache read 40 · Completion 100",
+      }),
+    ).toBeInTheDocument();
     expect(screen.queryByText("noData")).not.toBeInTheDocument();
   });
 
@@ -92,6 +116,10 @@ describe("TokenUsageChart", () => {
     expect(
       screen.getByRole("alert", { name: "loadFailed" }),
     ).toHaveAccessibleDescription("summary store offline");
+    expect(screen.getByRole("alert", { name: "loadFailed" })).toHaveAttribute(
+      "aria-live",
+      "assertive",
+    );
     expect(screen.queryByText("noData")).not.toBeInTheDocument();
 
     const retryButton = screen.getByRole("button", { name: "retryLoad" });

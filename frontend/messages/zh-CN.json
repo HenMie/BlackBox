@@ -1174,6 +1174,7 @@
       "loadFailed": "加载 Token 用量失败，请稍后重试",
       "retryLoad": "重新加载",
       "byTaskType": "按任务类型",
+      "dailyBreakdown": "每日 Token 用量明细",
       "barTitle": "{date}：总计 {tokens} · 常规输入 {regularInput} · 缓存写入 {cacheWrite} · 缓存读取 {cacheRead} · 输出 {completion}"
     },
     "tokenDetail": {

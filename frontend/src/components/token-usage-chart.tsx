@@ -104,10 +104,15 @@ export function TokenUsageChart() {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        {loading && <p className="text-sm text-muted-foreground">{tc("loading")}</p>}
+        {loading && (
+          <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+            {tc("loading")}
+          </p>
+        )}
         {error ? (
           <div
             role="alert"
+            aria-live="assertive"
             aria-labelledby={errorTitleId}
             aria-describedby={errorDetailId}
             className="mb-3 space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm"
@@ -128,32 +133,39 @@ export function TokenUsageChart() {
           </div>
         ) : null}
         {!loading && !error && dailyData.length === 0 && (
-          <p className="text-sm text-muted-foreground">{t("noData")}</p>
+          <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+            {t("noData")}
+          </p>
         )}
         {dailyData.length > 0 && (
-          <div className="flex h-32 items-end gap-px">
-            {dailyData.map((d) => (
-              <div
-                key={d.date}
-                className="group relative min-w-[4px] flex-1"
-                title={t("barTitle", {
+          <div role="list" aria-label={t("dailyBreakdown")} className="flex h-32 items-end gap-px">
+            {dailyData.map((d) => {
+              const barLabel = t("barTitle", {
                   date: d.date,
                   tokens: d.tokens.toLocaleString(locale),
                   regularInput: d.regularInput.toLocaleString(locale),
                   cacheWrite: d.cacheWrite.toLocaleString(locale),
                   cacheRead: d.cacheRead.toLocaleString(locale),
                   completion: d.completion.toLocaleString(locale),
-                })}
-              >
+                });
+              return (
                 <div
-                  className="w-full rounded-t-sm bg-primary/70 transition-colors group-hover:bg-primary"
-                  style={{
-                    height: `${(d.tokens / maxTokens) * 100}%`,
-                    minHeight: d.tokens > 0 ? "2px" : "0",
-                  }}
-                />
-              </div>
-            ))}
+                  key={d.date}
+                  role="listitem"
+                  aria-label={barLabel}
+                  className="group relative min-w-[4px] flex-1"
+                  title={barLabel}
+                >
+                  <div
+                    className="w-full rounded-t-sm bg-primary/70 transition-colors group-hover:bg-primary"
+                    style={{
+                      height: `${(d.tokens / maxTokens) * 100}%`,
+                      minHeight: d.tokens > 0 ? "2px" : "0",
+                    }}
+                  />
+                </div>
+              );
+            })}
           </div>
         )}
         {dailyData.length > 0 && (

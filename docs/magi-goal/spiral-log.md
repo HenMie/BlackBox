@@ -27575,3 +27575,66 @@ Non-claims:
 - This does not change media API contracts, upload progress calculation,
   authentication behavior, media URL generation, backend MIME validation,
   preview-card removal behavior, or sticker/avatar persistence semantics.
+
+## 2026-07-06 UI Cycle MC - 审视
+
+Questions:
+
+1. Can the token chart be understood without relying on mouse-only `title`
+   tooltips?
+2. Are loading, empty, and error states announced with appropriate live-region
+   semantics?
+3. Do tests prove the daily chart exposes the same token breakdown already shown
+   in hover text?
+
+Findings:
+
+- Daily token bars stored the detailed breakdown only in `title`, so the visual
+  chart had weak non-pointer semantics.
+- Loading and empty states were plain paragraphs rather than status regions.
+- The load-failure alert had a stable title/detail relationship but did not
+  assert the liveness expected from a trust/status surface.
+
+## 2026-07-06 UI Cycle MC - 执行
+
+Changes:
+
+- Added localized `dailyBreakdown` labels for the token chart.
+- Rendered daily bars as a named list with each day exposed as a named
+  `listitem`.
+- Reused the existing per-day token breakdown text for both `title` and
+  `aria-label`.
+- Marked loading and empty states as polite status regions.
+- Marked load failures as assertive alerts.
+- Updated chart tests to verify status roles, list/listitem naming, retry
+  affordance, and assertive error liveness.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/token-usage-chart.test.tsx`
+  passed: 1 file / 6 tests.
+- `cd frontend && npm run lint -- src/components/token-usage-chart.tsx tests/components/token-usage-chart.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/token-usage-chart.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 788 tests.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after validation.
+
+## 2026-07-06 UI Cycle MC - 提升
+
+Direction:
+
+- Usage visualizations should expose the same operational truth through
+  structure as they do through hover affordances.
+- Settings trust surfaces should use polite status for non-failure state and
+  assertive alerts only for failures that require user attention.
+
+Non-claims:
+
+- This does not change token summary fetching, date range selection, cost or
+  token aggregation, task-type grouping, chart scale calculation, ledger views,
+  or backend token accounting semantics.
