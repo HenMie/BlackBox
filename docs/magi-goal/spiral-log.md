@@ -25622,3 +25622,62 @@ Non-claims:
 - This does not change conversation grouping, sorting, search filtering,
   collapse behavior, profile selection, new-character dialog behavior, or chat
   store request sequencing.
+
+## 2026-07-04 UI Cycle KV - 审视
+
+Questions:
+
+1. Can the conversation management card distinguish load, create, rename,
+   archive, delete, and switch failures?
+2. Are card-level and dialog-level alerts named without changing the existing
+   stale-request guards?
+3. Do tests cover archive failure as a separate action category?
+
+Findings:
+
+- `loadError`, `actionError`, `deleteError`, and `switchError` were plain
+  strings, so every failure rendered as an unnamed alert.
+- Create/rename/archive fallbacks were already chosen at source, but the alert
+  surface discarded those categories.
+- Delete and switch confirmation dialogs preserved concrete details, but did
+  not expose whether the failed action was deletion or switching.
+
+## 2026-07-04 UI Cycle KV - 执行
+
+Changes:
+
+- Introduced immutable `{ title, message }` conversation-management error
+  state for load, inline actions, delete, and switch failures.
+- Bound card-level load/action alerts and dialog-level delete/switch alerts
+  with stable title/detail IDs.
+- Added an explicit retry title for the load failure recovery action.
+- Added archive-failure coverage and updated existing tests to verify named
+  alerts and accessible descriptions.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  passed: 13 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 770 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle KV - 提升
+
+Direction:
+
+- Management surfaces should keep destructive dialog failures separate from
+  inline list-action failures so recovery context remains local.
+- Archive and unarchive are not generic patch failures; they should keep their
+  own category because the visible row remains recoverable in place.
+
+Non-claims:
+
+- This does not change conversation loading, creation, renaming, archiving,
+  deletion, switching, toast behavior, routing, request sequencing, or stale
+  result guards.

@@ -177,11 +177,13 @@ describe("ConversationManagementCard", () => {
 
     renderCard();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "conversation index offline",
-    );
+    const alert = await screen.findByRole("alert", { name: "loadFailed" });
+    expect(alert).toHaveAccessibleDescription("conversation index offline");
+    expect(alert).toHaveTextContent("conversation index offline");
 
-    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+    const retryButton = screen.getByRole("button", { name: "retryLoad" });
+    expect(retryButton).toHaveAttribute("title", "retryLoad");
+    await user.click(retryButton);
 
     expect(await screen.findByText("Thread One")).toBeInTheDocument();
   });
@@ -276,9 +278,9 @@ describe("ConversationManagementCard", () => {
     createRequest.reject(new Error("profile quota exceeded"));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "profile quota exceeded",
-      );
+      const alert = screen.getByRole("alert", { name: "createFailed" });
+      expect(alert).toHaveAccessibleDescription("profile quota exceeded");
+      expect(alert).toHaveTextContent("profile quota exceeded");
     });
     expect(
       screen.getByRole("button", { name: "newConversation" }),
@@ -409,6 +411,33 @@ describe("ConversationManagementCard", () => {
     expect(screen.queryByText("Thread One")).not.toBeInTheDocument();
   });
 
+  it("names archive failures without clearing the conversation row", async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path.startsWith("/v1/conversations?")) {
+        return Promise.resolve([cloneConversation()]);
+      }
+      if (path === "/v1/conversations/conv-1" && options?.method === "PATCH") {
+        return Promise.reject(new Error("archive refused"));
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    renderCard();
+    await screen.findByText("Thread One");
+
+    await user.click(
+      screen.getByRole("button", { name: "archiveConversation:Thread One" }),
+    );
+
+    await waitFor(() => {
+      const alert = screen.getByRole("alert", { name: "archiveFailed" });
+      expect(alert).toHaveAccessibleDescription("archive refused");
+      expect(alert).toHaveTextContent("archive refused");
+    });
+    expect(screen.getByText("Thread One")).toBeInTheDocument();
+  });
+
   it("keeps rename input open and avoids duplicate PATCH while saving", async () => {
     const user = userEvent.setup();
     const renameRequest = createDeferred<Conversation>();
@@ -447,7 +476,9 @@ describe("ConversationManagementCard", () => {
     renameRequest.reject(new Error("title is locked"));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("title is locked");
+      const alert = screen.getByRole("alert", { name: "renameFailed" });
+      expect(alert).toHaveAccessibleDescription("title is locked");
+      expect(alert).toHaveTextContent("title is locked");
     });
     expect(screen.getByRole("textbox", { name: "renameTitle" })).toHaveValue("Better thread");
   });
@@ -545,9 +576,9 @@ describe("ConversationManagementCard", () => {
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
 
     await waitFor(() => {
-      expect(within(dialog).getByRole("alert")).toHaveTextContent(
-        "delete refused",
-      );
+      const alert = within(dialog).getByRole("alert", { name: "deleteFailed" });
+      expect(alert).toHaveAccessibleDescription("delete refused");
+      expect(alert).toHaveTextContent("delete refused");
     });
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
@@ -625,9 +656,9 @@ describe("ConversationManagementCard", () => {
     );
 
     await waitFor(() => {
-      expect(within(dialog).getByRole("alert")).toHaveTextContent(
-        "messages missing",
-      );
+      const alert = within(dialog).getByRole("alert", { name: "switchFailed" });
+      expect(alert).toHaveAccessibleDescription("messages missing");
+      expect(alert).toHaveTextContent("messages missing");
     });
     expect(routerPushMock).not.toHaveBeenCalled();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();

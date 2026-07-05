@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useId, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -59,6 +59,11 @@ function getConversationDisplayTitle(
   return conv?.title?.trim() || t("untitledConversation");
 }
 
+interface ConversationManagementErrorState {
+  readonly title: string;
+  readonly message: string;
+}
+
 export function ConversationManagementCard({
   characterId,
   characterName,
@@ -72,8 +77,8 @@ export function ConversationManagementCard({
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<ConversationManagementErrorState | null>(null);
+  const [actionError, setActionError] = useState<ConversationManagementErrorState | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [savingRenameId, setSavingRenameId] = useState<string | null>(null);
@@ -81,10 +86,10 @@ export function ConversationManagementCard({
   const [archivingId, setArchivingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deletingConversation, setDeletingConversation] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<ConversationManagementErrorState | null>(null);
   const [navigateId, setNavigateId] = useState<string | null>(null);
   const [switchingConversation, setSwitchingConversation] = useState(false);
-  const [switchError, setSwitchError] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState<ConversationManagementErrorState | null>(null);
   const characterIdRef = useRef(characterId);
   const loadRequestSeqRef = useRef(0);
   const createRequestSeqRef = useRef(0);
@@ -92,6 +97,14 @@ export function ConversationManagementCard({
   const renameRequestSeqRef = useRef(0);
   const deleteRequestSeqRef = useRef(0);
   const switchRequestSeqRef = useRef(0);
+  const actionErrorTitleId = useId();
+  const actionErrorDetailId = useId();
+  const loadErrorTitleId = useId();
+  const loadErrorDetailId = useId();
+  const deleteErrorTitleId = useId();
+  const deleteErrorDetailId = useId();
+  const switchErrorTitleId = useId();
+  const switchErrorDetailId = useId();
   const loadFailedText = t("loadFailed");
   const createConversationLabel = creatingConversation
     ? t("creatingConversation")
@@ -123,9 +136,10 @@ export function ConversationManagementCard({
       if (!isCurrentLoadRequest()) return;
 
       setConversations([]);
-      setLoadError(
-        resolveConversationManagementErrorMessage(error, loadFailedText),
-      );
+      setLoadError({
+        title: loadFailedText,
+        message: resolveConversationManagementErrorMessage(error, loadFailedText),
+      });
     } finally {
       if (!isCurrentLoadRequest()) return;
 
@@ -192,9 +206,11 @@ export function ConversationManagementCard({
     } catch (error) {
       if (!isCurrentCreateRequest()) return;
 
-      setActionError(
-        resolveConversationManagementErrorMessage(error, t("createFailed")),
-      );
+      const fallback = t("createFailed");
+      setActionError({
+        title: fallback,
+        message: resolveConversationManagementErrorMessage(error, fallback),
+      });
     } finally {
       if (!isCurrentCreateRequest()) return;
 
@@ -242,9 +258,11 @@ export function ConversationManagementCard({
     } catch (error) {
       if (!isCurrentRenameRequest()) return;
 
-      setActionError(
-        resolveConversationManagementErrorMessage(error, t("renameFailed")),
-      );
+      const fallback = t("renameFailed");
+      setActionError({
+        title: fallback,
+        message: resolveConversationManagementErrorMessage(error, fallback),
+      });
     } finally {
       if (!isCurrentRenameRequest()) return;
 
@@ -281,12 +299,11 @@ export function ConversationManagementCard({
     } catch (error) {
       if (!isCurrentArchiveRequest()) return;
 
-      setActionError(
-        resolveConversationManagementErrorMessage(
-          error,
-          newStatus === "archived" ? t("archiveFailed") : t("unarchiveFailed"),
-        ),
-      );
+      const fallback = newStatus === "archived" ? t("archiveFailed") : t("unarchiveFailed");
+      setActionError({
+        title: fallback,
+        message: resolveConversationManagementErrorMessage(error, fallback),
+      });
     } finally {
       if (!isCurrentArchiveRequest()) return;
 
@@ -317,9 +334,11 @@ export function ConversationManagementCard({
     } catch (error) {
       if (!isCurrentDeleteRequest()) return;
 
-      setDeleteError(
-        resolveConversationManagementErrorMessage(error, t("deleteFailed")),
-      );
+      const fallback = t("deleteFailed");
+      setDeleteError({
+        title: fallback,
+        message: resolveConversationManagementErrorMessage(error, fallback),
+      });
     } finally {
       if (!isCurrentDeleteRequest()) return;
 
@@ -354,9 +373,11 @@ export function ConversationManagementCard({
     } catch (error) {
       if (!isCurrentSwitchRequest()) return;
 
-      setSwitchError(
-        resolveConversationManagementErrorMessage(error, t("switchFailed")),
-      );
+      const fallback = t("switchFailed");
+      setSwitchError({
+        title: fallback,
+        message: resolveConversationManagementErrorMessage(error, fallback),
+      });
     } finally {
       if (!isCurrentSwitchRequest()) return;
 
@@ -388,9 +409,17 @@ export function ConversationManagementCard({
         </CardHeader>
         <CardContent>
           {actionError && (
-            <p role="alert" className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              {actionError}
-            </p>
+            <div
+              role="alert"
+              aria-labelledby={actionErrorTitleId}
+              aria-describedby={actionErrorDetailId}
+              className="mb-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              <p id={actionErrorTitleId} className="sr-only">
+                {actionError.title}
+              </p>
+              <p id={actionErrorDetailId}>{actionError.message}</p>
+            </div>
           )}
           {loading ? (
             <div role="status" className="space-y-3">
@@ -405,14 +434,20 @@ export function ConversationManagementCard({
           ) : loadError ? (
             <div
               role="alert"
+              aria-labelledby={loadErrorTitleId}
+              aria-describedby={loadErrorDetailId}
               className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-3 text-sm text-destructive"
             >
-              <p>{loadError}</p>
+              <p id={loadErrorTitleId} className="sr-only">
+                {loadError.title}
+              </p>
+              <p id={loadErrorDetailId}>{loadError.message}</p>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 className="mt-3"
+                title={t("retryLoad")}
                 onClick={() => void loadConversations()}
               >
                 {t("retryLoad")}
@@ -481,9 +516,17 @@ export function ConversationManagementCard({
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && (
-            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              {deleteError}
-            </p>
+            <div
+              role="alert"
+              aria-labelledby={deleteErrorTitleId}
+              aria-describedby={deleteErrorDetailId}
+              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              <p id={deleteErrorTitleId} className="sr-only">
+                {deleteError.title}
+              </p>
+              <p id={deleteErrorDetailId}>{deleteError.message}</p>
+            </div>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deletingConversation}>
@@ -521,9 +564,17 @@ export function ConversationManagementCard({
             </AlertDialogDescription>
           </AlertDialogHeader>
           {switchError && (
-            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              {switchError}
-            </p>
+            <div
+              role="alert"
+              aria-labelledby={switchErrorTitleId}
+              aria-describedby={switchErrorDetailId}
+              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              <p id={switchErrorTitleId} className="sr-only">
+                {switchError.title}
+              </p>
+              <p id={switchErrorDetailId}>{switchError.message}</p>
+            </div>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={switchingConversation}>
