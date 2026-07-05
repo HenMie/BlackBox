@@ -24969,3 +24969,60 @@ Non-claims:
 - This does not change latest-conversation selection, resume invocation,
   disabled state, preview rendering, character avatar rendering, or onboarding
   branching.
+
+## 2026-07-04 UI Cycle KK - 审视
+
+Questions:
+
+1. Does the conversation profile switch failure expose a stable failure
+   category?
+2. Is the concrete profile-switch error still visible and bound as detail?
+3. Does the status surface remain separate from the existing `changingProfile`
+   busy announcement?
+
+Findings:
+
+- The selector already announced the saving state with a named status.
+- The profile-switch failure rendered as an alert, but the alert was unnamed.
+- Existing tests verified visible error text but not the alert identity or detail
+  binding.
+
+## 2026-07-04 UI Cycle KK - 执行
+
+Changes:
+
+- Added a stable generated ID for the profile-switch error detail.
+- Named the profile-switch alert with the existing `profileChangeFailed`
+  category.
+- Bound the concrete error text through `aria-describedby`.
+- Updated conversation-profile-selector tests to query the named alert and
+  verify the detail binding.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-profile-selector.test.tsx`
+  passed: 9 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-profile-selector.tsx tests/components/chat/conversation-profile-selector.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-profile-selector.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KK - 提升
+
+Direction:
+
+- Identity/profile changes are context-changing actions, so their failures
+  should be named independently from generic popover errors.
+- Busy and failure announcements should stay separate: one tells the user an
+  operation is in flight, the other names the failed recovery route and exposes
+  detail.
+
+Non-claims:
+
+- This does not change profile loading, profile selection, request sequencing,
+  stale request handling, popover closing, edit routing, or settings links.

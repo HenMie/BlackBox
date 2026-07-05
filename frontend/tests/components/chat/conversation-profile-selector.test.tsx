@@ -105,7 +105,10 @@ describe("ConversationProfileSelector", () => {
     await user.click(within(dialog).getByRole("button", { name: /长期关系记录档案（超长名称测试）/i }));
 
     await waitFor(() => {
-      expect(within(dialog).getByRole("alert")).toHaveTextContent("profile switch denied");
+      const alert = within(dialog).getByRole("alert", { name: "profileChangeFailed" });
+      const error = within(alert).getByText("profile switch denied");
+      expect(alert).toHaveAttribute("aria-describedby", error.id);
+      expect(alert).toHaveTextContent("profile switch denied");
     });
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });

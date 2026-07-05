@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { ApiError } from "@/lib/api";
@@ -48,6 +48,7 @@ export function ConversationProfileSelector({
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const errorMessageId = useId();
   const conversationIdRef = useRef(conversationId);
   const saveRequestSeqRef = useRef(0);
 
@@ -155,9 +156,14 @@ export function ConversationProfileSelector({
           </p>
         ) : null}
         {errorMessage ? (
-          <p role="alert" className="mb-1 rounded-[0.8rem] border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
-            {errorMessage}
-          </p>
+          <div
+            role="alert"
+            aria-label={t("profileChangeFailed")}
+            aria-describedby={errorMessageId}
+            className="mb-1 rounded-[0.8rem] border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-xs text-destructive"
+          >
+            <p id={errorMessageId}>{errorMessage}</p>
+          </div>
         ) : null}
         <div className="max-h-56 overflow-y-auto overflow-x-hidden">
           {profiles.map((p) => {
