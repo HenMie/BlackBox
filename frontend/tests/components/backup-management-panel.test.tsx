@@ -131,8 +131,8 @@ describe("BackupManagementPanel", () => {
 
     render(<BackupManagementPanel />);
 
-    expect(screen.getByRole("button", { name: "settings.downloadExport" })).toBeDisabled();
-    expect(screen.getByText("boom")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "settings.downloadExport job-failed" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("boom");
     expect(screen.queryByText("settings.exportFailed")).not.toBeInTheDocument();
   });
 
@@ -164,7 +164,7 @@ describe("BackupManagementPanel", () => {
     const user = userEvent.setup();
     render(<BackupManagementPanel />);
 
-    await user.click(screen.getByRole("button", { name: "settings.restore" }));
+    await user.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
 
     expect(screen.getByText("settings.restoreConfirm")).toBeInTheDocument();
     expect(restore).not.toHaveBeenCalled();
@@ -185,7 +185,7 @@ describe("BackupManagementPanel", () => {
     const user = userEvent.setup();
     render(<BackupManagementPanel />);
 
-    await user.click(screen.getByRole("button", { name: "settings.restore" }));
+    await user.click(screen.getByRole("button", { name: "settings.restore 2026-03-11.tar.gz" }));
     await user.click(screen.getByRole("button", { name: "common.confirm" }));
 
     await waitFor(() => {
@@ -279,9 +279,9 @@ describe("BackupManagementPanel", () => {
     const user = userEvent.setup();
     render(<BackupManagementPanel />);
 
-    await user.click(screen.getByRole("button", { name: "settings.downloadExport" }));
+    await user.click(screen.getByRole("button", { name: "settings.downloadExport job-ok.tar.gz" }));
 
-    const downloadingButton = await screen.findByRole("button", { name: "common.downloading" });
+    const downloadingButton = await screen.findByRole("button", { name: "common.downloading job-ok.tar.gz" });
     expect(downloadingButton).toHaveAttribute("aria-busy", "true");
 
     await act(async () => {

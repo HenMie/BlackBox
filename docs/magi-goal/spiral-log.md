@@ -23252,3 +23252,65 @@ Non-claims:
   discard behavior.
 - This does not change rebuild mode defaults or start offset calculation.
 - This does not add fallback rebuild success paths.
+
+## 2026-07-04 UI Cycle JH - 审视
+
+Questions:
+
+1. Are backup export/download/restore row actions distinguishable when multiple
+   history items exist?
+2. Does an in-flight export job surface as a live status instead of only a
+   visual card?
+3. Are failed export details announced as errors rather than passive row text?
+
+Findings:
+
+- Download and restore row buttons reused generic labels without the target file
+  or job identifier.
+- The active export job panel was visually prominent but lacked status
+  semantics.
+- Export history failure details were rendered as plain destructive text.
+
+## 2026-07-04 UI Cycle JH - 执行
+
+Changes:
+
+- Added contextual accessible names to export download buttons using filename or
+  job id.
+- Added contextual accessible names to restore buttons using the backup
+  filename.
+- Marked the active export job panel as a polite status region.
+- Marked failed export row details with `role="alert"`.
+- Hid decorative backup/export icons from assistive technology.
+- Updated backup panel tests for contextual row actions and failed export
+  details.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/backup-management-panel.test.tsx`
+  passed: 10 tests.
+- `cd frontend && npm run lint -- src/components/settings/backup-management-view.tsx tests/components/backup-management-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/backup-management-view.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 123 files / 745 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JH - 提升
+
+Direction:
+
+- History-row actions should include their target object in the accessible name
+  whenever repeated buttons share the same visible label.
+- Backup/export workflows should treat active jobs and failed history items as
+  operational states, not decoration.
+
+Non-claims:
+
+- This does not change backup export, import, restore, polling, or download API
+  behavior.
+- This does not change backup retention, file format, or job status mapping.
+- This does not add retry or fallback backup paths.

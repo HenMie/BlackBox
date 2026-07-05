@@ -211,7 +211,7 @@ function ManualExportSection({
       action={
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={onExport} disabled={busy} aria-busy={busy}>
-            <ArrowDownToLine className="size-4" />
+            <ArrowDownToLine className="size-4" aria-hidden="true" />
             {busy || activeExportJobId ? t("exporting") : t("exportData")}
           </Button>
           {activeExportJobId ? <Badge>{t("exportPolling")}</Badge> : null}
@@ -234,9 +234,13 @@ function ManualExportSection({
       ) : null}
 
       {activeExportJobId ? (
-        <div className="rounded-lg border border-border/60 bg-background/92 px-4 py-3">
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-lg border border-border/60 bg-background/92 px-4 py-3"
+        >
           <div className="flex items-start gap-3">
-            <Clock3 className="mt-0.5 size-4 shrink-0 text-primary" />
+            <Clock3 className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge>{t("exportPolling")}</Badge>
@@ -250,7 +254,7 @@ function ManualExportSection({
       {refreshError ? (
         <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm leading-6 text-destructive">
           <div className="flex items-start gap-2.5">
-            <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+            <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <div>
               <p className="font-medium">{tc("error")}</p>
               <p>{refreshError.message}</p>
@@ -409,7 +413,7 @@ function ExportRow({
             <Badge variant={statusVariant}>{statusLabel}</Badge>
             {item.download_ready ? (
               <Badge variant="secondary">
-                <PackageCheck className="size-3" />
+                <PackageCheck className="size-3" aria-hidden="true" />
                 {t("downloadExport")}
               </Badge>
             ) : null}
@@ -417,12 +421,12 @@ function ExportRow({
           <p className="truncate text-sm font-medium text-foreground">{item.filename ?? item.job_id}</p>
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs leading-5 text-muted-foreground">
             <span className="inline-flex items-center gap-1">
-              <Clock3 className="size-3.5" />
+              <Clock3 className="size-3.5" aria-hidden="true" />
               {item.updated_at}
             </span>
             <span>{item.size_bytes ? `${item.size_bytes} B` : t("exportSizePending")}</span>
           </div>
-          {item.error_message ? <p className="text-xs text-destructive">{item.error_message}</p> : null}
+          {item.error_message ? <p role="alert" className="text-xs text-destructive">{item.error_message}</p> : null}
         </div>
         <Button
           variant="outline"
@@ -430,6 +434,7 @@ function ExportRow({
           onClick={onDownload}
           disabled={!item.download_ready || downloading}
           aria-busy={downloading}
+          aria-label={`${downloading ? tc("downloading") : t("downloadExport")} ${item.filename ?? item.job_id}`}
           className="shrink-0"
         >
           {downloading ? tc("downloading") : t("downloadExport")}
@@ -460,8 +465,15 @@ function BackupRow({
           <p className="text-sm font-medium text-foreground">{backup.filename}</p>
           <p className="text-xs leading-5 text-muted-foreground">{backup.date}</p>
         </div>
-        <Button variant="outline" size="sm" onClick={onRestore} disabled={disabled} className="shrink-0">
-          <FileUp className="size-4" />
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onRestore}
+          disabled={disabled}
+          aria-label={`${t("restore")} ${backup.filename}`}
+          className="shrink-0"
+        >
+          <FileUp className="size-4" aria-hidden="true" />
           {t("restore")}
         </Button>
       </CardContent>
