@@ -31263,3 +31263,66 @@ Non-claims:
 - This does not change block role options, block title editing semantics,
   block content editing semantics, variable insertion, drag and drop, save
   behavior, prompt preview rendering, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OJ - 审视
+
+Questions:
+
+1. Should the batch enable/disable menu offer actions that cannot change the
+   current block state?
+2. Can the no-op affordance be explicit without changing the batch update
+   request path or adding hidden fallback behavior?
+3. Can this reduce accidental busy states and unnecessary API calls while
+   preserving the reversible bulk action workflow?
+
+Findings:
+
+- The batch menu trigger already exposed busy state and blocked duplicate
+  requests during an in-flight update.
+- The individual menu items stayed enabled even when all blocks were already
+  enabled or already disabled.
+- The existing expand/collapse controls already disabled their no-op states, so
+  batch enable/disable could follow the same product affordance.
+
+## 2026-07-06 UI Cycle OJ - 执行
+
+Changes:
+
+- Added derived `allBlocksEnabled` and `allBlocksDisabled` state in the prompt
+  canvas.
+- Disabled the matching no-op batch menu item while keeping the opposite action
+  available.
+- Guarded the batch handler itself so an already-satisfied target state cannot
+  send unnecessary update requests.
+- Added a focused regression test for both all-disabled and all-enabled block
+  states.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 11 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 817 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OJ - 提升
+
+Direction:
+
+- Bulk actions should communicate no-op states before execution, not after an
+  unnecessary request begins.
+- Prompt editor controls should keep a consistent convention: if a state cannot
+  change, disable the direct action that claims it can.
+
+Non-claims:
+
+- This does not change batch update API calls when a real state change is
+  available, duplicate in-flight protection, add/delete/reorder behavior,
+  preview refresh timing, block editing, or backend prompt APIs.

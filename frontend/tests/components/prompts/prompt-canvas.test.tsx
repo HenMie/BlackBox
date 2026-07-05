@@ -332,6 +332,43 @@ describe("PromptCanvas", () => {
     expect(batchActionsButton).toHaveAttribute("title", "batchActions");
   });
 
+  it("disables no-op batch toggle menu items", async () => {
+    const user = userEvent.setup();
+
+    const enabledBlock: PromptBlock = {
+      ...promptBlock,
+      enabled: true,
+    };
+
+    const { rerender } = render(<PromptCanvas template={makeTemplate([promptBlock])} />);
+
+    await user.click(screen.getByRole("button", { name: "batchActions" }));
+
+    const disabledDisableAllItem = await screen.findByRole("menuitem", {
+      name: "disableAllBlocks",
+    });
+    expect(disabledDisableAllItem).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "enableAllBlocks" }))
+      .not.toHaveAttribute("aria-disabled", "true");
+    await user.click(disabledDisableAllItem);
+    expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
+
+    await user.keyboard("{Escape}");
+
+    rerender(<PromptCanvas template={makeTemplate([enabledBlock])} />);
+
+    await user.click(screen.getByRole("button", { name: "batchActions" }));
+
+    const disabledEnableAllItem = await screen.findByRole("menuitem", {
+      name: "enableAllBlocks",
+    });
+    expect(disabledEnableAllItem).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "disableAllBlocks" }))
+      .not.toHaveAttribute("aria-disabled", "true");
+    await user.click(disabledEnableAllItem);
+    expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
+  });
+
   it("names and disables no-op expand and collapse all block controls", async () => {
     const user = userEvent.setup();
 

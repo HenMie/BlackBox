@@ -121,6 +121,8 @@ const PromptCanvas = forwardRef<
   const expandedBlockCount = blocks.filter((block) => expandedIds.has(block.id)).length;
   const allBlocksExpanded = blocks.length > 0 && expandedBlockCount === blocks.length;
   const allBlocksCollapsed = expandedBlockCount === 0;
+  const allBlocksEnabled = blocks.length > 0 && blocks.every((block) => block.enabled);
+  const allBlocksDisabled = blocks.length > 0 && blocks.every((block) => !block.enabled);
   const committedBlocksRef = useRef<PromptBlock[]>(template.blocks);
   const templateIdRef = useRef(template.id);
   templateIdRef.current = template.id;
@@ -446,6 +448,7 @@ const PromptCanvas = forwardRef<
   // --- Batch enable/disable ---
   async function handleBatchToggle(enabled: boolean) {
     if (activeBatchRequestRef.current !== null) return;
+    if ((enabled && allBlocksEnabled) || (!enabled && allBlocksDisabled)) return;
 
     const requestTemplateId = template.id;
     const requestSeq = batchRequestSeqRef.current + 1;
@@ -543,6 +546,7 @@ const PromptCanvas = forwardRef<
                       <DropdownMenuItem
                         aria-label={enableAllBlocksLabel}
                         title={enableAllBlocksLabel}
+                        disabled={allBlocksEnabled}
                         onClick={() => handleBatchToggle(true)}
                       >
                         {t("enableAll")}
@@ -550,6 +554,7 @@ const PromptCanvas = forwardRef<
                       <DropdownMenuItem
                         aria-label={disableAllBlocksLabel}
                         title={disableAllBlocksLabel}
+                        disabled={allBlocksDisabled}
                         onClick={() => handleBatchToggle(false)}
                       >
                         {t("disableAll")}
