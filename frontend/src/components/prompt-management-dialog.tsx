@@ -3,7 +3,7 @@
 import { useState, useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion } from "framer-motion";
-import { FileText, Plus, Trash2 } from "lucide-react";
+import { FileText, Loader2, Plus, Trash2 } from "lucide-react";
 import { MOTION_DURATION } from "@/components/motion";
 import {
   Dialog,
@@ -366,6 +366,9 @@ function ScopeTabContent({
   const deleteSchemeLabel = activeScheme
     ? t("deleteSchemeFor", { name: activeScheme.name })
     : t("deleteScheme");
+  const deletingSchemeLabel = activeScheme
+    ? t("deletingSchemeFor", { name: activeScheme.name })
+    : common("deleting");
   const createSchemeLabel = t("createScheme");
 
   return (
@@ -440,11 +443,15 @@ function ScopeTabContent({
             onClick={handleDeleteScheme}
             disabled={deletingActiveScheme}
             aria-busy={deletingActiveScheme}
-            aria-label={deleteSchemeLabel}
-            title={deleteSchemeLabel}
+            aria-label={deletingActiveScheme ? deletingSchemeLabel : deleteSchemeLabel}
+            title={deletingActiveScheme ? deletingSchemeLabel : deleteSchemeLabel}
             className="shrink-0 text-destructive hover:text-destructive"
           >
-            <Trash2 className="size-3.5" />
+            {deletingActiveScheme ? (
+              <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+            ) : (
+              <Trash2 aria-hidden="true" className="size-3.5" />
+            )}
           </Button>
         )}
       </div>

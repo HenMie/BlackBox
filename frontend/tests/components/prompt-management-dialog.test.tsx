@@ -405,10 +405,14 @@ describe("PromptManagementDialog", () => {
     expect(confirmSpy).toHaveBeenCalledWith("promptManagement.deleteSchemeConfirm");
     expect(deletePromptSchemeMock).toHaveBeenCalledWith("scheme-2");
     expect(deletePromptSchemeMock).toHaveBeenCalledTimes(1);
-    expect(deleteButton).toHaveAttribute("aria-busy", "true");
-    expect(deleteButton).toBeDisabled();
+    const busyDeleteButton = await screen.findByRole("button", {
+      name: "promptManagement.deletingSchemeFor",
+    });
+    expect(busyDeleteButton).toHaveAttribute("aria-busy", "true");
+    expect(busyDeleteButton).toHaveAttribute("title", "promptManagement.deletingSchemeFor");
+    expect(busyDeleteButton).toBeDisabled();
 
-    await user.click(deleteButton);
+    await user.click(busyDeleteButton);
 
     expect(deletePromptSchemeMock).toHaveBeenCalledTimes(1);
 

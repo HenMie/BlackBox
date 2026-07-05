@@ -28401,3 +28401,66 @@ Non-claims:
 - This does not change duplicate-template API behavior, template refresh
   policy after duplication, create-scheme flow, block editing, prompt preview,
   prompt persistence, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle MP - 审视
+
+Questions:
+
+1. Does scheme deletion communicate that a destructive request is in progress,
+   not merely disable the button?
+2. Does the delete-scheme control follow the same busy-state contract as add,
+   batch update, and duplicate-template actions?
+3. Can the delete action keep its duplicate-submit protection while naming the
+   active operation?
+
+Findings:
+
+- Scheme deletion already blocked repeated clicks with `aria-busy` and a
+  disabled state, but the control name and tooltip stayed on the default delete
+  action while deletion was pending.
+- Other prompt-management actions had moved to explicit progress wording, so
+  destructive scheme deletion was the remaining inconsistent action.
+- The existing delete tests covered duplicate blocking and failure recovery but
+  not a named deleting state.
+
+## 2026-07-06 UI Cycle MP - 执行
+
+Changes:
+
+- Added localized `deletingSchemeFor` copy in English and Chinese.
+- Switched the delete-scheme button label, title, and icon to the deleting
+  state while the selected scheme delete request is pending.
+- Updated prompt-management tests to assert the busy delete name/title,
+  disabled state, and duplicate-submit blocking.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed: 1 file / 20 tests.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/tests/components/prompt-management-dialog.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 805 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MP - 提升
+
+Direction:
+
+- Destructive prompt-management actions should be especially explicit while
+  pending: the control should name the ongoing operation, not just remove
+  interactivity.
+- Progress wording is now a shared contract across prompt creation, duplicate,
+  batch update, and scheme deletion flows.
+
+Non-claims:
+
+- This does not change delete confirmation wording, delete request semantics,
+  selected-scheme recovery, refresh timing, create-scheme flow, template
+  editing, prompt canvas behavior, or backend prompt APIs.

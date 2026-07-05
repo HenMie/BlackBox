@@ -1475,6 +1475,7 @@
     "createSchemeFailed": "Failed to create scheme. Please try again.",
     "deleteScheme": "Delete Scheme",
     "deleteSchemeFor": "Delete scheme {name}",
+    "deletingSchemeFor": "Deleting scheme {name}...",
     "deleteSchemeFailed": "Failed to delete scheme. Please try again.",
     "retryLoad": "Reload",
     "templateLoadFailed": "Failed to load template. Please try again.",

@@ -1475,6 +1475,7 @@
     "createSchemeFailed": "创建方案失败，请稍后重试。",
     "deleteScheme": "删除方案",
     "deleteSchemeFor": "删除方案 {name}",
+    "deletingSchemeFor": "正在删除方案 {name}...",
     "deleteSchemeFailed": "删除方案失败，请稍后重试。",
     "retryLoad": "重新加载",
     "templateLoadFailed": "加载模板失败，请稍后重试。",
