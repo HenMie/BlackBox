@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { FilePreviewCard, FileUploader } from "@/components/file-uploader";
@@ -40,6 +40,27 @@ describe("FileUploader", () => {
     localStorage.setItem("blackbox_access_token", "test-token");
   });
 
+  it("rejects unsupported file types before starting the upload request", async () => {
+    const uploadHandler = vi.fn();
+    server.use(
+      http.post("/api/v1/media/upload", () => {
+        uploadHandler();
+        return HttpResponse.json(successfulUpload, { status: 201 });
+      }),
+    );
+    render(<FileUploader accept="image/*" />);
+    const file = new File(["plain text"], "note.txt", { type: "text/plain" });
+
+    fireEvent.drop(screen.getByRole("button", { name: "dropOrClick" }), {
+      dataTransfer: { files: [file] },
+    });
+
+    const alert = await screen.findByRole("alert", { name: "uploadFailed" });
+    expect(alert).toHaveAccessibleDescription("unsupportedType");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+    expect(uploadHandler).not.toHaveBeenCalled();
+  });
+
   it("shows a file-size error instead of silently ignoring oversized files", async () => {
     const user = userEvent.setup();
     const { container } = render(<FileUploader maxSizeMB={1} />);
@@ -57,6 +78,7 @@ describe("FileUploader", () => {
     const detail = screen.getByText("tooLarge:1");
 
     expect(alert).toHaveAttribute("aria-describedby", detail.id);
+    expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(input.files).toHaveLength(0);
   });
 
@@ -85,6 +107,7 @@ describe("FileUploader", () => {
     const detail = screen.getByText("media upload rejected");
 
     expect(alert).toHaveAttribute("aria-describedby", detail.id);
+    expect(alert).toHaveAttribute("aria-live", "assertive");
   });
 
   it("announces file uploads while the request is pending", async () => {
@@ -154,6 +177,30 @@ describe("AvatarUploader", () => {
     localStorage.setItem("blackbox_access_token", "test-token");
   });
 
+  it("rejects non-image avatars before starting the upload request", async () => {
+    const onAvatarChange = vi.fn();
+    const uploadHandler = vi.fn();
+    server.use(
+      http.post("/api/v1/media/upload", () => {
+        uploadHandler();
+        return HttpResponse.json(successfulUpload, { status: 201 });
+      }),
+    );
+    const { container } = render(
+      <AvatarUploader currentAvatarUrl={null} name="A" onAvatarChange={onAvatarChange} />,
+    );
+    const input = container.querySelector("input[type='file']") as HTMLInputElement;
+    const file = new File(["plain text"], "note.txt", { type: "text/plain" });
+
+    fireEvent.change(input, { target: { files: [file] } });
+
+    const alert = await screen.findByRole("alert", { name: "avatarUploadFailed" });
+    expect(alert).toHaveAccessibleDescription("avatarUnsupportedType");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+    expect(uploadHandler).not.toHaveBeenCalled();
+    expect(onAvatarChange).not.toHaveBeenCalled();
+  });
+
   it("shows a file-size error instead of silently ignoring oversized avatars", async () => {
     const user = userEvent.setup();
     const { container } = render(
@@ -170,6 +217,7 @@ describe("AvatarUploader", () => {
     const detail = screen.getByText("tooLarge:5");
 
     expect(alert).toHaveAttribute("aria-describedby", detail.id);
+    expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(input.files).toHaveLength(0);
     expect(screen.getByRole("button", { name: "avatarUpload" })).toHaveAttribute(
       "title",
@@ -204,6 +252,7 @@ describe("AvatarUploader", () => {
     const detail = screen.getByText("avatar upload rejected");
 
     expect(alert).toHaveAttribute("aria-describedby", detail.id);
+    expect(alert).toHaveAttribute("aria-live", "assertive");
   });
 
   it("announces avatar uploads while the request is pending", async () => {

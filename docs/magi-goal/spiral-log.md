@@ -27512,3 +27512,66 @@ Non-claims:
 - This does not change rebuild scheduling, polling, cancellation, progress
   calculation, result handling, mode selection, start offsets, or backend error
   semantics.
+
+## 2026-07-06 UI Cycle MB - 审视
+
+Questions:
+
+1. Does the shared upload UI enforce declared file-type intent before sending
+   a request?
+2. Can avatar upload reject a non-image file with a clear user-facing reason?
+3. Do upload failure alerts announce immediately and preserve a stable failure
+   category separate from the concrete detail?
+
+Findings:
+
+- `accept` was present on file inputs, but component logic did not explicitly
+  enforce it for drop/programmatic paths before calling `/media/upload`.
+- Avatar upload relied on the input accept hint and size check, so a non-image
+  file could still reach upload logic outside normal picker filtering.
+- Upload alerts had title/detail bindings, but did not assert live-region
+  behavior for local validation and backend failures.
+
+## 2026-07-06 UI Cycle MB - 执行
+
+Changes:
+
+- Added shared `fileMatchesAccept` parsing for extension, exact MIME, and MIME
+  wildcard accept rules.
+- Rejected unsupported file drops before upload requests in `FileUploader`.
+- Rejected non-image avatar files before upload requests in `AvatarUploader`.
+- Added localized unsupported-type messages for general uploads and avatars.
+- Marked upload failure alerts as assertive live regions.
+- Updated upload tests to prove unsupported file types do not call the media
+  upload endpoint.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/file-uploader.test.tsx`
+  passed: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/file-uploader.tsx src/components/avatar-uploader.tsx src/lib/file-accept.ts tests/components/file-uploader.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/file-uploader.tsx frontend/src/components/avatar-uploader.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 788 tests.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after validation.
+
+## 2026-07-06 UI Cycle MB - 提升
+
+Direction:
+
+- Upload surfaces should treat picker hints, drag/drop, and programmatic paths
+  as the same user contract: reject incompatible input early with a named,
+  localized reason.
+- Local validation should avoid wasting an upload attempt while still exposing
+  failures as assertive, addressable trust signals.
+
+Non-claims:
+
+- This does not change media API contracts, upload progress calculation,
+  authentication behavior, media URL generation, backend MIME validation,
+  preview-card removal behavior, or sticker/avatar persistence semantics.

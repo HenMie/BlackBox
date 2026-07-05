@@ -4,6 +4,7 @@ import { useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Camera, Loader2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { fileMatchesAccept } from "@/lib/file-accept";
 import { useMediaUpload, getMediaUrl } from "@/hooks/use-media";
 
 interface AvatarUploaderProps {
@@ -39,7 +40,11 @@ export function AvatarUploader({
     setLocalError(null);
 
     try {
-      // Basic size check (5MB)
+      if (!fileMatchesAccept(file, "image/*")) {
+        setLocalError(t("avatarUnsupportedType"));
+        return;
+      }
+
       if (file.size > 5 * 1024 * 1024) {
         setLocalError(t("tooLarge", { size: 5 }));
         return;
@@ -102,6 +107,7 @@ export function AvatarUploader({
       {displayError ? (
         <div
           role="alert"
+          aria-live="assertive"
           aria-labelledby={errorTitleId}
           aria-describedby={errorDetailId}
           className="text-xs text-destructive"

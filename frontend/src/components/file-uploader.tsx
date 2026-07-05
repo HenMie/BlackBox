@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { Upload, X, FileIcon, ImageIcon, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { fileMatchesAccept } from "@/lib/file-accept";
 import { useMediaUpload, type MediaAsset } from "@/hooks/use-media";
 
 interface FileUploaderProps {
@@ -48,7 +49,14 @@ export function FileUploader({
       const file = files[0];
       setLocalError(null);
 
+      if (!fileMatchesAccept(file, accept)) {
+        setPreview(null);
+        setLocalError(t("unsupportedType"));
+        return;
+      }
+
       if (file.size > maxSizeMB * 1024 * 1024) {
+        setPreview(null);
         setLocalError(t("tooLarge", { size: maxSizeMB }));
         return;
       }
@@ -63,7 +71,7 @@ export function FileUploader({
         setPreview(null);
       }
     },
-    [upload, onUploaded, maxSizeMB, t]
+    [accept, upload, onUploaded, maxSizeMB, t]
   );
 
   const handleInputChange = useCallback(
@@ -152,6 +160,7 @@ export function FileUploader({
       {displayError && (
         <div
           role="alert"
+          aria-live="assertive"
           aria-labelledby={errorTitleId}
           aria-describedby={errorDetailId}
           className="text-sm text-destructive"
