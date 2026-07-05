@@ -453,19 +453,37 @@ function NamespaceGroup({
   targetTitle?: string;
   t: ReturnType<typeof useTranslations>;
 }) {
+  const namespaceLabel = t(ns.description_key);
+  const toggleLabel = targetTitle
+    ? t(
+        expanded
+          ? "variables.collapseNamespaceForBlock"
+          : "variables.expandNamespaceForBlock",
+        {
+          namespace: namespaceLabel,
+          count: ns.variables.length,
+          title: targetTitle,
+        },
+      )
+    : t(expanded ? "variables.collapseNamespace" : "variables.expandNamespace", {
+        namespace: namespaceLabel,
+        count: ns.variables.length,
+      });
+
   return (
     <div className="mb-0.5">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={expanded}
-        title={t(ns.description_key)}
+        aria-label={toggleLabel}
+        title={toggleLabel}
         className="flex items-center gap-1.5 w-full px-2 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50 rounded-sm transition-colors"
       >
         <ChevronRight
           className={`size-3 transition-transform ${expanded ? "rotate-90" : ""}`}
         />
-        <span>{t(ns.description_key)}</span>
+        <span>{namespaceLabel}</span>
         <Badge variant="secondary" className="ml-auto h-4 px-1 text-[10px]">
           {ns.variables.length}
         </Badge>

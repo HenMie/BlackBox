@@ -18,6 +18,19 @@ vi.mock("next-intl", () => ({
       if (typeof values?.key === "string" && typeof values?.param === "string") {
         return `${key}:${values.key}:${values.param}`;
       }
+      if (
+        typeof values?.namespace === "string" &&
+        typeof values?.count === "number" &&
+        typeof values?.title === "string"
+      ) {
+        return `${key}:${values.namespace}:${values.count}:${values.title}`;
+      }
+      if (
+        typeof values?.namespace === "string" &&
+        typeof values?.count === "number"
+      ) {
+        return `${key}:${values.namespace}:${values.count}`;
+      }
       if (typeof values?.key === "string" && typeof values?.title === "string") {
         return `${key}:${values.key}:${values.title}`;
       }
@@ -236,11 +249,23 @@ describe("VariablePicker", () => {
     expect(screen.getByRole("textbox", { name: "variables.searchForBlock:Opening" }))
       .toHaveAttribute("title", "variables.searchForBlock:Opening");
 
-    const namespaceButton = await screen.findByRole("button", { name: /variables.ns.chat/ });
+    const namespaceButton = await screen.findByRole("button", {
+      name: "variables.expandNamespaceForBlock:variables.ns.chat:1:Opening",
+    });
     expect(namespaceButton).toHaveAttribute("aria-expanded", "false");
-    expect(namespaceButton).toHaveAttribute("title", "variables.ns.chat");
+    expect(namespaceButton).toHaveAttribute(
+      "title",
+      "variables.expandNamespaceForBlock:variables.ns.chat:1:Opening",
+    );
     await user.click(namespaceButton);
     expect(namespaceButton).toHaveAttribute("aria-expanded", "true");
+    expect(namespaceButton).toHaveAccessibleName(
+      "variables.collapseNamespaceForBlock:variables.ns.chat:1:Opening",
+    );
+    expect(namespaceButton).toHaveAttribute(
+      "title",
+      "variables.collapseNamespaceForBlock:variables.ns.chat:1:Opening",
+    );
 
     const variableButton = screen.getByRole("button", {
       name: "variables.configureVariableForBlock:chat.recent:Opening",
@@ -307,7 +332,14 @@ describe("VariablePicker", () => {
     render(<VariablePicker scope="chat" targetTitle="Opening" onInsert={onInsert} />);
 
     await user.click(screen.getByRole("button", { name: "variables.insertForBlock:Opening" }));
-    await user.click(await screen.findByRole("button", { name: /variables.ns.system/ }));
+    const namespaceButton = await screen.findByRole("button", {
+      name: "variables.expandNamespaceForBlock:variables.ns.system:1:Opening",
+    });
+    expect(namespaceButton).toHaveAttribute(
+      "title",
+      "variables.expandNamespaceForBlock:variables.ns.system:1:Opening",
+    );
+    await user.click(namespaceButton);
 
     const variableButton = screen.getByRole("button", {
       name: "variables.insertVariableForBlock:system.date:Opening",
