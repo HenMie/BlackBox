@@ -23078,3 +23078,57 @@ Non-claims:
 - This does not change image generation job polling or rendering URLs.
 - This does not change generated image loading behavior after completion.
 - This does not add retries or fallback generated media.
+
+## 2026-07-04 UI Cycle JE - 审视
+
+Questions:
+
+1. Are table-fill preview apply failures announced at both row and dialog level?
+2. Does the global apply error preserve concrete backend details?
+3. Are decorative result icons hidden from assistive technology?
+
+Findings:
+
+- Per-instruction apply failures were plain red text without alert semantics.
+- Global apply failures only displayed the generic `tableFillError` label and
+  dropped the concrete `error` string.
+- Success/failure icons were visual state markers and did not need accessible
+  names.
+
+## 2026-07-04 UI Cycle JE - 执行
+
+Changes:
+
+- Marked failed instruction result messages with `role="alert"`.
+- Rendered global table-fill errors as alert blocks with the concrete detail.
+- Hid result icons from assistive technology.
+- Added regression tests for row-level and global apply failures.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-preview.test.tsx`
+  passed: 3 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-preview.tsx tests/components/memory/table-fill-preview.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-preview.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 122 files / 741 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JE - 提升
+
+Direction:
+
+- Batch automation previews should expose row-level failures and global failures
+  separately.
+- Error summaries should keep concrete backend details visible instead of
+  replacing them with generic labels.
+
+Non-claims:
+
+- This does not change table-fill generation or apply APIs.
+- This does not change instruction grouping or operation styling.
+- This does not add retry, fallback, or partial-apply behavior.

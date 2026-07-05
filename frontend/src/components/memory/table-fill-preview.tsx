@@ -122,9 +122,9 @@ export function TableFillPreview({
                           )}
                           {result && (
                             result.success ? (
-                              <CheckCircle2 className="h-3.5 w-3.5 text-green-500 ml-auto" />
+                              <CheckCircle2 className="h-3.5 w-3.5 text-green-500 ml-auto" aria-hidden="true" />
                             ) : (
-                              <XCircle className="h-3.5 w-3.5 text-red-500 ml-auto" />
+                              <XCircle className="h-3.5 w-3.5 text-red-500 ml-auto" aria-hidden="true" />
                             )
                           )}
                         </div>
@@ -141,7 +141,7 @@ export function TableFillPreview({
                           </div>
                         )}
                         {result && !result.success && result.error && (
-                          <p className="text-xs text-red-500">{result.error}</p>
+                          <p role="alert" className="text-xs text-destructive">{result.error}</p>
                         )}
                       </div>
                     );
@@ -151,7 +151,10 @@ export function TableFillPreview({
             )}
 
             {error && (
-              <p className="text-sm text-red-500">{t("tableFillError")}</p>
+              <div role="alert" className="space-y-1 text-sm text-destructive">
+                <p className="font-medium">{t("tableFillError")}</p>
+                <p className="text-xs">{error}</p>
+              </div>
             )}
 
             {hasResults && (

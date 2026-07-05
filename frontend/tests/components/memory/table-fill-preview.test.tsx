@@ -46,4 +46,55 @@ describe("TableFillPreview", () => {
     expect(deleteCard).toHaveClass("border-red-500/30", "bg-red-500/5");
     expect(baseElement.querySelector(".border-l-4")).not.toBeInTheDocument();
   });
+
+  it("announces failed instruction results", () => {
+    render(
+      <TableFillPreview
+        open
+        onOpenChange={vi.fn()}
+        response={{
+          instructions: [
+            {
+              op: "update",
+              table: "tasks",
+              record_id: "task-123456",
+              data: { status: "done" },
+            },
+          ],
+        }}
+        onApply={vi.fn()}
+        applying={false}
+        applyResult={{ results: [{ index: 0, success: false, error: "row locked" }] }}
+        error={null}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("row locked");
+  });
+
+  it("announces apply failures with concrete details", () => {
+    render(
+      <TableFillPreview
+        open
+        onOpenChange={vi.fn()}
+        response={{
+          instructions: [
+            {
+              op: "insert",
+              table: "characters",
+              data: { name: "Ada" },
+            },
+          ],
+        }}
+        onApply={vi.fn()}
+        applying={false}
+        applyResult={null}
+        error="table fill backend crashed"
+      />,
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/tableFillError/);
+    expect(alert).toHaveTextContent("table fill backend crashed");
+  });
 });
