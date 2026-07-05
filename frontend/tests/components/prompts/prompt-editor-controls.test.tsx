@@ -7,7 +7,12 @@ import type { PromptBlock, TemplateWithBlocks } from "@/hooks/use-prompts";
 
 vi.mock("next-intl", () => ({
   useTranslations: () => {
-    const t = (key: string) => key;
+    const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.name === "string") {
+        return `${key}:${values.name}`;
+      }
+      return key;
+    };
     t.rich = (key: string) => key;
     t.raw = () => ({ chat: "Chat", diary: "Diary", moment: "Moment" });
     return t;
@@ -126,7 +131,7 @@ describe("prompt editor controls", () => {
     expect(screen.getByRole("switch", { name: "editor.enableThinking" })).toBeDisabled();
   });
 
-  it("names the inline template title editor", async () => {
+  it("names the inline template title editor and opens it from the keyboard", async () => {
     const user = userEvent.setup();
 
     render(
@@ -140,12 +145,62 @@ describe("prompt editor controls", () => {
       />,
     );
 
-    await user.click(screen.getByRole("heading", { name: "Warm Chat" }));
+    const editNameButton = screen.getByRole("button", {
+      name: "editTemplateNameFor:Warm Chat",
+    });
+    expect(editNameButton).toHaveAttribute("title", "editTemplateNameFor:Warm Chat");
+    expect(editNameButton).toHaveAttribute("type", "button");
+
+    editNameButton.focus();
+    await user.keyboard("{Enter}");
 
     expect(screen.getByRole("textbox", { name: "templateName" })).toHaveAttribute(
       "title",
       "templateName",
     );
+  });
+
+  it("names duplicate template action and exposes the duplicate busy state", async () => {
+    const user = userEvent.setup();
+    const onDuplicate = vi.fn();
+
+    const { rerender } = render(
+      <EditorHeader
+        template={template}
+        boundCharacters={[]}
+        onNameChange={vi.fn()}
+        onScopeChange={vi.fn()}
+        onDuplicate={onDuplicate}
+        onTemplateUpdate={vi.fn()}
+      />,
+    );
+
+    const duplicateButton = screen.getByRole("button", {
+      name: "duplicateTemplateFor:Warm Chat",
+    });
+    expect(duplicateButton).toHaveAttribute("title", "duplicateTemplateFor:Warm Chat");
+
+    await user.click(duplicateButton);
+    expect(onDuplicate).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <EditorHeader
+        template={template}
+        boundCharacters={[]}
+        onNameChange={vi.fn()}
+        onScopeChange={vi.fn()}
+        onDuplicate={onDuplicate}
+        duplicateBusy
+        onTemplateUpdate={vi.fn()}
+      />,
+    );
+
+    const busyDuplicateButton = screen.getByRole("button", {
+      name: "duplicatingTemplate",
+    });
+    expect(busyDuplicateButton).toBeDisabled();
+    expect(busyDuplicateButton).toHaveAttribute("aria-busy", "true");
+    expect(busyDuplicateButton).toHaveAttribute("title", "duplicatingTemplate");
   });
 
   it("names inline block card controls", () => {

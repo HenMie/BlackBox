@@ -31,10 +31,12 @@ vi.mock("@/components/prompts/editor-header", () => ({
   EditorHeader: ({
     boundCharacters,
     onDuplicate,
+    duplicateBusy,
     onTemplateUpdate,
   }: {
     boundCharacters: Array<{ id: string; name: string; avatar_url: string | null }>;
     onDuplicate: () => void;
+    duplicateBusy?: boolean;
     onTemplateUpdate: (fields: Record<string, unknown>) => void;
   }) => (
     <div data-testid="editor-header" data-bound-count={boundCharacters.length}>
@@ -44,8 +46,14 @@ vi.mock("@/components/prompts/editor-header", () => ({
       <button type="button" onClick={() => onTemplateUpdate({ temperature: 0.4 })}>
         update-template
       </button>
-      <button type="button" onClick={onDuplicate}>
-        duplicate-template
+      <button
+        type="button"
+        onClick={onDuplicate}
+        disabled={duplicateBusy}
+        aria-busy={duplicateBusy}
+        aria-label={duplicateBusy ? "duplicating-template" : "duplicate-template"}
+      >
+        {duplicateBusy ? "duplicating-template" : "duplicate-template"}
       </button>
     </div>
   ),
@@ -621,6 +629,38 @@ describe("PromptManagementDialog", () => {
     expect(alert).toHaveAccessibleDescription("duplicate quota reached");
     expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(duplicateTemplateMock).toHaveBeenCalledWith("tpl-1");
+  });
+
+  it("marks duplicate template requests busy and blocks duplicate submissions", async () => {
+    const user = userEvent.setup();
+    const duplicateRequest = createDeferred<unknown>();
+    duplicateTemplateMock.mockReturnValueOnce(duplicateRequest.promise);
+
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    await user.click(screen.getByRole("button", { name: "duplicate-template" }));
+
+    const busyDuplicateButton = await screen.findByRole("button", {
+      name: "duplicating-template",
+    });
+    expect(busyDuplicateButton).toHaveAttribute("aria-busy", "true");
+    expect(busyDuplicateButton).toBeDisabled();
+
+    await user.click(busyDuplicateButton);
+    expect(duplicateTemplateMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      duplicateRequest.resolve(undefined);
+      await duplicateRequest.promise;
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "duplicate-template" })).not.toBeDisabled();
+    });
   });
 
   it("keeps the create dialog open and shows concrete create failures", async () => {

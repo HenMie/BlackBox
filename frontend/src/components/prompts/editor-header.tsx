@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,7 +20,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Copy, Lock } from "lucide-react";
+import { Copy, Loader2, Lock } from "lucide-react";
 import { type TemplateWithBlocks } from "@/hooks/use-prompts";
 import { filterPresetsByType, useModelPresets } from "@/hooks/use-model-presets";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +36,7 @@ interface EditorHeaderProps {
   onNameChange: (name: string) => void;
   onScopeChange: (scope: string) => void;
   onDuplicate: () => void;
+  duplicateBusy?: boolean;
   onTemplateUpdate: (fields: Record<string, unknown>) => void;
 }
 
@@ -50,6 +50,7 @@ export function EditorHeader({
   onNameChange,
   onScopeChange,
   onDuplicate,
+  duplicateBusy = false,
   onTemplateUpdate,
 }: EditorHeaderProps) {
   const [editing, setEditing] = useState(false);
@@ -104,6 +105,10 @@ export function EditorHeader({
 
   const visibleChars = boundCharacters.slice(0, 3);
   const extraCount = Math.max(0, boundCharacters.length - 3);
+  const editTemplateNameLabel = t("editTemplateNameFor", { name: template.name });
+  const duplicateTemplateLabel = duplicateBusy
+    ? t("duplicatingTemplate")
+    : t("duplicateTemplateFor", { name: template.name });
 
   return (
     <div className="space-y-3">
@@ -122,24 +127,29 @@ export function EditorHeader({
             onBlur={handleSave}
           />
         ) : (
-          <h1
-            className={cn(
-              "text-lg font-semibold transition-colors",
-              !readOnly && "cursor-pointer hover:text-primary"
+          <h1 className="text-lg font-semibold">
+            {readOnly ? (
+              template.name
+            ) : (
+              <button
+                type="button"
+                className="rounded-sm text-left transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                onClick={() => {
+                  setNameValue(template.name);
+                  setEditing(true);
+                }}
+                aria-label={editTemplateNameLabel}
+                title={editTemplateNameLabel}
+              >
+                {template.name}
+              </button>
             )}
-            onClick={() => {
-              if (readOnly) return;
-              setNameValue(template.name);
-              setEditing(true);
-            }}
-          >
-            {template.name}
           </h1>
         )}
 
         {readOnly && (
           <Badge variant="secondary" className="text-xs shrink-0 gap-1">
-            <Lock className="size-3" />
+            <Lock aria-hidden="true" className="size-3" />
             {t("defaultTemplate")}
           </Badge>
         )}
@@ -189,9 +199,21 @@ export function EditorHeader({
           )}
 
           {/* Duplicate button */}
-          <Button variant="outline" size="sm" onClick={onDuplicate}>
-            <Copy className="size-3.5 mr-1" />
-            {t("duplicate")}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onDuplicate}
+            disabled={duplicateBusy}
+            aria-busy={duplicateBusy}
+            aria-label={duplicateTemplateLabel}
+            title={duplicateTemplateLabel}
+          >
+            {duplicateBusy ? (
+              <Loader2 aria-hidden="true" className="size-3.5 mr-1 animate-spin" />
+            ) : (
+              <Copy aria-hidden="true" className="size-3.5 mr-1" />
+            )}
+            {duplicateBusy ? t("duplicatingTemplate") : t("duplicate")}
           </Button>
         </div>
       </div>

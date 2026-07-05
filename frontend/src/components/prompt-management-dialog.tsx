@@ -569,6 +569,8 @@ function TemplateEditor({
   const [boundCharactersError, setBoundCharactersError] =
     useState<PromptManagementAlertMessage | null>(null);
   const [actionError, setActionError] = useState<PromptManagementAlertMessage | null>(null);
+  const [duplicating, setDuplicating] = useState(false);
+  const duplicateRequestActiveRef = useRef(false);
   const canvasRef = useRef<PromptCanvasRef>(null);
 
   const loadBoundCharacters = async () => {
@@ -637,7 +639,9 @@ function TemplateEditor({
   };
 
   const handleDuplicate = async () => {
-    if (!templateId) return;
+    if (!templateId || duplicateRequestActiveRef.current) return;
+    duplicateRequestActiveRef.current = true;
+    setDuplicating(true);
     setActionError(null);
     try {
       await duplicateTemplate(templateId);
@@ -646,6 +650,9 @@ function TemplateEditor({
         title: t("duplicateTemplateFailed"),
         detail: resolvePromptManagementError(error, t("duplicateTemplateFailed")),
       });
+    } finally {
+      duplicateRequestActiveRef.current = false;
+      setDuplicating(false);
     }
   };
 
@@ -748,6 +755,7 @@ function TemplateEditor({
           onNameChange={handleNameChange}
           onScopeChange={handleScopeChange}
           onDuplicate={handleDuplicate}
+          duplicateBusy={duplicating}
           onTemplateUpdate={handleTemplateUpdate}
         />
         <PromptCanvas

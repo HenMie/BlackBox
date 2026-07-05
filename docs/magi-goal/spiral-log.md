@@ -28336,3 +28336,68 @@ Non-claims:
 - This does not change batch update requests, optimistic update behavior,
   rollback, preview refresh timing, dropdown item semantics, block
   creation/deletion/reorder, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle MO - 审视
+
+Questions:
+
+1. Can keyboard users enter template-name editing without relying on a
+   mouse-only heading click?
+2. Does the duplicate-template action identify which template it will copy?
+3. Are duplicate-template requests protected from accidental repeated clicks
+   like create and batch-update flows already are?
+
+Findings:
+
+- The template title looked editable on hover, but the editable target was a
+  clickable heading rather than a keyboard-reachable button.
+- The duplicate button used generic visible text and did not expose a template
+  specific title or accessible name.
+- `handleDuplicate` had no pending guard, so repeated clicks could dispatch
+  duplicate requests while the first request was still in flight.
+
+## 2026-07-06 UI Cycle MO - 执行
+
+Changes:
+
+- Replaced the editable template heading target with a real button inside the
+  heading, including a localized template-specific label and tooltip.
+- Added localized duplicate-template and duplicating-template labels in English
+  and Chinese.
+- Added duplicate-template pending state in `TemplateEditor`, using a request
+  ref to block repeated duplicate submissions while the promise is pending.
+- Updated editor-header and prompt-management dialog tests to cover keyboard
+  title editing, duplicate action naming, busy state, and duplicate-submit
+  blocking.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed: 2 files / 26 tests.
+- `cd frontend && npm run lint -- src/components/prompts/editor-header.tsx src/components/prompt-management-dialog.tsx tests/components/prompts/prompt-editor-controls.test.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/editor-header.tsx frontend/src/components/prompt-management-dialog.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx frontend/tests/components/prompt-management-dialog.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 805 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MO - 提升
+
+Direction:
+
+- Editable text in prompt management should be a true control whenever it
+  changes state, even if it visually reads as a heading.
+- Header-level prompt actions should follow the same pending-state discipline
+  as lower-level canvas actions: named operation, busy feedback, and duplicate
+  submission blocking.
+
+Non-claims:
+
+- This does not change duplicate-template API behavior, template refresh
+  policy after duplication, create-scheme flow, block editing, prompt preview,
+  prompt persistence, or backend prompt APIs.
