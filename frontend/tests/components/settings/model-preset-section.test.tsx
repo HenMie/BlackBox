@@ -44,6 +44,19 @@ describe("ModelPresetSection", () => {
     localStorage.setItem("blackbox_access_token", "test-token");
   });
 
+  it("announces loading and empty states", async () => {
+    server.use(http.get("/api/v1/model-presets", () => HttpResponse.json([])));
+
+    render(<ModelPresetSection />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("loading");
+    expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
+
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("noPresets");
+    });
+  });
+
   it("shows a retryable load error when presets cannot be loaded", async () => {
     server.use(
       http.get("/api/v1/model-presets", () =>
@@ -57,9 +70,11 @@ describe("ModelPresetSection", () => {
     render(<ModelPresetSection />);
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("preset registry unavailable");
+      expect(screen.getByRole("alert", { name: "loadFailed" })).toHaveAccessibleDescription(
+        "preset registry unavailable",
+      );
     });
-    expect(screen.getByRole("button", { name: "retryLoad" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "retryLoad" })).toHaveAttribute("title", "retryLoad");
   });
 
   it("keeps existing presets visible when refresh fails", async () => {
@@ -89,10 +104,14 @@ describe("ModelPresetSection", () => {
     expect(await screen.findByText("Warm Chat")).toBeInTheDocument();
 
     failRefresh = true;
-    await user.click(screen.getByRole("button", { name: "validate" }));
+    const validateButton = screen.getByRole("button", { name: "validateFor" });
+    expect(validateButton).toHaveAttribute("title", "validateFor");
+    await user.click(validateButton);
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("preset refresh failed");
+      expect(screen.getByRole("alert", { name: "refreshFailed" })).toHaveAccessibleDescription(
+        "preset refresh failed",
+      );
     });
     expect(screen.getByText("Warm Chat")).toBeInTheDocument();
   });
@@ -112,10 +131,12 @@ describe("ModelPresetSection", () => {
     render(<ModelPresetSection />);
 
     expect(await screen.findByText("Warm Chat")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "validate" }));
+    await user.click(screen.getByRole("button", { name: "validateFor" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("provider rejected this key");
+      expect(screen.getByRole("alert", { name: "validateFailed" })).toHaveAccessibleDescription(
+        "provider rejected this key",
+      );
     });
     expect(screen.getByText("Warm Chat")).toBeInTheDocument();
   });
@@ -148,7 +169,7 @@ describe("ModelPresetSection", () => {
     render(<ModelPresetSection />);
 
     expect(await screen.findByText("Warm Chat")).toBeInTheDocument();
-    const validateButtons = screen.getAllByRole("button", { name: "validate" });
+    const validateButtons = screen.getAllByRole("button", { name: "validateFor" });
 
     await user.click(validateButtons[0]);
     await user.click(validateButtons[1]);

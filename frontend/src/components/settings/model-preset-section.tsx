@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { CheckCircle, XCircle } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useModelPresets, validatePreset } from "@/hooks/use-model-presets";
 import { ModelPresetPricingSummary } from "@/components/model-preset-pricing-summary";
+import { cn } from "@/lib/utils";
 
 const PRESET_TYPE_LABEL_KEYS: Record<string, string> = {
   text: "typeText",
@@ -43,7 +44,7 @@ export function ModelPresetSection({ onPresetsChanged }: ModelPresetSectionProps
 
       setValidationError({
         id,
-        message: resolvePresetActionError(error, t("validateFailed")),
+        message: resolvePresetActionError(error, t("validateFailedDetail")),
       });
     } finally {
       if (validationSeqRef.current !== validationSeq) return;
@@ -53,36 +54,38 @@ export function ModelPresetSection({ onPresetsChanged }: ModelPresetSectionProps
   }
 
   if (loading && presets.length === 0) {
-    return <p className="text-sm text-muted-foreground">{t("loading")}</p>;
+    return (
+      <p role="status" aria-busy="true" className="text-sm text-muted-foreground">
+        {t("loading")}
+      </p>
+    );
   }
 
   if (error && presets.length === 0) {
     return (
-      <div role="alert" className="space-y-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3">
-        <p className="text-sm text-destructive">{error}</p>
-        <Button variant="outline" size="sm" onClick={refresh}>
+      <PresetInlineError title={t("loadFailed")} detail={error} className="rounded-2xl px-4 py-3">
+        <Button variant="outline" size="sm" onClick={refresh} aria-label={t("retryLoad")} title={t("retryLoad")}>
           {t("retryLoad")}
         </Button>
-      </div>
+      </PresetInlineError>
     );
   }
 
   if (presets.length === 0) {
-    return <p className="text-sm text-muted-foreground">{t("noPresets")}</p>;
+    return <p role="status" className="text-sm text-muted-foreground">{t("noPresets")}</p>;
   }
 
   return (
     <div className="space-y-3">
       {error ? (
-        <div role="alert" className="flex flex-col gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-destructive">{error}</p>
-          <Button variant="outline" size="sm" onClick={refresh}>
+        <PresetInlineError title={t("refreshFailed")} detail={error} className="rounded-2xl px-4 py-3">
+          <Button variant="outline" size="sm" onClick={refresh} aria-label={t("retryLoad")} title={t("retryLoad")}>
             {t("retryLoad")}
           </Button>
-        </div>
+        </PresetInlineError>
       ) : null}
       {loading ? (
-        <p role="status" className="text-xs text-muted-foreground">{t("loading")}</p>
+        <p role="status" aria-busy="true" className="text-xs text-muted-foreground">{t("loading")}</p>
       ) : null}
       <p className="text-xs text-muted-foreground">{t("readOnlyHint")}</p>
       {presets.map((preset) => (
@@ -117,18 +120,57 @@ export function ModelPresetSection({ onPresetsChanged }: ModelPresetSectionProps
               </p>
               <ModelPresetPricingSummary preset={preset} />
               {validationError?.id === preset.id ? (
-                <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs leading-5 text-destructive">
-                  {validationError.message}
-                </div>
+                <PresetInlineError
+                  title={t("validateFailed")}
+                  detail={validationError.message}
+                  className="rounded-xl px-3 py-2 text-xs leading-5"
+                />
               ) : null}
             </div>
 
-            <Button variant="outline" size="sm" onClick={() => handleValidate(preset.id)} disabled={validatingId === preset.id}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => handleValidate(preset.id)}
+              disabled={validatingId === preset.id}
+              aria-label={t("validateFor", { name: preset.name })}
+              title={t("validateFor", { name: preset.name })}
+            >
               {validatingId === preset.id ? t("validating") : t("validate")}
             </Button>
           </CardContent>
         </Card>
       ))}
+    </div>
+  );
+}
+
+interface PresetInlineErrorProps {
+  title: string;
+  detail: string;
+  className?: string;
+  children?: ReactNode;
+}
+
+function PresetInlineError({ title, detail, className, children }: PresetInlineErrorProps) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className={cn(
+        "space-y-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive",
+        className,
+      )}
+    >
+      <div className="space-y-1">
+        <p id={titleId} className="font-medium">{title}</p>
+        <p id={detailId} className="break-words text-xs text-destructive/80">{detail}</p>
+      </div>
+      {children}
     </div>
   );
 }

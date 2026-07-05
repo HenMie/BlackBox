@@ -26301,3 +26301,62 @@ Non-claims:
 - This does not change token history fetching, pagination offsets, task
   filtering, row aggregation, date/cost formatting, column visibility, or
   page-count semantics.
+
+## 2026-07-04 UI Cycle LH - 审视
+
+Questions:
+
+1. Can the model preset section distinguish first-load, refresh, and validation
+   failures?
+2. Are loading and empty preset states announced as status states?
+3. Do repeated preset validation buttons include row context?
+
+Findings:
+
+- Preset load and refresh failures surfaced concrete text, but the alert itself
+  had no category name.
+- Row validation failures were visible but not tied to a titled alert.
+- Multiple preset rows exposed identical validation button names.
+- Initial loading and empty states were plain copy rather than status regions.
+
+## 2026-07-04 UI Cycle LH - 执行
+
+Changes:
+
+- Added a small named inline error presentation for model preset failures.
+- Split model preset copy into load, refresh, and validation failure titles.
+- Marked initial loading, background loading, and empty states as status
+  regions, with loading carrying `aria-busy`.
+- Named per-row validate buttons with preset context and added matching titles.
+- Updated model preset section tests to assert alert names, accessible
+  descriptions, status states, and row-scoped validation actions.
+
+Verification:
+
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"`
+  passed.
+- `cd frontend && npm test -- --run tests/components/settings/model-preset-section.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-preset-section.tsx tests/components/settings/model-preset-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-section.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 775 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LH - 提升
+
+Direction:
+
+- Model preset trust surfaces should separate “registry unavailable” from
+  “visible presets could not refresh” because the recovery risk is different.
+- Repeated row actions should carry object context in their accessible and title
+  names, even when the visible button text stays compact.
+
+Non-claims:
+
+- This does not change model preset fetching, validation request ordering,
+  refresh semantics, pricing rendering, admin-managed read-only policy, provider
+  validation behavior, or stored preset data.
