@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -71,16 +72,27 @@ function PromptPreview({
   error?: string | null;
 }) {
   const t = useTranslations("prompts.editor");
+  const previewErrorTitleId = useId();
+  const previewErrorDetailId = useId();
+  const previewError = error ? (
+    <div
+      role="alert"
+      aria-labelledby={previewErrorTitleId}
+      aria-describedby={previewErrorDetailId}
+      className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+    >
+      <p id={previewErrorTitleId} className="sr-only">
+        {t("previewFailed")}
+      </p>
+      <p id={previewErrorDetailId}>{error}</p>
+    </div>
+  ) : null;
 
   if (!previewResult) {
     return (
       <div className="space-y-2" aria-busy={loading}>
         <PreviewHeader loading={loading} />
-        {error ? (
-          <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {error}
-          </p>
-        ) : null}
+        {previewError}
         <p className="text-xs text-muted-foreground">{t("previewHint")}</p>
       </div>
     );
@@ -89,11 +101,7 @@ function PromptPreview({
   return (
     <div className="space-y-2" aria-busy={loading}>
       <PreviewHeader loading={loading} />
-      {error ? (
-        <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
+      {previewError}
 
       {/* Stats */}
       <div className="flex flex-wrap gap-2">

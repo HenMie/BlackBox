@@ -68,8 +68,19 @@ describe("PromptPreview", () => {
     render(<PromptPreview previewResult={previewResult} loading={true} error="Render failed" />);
 
     expect(screen.getByRole("status", { name: "previewLoading" })).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("Render failed");
+    const alert = screen.getByRole("alert", { name: "previewFailed" });
+    expect(alert).toHaveAccessibleDescription("Render failed");
+    expect(alert).toHaveTextContent("Render failed");
     expect(screen.getByTestId("prompt-preview-total-chars").closest("[aria-busy='true']")).toBeInTheDocument();
+  });
+
+  it("names preview errors before a rendered preview exists", () => {
+    render(<PromptPreview previewResult={null} loading={false} error="Variables unavailable" />);
+
+    const alert = screen.getByRole("alert", { name: "previewFailed" });
+    expect(alert).toHaveAccessibleDescription("Variables unavailable");
+    expect(alert).toHaveTextContent("Variables unavailable");
+    expect(screen.getByText("previewHint")).toBeInTheDocument();
   });
 
   it("names the empty-state add action", async () => {

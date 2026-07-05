@@ -25795,3 +25795,56 @@ Non-claims:
 - This does not change import formats, file input behavior, conversation
   creation, import API calls, stale request guards, target selection, or
   success refresh behavior.
+
+## 2026-07-04 UI Cycle KY - 审视
+
+Questions:
+
+1. Can prompt preview errors be identified as preview-rendering failures before
+   and after a rendered preview exists?
+2. Is the concrete render error preserved as alert detail?
+3. Does the loading state remain named while stale preview output stays visible?
+
+Findings:
+
+- Prompt preview rendered error text in two duplicated unnamed alerts.
+- The component already had `previewFailed` copy, but did not bind it to the
+  alert category.
+- Tests only asserted visible error text for the stale-preview path.
+
+## 2026-07-04 UI Cycle KY - 执行
+
+Changes:
+
+- Added stable preview-error title/detail IDs inside `PromptPreview`.
+- Bound both empty-preview and stale-preview error surfaces to
+  `previewFailed`.
+- Reused one preview error node instead of duplicating markup.
+- Added coverage for a preview error before any rendered preview exists.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 771 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle KY - 提升
+
+Direction:
+
+- Prompt authoring feedback should distinguish preview-rendering failures from
+  ordinary empty-preview guidance.
+- Keeping the last rendered preview visible during refresh is useful only if
+  the new render failure is clearly named.
+
+Non-claims:
+
+- This does not change preview rendering, variable highlighting, token/character
+  stats, loading behavior, empty-state behavior, or prompt data fetching.
