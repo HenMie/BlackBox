@@ -1169,6 +1169,8 @@
     "tokenDetail": {
       "title": "Token Usage Detail",
       "viewDetail": "View Details",
+      "summaryLoadFailed": "Failed to load usage summary.",
+      "historyLoadFailed": "Failed to load usage ledger.",
       "stats": {
         "totalTokens": "Total Tokens",
         "totalCost": "Total Cost",

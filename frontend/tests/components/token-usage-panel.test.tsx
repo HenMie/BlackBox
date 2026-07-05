@@ -60,9 +60,11 @@ describe("TokenUsagePanel", () => {
 
     render(<TokenUsagePanel />);
 
-    const alerts = screen.getAllByRole("alert");
-    expect(alerts).toHaveLength(2);
-    expect(alerts[0]).toHaveTextContent("summary failed");
-    expect(alerts[1]).toHaveTextContent("history failed");
+    expect(
+      screen.getByRole("alert", { name: "tokenDetail.summaryLoadFailed" }),
+    ).toHaveAccessibleDescription("summary failed");
+    expect(
+      screen.getByRole("alert", { name: "tokenDetail.historyLoadFailed" }),
+    ).toHaveAccessibleDescription("history failed");
   });
 });

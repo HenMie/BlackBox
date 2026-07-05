@@ -1169,6 +1169,8 @@
     "tokenDetail": {
       "title": "Token 用量详情",
       "viewDetail": "查看详情",
+      "summaryLoadFailed": "加载用量汇总失败。",
+      "historyLoadFailed": "加载用量流水失败。",
       "stats": {
         "totalTokens": "总 Token",
         "totalCost": "总费用",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { TokenLedgerTable } from "@/components/token-ledger-table";
 import { TokenStatsCards } from "@/components/token-stats-cards";
@@ -31,6 +31,10 @@ export function TokenUsagePanel() {
   const [dateRange, setDateRange] = useState<"7d" | "30d" | "90d">("30d");
   const [taskTypeFilter, setTaskTypeFilter] = useState("all");
   const [page, setPage] = useState(0);
+  const summaryErrorTitleId = useId();
+  const summaryErrorDetailId = useId();
+  const historyErrorTitleId = useId();
+  const historyErrorDetailId = useId();
   const { summary, error: summaryError, fetch: fetchSummary } = useTokenSummary();
   const {
     entries,
@@ -130,10 +134,30 @@ export function TokenUsagePanel() {
           </div>
 
           {summaryError ? (
-            <p role="alert" className="text-xs text-destructive">{summaryError}</p>
+            <div
+              role="alert"
+              aria-labelledby={summaryErrorTitleId}
+              aria-describedby={summaryErrorDetailId}
+              className="text-xs text-destructive"
+            >
+              <p id={summaryErrorTitleId} className="sr-only">
+                {t("tokenDetail.summaryLoadFailed")}
+              </p>
+              <p id={summaryErrorDetailId}>{summaryError}</p>
+            </div>
           ) : null}
           {historyError ? (
-            <p role="alert" className="text-xs text-destructive">{historyError}</p>
+            <div
+              role="alert"
+              aria-labelledby={historyErrorTitleId}
+              aria-describedby={historyErrorDetailId}
+              className="text-xs text-destructive"
+            >
+              <p id={historyErrorTitleId} className="sr-only">
+                {t("tokenDetail.historyLoadFailed")}
+              </p>
+              <p id={historyErrorDetailId}>{historyError}</p>
+            </div>
           ) : null}
 
           <TokenLedgerTable

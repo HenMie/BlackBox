@@ -26188,3 +26188,60 @@ Non-claims:
 - This does not change token summary fetching, date range calculation, daily
   aggregation, task-type aggregation, cost math, chart scaling, empty-state
   behavior, or retry request semantics.
+
+## 2026-07-04 UI Cycle LF - 审视
+
+Questions:
+
+1. Can the token detail panel distinguish summary-load failures from ledger-load
+   failures?
+2. Are concrete summary/history errors exposed as alert details?
+3. Do the ledger filters remain named while errors are visible?
+
+Findings:
+
+- The detail panel showed summary and history errors as two plain alert
+  paragraphs.
+- Tests counted two alerts and asserted text order, but did not verify the
+  failure categories.
+- The chart load failure was now named, but the detail ledger errors still were
+  not.
+
+## 2026-07-04 UI Cycle LF - 执行
+
+Changes:
+
+- Added `tokenDetail.summaryLoadFailed` and `tokenDetail.historyLoadFailed`
+  copy in English and Chinese.
+- Added stable title/detail IDs for summary and history error alerts.
+- Updated tests to assert each named alert with its accessible detail.
+
+Verification:
+
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"`
+  passed.
+- `cd frontend && npm test -- --run tests/components/token-usage-panel.test.tsx`
+  passed: 2 tests.
+- `cd frontend && npm run lint -- src/components/settings/token-usage-panel.tsx tests/components/token-usage-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/token-usage-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 772 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LF - 提升
+
+Direction:
+
+- Token detail should separate aggregate summary failure from ledger failure:
+  one affects the overview, the other affects traceability.
+- Error tests should not rely on alert order when there are semantically
+  different failure channels.
+
+Non-claims:
+
+- This does not change token summary or history fetching, date-range filters,
+  task-type filtering, pagination, ledger rendering, chart rendering, stats
+  cards, or hook behavior.
