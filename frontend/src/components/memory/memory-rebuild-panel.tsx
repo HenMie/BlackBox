@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { RefreshCw, AlertTriangle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,36 @@ import { useMemoryRebuild } from "@/hooks/use-memory-rebuild";
 
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function MemoryRebuildInlineAlert({
+  title,
+  detail,
+}: {
+  title: string;
+  detail?: string;
+}) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-live="assertive"
+      aria-labelledby={titleId}
+      aria-describedby={detail ? detailId : undefined}
+      className="space-y-1"
+    >
+      <p id={titleId} className="text-sm text-destructive">
+        {title}
+      </p>
+      {detail && (
+        <p id={detailId} className="text-xs text-muted-foreground">
+          {detail}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /* ── Main Component ───────────────────────────────────────── */
@@ -181,15 +211,15 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
           <AlertTriangle className="h-4 w-4 text-destructive" aria-hidden="true" />
           <Label className="text-sm font-medium">{t("rebuildTitle")}</Label>
         </div>
-        <div role="alert" className="space-y-1">
-          <p className="text-sm text-destructive">{t("rebuildFailed")}</p>
-          {activeJob.error && (
-            <p className="text-xs text-muted-foreground">{activeJob.error}</p>
-          )}
-        </div>
+        <MemoryRebuildInlineAlert
+          title={t("rebuildFailed")}
+          detail={activeJob.error}
+        />
         <Button
           variant="outline"
           onClick={() => setActiveJob(null)}
+          aria-label={t("rebuildStart")}
+          title={t("rebuildStart")}
           className="w-full cursor-pointer"
         >
           {t("rebuildStart")}
@@ -382,7 +412,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
 
       {/* Error */}
       {error && (
-        <p role="alert" className="text-sm text-destructive">{error}</p>
+        <MemoryRebuildInlineAlert title={t("rebuildFailed")} detail={error} />
       )}
 
       {/* Start button */}

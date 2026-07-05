@@ -101,8 +101,25 @@ describe("MemoryRebuildPanel", () => {
 
     render(<MemoryRebuildPanel characterId="char-1" />);
 
-    const alert = screen.getByRole("alert");
+    const alert = screen.getByRole("alert", { name: "rebuildFailed" });
     expect(alert).toHaveTextContent("rebuildFailed");
-    expect(alert).toHaveTextContent("vector store rejected the rebuild batch");
+    expect(alert).toHaveAccessibleDescription(
+      "vector store rejected the rebuild batch",
+    );
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+    expect(screen.getByRole("button", { name: "rebuildStart" })).toHaveAttribute(
+      "title",
+      "rebuildStart",
+    );
+  });
+
+  it("announces rebuild startup errors with a stable failure label", () => {
+    mockError = "scheduler refused rebuild";
+
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    const alert = screen.getByRole("alert", { name: "rebuildFailed" });
+    expect(alert).toHaveAccessibleDescription("scheduler refused rebuild");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
   });
 });

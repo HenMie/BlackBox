@@ -27453,3 +27453,62 @@ Non-claims:
 - This does not change fill instruction grouping, apply payloads, apply-result
   interpretation, success/partial-success summary logic, dialog actions, or AI
   generation behavior.
+
+## 2026-07-04 UI Cycle MA - 审视
+
+Questions:
+
+1. Does memory rebuild distinguish failed-job details from startup/hook errors?
+2. Can assistive tech identify the rebuild failure category without depending
+   on raw backend text?
+3. Does the recovery action remain discoverable after a failed rebuild?
+
+Findings:
+
+- Failed rebuild jobs rendered a raw alert with visible text but no stable
+  accessible alert name or description relationship.
+- Idle-state hook errors exposed only backend detail, so users heard the error
+  but not the operation category.
+- Tests checked text presence but did not lock alert naming, description, or
+  recovery affordance metadata.
+
+## 2026-07-04 UI Cycle MA - 执行
+
+Changes:
+
+- Added `MemoryRebuildInlineAlert` with `aria-labelledby`,
+  `aria-describedby`, and assertive live-region semantics.
+- Reused the alert for failed rebuild jobs and rebuild startup errors.
+- Kept backend failure detail visible as the alert description.
+- Added explicit label/title metadata to the failed-state rebuild recovery
+  action.
+- Updated memory rebuild panel tests for failed-job and startup-error
+  announcements.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-rebuild-panel.test.tsx`
+  passed: 1 file / 4 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-rebuild-panel.tsx tests/components/memory/memory-rebuild-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-rebuild-panel.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 786 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle MA - 提升
+
+Direction:
+
+- Long-running memory maintenance tools should keep the operation category
+  stable while preserving backend detail as recoverable context.
+- Rebuild recovery should make the next action clear even when the actual
+  failure string comes from scheduler/vector-store internals.
+
+Non-claims:
+
+- This does not change rebuild scheduling, polling, cancellation, progress
+  calculation, result handling, mode selection, start offsets, or backend error
+  semantics.
