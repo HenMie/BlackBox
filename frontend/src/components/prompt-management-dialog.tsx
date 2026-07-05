@@ -370,6 +370,7 @@ function ScopeTabContent({
     ? t("deletingSchemeFor", { name: activeScheme.name })
     : common("deleting");
   const createSchemeLabel = t("createScheme");
+  const createSchemeSubmitLabel = creating ? t("creatingScheme") : tc("createScheme");
 
   return (
     <div className="space-y-4">
@@ -525,6 +526,7 @@ function ScopeTabContent({
                 <Input
                   id={createSchemeNameId}
                   value={newName}
+                  disabled={creating}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder={tc("schemeNamePlaceholder")}
                   onKeyDown={(e) => {
@@ -541,8 +543,10 @@ function ScopeTabContent({
                 onClick={handleCreateScheme}
                 disabled={creating || !newName.trim()}
                 aria-busy={creating}
+                aria-label={createSchemeSubmitLabel}
+                title={createSchemeSubmitLabel}
               >
-                {creating ? common("creating") : tc("createScheme")}
+                {createSchemeSubmitLabel}
               </Button>
             </div>
           </DialogContent>

@@ -28464,3 +28464,67 @@ Non-claims:
 - This does not change delete confirmation wording, delete request semantics,
   selected-scheme recovery, refresh timing, create-scheme flow, template
   editing, prompt canvas behavior, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle MQ - 审视
+
+Questions:
+
+1. Does create-scheme submission name the concrete operation while pending?
+2. Does the dialog prevent users from editing the submitted scheme name while
+   the request owns that value?
+3. Does create-scheme progress follow the same action-state contract as
+   duplicate, delete, add, and batch update?
+
+Findings:
+
+- The create-scheme dialog already disabled its submit button and used
+  `aria-busy`, but its label fell back to generic `common.creating`.
+- The scheme name field remained editable while the pending request used the
+  earlier trimmed request name, which made the form look mutable during an
+  in-flight action.
+- Tests covered concrete create failures and stale completions, but not
+  specific create-scheme progress naming or field locking.
+
+## 2026-07-06 UI Cycle MQ - 执行
+
+Changes:
+
+- Added localized `creatingScheme` copy in English and Chinese.
+- Named the create-scheme submit button with the concrete creating-scheme state
+  while pending, including matching title and accessible label.
+- Locked the scheme name input while create is pending so the visible form state
+  matches the submitted request.
+- Updated prompt-management tests to assert the pending create-scheme name,
+  title, busy state, disabled name field, and stale completion state.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed: 1 file / 20 tests.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/tests/components/prompt-management-dialog.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 805 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MQ - 提升
+
+Direction:
+
+- In-flight prompt-management forms should stop advertising editable state once
+  the submitted request owns the current values.
+- Progress wording should identify the concrete object and operation, especially
+  when multiple prompt-management actions can create, duplicate, delete, or save
+  nearby resources.
+
+Non-claims:
+
+- This does not change create-scheme request payloads, stale request filtering,
+  dialog close behavior, scheme selection, delete or duplicate flows, template
+  editing, prompt canvas behavior, or backend prompt APIs.

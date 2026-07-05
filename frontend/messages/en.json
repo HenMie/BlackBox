@@ -1467,6 +1467,7 @@
     "noTemplateDescription": "Choose another scheme or create a new one with an editable template.",
     "createScheme": "New Scheme",
     "schemeCreateDesc": "Create a new prompt scheme and generate an editable template for it.",
+    "creatingScheme": "Creating scheme...",
     "schemeLoading": "Loading prompt schemes",
     "schemeLoadingDescription": "The current scope is checking available schemes.",
     "schemeEmptyTitle": "No prompt schemes yet",

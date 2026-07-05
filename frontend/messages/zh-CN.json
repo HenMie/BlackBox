@@ -1467,6 +1467,7 @@
     "noTemplateDescription": "可以切换到其他方案，或新建一个带可编辑模板的方案。",
     "createScheme": "新建方案",
     "schemeCreateDesc": "创建一个新的提示词方案，并为它生成可编辑模板。",
+    "creatingScheme": "正在创建方案...",
     "schemeLoading": "正在加载提示词方案",
     "schemeLoadingDescription": "正在检查当前范围可用的方案。",
     "schemeEmptyTitle": "还没有提示词方案",

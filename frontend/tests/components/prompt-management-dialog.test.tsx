@@ -685,8 +685,12 @@ describe("PromptManagementDialog", () => {
     );
     await user.click(screen.getByRole("button", { name: "character.createScheme" }));
 
-    const creatingButton = await screen.findByRole("button", { name: "common.creating" });
+    const creatingButton = await screen.findByRole("button", {
+      name: "promptManagement.creatingScheme",
+    });
     expect(creatingButton).toHaveAttribute("aria-busy", "true");
+    expect(creatingButton).toHaveAttribute("title", "promptManagement.creatingScheme");
+    expect(screen.getByRole("textbox", { name: "character.schemeName" })).toBeDisabled();
 
     createRequest.reject(new Error("template service offline"));
 
@@ -720,7 +724,9 @@ describe("PromptManagementDialog", () => {
     );
     await user.click(screen.getByRole("button", { name: "character.createScheme" }));
 
-    expect(await screen.findByRole("button", { name: "common.creating" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "promptManagement.creatingScheme" }),
+    ).toHaveAttribute("title", "promptManagement.creatingScheme");
 
     await user.click(screen.getByRole("button", { name: "common.close" }));
     await waitFor(() => {
