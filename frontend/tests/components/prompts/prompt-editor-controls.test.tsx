@@ -100,15 +100,20 @@ describe("prompt editor controls", () => {
       />,
     );
 
-    expect(screen.getByRole("combobox", { name: "scope" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "editor.modelPreset" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "editor.reasoningEffort" })).toBeInTheDocument();
-    expect(screen.getByRole("slider", { name: "editor.temperature" })).toBeInTheDocument();
-    expect(screen.getByRole("slider", { name: "editor.topP" })).toBeInTheDocument();
-    expect(screen.getByRole("spinbutton", { name: "editor.maxTokens" })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "editor.enableThinking" })).toHaveAttribute(
+    expect(screen.getByRole("combobox", { name: "scopeFor:Warm Chat" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "editor.modelPresetFor:Warm Chat" }))
+      .toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "editor.reasoningEffortFor:Warm Chat" }))
+      .toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "editor.temperatureFor:Warm Chat" }))
+      .toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "editor.topPFor:Warm Chat" })).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "editor.maxTokensFor:Warm Chat" }))
+      .toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "editor.enableThinkingFor:Warm Chat" }))
+      .toHaveAttribute(
       "title",
-      "editor.enableThinking",
+      "editor.enableThinkingFor:Warm Chat",
     );
   });
 
@@ -125,13 +130,18 @@ describe("prompt editor controls", () => {
       />,
     );
 
-    expect(screen.getByRole("combobox", { name: "scope" })).toBeDisabled();
-    expect(screen.getByRole("combobox", { name: "editor.modelPreset" })).toBeDisabled();
-    expect(screen.getByRole("combobox", { name: "editor.reasoningEffort" })).toBeDisabled();
-    expect(screen.getByRole("slider", { name: "editor.temperature" })).toBeDisabled();
-    expect(screen.getByRole("slider", { name: "editor.topP" })).toBeDisabled();
-    expect(screen.getByRole("spinbutton", { name: "editor.maxTokens" })).toBeDisabled();
-    expect(screen.getByRole("switch", { name: "editor.enableThinking" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "scopeFor:Warm Chat" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "editor.modelPresetFor:Warm Chat" }))
+      .toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "editor.reasoningEffortFor:Warm Chat" }))
+      .toBeDisabled();
+    expect(screen.getByRole("slider", { name: "editor.temperatureFor:Warm Chat" }))
+      .toBeDisabled();
+    expect(screen.getByRole("slider", { name: "editor.topPFor:Warm Chat" })).toBeDisabled();
+    expect(screen.getByRole("spinbutton", { name: "editor.maxTokensFor:Warm Chat" }))
+      .toBeDisabled();
+    expect(screen.getByRole("switch", { name: "editor.enableThinkingFor:Warm Chat" }))
+      .toBeDisabled();
   });
 
   it("names the inline template title editor and opens it from the keyboard", async () => {

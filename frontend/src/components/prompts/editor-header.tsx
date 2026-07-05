@@ -109,6 +109,13 @@ export function EditorHeader({
   const duplicateTemplateLabel = duplicateBusy
     ? t("duplicatingTemplate")
     : t("duplicateTemplateFor", { name: template.name });
+  const scopeLabel = t("scopeFor", { name: template.name });
+  const modelPresetLabel = t("editor.modelPresetFor", { name: template.name });
+  const temperatureLabel = t("editor.temperatureFor", { name: template.name });
+  const topPLabel = t("editor.topPFor", { name: template.name });
+  const maxTokensLabel = t("editor.maxTokensFor", { name: template.name });
+  const reasoningEffortLabel = t("editor.reasoningEffortFor", { name: template.name });
+  const enableThinkingLabel = t("editor.enableThinkingFor", { name: template.name });
 
   return (
     <div className="space-y-3">
@@ -156,7 +163,7 @@ export function EditorHeader({
 
         {/* Scope selector */}
         <Select value={template.scope} onValueChange={onScopeChange} disabled={readOnly}>
-          <SelectTrigger className="h-7 w-auto text-xs" aria-label={t("scope")}>
+          <SelectTrigger className="h-7 w-auto text-xs" aria-label={scopeLabel}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -234,7 +241,7 @@ export function EditorHeader({
               })
             }
           >
-            <SelectTrigger className="h-7 w-40 text-xs" aria-label={t("editor.modelPreset")}>
+            <SelectTrigger className="h-7 w-40 text-xs" aria-label={modelPresetLabel}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -255,7 +262,7 @@ export function EditorHeader({
           </Label>
           <input
             type="range"
-            aria-label={t("editor.temperature")}
+            aria-label={temperatureLabel}
             min={0}
             max={2}
             step={0.1}
@@ -278,7 +285,7 @@ export function EditorHeader({
           </Label>
           <input
             type="range"
-            aria-label={t("editor.topP")}
+            aria-label={topPLabel}
             min={0}
             max={1}
             step={0.05}
@@ -301,7 +308,7 @@ export function EditorHeader({
           </Label>
           <Input
             type="number"
-            aria-label={t("editor.maxTokens")}
+            aria-label={maxTokensLabel}
             min={1}
             className="h-7 w-24 text-xs"
             value={template.max_tokens}
@@ -326,7 +333,7 @@ export function EditorHeader({
               })
             }
           >
-            <SelectTrigger className="h-7 w-24 text-xs" aria-label={t("editor.reasoningEffort")}>
+            <SelectTrigger className="h-7 w-24 text-xs" aria-label={reasoningEffortLabel}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -348,8 +355,8 @@ export function EditorHeader({
           <Switch
             checked={template.enable_thinking}
             disabled={readOnly}
-            aria-label={t("editor.enableThinking")}
-            title={t("editor.enableThinking")}
+            aria-label={enableThinkingLabel}
+            title={enableThinkingLabel}
             onCheckedChange={(checked) =>
               debouncedUpdate({ enable_thinking: checked })
             }

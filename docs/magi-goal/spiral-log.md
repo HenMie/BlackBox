@@ -29219,3 +29219,68 @@ Non-claims:
 - This does not change variable catalog loading, search filtering, namespace
   expansion, parameter defaults, inserted token syntax, popover open/close
   behavior, prompt block variable insertion wiring, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NC - 审视
+
+Questions:
+
+1. Do template-level setting controls identify which template they edit?
+2. Are header setting labels consistent with the target-specific naming already
+   used by template title editing, duplication, block controls, and variable
+   insertion?
+3. Can this improve dense prompt-template editing without changing model
+   configuration behavior?
+
+Findings:
+
+- The template name editor and duplicate action already name the current
+  template, but the setting row still exposed generic control names such as
+  scope, model preset, temperature, Top P, max tokens, reasoning effort, and
+  thinking.
+- In a dense prompt editor, repeated generic settings are less clear for
+  keyboard and assistive-technology navigation because the control name does
+  not include the edited template.
+- Existing tests still asserted those generic labels, so the contract did not
+  protect template-targeted setting names.
+
+## 2026-07-06 UI Cycle NC - 执行
+
+Changes:
+
+- Added localized labels that include the current template name for scope,
+  model preset, temperature, Top P, max tokens, reasoning effort, and thinking.
+- Applied those labels to the setting row's interactive controls while keeping
+  visible labels compact.
+- Updated prompt editor control tests to assert target-specific labels and the
+  thinking switch title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 1 file / 6 tests.
+- `cd frontend && npm run lint -- src/components/prompts/editor-header.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/editor-header.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 807 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NC - 提升
+
+Direction:
+
+- Template-level controls should name both the setting and the template they
+  modify when the visible UI is compact.
+- Prompt editing can keep concise visual rhythm while exposing precise
+  operation targets through accessible labels and titles.
+
+Non-claims:
+
+- This does not change debounced update timing, setting values or ranges,
+  preset filtering, read-only behavior, template name editing, duplication,
+  prompt blocks, preview rendering, or backend prompt APIs.
