@@ -50,6 +50,8 @@ function SidebarContent({
   const createTemplateLabel = ts("createTemplate");
   const loadingTitleId = useId();
   const loadingDetailId = useId();
+  const emptyTitleId = useId();
+  const emptyDetailId = useId();
 
   return (
     <div className="flex flex-col h-full">
@@ -90,16 +92,25 @@ function SidebarContent({
         {!loading && templates.length === 0 && (
           <div
             role="status"
-            aria-label={ts("empty")}
+            aria-labelledby={emptyTitleId}
+            aria-describedby={emptyDetailId}
             className="flex flex-col items-center justify-center gap-3 px-4 py-12 text-center"
           >
             <div className="space-y-1">
-              <p className="text-sm font-medium text-foreground">{ts("empty")}</p>
-              <p className="text-xs leading-5 text-muted-foreground">
+              <p id={emptyTitleId} className="text-sm font-medium text-foreground">
+                {ts("empty")}
+              </p>
+              <p id={emptyDetailId} className="text-xs leading-5 text-muted-foreground">
                 {ts("emptyDescription")}
               </p>
             </div>
-            <Button size="sm" variant="outline" onClick={onCreate}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onCreate}
+              aria-label={createTemplateLabel}
+              title={createTemplateLabel}
+            >
               <Plus className="size-3.5" aria-hidden="true" />
               {createTemplateLabel}
             </Button>

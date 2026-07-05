@@ -28719,3 +28719,66 @@ Non-claims:
 - This does not change template menu layout, default-template delete gating,
   duplicate/delete request behavior, template selection, loading states, prompt
   preview, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle MU - 审视
+
+Questions:
+
+1. Does the prompt template empty state expose its title and description through
+   accessible semantics?
+2. Does the empty-state create action have the same name and tooltip contract
+   as the header create action?
+3. Does this keep the first-template workflow unchanged while making the next
+   action clearer?
+
+Findings:
+
+- The sidebar loading state already bound visible title and detail to
+  accessible name and description, but the empty state still used only an
+  `aria-label`.
+- The header create-template icon button had a concrete accessible name and
+  title, while the empty-state create button relied only on visible text.
+- Existing tests clicked the empty-state create action, but did not prove the
+  empty-state description or action title.
+
+## 2026-07-06 UI Cycle MU - 执行
+
+Changes:
+
+- Bound the empty-state title and description with `aria-labelledby` and
+  `aria-describedby`.
+- Added a matching title and accessible label to the empty-state
+  create-template action.
+- Updated prompt-sidebar tests to assert the empty-state accessible
+  description and create-action title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-sidebar.test.tsx`
+  passed: 1 file / 2 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-sidebar.tsx tests/components/prompts/prompt-sidebar.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-sidebar.tsx frontend/tests/components/prompts/prompt-sidebar.test.tsx`
+  returned `[]`.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 805 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MU - 提升
+
+Direction:
+
+- Empty states in prompt management should teach the next action through both
+  visible copy and accessible description.
+- Repeated actions should keep the same naming contract wherever they appear in
+  the sidebar.
+
+Non-claims:
+
+- This does not change template loading, list sorting, template selection,
+  create request behavior, duplicate/delete menus, mobile sheet behavior,
+  prompt preview, or backend prompt APIs.

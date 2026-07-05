@@ -77,15 +77,23 @@ describe("PromptSidebar", () => {
     );
 
     const emptyStatus = screen.getByRole("status", { name: "prompts.sidebar.empty" });
+    expect(emptyStatus).toHaveAccessibleDescription(
+      "prompts.sidebar.emptyDescription",
+    );
     expect(emptyStatus).toHaveTextContent("prompts.sidebar.empty");
     expect(emptyStatus).toHaveTextContent("prompts.sidebar.emptyDescription");
     expect(
       screen.getByRole("button", { name: "prompts.sidebar.openSidebar" }),
     ).toHaveAttribute("title", "prompts.sidebar.openSidebar");
 
-    await user.click(
-      within(emptyStatus).getByRole("button", { name: "prompts.sidebar.createTemplate" }),
+    const emptyCreateButton = within(emptyStatus).getByRole("button", {
+      name: "prompts.sidebar.createTemplate",
+    });
+    expect(emptyCreateButton).toHaveAttribute(
+      "title",
+      "prompts.sidebar.createTemplate",
     );
+    await user.click(emptyCreateButton);
     expect(onCreate).toHaveBeenCalledTimes(1);
   });
 
