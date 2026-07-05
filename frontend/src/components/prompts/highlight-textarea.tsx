@@ -11,12 +11,14 @@ function HighlightTextarea({
   className,
   disabled,
   ariaLabel,
+  title,
 }: {
   value: string;
   onChange: (value: string) => void;
   className?: string;
   disabled?: boolean;
   ariaLabel?: string;
+  title?: string;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -59,6 +61,7 @@ function HighlightTextarea({
         value={value}
         disabled={disabled}
         aria-label={ariaLabel}
+        title={title}
         onChange={(e) => onChange(e.target.value)}
         onScroll={handleScroll}
       />

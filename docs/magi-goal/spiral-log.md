@@ -31204,3 +31204,62 @@ Non-claims:
 - This does not change variable fetching, variable search, namespace grouping,
   variable parameter configuration, insertion syntax, block content editing,
   block persistence, prompt preview rendering, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OI - 审视
+
+Questions:
+
+1. Do expanded block fields expose the same target-specific context through
+   hover/inspectable titles that they already expose through `aria-label`?
+2. Can content editing reuse the same convention even though it goes through
+   `HighlightTextarea` rather than a direct input component?
+3. Can this tighten field-level clarity without changing edit behavior,
+   variable insertion, persistence, or preview rendering?
+
+Findings:
+
+- Role, title, and content fields already had block-specific accessible names.
+- The visible field labels were short and generic, while the field controls had
+  no matching `title` attribute for hover inspection.
+- `HighlightTextarea` accepted an `ariaLabel` but could not pass a `title` to
+  its underlying textarea.
+
+## 2026-07-06 UI Cycle OI - 执行
+
+Changes:
+
+- Added block-specific titles to the role select trigger, title input, and
+  content textarea.
+- Threaded a `title` prop through `HighlightTextarea` to the native textarea.
+- Extended prompt editor control coverage so expanded block fields must keep
+  their target-specific titles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 1 file / 8 tests.
+- `cd frontend && npm run lint -- src/components/prompts/inline-block-card.tsx src/components/prompts/highlight-textarea.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/inline-block-card.tsx frontend/src/components/prompts/highlight-textarea.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 816 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OI - 提升
+
+Direction:
+
+- Short visible form labels can stay compact, but editable controls should
+  expose the exact object they affect through `aria-label` and `title`.
+- Shared form primitives should carry metadata props all the way to the native
+  control so wrappers do not weaken inspection and accessibility conventions.
+
+Non-claims:
+
+- This does not change block role options, block title editing semantics,
+  block content editing semantics, variable insertion, drag and drop, save
+  behavior, prompt preview rendering, or backend prompt APIs.

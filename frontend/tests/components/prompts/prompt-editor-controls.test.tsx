@@ -294,11 +294,11 @@ describe("prompt editor controls", () => {
     );
 
     expect(screen.getByRole("combobox", { name: "fields.roleFor:Opening" }))
-      .toBeInTheDocument();
+      .toHaveAttribute("title", "fields.roleFor:Opening");
     expect(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }))
-      .toBeInTheDocument();
+      .toHaveAttribute("title", "fields.titleFor:Opening");
     expect(screen.getByRole("textbox", { name: "fields.contentFor:Opening" }))
-      .toBeInTheDocument();
+      .toHaveAttribute("title", "fields.contentFor:Opening");
     expect(screen.getByRole("button", { name: "variables.insertForBlock:Opening" }))
       .toHaveAttribute("title", "variables.insertForBlock:Opening");
     expect(screen.getByRole("button", { name: "variables.insertForBlock:Opening" }))

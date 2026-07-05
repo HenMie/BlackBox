@@ -250,7 +250,11 @@ function InlineBlockCard({
                   onValueChange={(v) => onUpdate(block.id, { role: v })}
                   disabled={readOnly}
                 >
-                  <SelectTrigger className="h-8 text-xs" aria-label={roleFieldLabel}>
+                  <SelectTrigger
+                    className="h-8 text-xs"
+                    aria-label={roleFieldLabel}
+                    title={roleFieldLabel}
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -267,6 +271,7 @@ function InlineBlockCard({
                   value={block.title}
                   disabled={readOnly}
                   aria-label={titleFieldLabel}
+                  title={titleFieldLabel}
                   onChange={(e) => onUpdate(block.id, { title: e.target.value })}
                 />
               </div>
@@ -290,6 +295,7 @@ function InlineBlockCard({
                 value={block.content}
                 disabled={readOnly}
                 ariaLabel={contentFieldLabel}
+                title={contentFieldLabel}
                 onChange={(val) => onUpdate(block.id, { content: val })}
               />
             </div>
