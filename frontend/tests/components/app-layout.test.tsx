@@ -85,7 +85,7 @@ describe("AppLayout mobile header", () => {
     );
 
     expect(screen.getAllByText("Alice")).toHaveLength(1);
-    expect(screen.getByLabelText("backToList")).toBeInTheDocument();
+    expect(screen.getByLabelText("backToList")).toHaveAttribute("type", "button");
     expect(screen.getByText("extra-slot")).toBeInTheDocument();
   });
 
@@ -113,6 +113,7 @@ describe("AppLayout mobile header", () => {
     for (const label of ["chat", "social", "settings"]) {
       for (const button of screen.getAllByRole("button", { name: label })) {
         expect(button).toHaveAttribute("title", label);
+        expect(button).toHaveAttribute("type", "button");
       }
     }
   });

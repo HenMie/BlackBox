@@ -24264,3 +24264,61 @@ Non-claims:
   prompt inspection, delete, or range-delete behavior.
 - This does not change chat rendering, timestamp formatting, or provider
   routing.
+
+## 2026-07-04 UI Cycle JY - 审视
+
+Questions:
+
+1. Do app-shell navigation buttons explicitly declare that they are ordinary
+   buttons?
+2. Are global shell icons decorative where labels already carry the meaning?
+3. Does the mobile back action follow the same button semantics as the rest of
+   the shell?
+
+Findings:
+
+- Desktop and mobile navigation used `motion.button` without explicit
+  `type="button"`.
+- The mobile back control used the shared `Button` component without an
+  explicit type.
+- Navigation, admin, install, close, and back icons were visual affordances
+  whose meaning was already provided by labels/titles.
+
+## 2026-07-04 UI Cycle JY - 执行
+
+Changes:
+
+- Added `type="button"` to desktop rail, desktop tab sidebar, mobile bottom
+  navigation, and mobile back controls.
+- Hid decorative app-shell navigation, admin, install, close, and back icons
+  from assistive technology.
+- Extended app-layout tests to assert mobile back and translated navigation
+  buttons declare button type.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/app-layout.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/app-layout.tsx tests/components/app-layout.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/app-layout.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 763 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JY - 提升
+
+Direction:
+
+- Shell navigation is reused across every product surface, so button semantics
+  should be explicit even when no current parent form exists.
+- Icons in labeled navigation should remain visual rhythm, not duplicate
+  accessible content.
+
+Non-claims:
+
+- This does not change routing targets, active-tab detection, animations,
+  install prompt behavior, auth guard behavior, or shell layout.

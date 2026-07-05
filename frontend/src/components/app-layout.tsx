@@ -150,6 +150,7 @@ export function AppLayout({
               )}
             >
               <Button
+                type="button"
                 variant="outline"
                 size="icon"
                 onClick={onMobileBack}
@@ -157,7 +158,7 @@ export function AppLayout({
                 aria-label={t("backToList")}
                 title={t("backToList")}
               >
-                <ChevronLeft className="size-5" />
+                <ChevronLeft aria-hidden="true" className="size-5" />
               </Button>
               {mobileAvatar && (
                 <div className="relative">
@@ -217,7 +218,7 @@ export function AppLayout({
 
         {canInstall && !hideBottomNav && (
           <div className="theme-app-shell-mobile-header-surface fixed bottom-[var(--bottom-nav-height)] left-0 right-0 z-50 flex items-center gap-2 px-3 py-2 shadow-[0_-8px_20px_oklch(0.27_0.01_240/0.08)] backdrop-blur-xl md:hidden safe-area-pb">
-            <Download className="size-4 shrink-0 text-primary" />
+            <Download aria-hidden="true" className="size-4 shrink-0 text-primary" />
             <span className="flex-1 truncate text-sm text-foreground">{t("installApp")}</span>
             <button
               type="button"
@@ -236,7 +237,7 @@ export function AppLayout({
               aria-label={tc("close")}
               title={tc("close")}
             >
-              <X className="size-4" />
+              <X aria-hidden="true" className="size-4" />
             </button>
           </div>
         )}
@@ -274,6 +275,7 @@ function DesktopLeftPanelWithContent({
               <Tooltip key={item.id}>
                 <TooltipTrigger asChild>
                   <motion.button
+                    type="button"
                     onClick={() => router.push(item.path)}
                     className={cn(
                       "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent transition-colors cursor-pointer",
@@ -288,7 +290,7 @@ function DesktopLeftPanelWithContent({
                     whileTap={{ scale: 0.94 }}
                     transition={{ type: "spring", stiffness: 400, damping: 25 }}
                   >
-                    <item.icon className="size-[18px]" />
+                    <item.icon aria-hidden="true" className="size-[18px]" />
                   </motion.button>
                 </TooltipTrigger>
                 <TooltipContent side="right">{label}</TooltipContent>
@@ -307,6 +309,7 @@ function DesktopLeftPanelWithContent({
               <Tooltip key={item.id}>
                 <TooltipTrigger asChild>
                   <motion.button
+                    type="button"
                     onClick={() => router.push(item.path)}
                     className={cn(
                       "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent transition-colors cursor-pointer",
@@ -321,7 +324,7 @@ function DesktopLeftPanelWithContent({
                     whileTap={{ scale: 0.94 }}
                     transition={{ type: "spring", stiffness: 400, damping: 25 }}
                   >
-                    <item.icon className="size-[18px]" />
+                    <item.icon aria-hidden="true" className="size-[18px]" />
                   </motion.button>
                 </TooltipTrigger>
                 <TooltipContent side="right">{label}</TooltipContent>
@@ -344,7 +347,7 @@ function DesktopLeftPanelWithContent({
                   aria-label={adminLabel}
                   title={adminLabel}
                 >
-                  <Shield className="size-[18px]" />
+                  <Shield aria-hidden="true" className="size-[18px]" />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="right">{adminLabel}</TooltipContent>
@@ -385,6 +388,7 @@ function DesktopTabSidebar({
             <Tooltip key={item.id}>
               <TooltipTrigger asChild>
                 <motion.button
+                  type="button"
                   onClick={() => router.push(item.path)}
                   className={cn(
                     "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent transition-colors cursor-pointer",
@@ -399,7 +403,7 @@ function DesktopTabSidebar({
                   whileTap={{ scale: 0.94 }}
                   transition={{ type: "spring", stiffness: 400, damping: 25 }}
                 >
-                  <item.icon className="size-[18px]" />
+                  <item.icon aria-hidden="true" className="size-[18px]" />
                 </motion.button>
               </TooltipTrigger>
               <TooltipContent side="right">{label}</TooltipContent>
@@ -418,6 +422,7 @@ function DesktopTabSidebar({
             <Tooltip key={item.id}>
               <TooltipTrigger asChild>
                 <motion.button
+                  type="button"
                   onClick={() => router.push(item.path)}
                   className={cn(
                     "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent transition-colors cursor-pointer",
@@ -432,7 +437,7 @@ function DesktopTabSidebar({
                   whileTap={{ scale: 0.94 }}
                   transition={{ type: "spring", stiffness: 400, damping: 25 }}
                 >
-                  <item.icon className="size-[18px]" />
+                  <item.icon aria-hidden="true" className="size-[18px]" />
                 </motion.button>
               </TooltipTrigger>
               <TooltipContent side="right">{label}</TooltipContent>
@@ -455,7 +460,7 @@ function DesktopTabSidebar({
                 aria-label={adminLabel}
                 title={adminLabel}
               >
-                <Shield className="size-[18px]" />
+                <Shield aria-hidden="true" className="size-[18px]" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="right">{adminLabel}</TooltipContent>
@@ -485,6 +490,7 @@ function MobileBottomNav({
         return (
           <motion.button
             key={item.id}
+            type="button"
             onClick={() => router.push(item.path)}
             aria-label={label}
             title={label}
@@ -506,7 +512,7 @@ function MobileBottomNav({
               animate={isActive ? { scale: [1, 1.08, 1] } : { scale: 1 }}
               transition={{ duration: 0.3 }}
             >
-              <item.icon className={cn("size-5", isActive && "stroke-[2.4]")} />
+              <item.icon aria-hidden="true" className={cn("size-5", isActive && "stroke-[2.4]")} />
             </motion.div>
             <span className={cn(isActive && "font-medium")}>{label}</span>
           </motion.button>
