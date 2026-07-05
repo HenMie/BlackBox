@@ -110,6 +110,8 @@ describe("GenerateMomentButton", () => {
 
     const generatingButton = screen.getByRole("button", { name: "generating" });
     expect(generatingButton).toBeDisabled();
+    expect(generatingButton).toHaveAttribute("aria-busy", "true");
+    expect(generatingButton).toHaveAttribute("title", "generating");
 
     await user.click(generatingButton);
     expect(apiMock).toHaveBeenCalledTimes(1);

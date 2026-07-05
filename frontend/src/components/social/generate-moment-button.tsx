@@ -73,6 +73,7 @@ export function GenerateMomentButton({ characterId, onGenerated }: GenerateMomen
     <AnimatePresence>
       {characterId && (
         <motion.button
+          type="button"
           initial={{ scale: 0, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0, opacity: 0 }}
@@ -85,13 +86,14 @@ export function GenerateMomentButton({ characterId, onGenerated }: GenerateMomen
           whileTap={{ scale: 0.9 }}
           onClick={handleGenerate}
           disabled={generating}
+          aria-busy={generating}
           aria-label={generating ? t("generating") : t("generateMoment")}
           title={generating ? t("generating") : t("generateMoment")}
         >
           {generating ? (
-            <Loader2 className="size-[18px] animate-spin text-current" />
+            <Loader2 aria-hidden="true" className="size-[18px] animate-spin text-current" />
           ) : (
-            <Sparkles className="size-[18px] text-current" />
+            <Sparkles aria-hidden="true" className="size-[18px] text-current" />
           )}
         </motion.button>
       )}

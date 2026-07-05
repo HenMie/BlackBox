@@ -23797,3 +23797,58 @@ Non-claims:
   conversation-binding behavior.
 - This does not change profile selection state or deletion constraints.
 - This does not add fallback profile data.
+
+## 2026-07-04 UI Cycle JQ - 审视
+
+Questions:
+
+1. Does the floating moment-generation action expose native button intent?
+2. Does the generating state include both a pending label and busy semantics?
+3. Are generation icons decorative rather than announced as content?
+
+Findings:
+
+- The floating generation control did not explicitly set `type="button"`.
+- The button changed its accessible name while generating, but did not expose
+  `aria-busy`.
+- Sparkle and spinner icons were visual indicators and did not need accessible
+  names.
+
+## 2026-07-04 UI Cycle JQ - 执行
+
+Changes:
+
+- Added `type="button"` to the floating moment-generation control.
+- Added `aria-busy` for the generating state.
+- Hid the sparkle and spinner icons from assistive technology.
+- Extended the duplicate-generation test to assert busy and title semantics.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/social/generate-moment-button.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/social/generate-moment-button.tsx tests/components/social/generate-moment-button.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/social/generate-moment-button.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 123 files / 750 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JQ - 提升
+
+Direction:
+
+- Floating action buttons should be explicit native buttons and expose pending
+  state through both names and busy semantics.
+- Motion and icons should support the interaction visually without becoming
+  redundant announced content.
+
+Non-claims:
+
+- This does not change moment-generation API calls, stale-request guards,
+  success refreshes, or failure toasts.
+- This does not change floating button placement or motion behavior.
+- This does not add fallback moment generation.
