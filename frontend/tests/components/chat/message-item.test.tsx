@@ -226,12 +226,18 @@ describe("MessageItem", () => {
     );
 
     actions = screen.getByRole("group", { name: "messageActionsFor" });
-    expect(within(actions).getByRole("button", { name: "copyMessage" })).toBeInTheDocument();
-    expect(within(actions).getByRole("button", { name: "viewPromptForMessage" })).toBeInTheDocument();
-    expect(within(actions).getByRole("button", { name: "editMessage" })).toBeInTheDocument();
-    expect(within(actions).getByRole("button", { name: "regenerateMessage" })).toBeInTheDocument();
-    expect(within(actions).getByRole("button", { name: "deleteMessage" })).toBeInTheDocument();
-    expect(within(actions).getByRole("button", { name: "deleteFromHereMessage" })).toBeInTheDocument();
+    for (const label of [
+      "copyMessage",
+      "viewPromptForMessage",
+      "editMessage",
+      "regenerateMessage",
+      "deleteMessage",
+      "deleteFromHereMessage",
+    ]) {
+      const button = within(actions).getByRole("button", { name: label });
+      expect(button).toHaveAttribute("type", "button");
+      expect(button).toHaveAttribute("title", label);
+    }
   });
 
   it("edit mode shows textarea", async () => {
@@ -257,8 +263,14 @@ describe("MessageItem", () => {
       screen.getByRole("button", { name: "saveEditedMessage" }),
     ).toHaveAttribute("title", "saveEditedMessage");
     expect(
+      screen.getByRole("button", { name: "saveEditedMessage" }),
+    ).toHaveAttribute("type", "button");
+    expect(
       screen.getByRole("button", { name: "cancelEditMessage" }),
     ).toHaveAttribute("title", "cancelEditMessage");
+    expect(
+      screen.getByRole("button", { name: "cancelEditMessage" }),
+    ).toHaveAttribute("type", "button");
   });
 
   it("renders ThinkingBlock when assistant message has thinking", () => {
@@ -418,6 +430,26 @@ describe("MessageItem", () => {
 
     expect(writeText).toHaveBeenCalledWith("copy me");
     expect(mockToastError).toHaveBeenCalledWith("clipboard denied");
+    vi.unstubAllGlobals();
+  });
+
+  it("names the copied state after clipboard copy succeeds", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", {
+      ...globalThis.navigator,
+      clipboard: { writeText },
+    });
+
+    render(<MessageItem message={makeMessage({ role: "assistant", content: "copy me" })} conversationId="conv-1" />);
+
+    await user.click(screen.getByRole("button", { name: "copyMessage" }));
+
+    expect(writeText).toHaveBeenCalledWith("copy me");
+    expect(await screen.findByRole("button", { name: "copiedMessage" })).toHaveAttribute(
+      "title",
+      "copiedMessage",
+    );
     vi.unstubAllGlobals();
   });
 

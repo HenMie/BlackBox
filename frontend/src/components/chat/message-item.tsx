@@ -155,6 +155,7 @@ export const MessageItem = memo(function MessageItem({
     : t("messageActionTarget", { role: messageRoleLabel });
   const messageActionsLabel = t("messageActionsFor", { target: messageActionTarget });
   const copyMessageLabel = t("copyMessage", { target: messageActionTarget });
+  const copiedMessageLabel = t("copiedMessage", { target: messageActionTarget });
   const viewPromptMessageLabel = t("viewPromptForMessage", { target: messageActionTarget });
   const editMessageLabel = t("editMessage", { target: messageActionTarget });
   const editMessageContentLabel = t("editMessageContent", { target: messageActionTarget });
@@ -300,6 +301,7 @@ export const MessageItem = memo(function MessageItem({
               />
               <div className="flex gap-2">
                 <Button
+                  type="button"
                   size="xs"
                   onClick={handleEditSubmit}
                   aria-label={saveEditedMessageLabel}
@@ -308,6 +310,7 @@ export const MessageItem = memo(function MessageItem({
                   {t("save")}
                 </Button>
                 <Button
+                  type="button"
                   size="xs"
                   variant="ghost"
                   onClick={handleEditCancel}
@@ -348,17 +351,23 @@ export const MessageItem = memo(function MessageItem({
             className="flex gap-0.5 rounded-full bg-background/58 px-1 py-0.5 opacity-80 backdrop-blur-sm transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
           >
             <Button
+              type="button"
               size="icon-xs"
               variant="ghost"
               onClick={handleCopy}
-              title={copyMessageLabel}
-              aria-label={copyMessageLabel}
+              title={copied ? copiedMessageLabel : copyMessageLabel}
+              aria-label={copied ? copiedMessageLabel : copyMessageLabel}
               className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
             >
-              {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+              {copied ? (
+                <Check aria-hidden="true" className="h-3 w-3" />
+              ) : (
+                <Copy aria-hidden="true" className="h-3 w-3" />
+              )}
             </Button>
             {!isUser && promptInspectData && (
               <Button
+                type="button"
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => setShowPromptInspector(true)}
@@ -366,11 +375,12 @@ export const MessageItem = memo(function MessageItem({
                 aria-label={viewPromptMessageLabel}
                 className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
               >
-                <FileText className="h-3 w-3" />
+                <FileText aria-hidden="true" className="h-3 w-3" />
               </Button>
             )}
             {onEdit && (
               <Button
+                type="button"
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => setEditing(true)}
@@ -378,11 +388,12 @@ export const MessageItem = memo(function MessageItem({
                 aria-label={editMessageLabel}
                 className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
               >
-                <Pencil className="h-3 w-3" />
+                <Pencil aria-hidden="true" className="h-3 w-3" />
               </Button>
             )}
             {!isUser && onRegenerate && (
               <Button
+                type="button"
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => onRegenerate(message.id)}
@@ -390,11 +401,12 @@ export const MessageItem = memo(function MessageItem({
                 aria-label={regenerateMessageLabel}
                 className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
               >
-                <RefreshCw className="h-3 w-3" />
+                <RefreshCw aria-hidden="true" className="h-3 w-3" />
               </Button>
             )}
             {onDelete && (
               <Button
+                type="button"
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => onDelete(message.id)}
@@ -402,11 +414,12 @@ export const MessageItem = memo(function MessageItem({
                 aria-label={deleteMessageLabel}
                 className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
               >
-                <Trash2 className="h-3 w-3" />
+                <Trash2 aria-hidden="true" className="h-3 w-3" />
               </Button>
             )}
             {onDeleteFromHere && (
               <Button
+                type="button"
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => onDeleteFromHere(message.id)}
@@ -414,7 +427,7 @@ export const MessageItem = memo(function MessageItem({
                 aria-label={deleteFromHereMessageLabel}
                 className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
               >
-                <ScissorsLineDashed className="h-3 w-3" />
+                <ScissorsLineDashed aria-hidden="true" className="h-3 w-3" />
               </Button>
             )}
           </div>

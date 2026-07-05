@@ -24204,3 +24204,63 @@ Non-claims:
 - This does not change image generation job polling, media URLs, upload logic,
   or generated image alt semantics.
 - This does not add fallback image loading or hide broken resource errors.
+
+## 2026-07-04 UI Cycle JX - 审视
+
+Questions:
+
+1. Do chat message action buttons declare button type across copy, inspect,
+   edit, regenerate, delete, and range-delete actions?
+2. Does a successful copy change the button's accessible state, not just its
+   icon?
+3. Are message action icons decorative instead of announced as extra content?
+
+Findings:
+
+- Message action buttons used the shared `Button` component without explicit
+  `type="button"`.
+- Copy success swapped the icon to a check mark, but the button label/title
+  still represented the pre-copy action.
+- Copy, inspect, edit, regenerate, delete, and range-delete icons were visual
+  affordances only.
+- Edit-mode save/cancel buttons also lacked explicit type.
+
+## 2026-07-04 UI Cycle JX - 执行
+
+Changes:
+
+- Added explicit `type="button"` to message action and edit-mode controls.
+- Added `copiedMessage` localized labels and titles for successful message copy.
+- Hid message action icons from assistive technology.
+- Expanded message item tests for action button type/title, edit button type,
+  and copied-state naming.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/message-item.test.tsx`
+  passed: 19 tests.
+- `cd frontend && npm run lint -- src/components/chat/message-item.tsx tests/components/chat/message-item.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/message-item.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 763 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JX - 提升
+
+Direction:
+
+- Chat message actions are high-frequency controls; their state labels should
+  track the actual post-action feedback, especially for copy success.
+- Shared button usage should not rely on current DOM placement to avoid form
+  submission side effects.
+
+Non-claims:
+
+- This does not change message editing, copy implementation, regeneration,
+  prompt inspection, delete, or range-delete behavior.
+- This does not change chat rendering, timestamp formatting, or provider
+  routing.

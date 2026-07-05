@@ -291,6 +291,7 @@
     "messageActionTargetWithTime": "{role} message at {time}",
     "messageActionsFor": "Actions for {target}",
     "copyMessage": "Copy {target}",
+    "copiedMessage": "Copied {target}",
     "viewPromptForMessage": "View prompt for {target}",
     "editMessage": "Edit {target}",
     "editMessageContent": "Content for {target}",

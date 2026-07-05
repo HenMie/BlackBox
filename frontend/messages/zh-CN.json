@@ -291,6 +291,7 @@
     "messageActionTargetWithTime": "{time} 的{role}消息",
     "messageActionsFor": "{target}操作",
     "copyMessage": "复制{target}",
+    "copiedMessage": "已复制{target}",
     "viewPromptForMessage": "查看{target}的提示词",
     "editMessage": "编辑{target}",
     "editMessageContent": "编辑{target}内容",
