@@ -89,10 +89,14 @@ describe("TokenUsageChart", () => {
 
     render(<TokenUsageChart />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("summary store offline");
+    expect(
+      screen.getByRole("alert", { name: "loadFailed" }),
+    ).toHaveAccessibleDescription("summary store offline");
     expect(screen.queryByText("noData")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+    const retryButton = screen.getByRole("button", { name: "retryLoad" });
+    expect(retryButton).toHaveAttribute("title", "retryLoad");
+    await user.click(retryButton);
 
     expect(mockFetch).toHaveBeenCalledTimes(2);
   });

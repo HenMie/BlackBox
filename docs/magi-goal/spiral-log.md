@@ -26135,3 +26135,56 @@ Non-claims:
 - This does not change recall defaults, constraints, validation rules,
   load/save request order, stale request guards, toast behavior, dirty state,
   reset behavior, or persistence payloads.
+
+## 2026-07-04 UI Cycle LE - 审视
+
+Questions:
+
+1. Does the token usage chart distinguish a load failure from an empty usage
+   period?
+2. Is the concrete summary-store error attached as alert detail?
+3. Does retry have the same name in visible text, title, and accessible name?
+
+Findings:
+
+- The chart already avoided showing the empty state when summary loading failed.
+- The existing `tokenChart.loadFailed` copy was not used to name the alert.
+- The retry button relied on visible text only.
+
+## 2026-07-04 UI Cycle LE - 执行
+
+Changes:
+
+- Added stable title/detail IDs to the token usage chart load-failure alert.
+- Rendered `tokenChart.loadFailed` as the alert title while preserving the
+  concrete error as detail.
+- Added explicit `aria-label` and `title` to the chart retry action.
+- Updated tests to assert the named alert, accessible detail, and retry title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/token-usage-chart.test.tsx`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/components/token-usage-chart.tsx tests/components/token-usage-chart.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/token-usage-chart.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 772 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LE - 提升
+
+Direction:
+
+- Usage reporting should clearly separate “no usage yet” from “usage data
+  could not be loaded,” because those imply different next actions.
+- Cost and token surfaces need explicit recovery affordances; users depend on
+  them to judge provider health and spend.
+
+Non-claims:
+
+- This does not change token summary fetching, date range calculation, daily
+  aggregation, task-type aggregation, cost math, chart scaling, empty-state
+  behavior, or retry request semantics.

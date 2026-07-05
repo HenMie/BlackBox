@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useId, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,8 @@ export function TokenUsageChart() {
   const tTask = useTranslations("settings.taskTypes");
   const tc = useTranslations("common");
   const locale = useLocale();
+  const errorTitleId = useId();
+  const errorDetailId = useId();
 
   const getTaskTypeLabel = (taskType: string) => {
     switch (taskType) {
@@ -104,9 +106,23 @@ export function TokenUsageChart() {
       <CardContent>
         {loading && <p className="text-sm text-muted-foreground">{tc("loading")}</p>}
         {error ? (
-          <div role="alert" className="mb-3 space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm">
-            <p className="text-destructive">{error}</p>
-            <Button variant="outline" size="sm" onClick={fetchLast30Days}>
+          <div
+            role="alert"
+            aria-labelledby={errorTitleId}
+            aria-describedby={errorDetailId}
+            className="mb-3 space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm"
+          >
+            <p id={errorTitleId} className="font-medium text-destructive">
+              {t("loadFailed")}
+            </p>
+            <p id={errorDetailId} className="text-destructive">{error}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={fetchLast30Days}
+              aria-label={t("retryLoad")}
+              title={t("retryLoad")}
+            >
               {t("retryLoad")}
             </Button>
           </div>
