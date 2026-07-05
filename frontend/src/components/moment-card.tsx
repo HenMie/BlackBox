@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback, useId, useRef, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { Heart, MessageCircle, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -19,6 +19,11 @@ interface MomentCardProps {
   onComment: (momentId: string, content: string) => Promise<MomentInteraction>;
   onInteractionsRefresh?: (momentId: string) => Promise<MomentInteraction[]>;
   className?: string;
+}
+
+interface MomentActionErrorState {
+  readonly title: string;
+  readonly message: string;
 }
 
 function resolveInteractionErrorMessage(error: unknown, fallback: string): string {
@@ -42,6 +47,8 @@ export function MomentCard({
 }: MomentCardProps) {
   const t = useTranslations("moments");
   const tc = useTranslations("common");
+  const actionErrorTitleId = useId();
+  const actionErrorDetailId = useId();
   const displayName = moment.character_name || t("defaultCharacterName");
   const liked = moment.user_liked;
   const likeCount = moment.like_count;
@@ -56,7 +63,7 @@ export function MomentCard({
   const [showComments, setShowComments] = useState(false);
   const [liking, setLiking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<MomentActionErrorState | null>(null);
   const [showHeart, setShowHeart] = useState(false);
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
 
@@ -116,7 +123,10 @@ export function MomentCard({
       await onLike(requestMomentId);
     } catch (error) {
       if (!isCurrentMomentRequest(requestSeq, requestMomentId, likeRequestSeqRef)) return;
-      setActionError(resolveInteractionErrorMessage(error, t("interactionFailed")));
+      setActionError({
+        title: t("likeFailed"),
+        message: resolveInteractionErrorMessage(error, t("interactionFailed")),
+      });
     } finally {
       if (isCurrentMomentRequest(requestSeq, requestMomentId, likeRequestSeqRef)) {
         likingRef.current = false;
@@ -169,13 +179,19 @@ export function MomentCard({
             await onInteractionsRefresh(requestMomentId);
           } catch (error) {
             if (!isCurrentMomentRequest(refreshSeq, requestMomentId, refreshRequestSeqRef)) return;
-            setActionError(resolveInteractionErrorMessage(error, t("interactionFailed")));
+            setActionError({
+              title: t("commentsRefreshFailed"),
+              message: resolveInteractionErrorMessage(error, t("interactionFailed")),
+            });
           }
         }, 5000);
       }
     } catch (error) {
       if (!isCurrentMomentRequest(requestSeq, requestMomentId, commentRequestSeqRef)) return;
-      setActionError(resolveInteractionErrorMessage(error, t("interactionFailed")));
+      setActionError({
+        title: t("commentFailed"),
+        message: resolveInteractionErrorMessage(error, t("interactionFailed")),
+      });
     } finally {
       if (isCurrentMomentRequest(requestSeq, requestMomentId, commentRequestSeqRef)) {
         submittingRef.current = false;
@@ -307,12 +323,15 @@ export function MomentCard({
           </div>
 
           {actionError ? (
-            <p
+            <div
               role="alert"
+              aria-labelledby={actionErrorTitleId}
+              aria-describedby={actionErrorDetailId}
               className="mt-3 rounded-2xl border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm leading-6 text-destructive"
             >
-              {actionError}
-            </p>
+              <span id={actionErrorTitleId} className="sr-only">{actionError.title}</span>
+              <p id={actionErrorDetailId}>{actionError.message}</p>
+            </div>
           ) : null}
 
           <AnimatePresence>

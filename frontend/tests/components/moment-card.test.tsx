@@ -110,8 +110,13 @@ describe("MomentCard", () => {
     rejectLike(new Error("Like service unavailable"));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("Like service unavailable");
+      expect(screen.getByRole("alert", { name: "likeFailed" })).toHaveTextContent(
+        "Like service unavailable",
+      );
     });
+    const alert = screen.getByRole("alert", { name: "likeFailed" });
+    const detail = screen.getByText("Like service unavailable");
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
     expect(likeButton).not.toBeDisabled();
   });
 
@@ -224,8 +229,13 @@ describe("MomentCard", () => {
     await user.click(screen.getByRole("button", { name: "post" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("Comment moderation failed");
+      expect(screen.getByRole("alert", { name: "commentFailed" })).toHaveTextContent(
+        "Comment moderation failed",
+      );
     });
+    const alert = screen.getByRole("alert", { name: "commentFailed" });
+    const detail = screen.getByText("Comment moderation failed");
+    expect(alert).toHaveAttribute("aria-describedby", detail.id);
     expect(commentInput).toHaveValue("Please keep this comment");
   });
 
@@ -269,7 +279,10 @@ describe("MomentCard", () => {
       });
 
       expect(onInteractionsRefresh).toHaveBeenCalledWith("moment-1");
-      expect(screen.getByRole("alert")).toHaveTextContent("Comment refresh failed");
+      const alert = screen.getByRole("alert", { name: "commentsRefreshFailed" });
+      const detail = screen.getByText("Comment refresh failed");
+
+      expect(alert).toHaveAttribute("aria-describedby", detail.id);
     } finally {
       vi.useRealTimers();
     }

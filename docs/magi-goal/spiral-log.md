@@ -25322,3 +25322,65 @@ Non-claims:
 - This does not change calendar fetch scheduling, visible item filtering,
   festival toggling, selected-date logic, create/update/delete request order,
   stale request guards, or dialog open/close behavior.
+
+## 2026-07-04 UI Cycle KQ - 审视
+
+Questions:
+
+1. Can a moment card distinguish like, comment-submit, and comment-refresh
+   failures?
+2. Are concrete interaction error details still visible and bound to the alert?
+3. Do real locale files contain the new interaction failure categories?
+
+Findings:
+
+- Like, comment-submit, and delayed comment-refresh failures all wrote one
+  `actionError` string.
+- The alert exposed concrete error text, but had no category name or detail
+  binding.
+- The existing `interactionFailed` copy was a useful fallback, but too broad
+  as the user-facing failure category.
+
+## 2026-07-04 UI Cycle KQ - 执行
+
+Changes:
+
+- Added immutable `{title, message}` action-error state for moment cards.
+- Named like failures with `likeFailed`, comment submit failures with
+  `commentFailed`, and delayed refresh failures with `commentsRefreshFailed`.
+- Bound the visible concrete error through `aria-describedby`.
+- Added English and Chinese locale strings for the three interaction failure
+  categories.
+- Updated moment-card tests to verify category names and detail binding.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/moment-card.test.tsx`
+  passed: 10 tests.
+- `cd frontend && npm run lint -- src/components/moment-card.tsx tests/components/moment-card.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/moment-card.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 769 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KQ - 提升
+
+Direction:
+
+- Moment interactions should identify the failed micro-action before showing
+  provider/backend detail, because liking, posting, and refresh recovery are
+  different in user intent.
+- Broad fallback copy can remain as last-resort detail, but should not be the
+  primary accessible category when the failing action is known.
+
+Non-claims:
+
+- This does not change like counts, optimistic like behavior, comment draft
+  clearing, delayed refresh timing, stale request guards, media rendering,
+  lightbox behavior, or comment list rendering.
