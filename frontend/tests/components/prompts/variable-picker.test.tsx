@@ -382,6 +382,8 @@ describe("VariablePicker", () => {
       "title",
       "variables.backToVariablesForBlock:chat.recent:Opening",
     );
+    expect(backButton).toHaveAttribute("data-variant", "ghost");
+    expect(backButton).toHaveAttribute("data-size", "icon-xs");
     const firstParameterInput = screen.getByRole("spinbutton", {
       name: "variables.parameterForBlock:chat.recent:turns:Opening",
     });

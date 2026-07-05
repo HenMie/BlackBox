@@ -392,15 +392,17 @@ function ParamConfigPanel({
     >
       {/* Header */}
       <div className="flex items-center gap-2">
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-xs"
           onClick={onBack}
           aria-label={backLabel}
           title={backLabel}
-          className="text-muted-foreground hover:text-foreground"
+          className="-ml-1 shrink-0"
         >
           <ArrowLeft className="size-3.5" />
-        </button>
+        </Button>
         <code className="text-[11px] font-mono text-primary bg-primary/10 px-1.5 py-0.5 rounded">
           {`{{${variable.full_key}}}`}
         </code>
