@@ -31015,3 +31015,67 @@ Non-claims:
 - This does not change prompt template sorting, selection, creation,
   duplication, deletion, loading, mobile sheet behavior, prompt editing, prompt
   preview rendering, prompt assembly, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OF - 审视
+
+Questions:
+
+1. Does the mobile prompt-template sheet announce where the user landed when it
+   opens?
+2. Can the sheet provide both a dialog title and description without adding
+   visible copy or changing desktop sidebar layout?
+3. Can this close the mobile accessibility gap without changing template list
+   actions, selection, sorting, or persistence?
+
+Findings:
+
+- The mobile prompt template panel used the shared `SheetContent` dialog
+  surface but did not provide a `SheetTitle` or description inside the sheet.
+- The visible sidebar heading was a plain `h2`, which worked visually but did
+  not satisfy the dialog title contract.
+- Adding `SheetTitle` directly to the shared sidebar would place a Radix dialog
+  primitive in the desktop non-dialog sidebar, so the title needed to be
+  injected only for the mobile sheet instance.
+
+## 2026-07-06 UI Cycle OF - 执行
+
+Changes:
+
+- Added an injectable title slot to the prompt sidebar content.
+- Passed `SheetTitle` and an sr-only `SheetDescription` only for the mobile
+  prompt template sheet.
+- Added localized sheet description copy in English and Chinese.
+- Extended prompt sidebar tests to open the mobile sheet and verify the dialog
+  name and description.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-sidebar.test.tsx`
+  passed: 1 file / 2 tests, and the earlier Radix missing-description warning
+  was no longer emitted.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-sidebar.tsx tests/components/prompts/prompt-sidebar.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-sidebar.tsx frontend/tests/components/prompts/prompt-sidebar.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 815 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OF - 提升
+
+Direction:
+
+- Mobile drawer/sheet surfaces should have their own dialog title and
+  description, even when their visible content is shared with desktop panels.
+- Shared sidebar content should stay surface-agnostic, with dialog-specific
+  semantics injected at the boundary that actually renders a dialog.
+
+Non-claims:
+
+- This does not change prompt template sorting, selection, creation,
+  duplication, deletion, loading behavior, mobile open/close behavior, prompt
+  editing, prompt preview rendering, prompt assembly, or backend prompt APIs.

@@ -1522,6 +1522,7 @@
       "loadingDescription": "Refreshing the template list. Existing templates stay visible while this finishes.",
       "createTemplate": "Create prompt template",
       "openSidebar": "Open prompt template list",
+      "sheetDescription": "Browse prompt templates, create templates, and open template actions.",
       "searchPlaceholder": "Search templates...",
       "selectTemplateFor": "Select template {name}",
       "templateActionsFor": "Template actions for {name}",

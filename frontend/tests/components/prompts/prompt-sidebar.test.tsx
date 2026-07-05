@@ -101,6 +101,26 @@ describe("PromptSidebar", () => {
     );
     await user.click(emptyCreateButton);
     expect(onCreate).toHaveBeenCalledTimes(1);
+
+    await user.click(
+      screen.getByRole("button", { name: "prompts.sidebar.openSidebar" }),
+    );
+    const mobileDialog = await screen.findByRole("dialog", {
+      name: "prompts.sidebar.title",
+    });
+    expect(mobileDialog).toHaveAccessibleDescription(
+      "prompts.sidebar.sheetDescription",
+    );
+    expect(
+      within(mobileDialog).getByRole("heading", {
+        name: "prompts.sidebar.title",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(mobileDialog).getByRole("status", {
+        name: "prompts.sidebar.empty",
+      }),
+    ).toHaveAccessibleDescription("prompts.sidebar.emptyDescription");
   });
 
   it("names template selection and action controls", async () => {

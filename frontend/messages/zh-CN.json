@@ -1522,6 +1522,7 @@
       "loadingDescription": "正在刷新模板列表，已有模板会在完成前继续保留。",
       "createTemplate": "新建提示词模板",
       "openSidebar": "打开提示词模板列表",
+      "sheetDescription": "浏览提示词模板、新建模板并打开模板操作。",
       "searchPlaceholder": "搜索模板...",
       "selectTemplateFor": "选择模板 {name}",
       "templateActionsFor": "模板 {name} 的操作",

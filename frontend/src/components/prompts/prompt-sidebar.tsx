@@ -1,12 +1,18 @@
 "use client";
 
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -43,10 +49,12 @@ function SidebarContent({
   onDuplicate,
   loading,
   onItemClick,
-}: PromptSidebarProps & { onItemClick?: () => void }) {
+  titleElement,
+}: PromptSidebarProps & { onItemClick?: () => void; titleElement?: ReactNode }) {
   const t = useTranslations("prompts");
   const ts = useTranslations("prompts.sidebar");
   const tc = useTranslations("common");
+  const sidebarTitle = ts("title");
   const createTemplateLabel = ts("createTemplate");
   const loadingTitleId = useId();
   const loadingDetailId = useId();
@@ -57,7 +65,7 @@ function SidebarContent({
     <div className="flex flex-col h-full">
       {/* Header */}
       <div className="flex items-center justify-between p-3 border-b">
-        <h2 className="text-sm font-semibold">{ts("title")}</h2>
+        {titleElement ?? <h2 className="text-sm font-semibold">{sidebarTitle}</h2>}
         <Button
           variant="ghost"
           size="sm"
@@ -236,6 +244,8 @@ export function PromptSidebar(props: PromptSidebarProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const ts = useTranslations("prompts.sidebar");
   const openSidebarLabel = ts("openSidebar");
+  const sidebarTitle = ts("title");
+  const sidebarDescription = ts("sheetDescription");
 
   return (
     <>
@@ -254,6 +264,16 @@ export function PromptSidebar(props: PromptSidebarProps) {
         <SheetContent side="left" className="w-72 p-0" showCloseButton={false}>
           <SidebarContent
             {...props}
+            titleElement={
+              <>
+                <SheetTitle className="text-sm font-semibold">
+                  {sidebarTitle}
+                </SheetTitle>
+                <SheetDescription className="sr-only">
+                  {sidebarDescription}
+                </SheetDescription>
+              </>
+            }
             onItemClick={() => setSheetOpen(false)}
           />
         </SheetContent>
