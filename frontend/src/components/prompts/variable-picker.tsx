@@ -301,6 +301,9 @@ function ParamConfigPanel({
   });
   const suffix = `(${parts.join(",")})`;
   const preview = `{{${variable.full_key}${suffix}}}`;
+  const insertConfiguredLabel = t("variables.insertConfiguredVariableFor", {
+    key: variable.full_key,
+  });
 
   return (
     <div
@@ -349,8 +352,8 @@ function ParamConfigPanel({
           size="sm"
           className="w-full h-7 text-xs"
           onClick={onInsert}
-          aria-label={t("variables.insert")}
-          title={t("variables.insert")}
+          aria-label={insertConfiguredLabel}
+          title={insertConfiguredLabel}
         >
           <Check className="size-3 mr-1" />
           {t("variables.insert")}
@@ -425,27 +428,35 @@ function NamespaceGroup({
 
       {expanded && (
         <div className="ml-3 border-l pl-1">
-          {ns.variables.map((v) => (
-            <button
-              type="button"
-              key={v.full_key}
-              onClick={() => onInsert(v)}
-              title={`{{${v.full_key}}}`}
-              className="flex items-start gap-2 w-full px-2 py-1.5 text-left hover:bg-accent/50 rounded-sm transition-colors group min-w-0 overflow-hidden"
-            >
-              <code className="text-[11px] font-mono text-primary bg-primary/10 px-1 py-0.5 rounded shrink-0 max-w-[60%] truncate">
-                {`{{${v.full_key}}}`}
-              </code>
-              <span className="text-[11px] text-muted-foreground group-hover:text-foreground leading-tight pt-0.5 truncate min-w-0">
-                {t(v.description_key)}
-              </span>
-              {v.parameters && v.parameters.length > 0 && (
-                <Badge variant="outline" className="ml-auto h-4 px-1 text-[9px] shrink-0">
-                  {v.parameters.length} param{v.parameters.length > 1 ? "s" : ""}
-                </Badge>
-              )}
-            </button>
-          ))}
+          {ns.variables.map((v) => {
+            const hasParameters = Boolean(v.parameters && v.parameters.length > 0);
+            const actionLabel = hasParameters
+              ? t("variables.configureVariableFor", { key: v.full_key })
+              : t("variables.insertVariableFor", { key: v.full_key });
+
+            return (
+              <button
+                type="button"
+                key={v.full_key}
+                onClick={() => onInsert(v)}
+                aria-label={actionLabel}
+                title={actionLabel}
+                className="flex items-start gap-2 w-full px-2 py-1.5 text-left hover:bg-accent/50 rounded-sm transition-colors group min-w-0 overflow-hidden"
+              >
+                <code className="text-[11px] font-mono text-primary bg-primary/10 px-1 py-0.5 rounded shrink-0 max-w-[60%] truncate">
+                  {`{{${v.full_key}}}`}
+                </code>
+                <span className="text-[11px] text-muted-foreground group-hover:text-foreground leading-tight pt-0.5 truncate min-w-0">
+                  {t(v.description_key)}
+                </span>
+                {v.parameters && v.parameters.length > 0 && (
+                  <Badge variant="outline" className="ml-auto h-4 px-1 text-[9px] shrink-0">
+                    {v.parameters.length} param{v.parameters.length > 1 ? "s" : ""}
+                  </Badge>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

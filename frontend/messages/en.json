@@ -1621,6 +1621,9 @@
   },
   "variables": {
     "insert": "Insert Variable",
+    "insertVariableFor": "Insert variable: {key}",
+    "configureVariableFor": "Configure variable: {key}",
+    "insertConfiguredVariableFor": "Insert configured variable: {key}",
     "backToVariables": "Back to variables",
     "search": "Search variables...",
     "noResults": "No matching variables found",

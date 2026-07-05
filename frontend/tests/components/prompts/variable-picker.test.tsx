@@ -5,6 +5,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { VariablePicker } from "@/components/prompts/variable-picker";
 import { server } from "../../mocks/server";
 
+vi.mock("next-intl", () => ({
+  useTranslations: () => {
+    const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.key === "string") {
+        return `${key}:${values.key}`;
+      }
+      return key;
+    };
+    t.rich = (key: string) => key;
+    t.raw = (key: string) => key;
+    return t;
+  },
+  useLocale: () => "zh-CN",
+}));
+
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
   let reject!: (reason?: unknown) => void;
@@ -206,8 +221,13 @@ describe("VariablePicker", () => {
     await user.click(namespaceButton);
     expect(namespaceButton).toHaveAttribute("aria-expanded", "true");
 
-    const variableButton = screen.getByRole("button", { name: /chat.recent/ });
-    expect(variableButton).toHaveAttribute("title", "{{chat.recent}}");
+    const variableButton = screen.getByRole("button", {
+      name: "variables.configureVariableFor:chat.recent",
+    });
+    expect(variableButton).toHaveAttribute(
+      "title",
+      "variables.configureVariableFor:chat.recent",
+    );
     await user.click(variableButton);
 
     expect(
@@ -217,7 +237,47 @@ describe("VariablePicker", () => {
       screen.getByRole("spinbutton", { name: "variables.chat.recent.turns" }),
     ).toHaveValue(3);
     expect(
-      screen.getAllByRole("button", { name: "variables.insert" }).at(-1),
-    ).toHaveAttribute("title", "variables.insert");
+      screen.getByRole("button", { name: "variables.insertConfiguredVariableFor:chat.recent" }),
+    ).toHaveAttribute("title", "variables.insertConfiguredVariableFor:chat.recent");
+  });
+
+  it("names direct variable insertion actions with the variable key", async () => {
+    const user = userEvent.setup();
+    const onInsert = vi.fn();
+    server.use(
+      http.get("/api/v1/prompts/variables", () =>
+        HttpResponse.json({
+          namespaces: [
+            {
+              namespace: "system",
+              description_key: "variables.ns.system",
+              variables: [
+                {
+                  key: "date",
+                  full_key: "system.date",
+                  description_key: "variables.system.date",
+                  scopes: ["chat"],
+                  parameters: null,
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    render(<VariablePicker scope="chat" onInsert={onInsert} />);
+
+    await user.click(screen.getByRole("button", { name: "variables.insert" }));
+    await user.click(await screen.findByRole("button", { name: /variables.ns.system/ }));
+
+    const variableButton = screen.getByRole("button", {
+      name: "variables.insertVariableFor:system.date",
+    });
+    expect(variableButton).toHaveAttribute("title", "variables.insertVariableFor:system.date");
+
+    await user.click(variableButton);
+
+    expect(onInsert).toHaveBeenCalledWith("system.date");
   });
 });

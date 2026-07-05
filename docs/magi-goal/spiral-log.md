@@ -29156,3 +29156,66 @@ Non-claims:
 - This does not change title autosave timing, field value handling, role
   options, content highlighting, variable insertion, block expansion, block
   reorder behavior, preview rendering, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NB - 审视
+
+Questions:
+
+1. Do variable picker rows explain whether selecting them inserts directly or
+   opens parameter configuration?
+2. Does the final insert action in the parameter panel name the variable being
+   inserted?
+3. Can this improve variable insertion clarity without changing the variable
+   catalog, parameter defaults, or inserted token format?
+
+Findings:
+
+- Variable rows displayed the key and description, but their button names did
+  not explicitly say whether the action was insert or configure.
+- Parameterized variables opened a configuration panel, while non-parameterized
+  variables inserted immediately; the accessible action wording did not expose
+  that distinction.
+- The parameter panel's final insert button reused the generic
+  `Insert Variable` label even though a concrete variable was already selected.
+
+## 2026-07-06 UI Cycle NB - 执行
+
+Changes:
+
+- Added localized labels for inserting a concrete variable, configuring a
+  concrete variable, and inserting a configured variable.
+- Applied those labels to variable picker row buttons and the parameter panel's
+  final insert button.
+- Updated variable picker tests to cover both direct insertion and
+  parameterized variable configuration labels.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx`
+  passed: 1 file / 5 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 807 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle NB - 提升
+
+Direction:
+
+- Variable picker actions should name both the operation and the variable key,
+  especially where one row inserts immediately and another opens configuration.
+- Dense prompt-editing tools can keep compact visible rows while exposing
+  precise action semantics through accessible labels and tooltips.
+
+Non-claims:
+
+- This does not change variable catalog loading, search filtering, namespace
+  expansion, parameter defaults, inserted token syntax, popover open/close
+  behavior, prompt block variable insertion wiring, or backend prompt APIs.
