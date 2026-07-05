@@ -321,6 +321,58 @@ describe("VariablePicker", () => {
     expect(screen.queryByRole("button", { name: "variables.clearSearch" })).not.toBeInTheDocument();
   });
 
+  it("shows search result namespace headers as read-only groups", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/v1/prompts/variables", () =>
+        HttpResponse.json({
+          namespaces: [
+            {
+              namespace: "system",
+              description_key: "variables.ns.system",
+              variables: [
+                {
+                  key: "date",
+                  full_key: "system.date",
+                  description_key: "variables.system.date",
+                  scopes: ["chat"],
+                  parameters: null,
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    render(<VariablePicker scope="chat" onInsert={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "variables.insert" }));
+    const namespaceButton = await screen.findByRole("button", {
+      name: "variables.expandNamespace:variables.ns.system:1",
+    });
+    expect(namespaceButton).toHaveAttribute("aria-expanded", "false");
+
+    const searchInput = screen.getByRole("textbox", { name: "variables.search" });
+    await user.type(searchInput, "date");
+
+    const searchNamespaceHeader = screen.getByRole("heading", {
+      name: "variables.searchNamespaceResults:variables.ns.system:1",
+    });
+    expect(searchNamespaceHeader).toHaveAttribute(
+      "title",
+      "variables.searchNamespaceResults:variables.ns.system:1",
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: "variables.collapseNamespace:variables.ns.system:1",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "variables.insertVariableFor:system.date" }),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the target block in search miss descriptions", async () => {
     const user = userEvent.setup();
     server.use(

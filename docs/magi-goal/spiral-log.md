@@ -30472,3 +30472,67 @@ Non-claims:
   insertion, parameter value defaults, inserted token syntax, popover lifecycle,
   block content updates, variable catalog loading, retry behavior, localized
   copy, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NW - 审视
+
+Questions:
+
+1. During active search, should namespace headers still present themselves as
+   collapsible controls?
+2. Can search result groups stay visibly organized without exposing a control
+   whose click does not change the forced-expanded search state?
+3. Can the search-result header remain localized and target-aware?
+
+Findings:
+
+- Search results force matching namespaces open so users can inspect matches
+  immediately.
+- The namespace header still used the collapse/expand button vocabulary during
+  search even though `isSearching || expandedNs.has(ns.namespace)` kept it
+  expanded.
+- A read-only search-results header better describes the state and avoids a
+  misleading interactive affordance.
+
+## 2026-07-06 UI Cycle NW - 执行
+
+Changes:
+
+- Added localized namespace search-result labels for general and block-targeted
+  variable picking.
+- Passed the derived searching state into namespace rendering.
+- Rendered search-state namespace headers as read-only result groups while
+  preserving normal expand/collapse controls outside search.
+- Added coverage that search headers do not expose a fake collapse button while
+  variable result rows remain available.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 17 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 813 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NW - 提升
+
+Direction:
+
+- Forced-expanded search results should not reuse collapsible-control language
+  unless the user can actually collapse them in that state.
+- Distinguish state labels from action labels in compact popovers: result
+  grouping is state, namespace toggling is an action.
+
+Non-claims:
+
+- This does not change variable filtering, namespace expansion rules when not
+  searching, variable insertion, parameter value defaults, inserted token
+  syntax, popover lifecycle, block content updates, variable catalog loading,
+  retry behavior, or backend prompt APIs.

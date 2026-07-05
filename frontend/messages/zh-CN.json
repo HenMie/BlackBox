@@ -1657,6 +1657,8 @@
     "collapseNamespace": "收起 {namespace} 变量（{count}）",
     "expandNamespaceForBlock": "展开块「{title}」可用的 {namespace} 变量（{count}）",
     "collapseNamespaceForBlock": "收起块「{title}」可用的 {namespace} 变量（{count}）",
+    "searchNamespaceResults": "{namespace} 搜索结果（{count}）",
+    "searchNamespaceResultsForBlock": "块「{title}」中的 {namespace} 搜索结果（{count}）",
     "parameterForVariable": "变量 {key} 的参数 {param}",
     "parameterForBlock": "块「{title}」中变量 {key} 的参数 {param}",
     "noResults": "未找到匹配的变量",

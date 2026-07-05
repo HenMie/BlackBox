@@ -35,6 +35,7 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
   const loadErrorTitleId = useId();
   const loadErrorDetailId = useId();
   const trimmedSearch = search.trim();
+  const isSearching = trimmedSearch.length > 0;
   const showClearSearch = search.length > 0;
   const triggerLabel = targetTitle
     ? t("variables.insertForBlock", { title: targetTitle })
@@ -280,8 +281,9 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
                       key={ns.namespace}
                       ns={ns}
                       expanded={
-                        search.trim().length > 0 || expandedNs.has(ns.namespace)
+                        isSearching || expandedNs.has(ns.namespace)
                       }
+                      searching={isSearching}
                       onToggle={() => toggleNs(ns.namespace)}
                       onInsert={handleVariableClick}
                       targetTitle={targetTitle}
@@ -507,6 +509,7 @@ function ParamField({
 function NamespaceGroup({
   ns,
   expanded,
+  searching,
   onToggle,
   onInsert,
   targetTitle,
@@ -514,12 +517,23 @@ function NamespaceGroup({
 }: {
   ns: VariableNamespace;
   expanded: boolean;
+  searching: boolean;
   onToggle: () => void;
   onInsert: (v: Variable) => void;
   targetTitle?: string;
   t: ReturnType<typeof useTranslations>;
 }) {
   const namespaceLabel = t(ns.description_key);
+  const searchResultsLabel = targetTitle
+    ? t("variables.searchNamespaceResultsForBlock", {
+        namespace: namespaceLabel,
+        count: ns.variables.length,
+        title: targetTitle,
+      })
+    : t("variables.searchNamespaceResults", {
+        namespace: namespaceLabel,
+        count: ns.variables.length,
+      });
   const toggleLabel = targetTitle
     ? t(
         expanded
@@ -538,22 +552,38 @@ function NamespaceGroup({
 
   return (
     <div className="mb-0.5">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        aria-label={toggleLabel}
-        title={toggleLabel}
-        className="flex items-center gap-1.5 w-full px-2 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50 rounded-sm transition-colors"
-      >
-        <ChevronRight
-          className={`size-3 transition-transform ${expanded ? "rotate-90" : ""}`}
-        />
-        <span>{namespaceLabel}</span>
-        <Badge variant="secondary" className="ml-auto h-4 px-1 text-[10px]">
-          {ns.variables.length}
-        </Badge>
-      </button>
+      {searching ? (
+        <div
+          role="heading"
+          aria-level={3}
+          aria-label={searchResultsLabel}
+          title={searchResultsLabel}
+          className="flex items-center gap-1.5 w-full px-2 py-1.5 text-xs font-medium text-muted-foreground rounded-sm"
+        >
+          <Search className="size-3" />
+          <span>{namespaceLabel}</span>
+          <Badge variant="secondary" className="ml-auto h-4 px-1 text-[10px]">
+            {ns.variables.length}
+          </Badge>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          aria-label={toggleLabel}
+          title={toggleLabel}
+          className="flex items-center gap-1.5 w-full px-2 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50 rounded-sm transition-colors"
+        >
+          <ChevronRight
+            className={`size-3 transition-transform ${expanded ? "rotate-90" : ""}`}
+          />
+          <span>{namespaceLabel}</span>
+          <Badge variant="secondary" className="ml-auto h-4 px-1 text-[10px]">
+            {ns.variables.length}
+          </Badge>
+        </button>
+      )}
 
       {expanded && (
         <div className="ml-3 border-l pl-1">
