@@ -551,6 +551,10 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
   const [saving, setSaving] = useState(false);
   const [autoTagError, setAutoTagError] = useState("");
   const [addStickerError, setAddStickerError] = useState("");
+  const tagsLabel = t("label");
+  const autoTaggingLabel = t("autoTagging");
+  const cancelLabel = tc("cancel");
+  const submitLabel = saving ? t("adding") : t("add");
 
   function reset() {
     setMediaAssetId(null);
@@ -626,20 +630,28 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
             <p className="text-xs text-muted-foreground">{t("imageUploaded")}</p>
           )}
           {autoTagError && (
-            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              {autoTagError}
-            </p>
+            <StickerInlineError
+              title={t("autoTagFailed")}
+              detail={autoTagError}
+            />
           )}
           <div className="space-y-2">
-            <Label htmlFor="sticker-tags">{t("label")}</Label>
+            <Label htmlFor="sticker-tags">{tagsLabel}</Label>
             {autoTagging ? (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <div
+                role="status"
+                aria-busy="true"
+                aria-label={autoTaggingLabel}
+                className="flex items-center gap-2 text-sm text-muted-foreground"
+              >
                 <Loader2 className="size-4 animate-spin" />
-                {t("autoTagging")}
+                {autoTaggingLabel}
               </div>
             ) : (
               <Input
                 id="sticker-tags"
+                aria-label={tagsLabel}
+                title={tagsLabel}
                 value={tags}
                 onChange={(e) => setTags(e.target.value)}
                 required
@@ -650,9 +662,10 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
             )}
           </div>
           {addStickerError && (
-            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              {addStickerError}
-            </p>
+            <StickerInlineError
+              title={t("addStickerFailed")}
+              detail={addStickerError}
+            />
           )}
           <DialogFooter>
             <Button
@@ -660,15 +673,19 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
               variant="outline"
               onClick={() => onOpenChange(false)}
               disabled={saving}
+              aria-label={cancelLabel}
+              title={cancelLabel}
             >
-              {tc("cancel")}
+              {cancelLabel}
             </Button>
             <Button
               type="submit"
               disabled={saving || !mediaAssetId || !tags.trim() || autoTagging}
               aria-busy={saving}
+              aria-label={submitLabel}
+              title={submitLabel}
             >
-              {saving ? t("adding") : t("add")}
+              {submitLabel}
             </Button>
           </DialogFooter>
         </form>

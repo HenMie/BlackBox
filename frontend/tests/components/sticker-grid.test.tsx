@@ -331,17 +331,47 @@ describe("StickerGrid", () => {
 
     render(<AddStickerDialog open onOpenChange={vi.fn()} onAdd={onAdd} />);
 
+    expect(screen.getByRole("button", { name: "cancel" })).toHaveAttribute("title", "cancel");
+    expect(screen.getByRole("button", { name: "add" })).toHaveAttribute("title", "add");
+
     await user.click(screen.getByRole("button", { name: "upload-file" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("auto tag unavailable");
+      expect(screen.getByRole("alert", { name: "autoTagFailed" })).toHaveAccessibleDescription(
+        "auto tag unavailable",
+      );
     });
 
-    await user.type(screen.getByLabelText("label"), "manual, tag");
+    const tagsInput = screen.getByRole("textbox", { name: "label" });
+    expect(tagsInput).toHaveAttribute("title", "label");
+    await user.type(tagsInput, "manual, tag");
     await user.click(screen.getByRole("button", { name: "add" }));
 
-    expect(await screen.findByText("sticker quota reached")).toBeInTheDocument();
+    expect(await screen.findByRole("alert", { name: "addStickerFailed" })).toHaveAccessibleDescription(
+      "sticker quota reached",
+    );
     expect(onAdd).toHaveBeenCalledWith("asset-1", "manual, tag");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("announces auto-tagging while tag generation is pending", async () => {
+    const user = userEvent.setup();
+    let resolveAutoTag!: (value: { tags: string[] }) => void;
+    apiMock.mockReturnValueOnce(new Promise((resolve) => {
+      resolveAutoTag = resolve;
+    }));
+
+    render(<AddStickerDialog open onOpenChange={vi.fn()} onAdd={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "upload-file" }));
+
+    const status = screen.getByRole("status", { name: "autoTagging" });
+    expect(status).toHaveAttribute("aria-busy", "true");
+
+    resolveAutoTag({ tags: ["happy", "wave"] });
+
+    await waitFor(() => {
+      expect(screen.getByRole("textbox", { name: "label" })).toHaveValue("happy, wave");
+    });
   });
 });

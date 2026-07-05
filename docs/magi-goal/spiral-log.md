@@ -26655,3 +26655,62 @@ Non-claims:
 - This does not change sticker pack fetching, creation, update, deletion,
   sticker add/delete APIs, auto-tagging, selected pack state, media rendering,
   upload behavior, or retry semantics.
+
+## 2026-07-04 UI Cycle LN - 审视
+
+Questions:
+
+1. Can the add-sticker dialog distinguish auto-tagging failures from save
+   failures?
+2. Are tag entry and dialog actions named consistently across visible,
+   accessible, and hover channels?
+3. Does the dialog expose the AI-tagging wait state as a live status?
+
+Findings:
+
+- Auto-tagging and add-sticker failures were both plain alerts with only raw
+  detail text.
+- The tag input had a visible label but no title channel.
+- Cancel/add actions used visible text only.
+- The auto-tagging wait state was visible but not exposed as a named busy
+  status.
+
+## 2026-07-04 UI Cycle LN - 执行
+
+Changes:
+
+- Reused `StickerInlineError` for auto-tagging and add-sticker failures.
+- Bound each dialog failure to its specific action title and concrete detail.
+- Added consistent `aria-label` and `title` values to the tag input, cancel
+  action, and add action.
+- Marked the AI-tagging wait state as a named busy status.
+- Updated add-sticker dialog tests for alert names/descriptions, button titles,
+  tag input title, and pending auto-tag status.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  passed: 10 tests.
+- `cd frontend && npm run lint -- src/components/sticker-grid.tsx tests/components/sticker-grid.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 779 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LN - 提升
+
+Direction:
+
+- Upload-driven dialogs should separate background assistance failures from
+  final save failures, especially when users can recover manually.
+- Busy states created by AI assistance should be explicitly named so the trust
+  layer remains visible while the user waits.
+
+Non-claims:
+
+- This does not change upload behavior, auto-tag API calls, locale passing,
+  generated tags, manual tag validation, save callbacks, dialog reset behavior,
+  or sticker persistence.
