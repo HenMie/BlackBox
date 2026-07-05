@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,8 @@ export function SchemeModelWarning({
   const { schemes, loading: schemesLoading } = usePromptSchemes();
   const { templates, loading: templatesLoading } = useTemplates();
   const { profiles, loading: profilesLoading } = useModelProfiles();
+  const titleId = useId();
+  const descriptionId = useId();
 
   const loaded = !schemesLoading && !templatesLoading && !profilesLoading;
   const mainChatProfile = profiles.find((profile) => profile.task_type === "main_chat");
@@ -73,20 +75,33 @@ export function SchemeModelWarning({
   const needsAdminAction = warningState.some((item) => item.needsAdminAction);
 
   return (
-    <div className="mx-3 my-2 rounded-[1rem] border border-paper-border/24 bg-paper/86 px-4 py-3 text-sm text-foreground shadow-none">
+    <div
+      role="alert"
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
+      className="mx-3 my-2 rounded-[1rem] border border-paper-border/24 bg-paper/86 px-4 py-3 text-sm text-foreground shadow-none"
+    >
       <div className="flex flex-col gap-3">
         <div className="flex items-start gap-2.5">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-primary/80" />
+          <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary/80" />
           <div className="space-y-1.5">
-            <p className="font-medium text-foreground">{t("schemeWarningTitle")}</p>
-            <p className="text-xs leading-5 text-muted-foreground">{t("schemeWarningDesc", { scopes: missingScopes.join("、") })}</p>
+            <p id={titleId} className="font-medium text-foreground">{t("schemeWarningTitle")}</p>
+            <p id={descriptionId} className="text-xs leading-5 text-muted-foreground">{t("schemeWarningDesc", { scopes: missingScopes.join("、") })}</p>
             <p className="text-xs leading-5 text-muted-foreground">
               {needsAdminAction ? t("schemeWarningAdminAction") : t("schemeWarningSelfFix")}
             </p>
           </div>
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={() => onOpenSettings?.(character.id)} className="w-fit rounded-md border-paper-border/24 bg-transparent shadow-none hover:bg-paper-muted/52">
-          <Settings className="size-3.5" />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          title={t("schemeWarningAction")}
+          aria-label={t("schemeWarningAction")}
+          onClick={() => onOpenSettings?.(character.id)}
+          className="w-fit rounded-md border-paper-border/24 bg-transparent shadow-none hover:bg-paper-muted/52"
+        >
+          <Settings aria-hidden="true" className="size-3.5" />
           {t("schemeWarningAction")}
         </Button>
       </div>

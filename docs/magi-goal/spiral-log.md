@@ -24632,3 +24632,59 @@ Non-claims:
 - This does not change conversation fetch URLs, stale request handling,
   conversation creation titles, profile selection, switch confirmation logic,
   or archived conversation grouping.
+
+## 2026-07-04 UI Cycle KE - 审视
+
+Questions:
+
+1. Does the model-configuration warning announce itself as a blocking alert?
+2. Is the alert title available as the accessible name?
+3. Does the recovery action carry the same label across visible text, title,
+   and accessible name?
+4. Are warning/action icons decorative where text already explains the state?
+
+Findings:
+
+- The warning rendered as styled content rather than a named alert.
+- The warning title and description were not bound to the alert container.
+- The settings recovery action was visible but did not carry a matching title.
+- Warning and settings icons duplicated text semantics.
+
+## 2026-07-04 UI Cycle KE - 执行
+
+Changes:
+
+- Added a named `role="alert"` container using stable generated title and
+  description IDs.
+- Bound the model warning title and description to the alert container.
+- Added matching title and accessible label to the recovery action.
+- Hid decorative warning and settings icons from assistive technology.
+- Extended scheme-model-warning tests for alert naming and action semantics.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/scheme-model-warning.test.tsx`
+  passed: 4 tests.
+- `cd frontend && npm run lint -- src/components/chat/scheme-model-warning.tsx tests/components/chat/scheme-model-warning.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/scheme-model-warning.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KE - 提升
+
+Direction:
+
+- Blocking chat prerequisites should be explicit alert surfaces because they
+  explain why the user cannot continue and where recovery starts.
+- Recovery actions in alert surfaces should keep their accessible label, hover
+  title, and visible text aligned to avoid ambiguity.
+
+Non-claims:
+
+- This does not change scheme/model resolution, fallback detection, settings
+  routing, warning copy, or when the warning is displayed.
