@@ -102,7 +102,7 @@ function InlineBlockCard({
               {...attributes}
               {...listeners}
             >
-              <GripVertical className="size-4" />
+              <GripVertical aria-hidden="true" className="size-4" />
             </button>
           )}
 
@@ -127,7 +127,12 @@ function InlineBlockCard({
 
           {/* Save status indicator */}
           {saveStatus === "saving" && (
-            <span role="status" className="text-xs text-muted-foreground animate-pulse shrink-0">
+            <span
+              role="status"
+              aria-label={t("saving")}
+              title={t("saving")}
+              className="text-xs text-muted-foreground animate-pulse shrink-0"
+            >
               {t("saving")}
             </span>
           )}
@@ -168,13 +173,14 @@ function InlineBlockCard({
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
+                  type="button"
                   variant="ghost"
                   size="icon"
                   className="size-7 shrink-0"
                   aria-label={blockActionsLabel}
                   title={blockActionsLabel}
                 >
-                  <MoreHorizontal className="size-3.5" />
+                  <MoreHorizontal aria-hidden="true" className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -182,7 +188,7 @@ function InlineBlockCard({
                   className="text-destructive focus:text-destructive"
                   onClick={() => onDelete(block.id)}
                 >
-                  <Trash2 className="size-3.5 mr-2" />
+                  <Trash2 aria-hidden="true" className="size-3.5 mr-2" />
                   {t("deleteBlock")}
                 </DropdownMenuItem>
               </DropdownMenuContent>

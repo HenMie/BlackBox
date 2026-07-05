@@ -24087,3 +24087,61 @@ Non-claims:
   rendering, or prompt serialization format.
 - This does not add clipboard fallbacks or fake success behavior.
 - This does not change message sending, provider routing, or prompt capture.
+
+## 2026-07-04 UI Cycle JV - 审视
+
+Questions:
+
+1. Do inline prompt-block controls remain explicit if rendered inside a form-like
+   parent?
+2. Is the saving status named consistently with saved and failed states?
+3. Are drag, more-menu, and delete icons decorative instead of announced as
+   content?
+
+Findings:
+
+- The drag handle already declared `type="button"`, but its icon was not hidden
+  from assistive technology.
+- The block actions button had label/title, but no explicit `type="button"`.
+- The saving status used visible text only, while saved/error states had
+  accessible labels and titles.
+- More-menu and delete icons were visual affordances only.
+
+## 2026-07-04 UI Cycle JV - 执行
+
+Changes:
+
+- Added `aria-hidden` to decorative drag, more, and delete icons.
+- Added explicit `type="button"` to the block actions menu trigger.
+- Added label/title to the saving status indicator.
+- Extended prompt editor controls tests to assert button type and saving status
+  naming.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/prompts/inline-block-card.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/inline-block-card.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 760 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JV - 提升
+
+Direction:
+
+- Inline editor controls should be robust when reused inside denser form
+  surfaces; action buttons should declare type even when today’s parent is safe.
+- Save-state indicators should use the same naming discipline across saving,
+  saved, and failed states.
+
+Non-claims:
+
+- This does not change prompt block drag logic, update payloads, delete
+  confirmation, variable insertion, or role selection behavior.
+- This does not change prompt canvas persistence or add fallback save behavior.

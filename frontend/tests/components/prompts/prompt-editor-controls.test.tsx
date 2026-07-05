@@ -165,6 +165,10 @@ describe("prompt editor controls", () => {
       "title",
       "dragBlock",
     );
+    expect(screen.getByRole("button", { name: "dragBlock" })).toHaveAttribute(
+      "type",
+      "button",
+    );
     expect(screen.getByRole("switch", { name: "blockEnabled" })).toHaveAttribute(
       "title",
       "blockEnabled",
@@ -172,6 +176,10 @@ describe("prompt editor controls", () => {
     expect(screen.getByRole("button", { name: "blockActions" })).toHaveAttribute(
       "title",
       "blockActions",
+    );
+    expect(screen.getByRole("button", { name: "blockActions" })).toHaveAttribute(
+      "type",
+      "button",
     );
   });
 
@@ -187,7 +195,10 @@ describe("prompt editor controls", () => {
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent("saving");
+    expect(screen.getByRole("status", { name: "saving" })).toHaveAttribute(
+      "title",
+      "saving",
+    );
 
     rerender(
       <InlineBlockCard
