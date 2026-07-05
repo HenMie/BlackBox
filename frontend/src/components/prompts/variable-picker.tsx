@@ -366,6 +366,7 @@ function ParamConfigPanel({
     return `${p.name}=${val}`;
   });
   const suffix = `(${parts.join(",")})`;
+  const baseToken = `{{${variable.full_key}}}`;
   const preview = `{{${variable.full_key}${suffix}}}`;
   const insertConfiguredLabel = targetTitle
     ? t("variables.insertConfiguredVariableForBlock", {
@@ -391,7 +392,7 @@ function ParamConfigPanel({
       onWheel={(e) => e.stopPropagation()}
     >
       {/* Header */}
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         <Button
           type="button"
           variant="ghost"
@@ -403,8 +404,11 @@ function ParamConfigPanel({
         >
           <ArrowLeft className="size-3.5" />
         </Button>
-        <code className="text-[11px] font-mono text-primary bg-primary/10 px-1.5 py-0.5 rounded">
-          {`{{${variable.full_key}}}`}
+        <code
+          className="min-w-0 flex-1 truncate rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] text-primary"
+          title={baseToken}
+        >
+          {baseToken}
         </code>
       </div>
       <p className="text-[11px] text-muted-foreground">

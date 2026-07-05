@@ -30229,3 +30229,63 @@ Non-claims:
   insertion, parameter value defaults, inserted token syntax, popover lifecycle,
   block content updates, variable catalog loading, retry behavior, localized
   copy, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle NS - 审视
+
+Questions:
+
+1. Can the parameter-panel header keep long variable keys inside the compact
+   popover width?
+2. Does truncating the visible token still leave the full token available for
+   inspection?
+3. Can the header token be constrained without changing parameter defaults,
+   preview, or insertion behavior?
+
+Findings:
+
+- The parameter-panel header renders the base variable token inline in a 320px
+  popover.
+- The token lacked flex min-width and truncation constraints, so long variable
+  keys could push the header layout wider than the panel.
+- A `title` on the token can preserve the full value while the visible header
+  stays compact.
+
+## 2026-07-06 UI Cycle NS - 执行
+
+Changes:
+
+- Added a reusable base variable token string for the parameter panel header.
+- Constrained the header token with truncation-friendly flex sizing.
+- Added a `title` attribute and test coverage so the full base token remains
+  inspectable when the visible token truncates.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 14 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 810 tests.
+- `cd frontend && npm run build` passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NS - 提升
+
+Direction:
+
+- Compact popover headers should constrain long machine tokens while preserving
+  the full value through inspectable metadata.
+- Visual truncation should not change generated preview or insertion semantics.
+
+Non-claims:
+
+- This does not change variable filtering, namespace expansion rules, variable
+  insertion, parameter value defaults, inserted token syntax, popover lifecycle,
+  block content updates, variable catalog loading, retry behavior, localized
+  copy, or backend prompt APIs.
