@@ -30836,3 +30836,62 @@ Non-claims:
 - This does not change prompt preview content, variable resolution semantics,
   rendered block ordering, preview statistics, prompt assembly, prompt saving,
   variable insertion, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OC - 审视
+
+Questions:
+
+1. Do compact prompt editor header controls expose their meaning for both
+   keyboard/screen-reader users and mouse hover inspection?
+2. Can model and generation-parameter controls use the same label string across
+   accessible names and hover titles?
+3. Can this improve settings confidence without changing prompt template
+   persistence or preview rendering?
+
+Findings:
+
+- The editor header already named the scope, model preset, temperature, Top P,
+  max-token, reasoning-effort, and thinking controls with `aria-label`.
+- Several compact controls lacked matching `title` text, so hover inspection
+  was inconsistent compared with nearby actions.
+- The existing localized labels were sufficient; no new copy or behavior was
+  needed.
+
+## 2026-07-06 UI Cycle OC - 执行
+
+Changes:
+
+- Added matching `title` attributes to the scope, model preset, temperature,
+  Top P, max-token, and reasoning-effort controls.
+- Extended prompt editor tests to verify the compact controls retain their
+  hover/inspection labels.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 1 file / 8 tests.
+- `cd frontend && npm run lint -- src/components/prompts/editor-header.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/editor-header.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 815 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OC - 提升
+
+Direction:
+
+- Dense settings rows should make every compact control inspectable with the
+  same localized label that powers its accessible name.
+- Existing labels should be reused before adding new copy, keeping the control
+  vocabulary small and consistent.
+
+Non-claims:
+
+- This does not change template scope/model persistence, temperature, Top P,
+  max-token, reasoning-effort, thinking behavior, prompt preview rendering,
+  prompt assembly, prompt saving, variable insertion, or backend prompt APIs.

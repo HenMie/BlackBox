@@ -173,7 +173,11 @@ export function EditorHeader({
 
         {/* Scope selector */}
         <Select value={template.scope} onValueChange={onScopeChange} disabled={readOnly}>
-          <SelectTrigger className="h-7 w-auto text-xs" aria-label={scopeLabel}>
+          <SelectTrigger
+            className="h-7 w-auto text-xs"
+            aria-label={scopeLabel}
+            title={scopeLabel}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -263,7 +267,11 @@ export function EditorHeader({
               })
             }
           >
-            <SelectTrigger className="h-7 w-40 text-xs" aria-label={modelPresetLabel}>
+            <SelectTrigger
+              className="h-7 w-40 text-xs"
+              aria-label={modelPresetLabel}
+              title={modelPresetLabel}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -285,6 +293,7 @@ export function EditorHeader({
           <input
             type="range"
             aria-label={temperatureLabel}
+            title={temperatureLabel}
             min={0}
             max={2}
             step={0.1}
@@ -308,6 +317,7 @@ export function EditorHeader({
           <input
             type="range"
             aria-label={topPLabel}
+            title={topPLabel}
             min={0}
             max={1}
             step={0.05}
@@ -331,6 +341,7 @@ export function EditorHeader({
           <Input
             type="number"
             aria-label={maxTokensLabel}
+            title={maxTokensLabel}
             min={1}
             className="h-7 w-24 text-xs"
             value={template.max_tokens}
@@ -355,7 +366,11 @@ export function EditorHeader({
               })
             }
           >
-            <SelectTrigger className="h-7 w-24 text-xs" aria-label={reasoningEffortLabel}>
+            <SelectTrigger
+              className="h-7 w-24 text-xs"
+              aria-label={reasoningEffortLabel}
+              title={reasoningEffortLabel}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
