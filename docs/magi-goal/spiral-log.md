@@ -26019,3 +26019,62 @@ Non-claims:
 - This does not change character API calls, form reset timing, avatar upload,
   duplicate-submit blocking, dialog close behavior, first-conversation action,
   or settings navigation.
+
+## 2026-07-04 UI Cycle LC - 审视
+
+Questions:
+
+1. Do memory load/save/delete failures expose both a stable category and the
+   concrete failure detail?
+2. Can drawer save failures distinguish normal save failures from status-update
+   failures?
+3. Can shared inline memory errors be queried by role and name across drawer,
+   table, audit, visibility, recall, and vector surfaces?
+
+Findings:
+
+- `MemoryInlineError` displayed a title and detail, but the alert was not
+  labelled by those nodes.
+- Drawer single-row, multi-row, and delete-confirmation errors used plain string
+  alerts, so tests could only assert arbitrary alert text.
+- Drawer status updates used the right fallback copy, but the rendered state did
+  not preserve the failure category.
+
+## 2026-07-04 UI Cycle LC - 执行
+
+Changes:
+
+- Bound `MemoryInlineError` alerts to generated title/detail IDs.
+- Reused `MemoryInlineError` for drawer single-row save, multi-row save/status,
+  and delete failures.
+- Changed drawer action errors to immutable `{ title, detail }` state.
+- Updated memory-management tests to assert named alert categories and
+  accessible descriptions.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 15 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-inline-error.tsx src/components/memory-drawer.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-inline-error.tsx frontend/src/components/memory-drawer.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 772 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LC - 提升
+
+Direction:
+
+- Memory surfaces should expose failure category and detail together because
+  memory state is part of user trust, not a passive data table.
+- Shared error primitives should carry accessibility semantics so every memory
+  surface inherits the same contract.
+
+Non-claims:
+
+- This does not change memory loading, create/update/delete/status request
+  order, stale request handling, pagination, record rendering, visibility
+  persistence, audit rendering, vector viewing, or recall configuration.

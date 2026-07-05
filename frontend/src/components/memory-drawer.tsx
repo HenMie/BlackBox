@@ -70,6 +70,7 @@ import { MemoryVectorViewer } from "@/components/memory/memory-vector-viewer";
 import { MemoryVisibilityConfig } from "@/components/memory/memory-visibility-config";
 import { MemoryRecallConfig } from "@/components/memory/memory-recall-config";
 import { MemoryRebuildPanel } from "@/components/memory/memory-rebuild-panel";
+import { MemoryInlineError } from "@/components/memory/memory-inline-error";
 import {
   TypedFieldInput,
   coerceColumnContentValue,
@@ -136,6 +137,11 @@ function resolveMemoryDrawerActionError(error: unknown, fallback: string): strin
     return error.trim();
   }
   return fallback;
+}
+
+interface MemoryDrawerActionErrorState {
+  readonly title: string;
+  readonly detail: string;
 }
 
 // ── Main Component ────────────────────────────────────────
@@ -723,14 +729,14 @@ function SingleRowEditor({
   onUpdate: (recordId: string, data: Record<string, unknown>) => Promise<void>;
 }) {
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState("");
+  const [saveError, setSaveError] = useState<MemoryDrawerActionErrorState | null>(null);
   const t = useTranslations("memory");
 
   const FormComponent = getFormComponent(tableName);
 
   async function handleSave(data: Record<string, unknown>) {
     setSaving(true);
-    setSaveError("");
+    setSaveError(null);
     try {
       if (record) {
         await onUpdate(record.id, data);
@@ -738,7 +744,11 @@ function SingleRowEditor({
         await onCreate(data);
       }
     } catch (error) {
-      setSaveError(resolveMemoryDrawerActionError(error, t("memorySaveFailed")));
+      const title = t("memorySaveFailed");
+      setSaveError({
+        title,
+        detail: resolveMemoryDrawerActionError(error, title),
+      });
     } finally {
       setSaving(false);
     }
@@ -771,9 +781,11 @@ function SingleRowEditor({
         FormComponent && <FormComponent record={record} onSave={handleSave} saving={saving} />
       )}
       {saveError ? (
-        <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-          {saveError}
-        </p>
+        <MemoryInlineError
+          title={saveError.title}
+          detail={saveError.detail}
+          className="rounded-xl"
+        />
       ) : null}
     </div>
   );
@@ -812,8 +824,8 @@ function MultiRowEditor({
   const [savingCreate, setSavingCreate] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState("");
-  const [saveError, setSaveError] = useState("");
+  const [deleteError, setDeleteError] = useState<MemoryDrawerActionErrorState | null>(null);
+  const [saveError, setSaveError] = useState<MemoryDrawerActionErrorState | null>(null);
   const t = useTranslations("memory");
   const tc = useTranslations("common");
 
@@ -824,12 +836,16 @@ function MultiRowEditor({
 
   async function handleUpdate(recordId: string, data: Record<string, unknown>) {
     setSavingId(recordId);
-    setSaveError("");
+    setSaveError(null);
     try {
       await onUpdate(recordId, data);
       setEditingId(null);
     } catch (error) {
-      setSaveError(resolveMemoryDrawerActionError(error, t("memorySaveFailed")));
+      const title = t("memorySaveFailed");
+      setSaveError({
+        title,
+        detail: resolveMemoryDrawerActionError(error, title),
+      });
     } finally {
       setSavingId(null);
     }
@@ -837,12 +853,16 @@ function MultiRowEditor({
 
   async function handleCreate(data: Record<string, unknown>) {
     setSavingCreate(true);
-    setSaveError("");
+    setSaveError(null);
     try {
       await onCreate(data);
       setCreating(false);
     } catch (error) {
-      setSaveError(resolveMemoryDrawerActionError(error, t("memorySaveFailed")));
+      const title = t("memorySaveFailed");
+      setSaveError({
+        title,
+        detail: resolveMemoryDrawerActionError(error, title),
+      });
     } finally {
       setSavingCreate(false);
     }
@@ -850,11 +870,15 @@ function MultiRowEditor({
 
   async function handleStatusChange(recordId: string, status: string) {
     setSavingId(recordId);
-    setSaveError("");
+    setSaveError(null);
     try {
       await onUpdate(recordId, { status });
     } catch (error) {
-      setSaveError(resolveMemoryDrawerActionError(error, t("memoryStatusUpdateFailed")));
+      const title = t("memoryStatusUpdateFailed");
+      setSaveError({
+        title,
+        detail: resolveMemoryDrawerActionError(error, title),
+      });
     } finally {
       setSavingId(null);
     }
@@ -864,7 +888,7 @@ function MultiRowEditor({
     if (!pendingDeleteId) return;
     const targetId = pendingDeleteId;
     setDeletingId(targetId);
-    setDeleteError("");
+    setDeleteError(null);
     try {
       await onRemove(targetId);
       if (records.length === 1 && currentPage > 0) {
@@ -873,7 +897,11 @@ function MultiRowEditor({
       if (editingId === targetId) setEditingId(null);
       setPendingDeleteId(null);
     } catch (error) {
-      setDeleteError(resolveMemoryDrawerActionError(error, t("memoryDeleteFailed")));
+      const title = t("memoryDeleteFailed");
+      setDeleteError({
+        title,
+        detail: resolveMemoryDrawerActionError(error, title),
+      });
     } finally {
       setDeletingId(null);
     }
@@ -904,9 +932,11 @@ function MultiRowEditor({
     <>
       <div className="space-y-2">
         {saveError ? (
-          <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-            {saveError}
-          </p>
+          <MemoryInlineError
+            title={saveError.title}
+            detail={saveError.detail}
+            className="rounded-xl"
+          />
         ) : null}
         {records.length === 0 && !creating && (
           <div className="flex flex-col items-center justify-center py-8 text-center">
@@ -916,7 +946,7 @@ function MultiRowEditor({
               size="sm"
               className="gap-1.5 cursor-pointer"
               onClick={() => {
-                setSaveError("");
+                setSaveError(null);
                 setEditingId(null);
                 setCreating(true);
               }}
@@ -947,7 +977,7 @@ function MultiRowEditor({
                   type="button"
                   className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   onClick={() => {
-                    setSaveError("");
+                    setSaveError(null);
                     setEditingId(isEditing ? null : record.id);
                   }}
                   aria-expanded={isEditing}
@@ -981,8 +1011,8 @@ function MultiRowEditor({
                   title={deleteRecordLabel}
                   disabled={deletingId !== null}
                   onClick={() => {
-                    setSaveError("");
-                    setDeleteError("");
+                    setSaveError(null);
+                    setDeleteError(null);
                     setPendingDeleteId(record.id);
                   }}
                 >
@@ -1019,7 +1049,7 @@ function MultiRowEditor({
             size="sm"
             className="w-full gap-1.5 cursor-pointer"
             onClick={() => {
-              setSaveError("");
+              setSaveError(null);
               setEditingId(null);
               setCreating(true);
             }}
@@ -1048,7 +1078,7 @@ function MultiRowEditor({
           if (deletingId) return;
           if (!open) {
             setPendingDeleteId(null);
-            setDeleteError("");
+            setDeleteError(null);
           }
         }}
       >
@@ -1060,9 +1090,11 @@ function MultiRowEditor({
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError ? (
-            <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-              {deleteError}
-            </p>
+            <MemoryInlineError
+              title={deleteError.title}
+              detail={deleteError.detail}
+              className="rounded-xl"
+            />
           ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel className="cursor-pointer" disabled={deletingId !== null}>{tc("cancel")}</AlertDialogCancel>

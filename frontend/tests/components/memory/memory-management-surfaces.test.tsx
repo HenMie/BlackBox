@@ -240,7 +240,9 @@ describe("memory management surfaces", () => {
 
     render(<MemoryTableView tableName="tasks" characterId="char-1" />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("memory table read timed out");
+    expect(
+      screen.getByRole("alert", { name: "memoryLoadFailed" }),
+    ).toHaveAccessibleDescription("memory table read timed out");
     expect(screen.getByText("Existing Task")).toBeInTheDocument();
   });
 
@@ -286,7 +288,9 @@ describe("memory management surfaces", () => {
     await user.click(screen.getByRole("button", { name: "editMemoryRecordFor:Existing Task" }));
     await user.click(screen.getByRole("button", { name: "mockSave" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("table write locked");
+    expect(
+      await screen.findByRole("alert", { name: "memorySaveFailed" }),
+    ).toHaveAccessibleDescription("table write locked");
     expect(screen.getByText("editRecord")).toBeInTheDocument();
   });
 
@@ -295,7 +299,9 @@ describe("memory management surfaces", () => {
 
     render(<MemoryAuditLog characterId="char-1" />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("audit log store unavailable");
+    expect(
+      screen.getByRole("alert", { name: "memoryLoadFailed" }),
+    ).toHaveAccessibleDescription("audit log store unavailable");
     expect(screen.getByText("sourceUserManual")).toBeInTheDocument();
     expect(screen.getByText("Tasks")).toBeInTheDocument();
   });
@@ -318,7 +324,9 @@ describe("memory management surfaces", () => {
     if (!taskVisibilityRow) throw new Error("Tasks visibility row missing");
     await user.click(within(taskVisibilityRow).getByRole("button", { name: "save" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("visibility write denied");
+    expect(
+      await screen.findByRole("alert", { name: "memorySaveFailed" }),
+    ).toHaveAccessibleDescription("visibility write denied");
     expect(screen.getByText("Tasks")).toBeInTheDocument();
   });
 
@@ -365,7 +373,9 @@ describe("memory management surfaces", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("memory row delete locked");
+    expect(
+      await within(dialog).findByRole("alert", { name: "memoryDeleteFailed" }),
+    ).toHaveAccessibleDescription("memory row delete locked");
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(screen.getByText("Existing Task")).toBeInTheDocument();
     expect(removeMock).toHaveBeenCalledWith("task-1");
@@ -389,7 +399,9 @@ describe("memory management surfaces", () => {
 
     await user.click(screen.getByRole("button", { name: "mockSave" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("drawer table write locked");
+    expect(
+      await screen.findByRole("alert", { name: "memorySaveFailed" }),
+    ).toHaveAccessibleDescription("drawer table write locked");
     expect(screen.getByRole("button", { name: "mockCancel" })).toBeInTheDocument();
     expect(screen.getByText("Existing Task")).toBeInTheDocument();
     expect(updateMock).toHaveBeenCalledWith("task-1", { title: "Updated Task" });
@@ -463,7 +475,9 @@ describe("memory management surfaces", () => {
 
     await user.click(screen.getByRole("button", { name: "mockSave" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("single row write locked");
+    expect(
+      await screen.findByRole("alert", { name: "memorySaveFailed" }),
+    ).toHaveAccessibleDescription("single row write locked");
     expect(screen.getByRole("button", { name: "mockSave" })).toBeInTheDocument();
     expect(updateMock).toHaveBeenCalledWith("task-1", { title: "Updated Task" });
   });
