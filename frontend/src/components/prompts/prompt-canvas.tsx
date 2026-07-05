@@ -25,7 +25,7 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { ChevronsDown, ChevronsUp, MoreHorizontal, Plus } from "lucide-react";
+import { ChevronsDown, ChevronsUp, Loader2, MoreHorizontal, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -109,6 +109,7 @@ const PromptCanvas = forwardRef<
   const [addBlockError, setAddBlockError] = useState<PromptCanvasAlertMessage | null>(null);
   const [addingBlock, setAddingBlock] = useState(false);
   const [batchUpdating, setBatchUpdating] = useState(false);
+  const addBlockLabel = addingBlock ? t("addingBlock") : t("addBlock");
   const committedBlocksRef = useRef<PromptBlock[]>(template.blocks);
   const templateIdRef = useRef(template.id);
   templateIdRef.current = template.id;
@@ -540,10 +541,15 @@ const PromptCanvas = forwardRef<
                 onClick={handleAddBlock}
                 disabled={addingBlock}
                 aria-busy={addingBlock}
-                aria-label={t("addBlock")}
-                title={t("addBlock")}
+                aria-label={addBlockLabel}
+                title={addBlockLabel}
               >
-                <Plus className="size-3 mr-1" /> {t("addBlock")}
+                {addingBlock ? (
+                  <Loader2 aria-hidden="true" className="size-3 mr-1 animate-spin" />
+                ) : (
+                  <Plus aria-hidden="true" className="size-3 mr-1" />
+                )}
+                {addBlockLabel}
               </Button>
             )}
           </div>
@@ -554,7 +560,11 @@ const PromptCanvas = forwardRef<
         {addBlockError ? <PromptCanvasInlineAlert {...addBlockError} /> : null}
 
         {blocks.length === 0 ? (
-          <EmptyBlocksState onAdd={handleAddBlock} readOnly={readOnly} />
+          <EmptyBlocksState
+            onAdd={handleAddBlock}
+            readOnly={readOnly}
+            actionBusy={addingBlock}
+          />
         ) : readOnly ? (
           blocks.map((block) => (
             <InlineBlockCard

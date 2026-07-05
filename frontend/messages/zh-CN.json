@@ -1562,6 +1562,7 @@
       "batchUpdateFailed": "批量更新块失败",
       "addBlockFailed": "添加块失败",
       "addBlock": "添加块",
+      "addingBlock": "正在添加块...",
       "noBlocks": "还没有块，点击「添加块」开始。",
       "emptyTitle": "还没有提示词块",
       "emptyDescription": "添加第一个块来开始构建提示词模板。",

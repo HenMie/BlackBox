@@ -126,6 +126,15 @@ describe("PromptPreview", () => {
     expect(onAdd).toHaveBeenCalledTimes(1);
   });
 
+  it("marks the empty-state add action busy", () => {
+    render(<EmptyBlocksState onAdd={vi.fn()} actionBusy />);
+
+    const button = screen.getByRole("button", { name: "addingBlock" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toHaveAttribute("title", "addingBlock");
+  });
+
   it("keeps read-only empty block states informative without an add action", () => {
     render(<EmptyBlocksState readOnly />);
 

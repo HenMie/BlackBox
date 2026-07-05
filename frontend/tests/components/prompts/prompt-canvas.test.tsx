@@ -190,6 +190,35 @@ describe("PromptCanvas", () => {
     });
   });
 
+  it("marks add-block requests busy and blocks duplicate creates", async () => {
+    const user = userEvent.setup();
+    const createRequest = createDeferred<PromptBlock>();
+    promptApiMocks.createBlock.mockReturnValueOnce(createRequest.promise);
+
+    render(<PromptCanvas template={makeTemplate()} />);
+
+    await user.click(screen.getByRole("button", { name: "addFirstBlock" }));
+
+    const busyButtons = screen.getAllByRole("button", { name: "addingBlock" });
+    expect(busyButtons).toHaveLength(2);
+    for (const button of busyButtons) {
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("aria-busy", "true");
+      expect(button).toHaveAttribute("title", "addingBlock");
+    }
+
+    await user.click(busyButtons[0]);
+
+    expect(promptApiMocks.createBlock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      createRequest.resolve(promptBlock);
+      await createRequest.promise;
+    });
+
+    expect(await screen.findByText("Opening")).toBeInTheDocument();
+  });
+
   it("rolls back deletion and shows the concrete delete failure", async () => {
     const user = userEvent.setup();
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);

@@ -183,14 +183,17 @@ function PromptPreview({
 function EmptyBlocksState({
   onAdd,
   readOnly = false,
+  actionBusy = false,
 }: {
   onAdd?: () => void;
   readOnly?: boolean;
+  actionBusy?: boolean;
 }) {
   const t = useTranslations("prompts.editor");
   const titleId = useId();
   const detailId = useId();
   const description = readOnly ? t("emptyReadOnlyDescription") : t("emptyDescription");
+  const actionLabel = actionBusy ? t("addingBlock") : t("addFirstBlock");
 
   return (
     <div
@@ -207,9 +210,20 @@ function EmptyBlocksState({
         <p id={detailId} className="text-xs text-muted-foreground">{description}</p>
       </div>
       {!readOnly && onAdd ? (
-        <Button type="button" title={t("addFirstBlock")} onClick={onAdd}>
-          <Plus aria-hidden="true" className="size-4 mr-1" />
-          {t("addFirstBlock")}
+        <Button
+          type="button"
+          title={actionLabel}
+          aria-label={actionLabel}
+          aria-busy={actionBusy}
+          disabled={actionBusy}
+          onClick={onAdd}
+        >
+          {actionBusy ? (
+            <Loader2 aria-hidden="true" className="size-4 mr-1 animate-spin" />
+          ) : (
+            <Plus aria-hidden="true" className="size-4 mr-1" />
+          )}
+          {actionLabel}
         </Button>
       ) : null}
     </div>

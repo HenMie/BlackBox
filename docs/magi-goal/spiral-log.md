@@ -28212,3 +28212,66 @@ Non-claims:
 - This does not change prompt block persistence, drag/drop behavior, autosave
   timing, preview rendering, variable insertion, enabled-state semantics, or
   block ordering.
+
+## 2026-07-06 UI Cycle MM - 审视
+
+Questions:
+
+1. Does adding a prompt block expose an explicit in-progress state instead of
+   only disabling the control?
+2. Does the empty canvas action follow the same busy semantics as the toolbar
+   add action?
+3. Can duplicate add requests be prevented while still explaining what is
+   happening?
+
+Findings:
+
+- The toolbar add button set `aria-busy` while creating a block, but its label
+  and visible text stayed as the default add action.
+- The empty-canvas "add first block" action did not receive the in-flight
+  state, so the most prominent action looked idle while creation was pending.
+- Tests covered add failure but did not prove duplicate add requests were
+  blocked through visible busy affordances.
+
+## 2026-07-06 UI Cycle MM - 执行
+
+Changes:
+
+- Added localized `addingBlock` copy in English and Chinese.
+- Updated the toolbar add button to switch label, title, text, icon, disabled
+  state, and `aria-busy` while block creation is pending.
+- Extended the shared empty-blocks state with a busy action mode so the empty
+  canvas button mirrors the toolbar state.
+- Added tests for empty-state busy action rendering and duplicate create
+  prevention during pending add-block requests.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed: 2 files / 17 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-canvas.test.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx frontend/tests/components/prompts/prompt-preview.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 803 tests.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MM - 提升
+
+Direction:
+
+- Creation actions should move from command wording to progress wording during
+  pending requests; disabled controls alone explain less than the product knows.
+- Empty states should share the same interaction contract as toolbar actions
+  when they trigger the same underlying workflow.
+
+Non-claims:
+
+- This does not change prompt block creation payloads, order numbering,
+  preview refresh timing, block expansion behavior, delete/reorder flows, or
+  backend prompt APIs.
