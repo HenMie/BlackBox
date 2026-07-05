@@ -1,6 +1,6 @@
 "use client";
 
-import { type ComponentType, type ReactNode } from "react";
+import { type ComponentType, type ReactNode, useId } from "react";
 import type { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { ConversationProfileSelector } from "@/components/chat/conversation-profile-selector";
@@ -339,6 +339,9 @@ export function ChatOnboardingState({
   onResumeLatestConversation?: () => void | Promise<void>;
   onCreateCharacter?: () => void;
 }) {
+  const resumeTitleId = useId();
+  const resumeErrorId = useId();
+
   if (title || description) {
     return (
       <div className="flex flex-1 items-center justify-center px-6 py-10">
@@ -477,7 +480,7 @@ export function ChatOnboardingState({
               {tc("recentConversationBadge")}
             </div>
             <div className="space-y-2">
-              <h2 className="text-2xl font-semibold tracking-tight text-foreground">{resumeTitle}</h2>
+              <h2 id={resumeTitleId} className="text-2xl font-semibold tracking-tight text-foreground">{resumeTitle}</h2>
               <p className="max-w-lg text-sm leading-6 text-muted-foreground">{resumeDescription}</p>
             </div>
           </div>
@@ -496,9 +499,14 @@ export function ChatOnboardingState({
         </div>
 
         {resumeError ? (
-          <p role="alert" className="mt-5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-            {resumeError}
-          </p>
+          <div
+            role="alert"
+            aria-labelledby={resumeTitleId}
+            aria-describedby={resumeErrorId}
+            className="mt-5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          >
+            <p id={resumeErrorId}>{resumeError}</p>
+          </div>
         ) : null}
 
         <div className="mt-8 rounded-[1.5rem] border border-white/8 bg-background/42 p-5 backdrop-blur-xl">

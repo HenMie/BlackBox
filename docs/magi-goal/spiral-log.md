@@ -24911,3 +24911,61 @@ Non-claims:
 
 - This does not change prompt serialization, clipboard write behavior, copied
   timeout timing, dialog layout, tab behavior, or concrete error extraction.
+
+## 2026-07-04 UI Cycle KJ - 审视
+
+Questions:
+
+1. Does the latest-conversation resume failure identify which recovery surface
+   failed?
+2. Is the concrete resume error preserved as readable detail?
+3. Does the test verify the relationship between the resume title and the error
+   message rather than any generic alert?
+
+Findings:
+
+- The resume failure rendered as an alert, but it was unnamed.
+- The page already had a clear resume title that could name the failure context.
+- The concrete error text was visible and should remain bound as alert detail.
+
+## 2026-07-04 UI Cycle KJ - 执行
+
+Changes:
+
+- Added stable generated IDs for the resume title and resume error text.
+- Bound the resume failure alert to the latest-conversation title with
+  `aria-labelledby`.
+- Bound the concrete error text as the alert description with
+  `aria-describedby`.
+- Updated chat-page-view tests to query the named resume alert and verify the
+  description binding.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/chat-page-views.test.tsx`
+  passed: 15 tests.
+- `cd frontend && npm run lint -- src/components/chat/chat-page-views.tsx tests/components/chat/chat-page-views.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/chat-page-views.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KJ - 提升
+
+Direction:
+
+- Resume surfaces should bind the error to the recovery context because users
+  need to know whether the failure came from conversation opening, profile
+  setup, or another nearby action.
+- Alert details should keep the concrete backend/client error visible instead
+  of replacing it with a generic category.
+
+Non-claims:
+
+- This does not change latest-conversation selection, resume invocation,
+  disabled state, preview rendering, character avatar rendering, or onboarding
+  branching.

@@ -355,7 +355,10 @@ describe("Chat page views", () => {
       />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent("resume denied");
+    const resumeAlert = screen.getByRole("alert", { name: "Return to the latest conversation" });
+    const resumeError = screen.getByText("resume denied");
+    expect(resumeAlert).toHaveAttribute("aria-describedby", resumeError.id);
+    expect(resumeAlert).toHaveTextContent("resume denied");
     const button = screen.getByRole("button", { name: "Opening..." });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("aria-busy", "true");
