@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useId } from "react";
 import { useTranslations } from "next-intl";
 import { AlertCircle, Circle, CircleDot, RefreshCw, Settings2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +32,11 @@ const HUD_CONTAINER_BASE =
 type HudPinnedReadResult = Readonly<{
   tables: string[] | null;
   error: unknown | null;
+}>;
+
+type HudAlertState = Readonly<{
+  title: string;
+  detail: string;
 }>;
 
 function hudContainerClass(compact: boolean) {
@@ -73,6 +78,30 @@ function resolveHudStorageErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+function HudInlineError({
+  title,
+  detail,
+  className,
+}: HudAlertState & { className?: string }) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className={cn(
+        "rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1.5 text-[11px] leading-4 text-destructive",
+        className,
+      )}
+    >
+      <p id={titleId} className="font-medium">{title}</p>
+      <p id={detailId}>{detail}</p>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // MemoryHUD
 // ---------------------------------------------------------------------------
@@ -94,9 +123,12 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
   const [pinned, setPinned] = useState<string[]>(() => [
     ...(initialPinnedRead.tables ?? DEFAULT_PINNED),
   ]);
-  const [pinnedPreferenceError, setPinnedPreferenceError] = useState<string | null>(() =>
+  const [pinnedPreferenceError, setPinnedPreferenceError] = useState<HudAlertState | null>(() =>
     initialPinnedRead.error
-      ? resolveHudStorageErrorMessage(initialPinnedRead.error, t("hudPinnedLoadFailed"))
+      ? {
+          title: t("hudPinnedLoadFailed"),
+          detail: resolveHudStorageErrorMessage(initialPinnedRead.error, t("hudPinnedLoadFailed")),
+        }
       : null,
   );
 
@@ -134,9 +166,10 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
         setPinned(next);
         setPinnedPreferenceError(null);
       } catch (error) {
-        setPinnedPreferenceError(
-          resolveHudStorageErrorMessage(error, t("hudPinnedSaveFailed")),
-        );
+        setPinnedPreferenceError({
+          title: t("hudPinnedSaveFailed"),
+          detail: resolveHudStorageErrorMessage(error, t("hudPinnedSaveFailed")),
+        });
       }
     },
     [characterId, pinned, t],
@@ -179,12 +212,12 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
               size="icon"
               aria-label={
                 pinnedPreferenceError
-                  ? `${t("hudPinnedTables")}: ${pinnedPreferenceError}`
+                  ? `${t("hudPinnedTables")}: ${pinnedPreferenceError.detail}`
                   : t("hudPinnedTables")
               }
               title={
                 pinnedPreferenceError
-                  ? `${t("hudPinnedTables")}: ${pinnedPreferenceError}`
+                  ? `${t("hudPinnedTables")}: ${pinnedPreferenceError.detail}`
                   : t("hudPinnedTables")
               }
               className={cn(
@@ -219,9 +252,11 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
               </label>
             ))}
             {pinnedPreferenceError ? (
-              <p role="alert" className="mt-1 rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1.5 text-[11px] leading-4 text-destructive">
-                {pinnedPreferenceError}
-              </p>
+              <HudInlineError
+                title={pinnedPreferenceError.title}
+                detail={pinnedPreferenceError.detail}
+                className="mt-1"
+              />
             ) : null}
           </PopoverContent>
         </Popover>
@@ -242,6 +277,8 @@ function MemoryHUDStatus({
   onRetry?: () => void;
 }) {
   const t = useTranslations("memory");
+  const alertTitleId = useId();
+  const alertDetailId = useId();
 
   if (kind === "loading") {
     return (
@@ -259,7 +296,12 @@ function MemoryHUDStatus({
     : t("hudRetryLoadSchemes");
 
   return (
-    <div className={hudContainerClass(compact)} role="alert">
+    <div
+      className={hudContainerClass(compact)}
+      role="alert"
+      aria-labelledby={alertTitleId}
+      aria-describedby={detail ? alertDetailId : undefined}
+    >
       <Button
         type="button"
         variant="ghost"
@@ -272,9 +314,10 @@ function MemoryHUDStatus({
         )}
       >
         <AlertCircle className="size-3" />
-        <span className="max-w-[8.5rem] truncate">{t("hudLoadFailed")}</span>
+        <span id={alertTitleId} className="max-w-[8.5rem] truncate">{t("hudLoadFailed")}</span>
         <RefreshCw className="size-3 opacity-70" />
       </Button>
+      {detail ? <span id={alertDetailId} className="sr-only">{detail}</span> : null}
     </div>
   );
 }

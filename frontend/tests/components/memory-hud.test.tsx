@@ -195,7 +195,9 @@ describe("MemoryHUD", () => {
     const retryButton = screen.getByRole("button", {
       name: "hudRetryLoadSchemes: backend unavailable",
     });
-    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("alert", { name: "hudLoadFailed" })).toHaveAccessibleDescription(
+      "backend unavailable",
+    );
     expect(retryButton).toHaveTextContent("hudLoadFailed");
 
     fireEvent.click(retryButton);
@@ -219,7 +221,9 @@ describe("MemoryHUD", () => {
       fireEvent.click(worldSwitch);
 
       expect(worldSwitch).toBeChecked();
-      expect(screen.getByRole("alert")).toHaveTextContent("storage locked");
+      expect(screen.getByRole("alert", { name: "hudPinnedSaveFailed" })).toHaveAccessibleDescription(
+        "storage locked",
+      );
     } finally {
       setItemSpy.mockRestore();
     }
@@ -242,7 +246,9 @@ describe("MemoryHUD", () => {
 
       fireEvent.click(settingsButton);
 
-      expect(screen.getByRole("alert")).toHaveTextContent("storage blocked");
+      expect(screen.getByRole("alert", { name: "hudPinnedLoadFailed" })).toHaveAccessibleDescription(
+        "storage blocked",
+      );
     } finally {
       getItemSpy.mockRestore();
     }

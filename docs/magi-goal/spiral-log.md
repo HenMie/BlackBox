@@ -26774,3 +26774,62 @@ Non-claims:
 
 - This does not change rename validation, update API calls, refresh timing,
   selected pack behavior, dialog open/close rules, or pack persistence.
+
+## 2026-07-04 UI Cycle LP - 审视
+
+Questions:
+
+1. Does the memory HUD identify whether a failure comes from table loading,
+   pinned preference reading, or pinned preference saving?
+2. Are concrete storage/backend details exposed as descriptions instead of
+   replacing the failure category?
+3. Can retry affordances stay intact while the HUD alert becomes nameable?
+
+Findings:
+
+- Memory table load failures had a visible retry button, but the alert itself
+  had no accessible name or described detail.
+- Pinned preference load/save failures were stored as a raw string, so the UI
+  could not distinguish read failures from save failures.
+- Tests checked for alert presence or text, not failure category semantics.
+
+## 2026-07-04 UI Cycle LP - 执行
+
+Changes:
+
+- Added `HudAlertState` and `HudInlineError` for title/detail error semantics.
+- Stored pinned preference failures as `{ title, detail }`, separating load and
+  save failure categories.
+- Bound pinned preference alerts to `hudPinnedLoadFailed` or
+  `hudPinnedSaveFailed` with concrete storage details as descriptions.
+- Bound memory table load alerts to `hudLoadFailed` with backend detail as a
+  description while keeping the retry button unchanged.
+- Updated memory HUD tests to assert accessible alert names and descriptions.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory-hud.test.tsx`
+  passed: 9 tests.
+- `cd frontend && npm run lint -- src/components/memory-hud.tsx tests/components/memory-hud.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory-hud.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 780 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LP - 提升
+
+Direction:
+
+- Trust-layer HUDs should make failure source explicit even in compact mode:
+  load, preference read, and preference save are different recovery paths.
+- Retry buttons can carry the action label, while the surrounding alert should
+  carry the failure category and concrete diagnostic detail.
+
+Non-claims:
+
+- This does not change table scheme loading, refresh behavior, pinned table
+  defaults, localStorage keys, save semantics, compact layout, or table data
+  rendering.
