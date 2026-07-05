@@ -29095,3 +29095,64 @@ Non-claims:
   semantics, drag styling, block expansion, block save behavior, block
   deletion, variable insertion, prompt preview rendering, or backend prompt
   APIs.
+
+## 2026-07-06 UI Cycle NA - 审视
+
+Questions:
+
+1. Do expanded prompt block fields identify which block they edit?
+2. Are field labels consistent with the target-specific control naming now used
+   in the block header?
+3. Can this improve multi-block editing clarity without changing visible field
+   copy or editing behavior?
+
+Findings:
+
+- Header controls and status indicators now include the block title, but the
+  expanded role, title, and content fields still exposed generic labels.
+- In an editor where multiple blocks can be expanded, generic field names make
+  keyboard and assistive-technology navigation less clear.
+- Existing tests still queried the title field by the generic `fields.title`
+  label.
+
+## 2026-07-06 UI Cycle NA - 执行
+
+Changes:
+
+- Added localized role, title, and content field labels that include the prompt
+  block title.
+- Applied those labels to the expanded block role selector, title input, and
+  content textarea while keeping the visible field labels compact.
+- Updated prompt editor and prompt canvas tests to assert the target-specific
+  field names.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 2 files / 16 tests.
+- `cd frontend && npm run lint -- src/components/prompts/inline-block-card.tsx tests/components/prompts/prompt-editor-controls.test.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/inline-block-card.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 806 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle NA - 提升
+
+Direction:
+
+- Repeated form fields inside prompt blocks should name the block they edit in
+  accessible labels, even when the visual label remains short.
+- Compact visual copy and precise assistive labels can coexist for dense prompt
+  editing surfaces.
+
+Non-claims:
+
+- This does not change title autosave timing, field value handling, role
+  options, content highlighting, variable insertion, block expansion, block
+  reorder behavior, preview rendering, or backend prompt APIs.

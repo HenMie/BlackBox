@@ -220,7 +220,12 @@ describe("prompt editor controls", () => {
       />,
     );
 
-    expect(screen.getByRole("combobox", { name: "fields.role" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "fields.roleFor:Opening" }))
+      .toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }))
+      .toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "fields.contentFor:Opening" }))
+      .toBeInTheDocument();
     const collapseButton = screen.getByRole("button", { name: "collapseBlock:Opening" });
     expect(collapseButton).toHaveAttribute("title", "collapseBlock:Opening");
     expect(collapseButton).toHaveAttribute("aria-expanded", "true");

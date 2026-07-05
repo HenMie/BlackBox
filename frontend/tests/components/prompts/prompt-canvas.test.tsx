@@ -345,7 +345,7 @@ describe("PromptCanvas", () => {
     render(<PromptCanvas ref={canvasRef} template={makeTemplate([promptBlock])} />);
 
     await user.click(screen.getByText("Opening"));
-    const titleInput = screen.getByRole("textbox", { name: "fields.title" });
+    const titleInput = screen.getByRole("textbox", { name: "fields.titleFor:Opening" });
     await user.clear(titleInput);
     await user.type(titleInput, "Broken title");
 

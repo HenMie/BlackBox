@@ -1539,8 +1539,11 @@
       "moreCharacters": "+{count}",
       "fields": {
         "role": "角色",
+        "roleFor": "块「{title}」的角色",
         "title": "标题",
-        "content": "内容"
+        "titleFor": "块「{title}」的标题",
+        "content": "内容",
+        "contentFor": "块「{title}」的内容"
       },
       "roleOptions": {
         "system": "系统",

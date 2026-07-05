@@ -1539,8 +1539,11 @@
       "moreCharacters": "+{count}",
       "fields": {
         "role": "Role",
+        "roleFor": "Role for block: {title}",
         "title": "Title",
-        "content": "Content"
+        "titleFor": "Title for block: {title}",
+        "content": "Content",
+        "contentFor": "Content for block: {title}"
       },
       "roleOptions": {
         "system": "System",

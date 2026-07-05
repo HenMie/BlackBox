@@ -91,6 +91,9 @@ function InlineBlockCard({
   const savingBlockLabel = t("savingBlockFor", { title: block.title });
   const savedBlockLabel = t("savedBlockFor", { title: block.title });
   const saveBlockFailedLabel = t("saveBlockFailedFor", { title: block.title });
+  const roleFieldLabel = t("fields.roleFor", { title: block.title });
+  const titleFieldLabel = t("fields.titleFor", { title: block.title });
+  const contentFieldLabel = t("fields.contentFor", { title: block.title });
 
   return (
     <Card ref={setNodeRef} style={style} className="mb-2 group">
@@ -219,7 +222,7 @@ function InlineBlockCard({
                   onValueChange={(v) => onUpdate(block.id, { role: v })}
                   disabled={readOnly}
                 >
-                  <SelectTrigger className="h-8 text-xs" aria-label={t("fields.role")}>
+                  <SelectTrigger className="h-8 text-xs" aria-label={roleFieldLabel}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -235,7 +238,7 @@ function InlineBlockCard({
                   className="h-8 text-xs"
                   value={block.title}
                   disabled={readOnly}
-                  aria-label={t("fields.title")}
+                  aria-label={titleFieldLabel}
                   onChange={(e) => onUpdate(block.id, { title: e.target.value })}
                 />
               </div>
@@ -257,7 +260,7 @@ function InlineBlockCard({
               <HighlightTextarea
                 value={block.content}
                 disabled={readOnly}
-                ariaLabel={t("fields.content")}
+                ariaLabel={contentFieldLabel}
                 onChange={(val) => onUpdate(block.id, { content: val })}
               />
             </div>
