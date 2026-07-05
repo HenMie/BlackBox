@@ -106,6 +106,7 @@ export function EditorHeader({
   const visibleChars = boundCharacters.slice(0, 3);
   const extraCount = Math.max(0, boundCharacters.length - 3);
   const editTemplateNameLabel = t("editTemplateNameFor", { name: template.name });
+  const templateNameFieldLabel = t("templateNameFor", { name: template.name });
   const duplicateTemplateLabel = duplicateBusy
     ? t("duplicatingTemplate")
     : t("duplicateTemplateFor", { name: template.name });
@@ -126,8 +127,8 @@ export function EditorHeader({
           <Input
             ref={inputRef}
             className="h-8 w-64 text-sm"
-            aria-label={t("templateName")}
-            title={t("templateName")}
+            aria-label={templateNameFieldLabel}
+            title={templateNameFieldLabel}
             value={nameValue}
             onChange={(e) => setNameValue(e.target.value)}
             onKeyDown={handleKeyDown}

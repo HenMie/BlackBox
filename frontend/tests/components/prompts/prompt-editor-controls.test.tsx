@@ -167,9 +167,9 @@ describe("prompt editor controls", () => {
     editNameButton.focus();
     await user.keyboard("{Enter}");
 
-    expect(screen.getByRole("textbox", { name: "templateName" })).toHaveAttribute(
+    expect(screen.getByRole("textbox", { name: "templateNameFor:Warm Chat" })).toHaveAttribute(
       "title",
-      "templateName",
+      "templateNameFor:Warm Chat",
     );
   });
 

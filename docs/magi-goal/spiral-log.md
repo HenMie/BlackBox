@@ -29420,3 +29420,62 @@ Non-claims:
   expansion, parameter defaults, inserted token syntax, popover lifecycle,
   block content concatenation, save timing, preview refresh, or backend prompt
   APIs.
+
+## 2026-07-06 UI Cycle NF - 审视
+
+Questions:
+
+1. Does the inline template name editing field keep the current template context
+   after edit mode opens?
+2. Is the input label consistent with the target-specific template edit action?
+3. Can this improve template editing clarity without changing save, blur, Enter,
+   or Escape behavior?
+
+Findings:
+
+- The edit-template-name button already named the current template, but the
+  textbox shown after activation still exposed the generic `Name` label.
+- In edit mode, the visible template title is replaced by an input, so the
+  accessible name should preserve which template is being renamed.
+- Existing tests asserted the generic textbox label, so this regression path was
+  not protected.
+
+## 2026-07-06 UI Cycle NF - 执行
+
+Changes:
+
+- Added localized target-specific template-name field labels.
+- Applied that label to the inline template name input `aria-label` and `title`.
+- Updated prompt editor controls test to assert the target-specific textbox
+  name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 1 file / 6 tests.
+- `cd frontend && npm run lint -- src/components/prompts/editor-header.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/editor-header.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 807 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle NF - 提升
+
+Direction:
+
+- Controls that enter an edit state should preserve the target name in both
+  trigger and resulting field.
+- Compact visible labels can stay simple while accessible labels maintain
+  context through state transitions.
+
+Non-claims:
+
+- This does not change template rename save semantics, trimming behavior, blur
+  save, Enter/Escape keyboard handling, scope/model settings, duplicate
+  behavior, prompt blocks, preview rendering, or backend prompt APIs.

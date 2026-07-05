@@ -1493,6 +1493,7 @@
     "noTemplates": "还没有模板，创建一个开始吧。",
     "newPromptTemplate": "新建提示词模板",
     "templateName": "名称",
+    "templateNameFor": "模板「{name}」的名称",
     "editTemplateNameFor": "编辑模板名称：{name}",
     "templateNamePlaceholder": "例如：主聊天提示词",
     "scope": "作用域",

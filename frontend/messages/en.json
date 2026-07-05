@@ -1493,6 +1493,7 @@
     "noTemplates": "No templates yet. Create one to get started.",
     "newPromptTemplate": "New Prompt Template",
     "templateName": "Name",
+    "templateNameFor": "Name for template: {name}",
     "editTemplateNameFor": "Edit template name: {name}",
     "templateNamePlaceholder": "e.g. Main Chat Prompt",
     "scope": "Scope",
