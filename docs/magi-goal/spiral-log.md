@@ -25503,3 +25503,61 @@ Non-claims:
 - This does not change sticker search behavior, pack loading, default pack
   creation, quick upload, sticker selection, popover behavior, pack tab state,
   or retained search-result rendering.
+
+## 2026-07-04 UI Cycle KT - 审视
+
+Questions:
+
+1. Can the conversation switcher distinguish load, create, and switch failures?
+2. Are concrete errors bound to visible alerts in both the popover and the
+   confirmation dialog?
+3. Do tests verify the action-specific recovery categories?
+
+Findings:
+
+- The switcher stored only `{ characterId, message }`, so the failure category
+  was lost once rendered.
+- The popover and switch-confirmation dialog displayed concrete failure text,
+  but each alert was unnamed.
+- Create and switch flows already chose distinct fallback keys, but those keys
+  were not preserved as alert titles.
+
+## 2026-07-04 UI Cycle KT - 执行
+
+Changes:
+
+- Extended conversation switcher errors to immutable
+  `{ characterId, title, message }` state.
+- Set `loadFailed`, `createFailed`, or `switchFailed` at the error source.
+- Bound popover and confirmation-dialog alerts with stable
+  `aria-labelledby`/`aria-describedby` relationships.
+- Updated switcher tests to verify named load/create/switch alerts and
+  accessible detail binding.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-switcher.test.tsx`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-switcher.tsx tests/components/chat/conversation-switcher.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-switcher.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 769 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle KT - 提升
+
+Direction:
+
+- Conversation recovery should preserve whether the user failed to load the
+  list, create a new thread, or switch existing context.
+- A dialog-level failure should keep its recovery category local to the dialog,
+  while the popover can still report list/create failures without ambiguous
+  generic alerts.
+
+Non-claims:
+
+- This does not change conversation fetching, creation, switching, stale
+  request guards, profile selection, popover/dialog open state, or routing.

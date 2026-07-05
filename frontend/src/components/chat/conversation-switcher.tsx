@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useId, useRef } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { ApiError, api } from "@/lib/api";
@@ -53,6 +53,12 @@ function resolveSwitcherErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+interface ConversationSwitcherErrorState {
+  readonly characterId: string;
+  readonly title: string;
+  readonly message: string;
+}
+
 export function ConversationSwitcher({
   characterId,
   characterName,
@@ -76,7 +82,7 @@ export function ConversationSwitcher({
   } | null>(null);
   const [profileSelectCharacterId, setProfileSelectCharacterId] = useState<string | null>(null);
   const [loadingConversationsFor, setLoadingConversationsFor] = useState<string | null>(null);
-  const [errorState, setErrorState] = useState<{ characterId: string; message: string } | null>(null);
+  const [errorState, setErrorState] = useState<ConversationSwitcherErrorState | null>(null);
   const [creatingConversationFor, setCreatingConversationFor] = useState<string | null>(null);
   const [switchingConversationFor, setSwitchingConversationFor] = useState<{
     characterId: string;
@@ -86,13 +92,18 @@ export function ConversationSwitcher({
   const loadRequestSeqRef = useRef(0);
   const createRequestSeqRef = useRef(0);
   const switchRequestSeqRef = useRef(0);
+  const popoverErrorTitleId = useId();
+  const popoverErrorDetailId = useId();
+  const dialogErrorTitleId = useId();
+  const dialogErrorDetailId = useId();
   const defaultProfile = profiles.find((p) => p.is_default) ?? profiles[0];
   const [selectedProfileId, setSelectedProfileId] = useState<string>(defaultProfile?.id ?? "");
   const conversations = conversationState.characterId === characterId ? conversationState.conversations : [];
   const switchTarget = switchTargetState?.characterId === characterId ? switchTargetState.conversationId : null;
   const showProfileSelect = profileSelectCharacterId === characterId;
   const loadingConversations = loadingConversationsFor === characterId;
-  const errorMessage = errorState?.characterId === characterId ? errorState.message : "";
+  const currentErrorState = errorState?.characterId === characterId ? errorState : null;
+  const errorMessage = currentErrorState?.message ?? "";
   const creatingConversation = creatingConversationFor === characterId;
   const switchingConversation = Boolean(
     switchTarget
@@ -136,9 +147,11 @@ export function ConversationSwitcher({
     } catch (error) {
       if (!isCurrentCharacterRequest(requestCharacterId) || loadRequestSeqRef.current !== requestSeq) return;
 
+      const fallback = tRef.current("loadFailed");
       setErrorState({
         characterId: requestCharacterId,
-        message: resolveSwitcherErrorMessage(error, tRef.current("loadFailed")),
+        title: fallback,
+        message: resolveSwitcherErrorMessage(error, fallback),
       });
     } finally {
       if (!isCurrentCharacterRequest(requestCharacterId) || loadRequestSeqRef.current !== requestSeq) return;
@@ -182,9 +195,11 @@ export function ConversationSwitcher({
         || switchRequestSeqRef.current !== requestSeq
       ) return;
 
+      const fallback = t("switchFailed");
       setErrorState({
         characterId: requestCharacterId,
-        message: resolveSwitcherErrorMessage(error, t("switchFailed")),
+        title: fallback,
+        message: resolveSwitcherErrorMessage(error, fallback),
       });
     } finally {
       if (
@@ -241,6 +256,7 @@ export function ConversationSwitcher({
       const fallback = createdConversationId ? t("switchFailed") : t("createFailed");
       setErrorState({
         characterId: requestCharacterId,
+        title: fallback,
         message: resolveSwitcherErrorMessage(error, fallback),
       });
     } finally {
@@ -287,9 +303,17 @@ export function ConversationSwitcher({
           sideOffset={8}
         >
           {errorMessage ? (
-            <p role="alert" className="mx-1 mb-1 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              {errorMessage}
-            </p>
+            <div
+              role="alert"
+              aria-labelledby={popoverErrorTitleId}
+              aria-describedby={popoverErrorDetailId}
+              className="mx-1 mb-1 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              <p id={popoverErrorTitleId} className="sr-only">
+                {currentErrorState?.title}
+              </p>
+              <p id={popoverErrorDetailId}>{errorMessage}</p>
+            </div>
           ) : null}
           <ScrollArea className="max-h-64">
             <div className="space-y-0.5">
@@ -415,9 +439,17 @@ export function ConversationSwitcher({
           <AlertDialogFooter>
             <AlertDialogCancel title={tc("cancel")}>{tc("cancel")}</AlertDialogCancel>
             {errorMessage ? (
-              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                {errorMessage}
-              </p>
+              <div
+                role="alert"
+                aria-labelledby={dialogErrorTitleId}
+                aria-describedby={dialogErrorDetailId}
+                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              >
+                <p id={dialogErrorTitleId} className="sr-only">
+                  {currentErrorState?.title}
+                </p>
+                <p id={dialogErrorDetailId}>{errorMessage}</p>
+              </div>
             ) : null}
             <AlertDialogAction
               disabled={switchingConversation}

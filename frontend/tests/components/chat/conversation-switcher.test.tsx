@@ -136,7 +136,9 @@ describe("ConversationSwitcher", () => {
 
     await openSwitcher();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("conversation list denied");
+    const alert = await screen.findByRole("alert", { name: "loadFailed" });
+    expect(alert).toHaveAccessibleDescription("conversation list denied");
+    expect(alert).toHaveTextContent("conversation list denied");
     expect(screen.queryByText("noConversations")).not.toBeInTheDocument();
   });
 
@@ -204,7 +206,9 @@ describe("ConversationSwitcher", () => {
     await user.click(switchButton);
 
     await waitFor(() => {
-      expect(within(dialog).getByRole("alert")).toHaveTextContent("switch refused");
+      const alert = within(dialog).getByRole("alert", { name: "switchFailed" });
+      expect(alert).toHaveAccessibleDescription("switch refused");
+      expect(alert).toHaveTextContent("switch refused");
     });
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(mockSelectConversation).toHaveBeenCalledWith("conv-2");
@@ -239,7 +243,9 @@ describe("ConversationSwitcher", () => {
     createRequest.reject(new Error("create refused"));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("create refused");
+      const alert = screen.getByRole("alert", { name: "createFailed" });
+      expect(alert).toHaveAccessibleDescription("create refused");
+      expect(alert).toHaveTextContent("create refused");
     });
     expect(screen.getByRole("combobox", { name: "selectProfile" })).toBeInTheDocument();
   });
