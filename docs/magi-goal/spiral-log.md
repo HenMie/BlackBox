@@ -29917,3 +29917,65 @@ Non-claims:
   insertion, parameter configuration, inserted token syntax, popover lifecycle,
   block content updates, variable catalog loading, retry behavior, or backend
   prompt APIs.
+
+## 2026-07-06 UI Cycle NN - 审视
+
+Questions:
+
+1. After clearing a failed variable search, does keyboard focus stay inside the
+   picker instead of landing on a removed action button?
+2. Can the recovery path return focus to the search input without changing
+   filtering or list rendering behavior?
+3. Does the focus behavior hold for both generic and target-block search
+   contexts?
+
+Findings:
+
+- The clear-search action restored the visible variable list, but the action
+  button disappears immediately after clearing.
+- A disappearing button can leave keyboard users without a useful local focus
+  target in a compact popover.
+- The existing clear-search tests already cover generic and target-block
+  search misses and can assert the resulting focus target directly.
+
+## 2026-07-06 UI Cycle NN - 执行
+
+Changes:
+
+- Added a search input ref to the variable picker.
+- Moved clear-search handling into a named function that clears the query and
+  returns focus to the search input.
+- Updated generic and target-block clear-search tests to assert that focus
+  returns to the search box after the visible list is restored.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 2 files / 14 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 810 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+
+## 2026-07-06 UI Cycle NN - 提升
+
+Direction:
+
+- Recovery actions that remove themselves should place focus on the next useful
+  control, not rely on the browser's default focus cleanup.
+- Compact popovers should keep keyboard users oriented after state changes by
+  returning focus to the control that can continue the task.
+
+Non-claims:
+
+- This does not change variable filtering, namespace expansion, variable
+  insertion, parameter configuration, inserted token syntax, popover lifecycle,
+  block content updates, variable catalog loading, retry behavior, localized
+  copy, or backend prompt APIs.

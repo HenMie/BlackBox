@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useMemo, type ReactNode } from "react";
+import { useId, useState, useMemo, useRef, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import {
   Popover,
@@ -30,6 +30,7 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
   const [expandedNs, setExpandedNs] = useState<Set<string>>(new Set());
   const [configuring, setConfiguring] = useState<Variable | null>(null);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const loadErrorTitleId = useId();
   const loadErrorDetailId = useId();
   const trimmedSearch = search.trim();
@@ -119,6 +120,11 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
     setParamValues({});
   };
 
+  const handleClearSearch = () => {
+    setSearch("");
+    searchInputRef.current?.focus();
+  };
+
   return (
     <Popover open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setConfiguring(null); setParamValues({}); setSearch(""); } }}>
       <PopoverTrigger asChild>
@@ -158,6 +164,7 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
               <div className="relative">
                 <Search className="absolute left-2 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
                 <Input
+                  ref={searchInputRef}
                   aria-label={searchLabel}
                   title={searchLabel}
                   placeholder={t("variables.search")}
@@ -211,7 +218,7 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => setSearch("")}
+                        onClick={handleClearSearch}
                         aria-label={clearSearchLabel}
                         title={clearSearchLabel}
                         className="h-7 text-xs"

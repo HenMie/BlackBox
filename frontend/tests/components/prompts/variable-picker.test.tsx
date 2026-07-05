@@ -207,7 +207,8 @@ describe("VariablePicker", () => {
     await user.click(screen.getByRole("button", { name: "variables.insert" }));
     expect(await screen.findByText("variables.ns.system")).toBeInTheDocument();
 
-    await user.type(screen.getByRole("textbox", { name: "variables.search" }), "missing");
+    const searchInput = screen.getByRole("textbox", { name: "variables.search" });
+    await user.type(searchInput, "missing");
 
     const noResultsStatus = screen.getByRole("status", { name: "variables.noResults" });
     expect(noResultsStatus).toHaveAccessibleDescription("variables.noResultsFor:missing");
@@ -219,7 +220,8 @@ describe("VariablePicker", () => {
     expect(clearButton).toHaveAttribute("title", "variables.clearSearchForQuery:missing");
     await user.click(clearButton);
 
-    expect(screen.getByRole("textbox", { name: "variables.search" })).toHaveValue("");
+    expect(searchInput).toHaveValue("");
+    expect(searchInput).toHaveFocus();
     expect(screen.queryByRole("status", { name: "variables.noResults" })).not.toBeInTheDocument();
     expect(screen.getByText("variables.ns.system")).toBeInTheDocument();
   });
@@ -253,10 +255,10 @@ describe("VariablePicker", () => {
     await user.click(screen.getByRole("button", { name: "variables.insertForBlock:Opening" }));
     expect(await screen.findByText("variables.ns.system")).toBeInTheDocument();
 
-    await user.type(
-      screen.getByRole("textbox", { name: "variables.searchForBlock:Opening" }),
-      "missing",
-    );
+    const searchInput = screen.getByRole("textbox", {
+      name: "variables.searchForBlock:Opening",
+    });
+    await user.type(searchInput, "missing");
 
     const noResultsStatus = screen.getByRole("status", { name: "variables.noResults" });
     expect(noResultsStatus).toHaveAccessibleDescription(
@@ -273,8 +275,8 @@ describe("VariablePicker", () => {
     );
     await user.click(clearButton);
 
-    expect(screen.getByRole("textbox", { name: "variables.searchForBlock:Opening" }))
-      .toHaveValue("");
+    expect(searchInput).toHaveValue("");
+    expect(searchInput).toHaveFocus();
     expect(screen.queryByRole("status", { name: "variables.noResults" })).not.toBeInTheDocument();
     expect(screen.getByText("variables.ns.system")).toBeInTheDocument();
   });
