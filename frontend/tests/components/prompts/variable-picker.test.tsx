@@ -5,10 +5,70 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { VariablePicker } from "@/components/prompts/variable-picker";
 import { server } from "../../mocks/server";
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("VariablePicker", () => {
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem("blackbox_access_token", "test-token");
+  });
+
+  it("names the initial variable loading state", async () => {
+    const user = userEvent.setup();
+    const variablesRequest = createDeferred<{
+      namespaces: Array<{
+        namespace: string;
+        description_key: string;
+        variables: Array<{
+          key: string;
+          full_key: string;
+          description_key: string;
+          scopes: string[];
+          parameters: null;
+        }>;
+      }>;
+    }>();
+    server.use(
+      http.get("/api/v1/prompts/variables", async () =>
+        HttpResponse.json(await variablesRequest.promise),
+      ),
+    );
+
+    render(<VariablePicker scope="chat" onInsert={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "variables.insert" }));
+
+    const loadingStatus = screen.getByRole("status", { name: "variables.loading" });
+    expect(loadingStatus).toHaveAccessibleDescription("variables.loadingDescription");
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+
+    variablesRequest.resolve({
+      namespaces: [
+        {
+          namespace: "system",
+          description_key: "variables.ns.system",
+          variables: [
+            {
+              key: "date",
+              full_key: "system.date",
+              description_key: "variables.system.date",
+              scopes: ["chat"],
+              parameters: null,
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(await screen.findByText("variables.ns.system")).toBeInTheDocument();
   });
 
   it("shows a retryable variable load error instead of an empty search state", async () => {
@@ -66,6 +126,42 @@ describe("VariablePicker", () => {
     await user.click(retryButton);
 
     expect(await screen.findByText("variables.ns.system")).toBeInTheDocument();
+  });
+
+  it("explains search misses without implying an empty variable catalog", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/v1/prompts/variables", () =>
+        HttpResponse.json({
+          namespaces: [
+            {
+              namespace: "system",
+              description_key: "variables.ns.system",
+              variables: [
+                {
+                  key: "date",
+                  full_key: "system.date",
+                  description_key: "variables.system.date",
+                  scopes: ["chat"],
+                  parameters: null,
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    render(<VariablePicker scope="chat" onInsert={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "variables.insert" }));
+    expect(await screen.findByText("variables.ns.system")).toBeInTheDocument();
+
+    await user.type(screen.getByRole("textbox", { name: "variables.search" }), "missing");
+
+    const noResultsStatus = screen.getByRole("status", { name: "variables.noResults" });
+    expect(noResultsStatus).toHaveAccessibleDescription("variables.noResultsFor");
+    expect(screen.queryByText("variables.ns.system")).not.toBeInTheDocument();
   });
 
   it("names the parameter panel back action", async () => {

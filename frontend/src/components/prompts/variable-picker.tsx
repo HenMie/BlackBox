@@ -31,10 +31,11 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const loadErrorTitleId = useId();
   const loadErrorDetailId = useId();
+  const trimmedSearch = search.trim();
 
   const filteredNamespaces = useMemo(() => {
-    if (!search.trim()) return namespaces;
-    const q = search.toLowerCase();
+    if (!trimmedSearch) return namespaces;
+    const q = trimmedSearch.toLowerCase();
     return namespaces
       .map((ns) => ({
         ...ns,
@@ -45,7 +46,7 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
         ),
       }))
       .filter((ns) => ns.variables.length > 0);
-  }, [namespaces, search, t]);
+  }, [namespaces, trimmedSearch, t]);
 
   const toggleNs = (ns: string) => {
     setExpandedNs((prev) => {
@@ -148,9 +149,11 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
               onWheel={(e) => e.stopPropagation()}
             >
               {loading && namespaces.length === 0 ? (
-                <div className="p-4 text-center text-xs text-muted-foreground">
-                  {t("variables.loading")}
-                </div>
+                <VariablePickerStatus
+                  title={t("variables.loading")}
+                  description={t("variables.loadingDescription")}
+                  busy
+                />
               ) : error && namespaces.length === 0 ? (
                 <div
                   role="alert"
@@ -174,9 +177,14 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
                   </Button>
                 </div>
               ) : filteredNamespaces.length === 0 ? (
-                <div className="p-4 text-center text-xs text-muted-foreground">
-                  {t("variables.noResults")}
-                </div>
+                <VariablePickerStatus
+                  title={t("variables.noResults")}
+                  description={
+                    trimmedSearch
+                      ? t("variables.noResultsFor", { query: trimmedSearch })
+                      : t("variables.emptyCatalog")
+                  }
+                />
               ) : (
                 <div className="p-1">
                   {error ? (
@@ -203,9 +211,12 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
                     </div>
                   ) : null}
                   {loading ? (
-                    <p role="status" className="px-2 py-1 text-xs text-muted-foreground">
-                      {t("variables.loading")}
-                    </p>
+                    <VariablePickerStatus
+                      title={t("variables.loading")}
+                      description={t("variables.refreshingDescription")}
+                      busy
+                      compact
+                    />
                   ) : null}
                   {filteredNamespaces.map((ns) => (
                     <NamespaceGroup
@@ -226,6 +237,43 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
         )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+function VariablePickerStatus({
+  title,
+  description,
+  busy = false,
+  compact = false,
+}: {
+  title: string;
+  description: string;
+  busy?: boolean;
+  compact?: boolean;
+}) {
+  const titleId = useId();
+  const descriptionId = useId();
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy={busy ? "true" : undefined}
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
+      className={
+        compact
+          ? "space-y-0.5 px-2 py-1.5 text-xs"
+          : "space-y-1 p-4 text-center text-xs"
+      }
+    >
+      <p id={titleId} className="font-medium text-foreground">
+        {title}
+      </p>
+      <p id={descriptionId} className="text-muted-foreground">
+        {description}
+      </p>
+    </div>
   );
 }
 

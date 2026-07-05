@@ -28083,3 +28083,68 @@ Non-claims:
 - This does not change prompt scheme fetching, auto-selection behavior, scheme
   creation/deletion APIs, template loading, scheme impact checks, tab state,
   or prompt rendering.
+
+## 2026-07-06 UI Cycle MK - 审视
+
+Questions:
+
+1. Does the variable picker name its initial loading state as a variable
+   catalog state?
+2. Does search with no matches explain that the current query is too narrow
+   instead of implying the catalog is empty?
+3. Can refresh/loading states stay explicit while preserving already visible
+   variables?
+
+Findings:
+
+- Initial variable loading used plain muted text instead of a named status.
+- Search no-results showed a generic line without tying the state to the
+  active query.
+- Refreshing while variables were already visible used the same generic
+  loading text without a state description.
+
+## 2026-07-06 UI Cycle MK - 执行
+
+Changes:
+
+- Added a shared variable-picker status block with stable accessible title,
+  description, polite live region, and busy state.
+- Added localized loading, refresh, empty-catalog, and query-specific no-results
+  descriptions in English and Chinese.
+- Reused the status block for initial loading, search misses, empty catalogs,
+  and visible-catalog refreshes.
+- Trimmed search before filtering so surrounding spaces do not create false
+  misses.
+- Added variable-picker tests for named loading and query-specific no-results
+  states.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx`
+  passed: 1 file / 4 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 801 tests.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MK - 提升
+
+Direction:
+
+- Picker popovers should distinguish data absence, query misses, loading, and
+  refresh so users can decide whether to wait, retry, or adjust the search.
+- Small tooling surfaces should still expose named states; compact UI is not a
+  reason to leave state transitions implicit.
+
+Non-claims:
+
+- This does not change variable API requests, scope filtering, namespace
+  expansion, parameter defaults, variable insertion format, retry behavior, or
+  prompt rendering.

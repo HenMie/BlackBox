@@ -1597,7 +1597,11 @@
     "backToVariables": "Back to variables",
     "search": "Search variables...",
     "noResults": "No matching variables found",
+    "noResultsFor": "No variables match \"{query}\". Try another keyword or clear the search.",
+    "emptyCatalog": "This prompt scope has no variables available yet.",
     "loading": "Loading variables...",
+    "loadingDescription": "Variable catalog is loading for this prompt scope.",
+    "refreshingDescription": "Refreshing the visible variable catalog.",
     "loadFailed": "Failed to load variables. Current visible variables were kept.",
     "retryLoad": "Reload",
     "ns": {
