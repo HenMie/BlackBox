@@ -14,9 +14,17 @@ describe("MemoryFormBase", () => {
       "type",
       "button",
     );
+    expect(screen.getByRole("button", { name: "save" })).toHaveAttribute(
+      "title",
+      "save",
+    );
     expect(screen.getByRole("button", { name: "cancel" })).toHaveAttribute(
       "type",
       "button",
+    );
+    expect(screen.getByRole("button", { name: "cancel" })).toHaveAttribute(
+      "title",
+      "cancel",
     );
   });
 
@@ -32,6 +40,8 @@ describe("MemoryFormBase", () => {
       </MemoryFormBase>,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent("save failed");
+    expect(screen.getByRole("alert", { name: "memorySaveFailed" })).toHaveAccessibleDescription(
+      "save failed",
+    );
   });
 });

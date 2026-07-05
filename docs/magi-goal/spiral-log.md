@@ -26480,3 +26480,58 @@ Non-claims:
 - This does not change JSON value shape, key rename semantics, duplicate-key
   rules, generated key naming, disabled behavior, field layout, or parent save
   behavior.
+
+## 2026-07-04 UI Cycle LK - 审视
+
+Questions:
+
+1. Does the shared memory form base name save failures, not just show raw text?
+2. Are save/cancel controls consistently named through visible and title
+   channels?
+3. Can this shared surface improve without changing parent save behavior?
+
+Findings:
+
+- Save failures were announced as alerts, but the alert had no accessible
+  failure category.
+- Save and cancel buttons used visible text only.
+- Tests verified non-submit button types and error presence, but not alert
+  naming or button titles.
+
+## 2026-07-04 UI Cycle LK - 执行
+
+Changes:
+
+- Bound save failure alerts to a `memorySaveFailed` title and concrete error
+  detail.
+- Added explicit `aria-label` and `title` to save and cancel buttons.
+- Reused the computed saving/save label so the disabled saving action keeps its
+  visible and accessible names aligned.
+- Updated tests to assert alert name/description and button titles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-form-base.test.tsx`
+  passed: 2 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-form-base.tsx tests/components/memory/memory-form-base.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-form-base.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 776 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LK - 提升
+
+Direction:
+
+- Shared form shells should name failure regions once, so downstream memory
+  editors inherit consistent recovery semantics.
+- Button title/accessibility naming should be preserved even while the visible
+  label changes from save to saving.
+
+Non-claims:
+
+- This does not change save/cancel callbacks, disabled behavior, form layout,
+  validation timing, parent error construction, or memory data persistence.

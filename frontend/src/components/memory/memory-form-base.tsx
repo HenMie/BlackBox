@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 
@@ -19,23 +19,49 @@ export function MemoryFormBase({
   saving,
   error,
 }: MemoryFormBaseProps) {
+  const t = useTranslations("memory");
   const tc = useTranslations("common");
+  const errorTitleId = useId();
+  const errorDetailId = useId();
+  const saveLabel = saving ? tc("saving") : tc("save");
+  const cancelLabel = tc("cancel");
 
   return (
     <div className="space-y-4">
       {children}
       {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
+        <div
+          role="alert"
+          aria-labelledby={errorTitleId}
+          aria-describedby={errorDetailId}
+          className="space-y-0.5 text-xs text-destructive"
+        >
+          <p id={errorTitleId} className="font-medium">{t("memorySaveFailed")}</p>
+          <p id={errorDetailId}>{error}</p>
+        </div>
       )}
       <div className="flex items-center gap-2 pt-2">
-        <Button type="button" size="sm" onClick={onSave} disabled={saving}>
-          {saving ? tc("saving") : tc("save")}
+        <Button
+          type="button"
+          size="sm"
+          onClick={onSave}
+          disabled={saving}
+          aria-label={saveLabel}
+          title={saveLabel}
+        >
+          {saveLabel}
         </Button>
         {onCancel && (
-          <Button type="button" size="sm" variant="outline" onClick={onCancel} disabled={saving}>
-            {tc("cancel")}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={onCancel}
+            disabled={saving}
+            aria-label={cancelLabel}
+            title={cancelLabel}
+          >
+            {cancelLabel}
           </Button>
         )}
       </div>
