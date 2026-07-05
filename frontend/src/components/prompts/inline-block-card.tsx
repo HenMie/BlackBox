@@ -88,8 +88,9 @@ function InlineBlockCard({
   const blockInclusionLabel = t("blockInclusion", { title: block.title });
   const blockActionsLabel = t("blockActionsFor", { title: block.title });
   const deleteBlockLabel = t("deleteBlockFor", { title: block.title });
-  const savedLabel = t("saved");
-  const saveFailedLabel = t("saveFailed");
+  const savingBlockLabel = t("savingBlockFor", { title: block.title });
+  const savedBlockLabel = t("savedBlockFor", { title: block.title });
+  const saveBlockFailedLabel = t("saveBlockFailedFor", { title: block.title });
 
   return (
     <Card ref={setNodeRef} style={style} className="mb-2 group">
@@ -138,8 +139,8 @@ function InlineBlockCard({
           {saveStatus === "saving" && (
             <span
               role="status"
-              aria-label={t("saving")}
-              title={t("saving")}
+              aria-label={savingBlockLabel}
+              title={savingBlockLabel}
               className="text-xs text-muted-foreground animate-pulse shrink-0"
             >
               {t("saving")}
@@ -148,23 +149,23 @@ function InlineBlockCard({
           {saveStatus === "saved" && (
             <span
               role="status"
-              aria-label={savedLabel}
-              title={savedLabel}
+              aria-label={savedBlockLabel}
+              title={savedBlockLabel}
               className="inline-flex shrink-0 text-green-500"
             >
               <Check aria-hidden="true" className="size-3.5" />
-              <span className="sr-only">{savedLabel}</span>
+              <span className="sr-only">{savedBlockLabel}</span>
             </span>
           )}
           {saveStatus === "error" && (
             <span
               role="alert"
-              aria-label={saveFailedLabel}
-              title={saveFailedLabel}
+              aria-label={saveBlockFailedLabel}
+              title={saveBlockFailedLabel}
               className="inline-flex shrink-0 text-destructive"
             >
               <AlertCircle aria-hidden="true" className="size-3.5" />
-              <span className="sr-only">{saveFailedLabel}</span>
+              <span className="sr-only">{saveBlockFailedLabel}</span>
             </span>
           )}
 

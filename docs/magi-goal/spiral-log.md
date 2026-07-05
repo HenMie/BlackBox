@@ -28973,3 +28973,65 @@ Non-claims:
 - This does not change expand/collapse state behavior, batch enable/disable
   request semantics, block deletion, add-block behavior, preview rendering,
   variable insertion, prompt template loading, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle MY - 审视
+
+Questions:
+
+1. Do inline prompt block save indicators identify which block is being saved?
+2. Do saved and failed-save icon states remain understandable when multiple
+   blocks are visible?
+3. Can this improve status clarity without changing autosave behavior or block
+   editing flows?
+
+Findings:
+
+- Inline block controls now consistently include the block title for expand,
+  collapse, inclusion, menu, and delete actions.
+- Save status indicators still exposed generic labels such as `Saving...`,
+  `Saved`, and `Save failed`, which are ambiguous in a multi-block prompt
+  editor.
+- Existing prompt editor control tests asserted those generic status labels, so
+  they did not protect block-specific status feedback.
+
+## 2026-07-06 UI Cycle MY - 执行
+
+Changes:
+
+- Added localized save-status labels that include the prompt block title.
+- Applied those labels to the inline block saving, saved, and failed-save
+  status indicators' accessible names and tooltips.
+- Updated prompt editor control coverage to assert block-specific save status
+  labels.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 1 file / 6 tests.
+- `cd frontend && npm run lint -- src/components/prompts/inline-block-card.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/inline-block-card.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 806 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MY - 提升
+
+Direction:
+
+- Prompt block feedback should name the affected block whenever the same status
+  can appear more than once on screen.
+- Compact visual status can stay minimal if accessible names and tooltips carry
+  the full task context.
+
+Non-claims:
+
+- This does not change autosave timing, save request semantics, save retry
+  behavior, save error detail resolution, block expansion, block inclusion,
+  block deletion, variable insertion, prompt preview rendering, or backend
+  prompt APIs.

@@ -283,9 +283,9 @@ describe("prompt editor controls", () => {
       />,
     );
 
-    expect(screen.getByRole("status", { name: "saving" })).toHaveAttribute(
+    expect(screen.getByRole("status", { name: "savingBlockFor:Opening" })).toHaveAttribute(
       "title",
-      "saving",
+      "savingBlockFor:Opening",
     );
 
     rerender(
@@ -299,9 +299,9 @@ describe("prompt editor controls", () => {
       />,
     );
 
-    expect(screen.getByRole("status", { name: "saved" })).toHaveAttribute(
+    expect(screen.getByRole("status", { name: "savedBlockFor:Opening" })).toHaveAttribute(
       "title",
-      "saved",
+      "savedBlockFor:Opening",
     );
 
     rerender(
@@ -315,9 +315,9 @@ describe("prompt editor controls", () => {
       />,
     );
 
-    expect(screen.getByRole("alert", { name: "saveFailed" })).toHaveAttribute(
+    expect(screen.getByRole("alert", { name: "saveBlockFailedFor:Opening" })).toHaveAttribute(
       "title",
-      "saveFailed",
+      "saveBlockFailedFor:Opening",
     );
   });
 });
