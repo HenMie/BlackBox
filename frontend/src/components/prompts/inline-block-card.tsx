@@ -81,7 +81,7 @@ function InlineBlockCard({
     ? block.content.split("\n")[0].slice(0, 60) +
       (block.content.split("\n")[0].length > 60 ? "..." : "")
     : t("contentPreview");
-  const dragBlockLabel = t("dragBlock");
+  const dragBlockLabel = t("dragBlockFor", { title: block.title });
   const toggleBlockLabel = t(expanded ? "collapseBlock" : "expandBlock", {
     title: block.title,
   });

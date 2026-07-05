@@ -1588,6 +1588,7 @@
       "expandBlock": "展开块：{title}",
       "collapseBlock": "收起块：{title}",
       "dragBlock": "拖拽块",
+      "dragBlockFor": "拖拽块：{title}",
       "blockInclusion": "将块纳入提示词：{title}",
       "blockActions": "块操作",
       "blockActionsFor": "块「{title}」的操作",

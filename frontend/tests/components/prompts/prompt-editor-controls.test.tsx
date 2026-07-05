@@ -224,11 +224,11 @@ describe("prompt editor controls", () => {
     const collapseButton = screen.getByRole("button", { name: "collapseBlock:Opening" });
     expect(collapseButton).toHaveAttribute("title", "collapseBlock:Opening");
     expect(collapseButton).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("button", { name: "dragBlock" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "dragBlockFor:Opening" })).toHaveAttribute(
       "title",
-      "dragBlock",
+      "dragBlockFor:Opening",
     );
-    expect(screen.getByRole("button", { name: "dragBlock" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "dragBlockFor:Opening" })).toHaveAttribute(
       "type",
       "button",
     );

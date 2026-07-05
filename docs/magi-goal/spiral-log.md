@@ -29035,3 +29035,63 @@ Non-claims:
   behavior, save error detail resolution, block expansion, block inclusion,
   block deletion, variable insertion, prompt preview rendering, or backend
   prompt APIs.
+
+## 2026-07-06 UI Cycle MZ - 审视
+
+Questions:
+
+1. Does the inline drag handle identify which prompt block will be moved?
+2. Is drag feedback consistent with the already target-specific expand,
+   inclusion, actions, delete, and save-status controls?
+3. Can this improve keyboard and assistive-technology clarity without changing
+   drag-and-drop behavior?
+
+Findings:
+
+- The prompt block header had become mostly target-specific, but the drag
+  handle still exposed the generic `Drag block` label.
+- In a multi-block editor, a generic drag label does not explain which block is
+  being reordered when focus lands on the handle.
+- Existing prompt editor control tests still accepted the generic drag label.
+
+## 2026-07-06 UI Cycle MZ - 执行
+
+Changes:
+
+- Added localized drag-handle labels that include the prompt block title.
+- Applied the target-specific label to the inline block drag handle's
+  accessible name and tooltip.
+- Updated prompt editor control coverage to assert the block-specific drag
+  handle name and title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 1 file / 6 tests.
+- `cd frontend && npm run lint -- src/components/prompts/inline-block-card.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/inline-block-card.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 806 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MZ - 提升
+
+Direction:
+
+- Repeated prompt-block controls should name the affected block even when the
+  visual affordance is only an icon.
+- Drag-and-drop affordances should expose the same target context as action
+  menus and status feedback.
+
+Non-claims:
+
+- This does not change DnD sensors, sortable item ids, reorder request
+  semantics, drag styling, block expansion, block save behavior, block
+  deletion, variable insertion, prompt preview rendering, or backend prompt
+  APIs.
