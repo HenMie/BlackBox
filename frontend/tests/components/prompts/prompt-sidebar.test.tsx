@@ -58,8 +58,11 @@ describe("PromptSidebar", () => {
       name: "prompts.sidebar.loading",
     });
     expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+    expect(loadingStatus).toHaveAccessibleDescription(
+      "prompts.sidebar.loadingDescription",
+    );
     expect(loadingStatus).toHaveTextContent("prompts.sidebar.loading");
-    expect(loadingStatus).toHaveTextContent("common.loading");
+    expect(loadingStatus).toHaveTextContent("prompts.sidebar.loadingDescription");
 
     rerender(
       <PromptSidebar

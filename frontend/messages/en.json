@@ -1516,6 +1516,7 @@
       "empty": "No templates",
       "emptyDescription": "Create the first template to organize prompts for chat, diary, or moments.",
       "loading": "Loading prompt templates",
+      "loadingDescription": "Refreshing the template list. Existing templates stay visible while this finishes.",
       "createTemplate": "Create prompt template",
       "openSidebar": "Open prompt template list",
       "searchPlaceholder": "Search templates...",

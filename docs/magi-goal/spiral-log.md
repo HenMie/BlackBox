@@ -28594,3 +28594,66 @@ Non-claims:
 - This does not change prompt scheme creation payloads, stale request filtering,
   required-scheme auto-selection, selector load retry behavior, prompt
   management dialog behavior, template editing, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle MS - 审视
+
+Questions:
+
+1. Does the prompt template sidebar explain template loading with concrete
+   context instead of generic loading copy?
+2. Does the loading status expose the same title and detail to assistive
+   technology?
+3. Does this keep template selection, creation, duplication, and deletion
+   behavior unchanged while improving user trust during refresh?
+
+Findings:
+
+- `PromptSidebar` already had a specific loading title, but its detail line
+  still rendered generic `common.loading`.
+- The loading state used only an accessible label, so the visible title and
+  detail were not tied to the status semantics.
+- Existing tests covered the loading status name, but not a concrete accessible
+  description for the template-list refresh state.
+
+## 2026-07-06 UI Cycle MS - 执行
+
+Changes:
+
+- Added localized prompt-sidebar `loadingDescription` copy in English and
+  Chinese.
+- Replaced the generic loading detail with a specific template-list refresh
+  description that says existing templates stay visible while loading finishes.
+- Wired the loading status through `aria-labelledby` and `aria-describedby` so
+  the visible title and detail are also the accessible name and description.
+- Updated prompt-sidebar tests to assert the concrete accessible description.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-sidebar.test.tsx`
+  passed: 1 file / 2 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-sidebar.tsx tests/components/prompts/prompt-sidebar.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-sidebar.tsx frontend/tests/components/prompts/prompt-sidebar.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 805 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and `curl -fsS http://127.0.0.1:3000/healthz`
+  returned `{"status":"ok"}`; the temporary server was stopped after
+  validation.
+
+## 2026-07-06 UI Cycle MS - 提升
+
+Direction:
+
+- Loading states in prompt management should distinguish first load, refresh,
+  and preserved visible data rather than relying on a global loading word.
+- Visible status copy should be bound to accessible semantics when the text is
+  meant to explain trust or continuity during async work.
+
+Non-claims:
+
+- This does not change prompt template loading requests, list sorting, template
+  selection, create/duplicate/delete behavior, mobile sheet behavior, prompt
+  preview, or backend prompt APIs.

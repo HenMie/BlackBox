@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -48,6 +48,8 @@ function SidebarContent({
   const ts = useTranslations("prompts.sidebar");
   const tc = useTranslations("common");
   const createTemplateLabel = ts("createTemplate");
+  const loadingTitleId = useId();
+  const loadingDetailId = useId();
 
   return (
     <div className="flex flex-col h-full">
@@ -72,11 +74,16 @@ function SidebarContent({
             role="status"
             aria-live="polite"
             aria-busy="true"
-            aria-label={ts("loading")}
+            aria-labelledby={loadingTitleId}
+            aria-describedby={loadingDetailId}
             className="space-y-1 p-3"
           >
-            <p className="text-xs font-medium text-foreground">{ts("loading")}</p>
-            <p className="text-xs text-muted-foreground">{tc("loading")}</p>
+            <p id={loadingTitleId} className="text-xs font-medium text-foreground">
+              {ts("loading")}
+            </p>
+            <p id={loadingDetailId} className="text-xs text-muted-foreground">
+              {ts("loadingDescription")}
+            </p>
           </div>
         )}
 
