@@ -108,10 +108,14 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
 
   if (!enabled && steps.length === 0) return null;
   if (steps.length === 0 && enabled) {
+    const idleStatusLabel = hasError ? t("writeConnectionError") : t("writeEnqueued");
+
     return (
       <motion.div
         role={hasError ? "alert" : "status"}
         aria-live={hasError ? "assertive" : "polite"}
+        aria-busy={!hasError}
+        aria-label={idleStatusLabel}
         initial={{ opacity: 0, height: 0 }}
         animate={{ opacity: 1, height: "auto" }}
         exit={{ opacity: 0, height: 0 }}
@@ -121,12 +125,12 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
         {hasError ? (
           <>
             <AlertCircle className="h-3 w-3 text-destructive" aria-hidden="true" />
-            <span className="text-muted-foreground">{t("writeConnectionError")}</span>
+            <span className="text-muted-foreground">{idleStatusLabel}</span>
           </>
         ) : (
           <>
             <Clock className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
-            <span className="text-muted-foreground">{t("writeEnqueued")}</span>
+            <span className="text-muted-foreground">{idleStatusLabel}</span>
           </>
         )}
       </motion.div>
@@ -134,9 +138,14 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
   }
 
   const visibleSteps = steps.filter((s) => s.step !== "done");
+  const progressLabel = isDone ? t("writeComplete") : t("writeInProgress");
 
   return (
     <motion.div
+      role={hasError ? "alert" : "status"}
+      aria-live={hasError ? "assertive" : "polite"}
+      aria-busy={!isDone}
+      aria-label={progressLabel}
       initial={{ opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -8 }}
@@ -144,10 +153,14 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
       className="w-full"
     >
       <Collapsible open={isOpen} onOpenChange={setIsOpen}>
-        <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-lg border border-paper-border/24 bg-paper-muted/44 px-3 py-1.5 text-xs transition-colors hover:bg-paper-muted/64">
+        <CollapsibleTrigger
+          aria-label={progressLabel}
+          title={progressLabel}
+          className="flex w-full items-center gap-2 rounded-lg border border-paper-border/24 bg-paper-muted/44 px-3 py-1.5 text-xs transition-colors hover:bg-paper-muted/64"
+        >
           <PenTool className="h-3.5 w-3.5 text-blue-400" aria-hidden="true" />
           <span className="text-muted-foreground font-medium">
-            {isDone ? t("writeComplete") : t("writeInProgress")}
+            {progressLabel}
           </span>
           {!isDone && <Loader2 className="h-3 w-3 animate-spin text-primary ml-auto" aria-hidden="true" />}
           {isDone && (

@@ -38,7 +38,7 @@ describe("MemoryWriteProgress", () => {
       enabled: true,
     });
     expect(screen.getByText("writeEnqueued")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("writeEnqueued");
+    expect(screen.getByRole("status", { name: "writeEnqueued" })).toHaveAttribute("aria-busy", "true");
     expect(container.firstChild).toHaveClass("bg-paper-muted/36");
   });
 
@@ -52,7 +52,7 @@ describe("MemoryWriteProgress", () => {
 
     render(<MemoryWriteProgress messageId="assistant-msg-error" enabled={true} />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("writeConnectionError");
+    expect(screen.getByRole("alert", { name: "writeConnectionError" })).toHaveAttribute("aria-busy", "false");
   });
 
   it("renders step progress when writeback steps arrive", () => {
@@ -65,12 +65,14 @@ describe("MemoryWriteProgress", () => {
       ],
       currentStep: { step: "embedding", status: "running", detail: {} },
       isDone: false,
-      hasError: false,
+      hasError: true,
     });
 
     render(<MemoryWriteProgress messageId="assistant-msg-2" enabled={true} />);
 
     expect(screen.getByText("writeInProgress")).toBeInTheDocument();
+    expect(screen.getByRole("alert", { name: "writeInProgress" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "writeInProgress" })).toHaveAttribute("title", "writeInProgress");
     expect(screen.getByText("writeStepEmbedding")).toBeInTheDocument();
     expect(screen.getByTitle("writeStepRunning")).toHaveTextContent("writeStepRunning");
     expect(screen.getByTitle("writeStepCompleted")).toHaveTextContent("writeStepCompleted");
@@ -93,6 +95,8 @@ describe("MemoryWriteProgress", () => {
     render(<MemoryWriteProgress messageId="assistant-msg-3" enabled={true} />);
 
     expect(screen.getByText("writeComplete")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "writeComplete" })).toHaveAttribute("aria-busy", "false");
+    expect(screen.getByRole("button", { name: "writeComplete" })).toHaveAttribute("title", "writeComplete");
     expect(screen.queryByText("writeInProgress")).not.toBeInTheDocument();
   });
 

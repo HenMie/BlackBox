@@ -24740,3 +24740,61 @@ Non-claims:
 
 - This does not change stale-memory detection, fetch error handling, rebuild
   launch behavior, notice visibility, or table badge formatting.
+
+## 2026-07-04 UI Cycle KG - 审视
+
+Questions:
+
+1. Does the memory writeback surface announce queued, running, completed, and
+   failed states with a stable name?
+2. Does the panel expose whether the writeback operation is still busy?
+3. Is the collapsible progress trigger readable through visible text, hover
+   title, and accessible name?
+
+Findings:
+
+- The queued and failure state used live-region roles, but they were unnamed
+  and did not expose busy state.
+- The multi-step writeback panel had visible progress but no live-region role
+  or busy state.
+- The collapsible trigger relied on visible text only.
+
+## 2026-07-04 UI Cycle KG - 执行
+
+Changes:
+
+- Added named `status`/`alert` semantics to queued and connection-error states.
+- Added named `status`/`alert`, live politeness, and busy state to active
+  writeback progress.
+- Reused the visible progress label for the collapsible trigger's accessible
+  name and title.
+- Extended memory-write-progress tests for named live regions, busy state, and
+  trigger semantics.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/memory-write-progress.test.tsx`
+  passed: 5 tests.
+- `cd frontend && npm run lint -- src/components/chat/memory-write-progress.tsx tests/components/chat/memory-write-progress.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/memory-write-progress.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KG - 提升
+
+Direction:
+
+- Memory writeback is part of the trust loop after a reply, so progress panels
+  should announce state changes as first-class status surfaces.
+- A collapsible status panel should keep its trigger label and live-region name
+  aligned because the same state is used both for navigation and feedback.
+
+Non-claims:
+
+- This does not change writeback SSE subscription behavior, step ordering,
+  connection-error detection, auto-collapse timing, or writeback persistence.
