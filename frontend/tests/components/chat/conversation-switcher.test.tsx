@@ -114,13 +114,18 @@ describe("ConversationSwitcher", () => {
       "title",
       "openSwitcher",
     );
+    expect(screen.getByRole("button", { name: "openSwitcher" })).toHaveAttribute(
+      "type",
+      "button",
+    );
     await openSwitcher();
 
     expect(mockApi).toHaveBeenCalledWith("/v1/conversations?character_id=char-1&status_filter=all");
-    const currentConversation = await screen.findByRole("button", { name: /Work.*Alice/i });
+    const dialog = await screen.findByRole("dialog", { name: "openSwitcher" });
+    const currentConversation = within(dialog).getByRole("button", { name: /Work.*Alice/i });
     expect(currentConversation).toHaveAttribute("aria-current", "true");
     expect(currentConversation).toHaveAttribute("title", "Work\u2192Alice");
-    const otherConversation = await screen.findByRole("button", { name: /Personal.*Alice/i });
+    const otherConversation = within(dialog).getByRole("button", { name: /Personal.*Alice/i });
     expect(otherConversation).not.toHaveAttribute("aria-current");
     expect(otherConversation).toHaveAttribute("title", "Personal\u2192Alice");
   });
@@ -145,6 +150,8 @@ describe("ConversationSwitcher", () => {
     const { rerender } = renderSwitcher();
 
     await openSwitcher();
+    const loadingStatus = await screen.findByRole("status", { name: "loadingConversations" });
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
     await waitFor(() => {
       expect(mockApi).toHaveBeenCalledWith("/v1/conversations?character_id=char-1&status_filter=all");
     });
@@ -192,7 +199,9 @@ describe("ConversationSwitcher", () => {
     const user = await openSwitcher();
     await user.click(await screen.findByRole("button", { name: /Personal.*Alice/i }));
     const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "switchAction" }));
+    const switchButton = within(dialog).getByRole("button", { name: "switchAction" });
+    expect(switchButton).toHaveAttribute("title", "switchAction");
+    await user.click(switchButton);
 
     await waitFor(() => {
       expect(within(dialog).getByRole("alert")).toHaveTextContent("switch refused");
@@ -207,12 +216,21 @@ describe("ConversationSwitcher", () => {
     renderSwitcher();
 
     const user = await openSwitcher();
-    await user.click(screen.getByRole("button", { name: "newConversation" }));
+    const newConversationButton = screen.getByRole("button", { name: "newConversation" });
+    expect(newConversationButton).toHaveAttribute("title", "newConversation");
+    await user.click(newConversationButton);
+    expect(screen.getByRole("link", { name: "createProfile" })).toHaveAttribute(
+      "title",
+      "createProfile",
+    );
     const createButton = screen.getByRole("button", { name: "newConversation" });
+    expect(createButton).toHaveAttribute("type", "button");
+    expect(createButton).toHaveAttribute("title", "newConversation");
     await user.click(createButton);
 
     await waitFor(() => {
       expect(createButton).toHaveTextContent("creatingConversation");
+      expect(createButton).toHaveAttribute("title", "creatingConversation");
       expect(createButton).toBeDisabled();
     });
     await user.click(createButton);

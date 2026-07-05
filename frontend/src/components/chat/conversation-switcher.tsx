@@ -99,6 +99,8 @@ export function ConversationSwitcher({
       && switchingConversationFor?.characterId === characterId
       && switchingConversationFor.conversationId === switchTarget,
   );
+  const createConversationLabel = creatingConversation ? t("creatingConversation") : t("newConversation");
+  const switchActionLabel = switchingConversation ? t("switchingConversation") : t("switchAction");
 
   const isCurrentCharacterRequest = useCallback((requestCharacterId: string) => (
     characterIdRef.current === requestCharacterId
@@ -275,10 +277,11 @@ export function ConversationSwitcher({
             aria-label={t("openSwitcher")}
             title={t("openSwitcher")}
           >
-            <ChevronDown className="size-3 opacity-50 transition-opacity group-hover:opacity-100" />
+            <ChevronDown aria-hidden="true" className="size-3 opacity-50 transition-opacity group-hover:opacity-100" />
           </button>
         </PopoverTrigger>
         <PopoverContent
+          aria-label={t("openSwitcher")}
           className="w-72 p-1 bg-popover/95 backdrop-blur-sm"
           align="start"
           sideOffset={8}
@@ -291,7 +294,12 @@ export function ConversationSwitcher({
           <ScrollArea className="max-h-64">
             <div className="space-y-0.5">
               {loadingConversations ? (
-                <div role="status" className="px-3 py-2 text-center text-xs text-muted-foreground">
+                <div
+                  role="status"
+                  aria-busy="true"
+                  aria-label={t("loadingConversations")}
+                  className="px-3 py-2 text-center text-xs text-muted-foreground"
+                >
                   {t("loadingConversations")}
                 </div>
               ) : activeConvs.map((conv) => (
@@ -357,16 +365,23 @@ export function ConversationSwitcher({
               </Select>
               <div className="flex items-center gap-2">
                 <Button
+                  type="button"
                   size="sm"
+                  title={createConversationLabel}
                   className="flex-1 h-7 text-xs"
                   onClick={handleCreateConversation}
                   disabled={!selectedProfileId || creatingConversation}
                   aria-busy={creatingConversation}
                 >
-                  <Plus className="size-3 mr-1" />
-                  {creatingConversation ? t("creatingConversation") : t("newConversation")}
+                  <Plus aria-hidden="true" className="size-3 mr-1" />
+                  {createConversationLabel}
                 </Button>
-                <Link href="/settings?panel=profile" className="text-xs text-primary hover:underline shrink-0">
+                <Link
+                  href="/settings?panel=profile"
+                  aria-label={t("createProfile")}
+                  title={t("createProfile")}
+                  className="text-xs text-primary hover:underline shrink-0"
+                >
                   {t("createProfile")}
                 </Link>
               </div>
@@ -376,8 +391,10 @@ export function ConversationSwitcher({
               type="button"
               className="flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-primary transition-colors duration-200 hover:bg-accent/50"
               onClick={handleNewClick}
+              aria-label={t("newConversation")}
+              title={t("newConversation")}
             >
-              <Plus className="size-4" />
+              <Plus aria-hidden="true" className="size-4" />
               <span className="text-sm">{t("newConversation")}</span>
             </button>
           )}
@@ -396,7 +413,7 @@ export function ConversationSwitcher({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel title={tc("cancel")}>{tc("cancel")}</AlertDialogCancel>
             {errorMessage ? (
               <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                 {errorMessage}
@@ -405,12 +422,14 @@ export function ConversationSwitcher({
             <AlertDialogAction
               disabled={switchingConversation}
               aria-busy={switchingConversation}
+              aria-label={switchActionLabel}
+              title={switchActionLabel}
               onClick={(event) => {
                 event.preventDefault();
                 void handleSwitchConfirm();
               }}
             >
-              {switchingConversation ? t("switchingConversation") : t("switchAction")}
+              {switchActionLabel}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -452,7 +471,7 @@ function SwitcherItem({
       onClick={onSelect}
     >
       {isCurrent && (
-        <span className="size-1.5 shrink-0 rounded-full bg-primary" />
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
       )}
       <span className="flex-1 truncate text-sm">
         {displayName}

@@ -24568,3 +24568,67 @@ Non-claims:
 
 - This does not change profile switching persistence, stale request handling,
   profile editing, settings navigation, or profile list ordering.
+
+## 2026-07-04 UI Cycle KD - 审视
+
+Questions:
+
+1. Is the conversation switcher popover named after the switcher trigger?
+2. Does conversation loading announce a busy status, not only visible text?
+3. Do create/switch actions keep their title aligned with current busy state?
+4. Are current-conversation dots and action icons decorative where text already
+   carries the meaning?
+
+Findings:
+
+- The switcher popover did not declare a dialog label.
+- Loading conversations used `role="status"` but did not expose an explicit
+  busy state or status name.
+- New-conversation and switch-confirm buttons changed visible text while their
+  titles were not tied to the same state.
+- Decorative chevron, plus, and current-dot indicators were still visible to
+  assistive technology.
+
+## 2026-07-04 UI Cycle KD - 执行
+
+Changes:
+
+- Labeled the conversation switcher popover with the existing trigger copy.
+- Added `aria-busy` and a stable name to the conversation-loading status.
+- Shared computed labels across create and switch action text/title/accessible
+  names.
+- Added titles to new-conversation, create-profile, cancel, and switch actions.
+- Hid decorative switcher icons and the current-conversation dot from assistive
+  technology.
+- Extended conversation-switcher tests for popover naming, loading status,
+  create-profile recovery, and switch action titles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-switcher.test.tsx`
+  passed: 6 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-switcher.tsx tests/components/chat/conversation-switcher.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-switcher.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 768 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle KD - 提升
+
+Direction:
+
+- Conversation navigation should be treated as a recovery surface: when users
+  switch threads, create a new one, or recover from a profile gap, the popover
+  needs a stable name and matching busy labels.
+- Visual affordances inside compact switcher controls should reinforce rhythm
+  without adding duplicate accessible content.
+
+Non-claims:
+
+- This does not change conversation fetch URLs, stale request handling,
+  conversation creation titles, profile selection, switch confirmation logic,
+  or archived conversation grouping.
