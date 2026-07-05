@@ -228,6 +228,8 @@
       "currentDefault": "Current default",
       "noDefault": "Not configured",
       "noMatchingPresets": "No matching presets are available for this task.",
+      "defaultLoadFailed": "Default assignment load failed",
+      "defaultSaveFailed": "Default assignment save failed",
       "pricingTitle": "Pricing",
       "pricingDescription": "Configure standard input, cache write, cache read, and output pricing in USD per 1M tokens.",
       "cacheWriteInputPriceHelp": "Applies when input tokens are written into the provider cache for future reuse.",

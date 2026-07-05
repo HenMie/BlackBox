@@ -27074,3 +27074,66 @@ Non-claims:
 
 - This does not change profile form state, avatar upload, save callbacks,
   validation, dialog open/close behavior, or profile persistence.
+
+## 2026-07-04 UI Cycle LU - 审视
+
+Questions:
+
+1. Do admin default-model assignment failures identify whether defaults failed
+   to load or a row failed to save?
+2. Are concrete backend details preserved as alert descriptions rather than
+   becoming unnamed alert text?
+3. Do row save controls expose the same command name through visible text,
+   assistive naming, hover title, and busy state?
+
+Findings:
+
+- Default-assignment load errors rendered as raw unnamed alerts.
+- Row-level save failures rendered the backend detail, but had no stable
+  failure category.
+- Save buttons changed visible text while saving, but the busy command name was
+  not mirrored through `aria-label` or `title`.
+- Tests asserted alert text and busy state, but not alert names, descriptions,
+  or action-label parity.
+
+## 2026-07-04 UI Cycle LU - 执行
+
+Changes:
+
+- Added `AdminTaskDefaultInlineAlert` with assertive title/detail semantics.
+- Added localized `defaultLoadFailed` and `defaultSaveFailed` titles.
+- Named default assignment load failures separately from row save failures.
+- Kept backend error details exposed as alert descriptions.
+- Added save button `aria-label` and `title` parity for normal and saving
+  states.
+- Updated admin default-assignment tests for alert name/description/liveness and
+  save busy label/title parity.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-task-defaults-section.test.tsx`
+  passed: 1 file / 5 tests.
+- `cd frontend && npm run lint -- src/components/admin/model-task-defaults-section.tsx tests/components/admin/model-task-defaults-section.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/admin/model-task-defaults-section.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 782 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+
+## 2026-07-04 UI Cycle LU - 提升
+
+Direction:
+
+- Admin model routing screens should distinguish load-time trust failures from
+  row-level mutation failures because they require different operator recovery.
+- Task-default rows should keep command names stable across visible, hover, and
+  assistive channels while still exposing concrete backend errors.
+
+Non-claims:
+
+- This does not change task-default APIs, preset filtering, task type mapping,
+  save timing, refresh timing, stale-selection preservation, or default-model
+  routing behavior.

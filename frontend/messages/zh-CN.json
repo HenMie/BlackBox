@@ -228,6 +228,8 @@
       "currentDefault": "当前默认",
       "noDefault": "未配置",
       "noMatchingPresets": "当前没有适用于该任务的模型方案。",
+      "defaultLoadFailed": "默认分配加载失败",
+      "defaultSaveFailed": "默认分配保存失败",
       "pricingTitle": "价格结构",
       "pricingDescription": "统一配置常规输入、缓存写入、缓存读取和输出价格，单位均为 USD / 1M tokens。",
       "cacheWriteInputPriceHelp": "用于输入 token 首次写入提供商缓存的场景。",

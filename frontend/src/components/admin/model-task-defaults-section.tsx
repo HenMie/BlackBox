@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ApiError } from "@/lib/api";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -59,6 +59,32 @@ function resolveAdminTaskDefaultSaveError(error: unknown, fallback: string) {
   return fallback;
 }
 
+function AdminTaskDefaultInlineAlert({
+  title,
+  detail,
+  className = "",
+}: {
+  title: string;
+  detail: string;
+  className?: string;
+}) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-live="assertive"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className={`rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive ${className}`}
+    >
+      <p id={titleId} className="font-medium">{title}</p>
+      <p id={detailId}>{detail}</p>
+    </div>
+  );
+}
+
 interface ModelTaskDefaultsSectionProps {
   presets: NormalizedModelPreset[];
   presetsVersion: number;
@@ -115,7 +141,12 @@ export function ModelTaskDefaultsSection({
             />
           ))
         )}
-        {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
+        {error ? (
+          <AdminTaskDefaultInlineAlert
+            title={t("defaultLoadFailed")}
+            detail={error}
+          />
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -143,6 +174,7 @@ function AdminTaskDefaultRow({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const currentPresetIdRef = useRef(currentPresetId);
+  const saveButtonLabel = saving ? tc("saving") : tc("save");
 
   useEffect(() => {
     setSelectedPresetId((previousSelectedPresetId) => {
@@ -213,14 +245,22 @@ function AdminTaskDefaultRow({
           onClick={handleSave}
           disabled={saving || !dirty || selectedPresetId === UNSELECTED_VALUE}
           aria-busy={saving}
+          aria-label={saveButtonLabel}
+          title={saveButtonLabel}
         >
-          {saving ? tc("saving") : tc("save")}
+          {saveButtonLabel}
         </Button>
       </div>
       {presets.length === 0 ? (
         <p className="mt-2 text-xs text-muted-foreground">{t("noMatchingPresets")}</p>
       ) : null}
-      {error ? <p role="alert" className="mt-2 text-xs text-destructive">{error}</p> : null}
+      {error ? (
+        <AdminTaskDefaultInlineAlert
+          title={t("defaultSaveFailed")}
+          detail={error}
+          className="mt-2"
+        />
+      ) : null}
     </div>
   );
 }

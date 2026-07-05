@@ -113,6 +113,8 @@ describe("ModelTaskDefaultsSection", () => {
 
     const savingButton = await within(row).findByRole("button", { name: "saving" });
     expect(savingButton).toHaveAttribute("aria-busy", "true");
+    expect(savingButton).toHaveAttribute("aria-label", "saving");
+    expect(savingButton).toHaveAttribute("title", "saving");
 
     saveRequest.resolve(undefined);
 
@@ -260,7 +262,9 @@ describe("ModelTaskDefaultsSection", () => {
 
     render(<ModelTaskDefaultsSection presets={[]} presetsVersion={0} />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("admin defaults unavailable");
+    const alert = screen.getByRole("alert", { name: "defaultLoadFailed" });
+    expect(alert).toHaveAccessibleDescription("admin defaults unavailable");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
   });
 
   it("shows concrete save failures as alerts", async () => {
@@ -300,8 +304,8 @@ describe("ModelTaskDefaultsSection", () => {
     await user.click(await screen.findByRole("option", { name: /Embed Default/ }));
     await user.click(within(row).getByRole("button", { name: "save" }));
 
-    expect(await within(row).findByRole("alert")).toHaveTextContent(
-      "admin default denied",
-    );
+    const alert = await within(row).findByRole("alert", { name: "defaultSaveFailed" });
+    expect(alert).toHaveAccessibleDescription("admin default denied");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
   });
 });
