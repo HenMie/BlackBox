@@ -118,6 +118,9 @@ const PromptCanvas = forwardRef<
   const collapseAllBlocksLabel = t("collapseAllBlocks");
   const enableAllBlocksLabel = t("enableAllBlocks");
   const disableAllBlocksLabel = t("disableAllBlocks");
+  const expandedBlockCount = blocks.filter((block) => expandedIds.has(block.id)).length;
+  const allBlocksExpanded = blocks.length > 0 && expandedBlockCount === blocks.length;
+  const allBlocksCollapsed = expandedBlockCount === 0;
   const committedBlocksRef = useRef<PromptBlock[]>(template.blocks);
   const templateIdRef = useRef(template.id);
   templateIdRef.current = template.id;
@@ -502,6 +505,7 @@ const PromptCanvas = forwardRef<
                   variant="ghost"
                   size="sm"
                   onClick={handleExpandAll}
+                  disabled={allBlocksExpanded}
                   aria-label={expandAllBlocksLabel}
                   title={expandAllBlocksLabel}
                 >
@@ -511,6 +515,7 @@ const PromptCanvas = forwardRef<
                   variant="ghost"
                   size="sm"
                   onClick={handleCollapseAll}
+                  disabled={allBlocksCollapsed}
                   aria-label={collapseAllBlocksLabel}
                   title={collapseAllBlocksLabel}
                 >

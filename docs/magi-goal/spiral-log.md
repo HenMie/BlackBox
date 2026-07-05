@@ -30895,3 +30895,62 @@ Non-claims:
 - This does not change template scope/model persistence, temperature, Top P,
   max-token, reasoning-effort, thinking behavior, prompt preview rendering,
   prompt assembly, prompt saving, variable insertion, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OD - 审视
+
+Questions:
+
+1. Do prompt canvas global expand/collapse controls reflect when their action
+   would be a no-op?
+2. Can users tell from the control state whether all prompt blocks are already
+   expanded or collapsed?
+3. Can this reduce dead clicks without changing block content, ordering, or
+   persistence?
+
+Findings:
+
+- The prompt canvas already exposed named Expand All and Collapse All controls.
+- Both controls remained enabled even when every visible block was already in
+  the target state.
+- The no-op state could be derived locally from current expanded block ids,
+  with no API or persistence changes.
+
+## 2026-07-06 UI Cycle OD - 执行
+
+Changes:
+
+- Derived the current expanded-block count from visible blocks.
+- Disabled Expand All when every block is already expanded.
+- Disabled Collapse All when no visible block is expanded.
+- Extended prompt canvas tests to verify the buttons keep labels and toggle
+  disabled states as blocks expand and collapse.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 10 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 815 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OD - 提升
+
+Direction:
+
+- Global controls should communicate both the action and whether the action is
+  currently meaningful.
+- Disable no-op affordances when the state is local and exact, instead of
+  relying on users to discover the click has no visible effect.
+
+Non-claims:
+
+- This does not change prompt block content, persistence, sorting, deletion,
+  enable/disable behavior, save debounce, preview rendering, prompt assembly,
+  variable insertion, or backend prompt APIs.

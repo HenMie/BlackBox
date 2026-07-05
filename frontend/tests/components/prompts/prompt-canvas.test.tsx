@@ -332,13 +332,28 @@ describe("PromptCanvas", () => {
     expect(batchActionsButton).toHaveAttribute("title", "batchActions");
   });
 
-  it("names expand and collapse all block controls", () => {
+  it("names and disables no-op expand and collapse all block controls", async () => {
+    const user = userEvent.setup();
+
     render(<PromptCanvas template={makeTemplate([promptBlock])} />);
 
-    expect(screen.getByRole("button", { name: "expandAllBlocks" }))
-      .toHaveAttribute("title", "expandAllBlocks");
-    expect(screen.getByRole("button", { name: "collapseAllBlocks" }))
-      .toHaveAttribute("title", "collapseAllBlocks");
+    const expandAllButton = screen.getByRole("button", { name: "expandAllBlocks" });
+    const collapseAllButton = screen.getByRole("button", { name: "collapseAllBlocks" });
+
+    expect(expandAllButton).toHaveAttribute("title", "expandAllBlocks");
+    expect(expandAllButton).not.toBeDisabled();
+    expect(collapseAllButton).toHaveAttribute("title", "collapseAllBlocks");
+    expect(collapseAllButton).toBeDisabled();
+
+    await user.click(expandAllButton);
+
+    expect(expandAllButton).toBeDisabled();
+    expect(collapseAllButton).not.toBeDisabled();
+
+    await user.click(collapseAllButton);
+
+    expect(expandAllButton).not.toBeDisabled();
+    expect(collapseAllButton).toBeDisabled();
   });
 
   it("flushes pending title edits through the ref and exposes failures", async () => {
