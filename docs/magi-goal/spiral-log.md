@@ -23910,3 +23910,61 @@ Non-claims:
   dialog open/close behavior.
 - This does not change validation rules or user-profile persistence.
 - This does not add fallback save behavior.
+
+## 2026-07-04 UI Cycle JS - 审视
+
+Questions:
+
+1. Does the shared destructive confirmation dialog expose explicit button
+   intent?
+2. Does the pending delete action keep its visible label, title, and busy state
+   aligned?
+3. Is the warning icon decorative rather than announced as content?
+
+Findings:
+
+- The shared character-delete confirmation button exposed `aria-busy`, but did
+  not set `type` or title.
+- The cancel action also lacked explicit `type="button"`.
+- The warning icon was visual emphasis and did not need an accessible name.
+- The shared dialog did not have direct component-level tests.
+
+## 2026-07-04 UI Cycle JS - 执行
+
+Changes:
+
+- Added explicit `type="button"` to cancel and confirm actions.
+- Added titles to cancel and confirm actions, using the pending delete label
+  while loading.
+- Hid the decorative warning icon from assistive technology.
+- Added direct tests for exact-name confirmation and pending delete controls.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/confirm-delete-dialog.test.tsx`
+  passed: 2 tests.
+- `cd frontend && npm run lint -- src/components/confirm-delete-dialog.tsx tests/components/confirm-delete-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/confirm-delete-dialog.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm test -- --run` passed: 124 files / 754 tests.
+- `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`.
+- `git diff --check` passed.
+
+## 2026-07-04 UI Cycle JS - 提升
+
+Direction:
+
+- Shared destructive dialogs should be directly tested because a small semantic
+  defect propagates to multiple deletion flows.
+- Typed-name confirmation should keep the destructive action disabled until the
+  exact recovery barrier is satisfied, with pending state still named clearly.
+
+Non-claims:
+
+- This does not change character deletion execution, typed-name matching, or
+  dialog open/close state.
+- This does not change character-sidebar integration.
+- This does not add fallback deletion behavior.

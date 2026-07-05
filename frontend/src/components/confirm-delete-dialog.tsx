@@ -36,6 +36,7 @@ export function ConfirmDeleteDialog({
   const [typedName, setTypedName] = useState("");
 
   const isMatch = typedName === name;
+  const confirmLabel = loading ? tc("deleting") : t("confirmDelete");
 
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen) {
@@ -49,7 +50,7 @@ export function ConfirmDeleteDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-destructive/10 mb-2">
-            <TriangleAlert className="size-6 text-destructive" />
+            <TriangleAlert aria-hidden="true" className="size-6 text-destructive" />
           </div>
           <AlertDialogTitle className="text-center">
             {t("deleteCharacter")}
@@ -74,14 +75,18 @@ export function ConfirmDeleteDialog({
         </div>
 
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={loading}>{tc("cancel")}</AlertDialogCancel>
+          <AlertDialogCancel type="button" disabled={loading} title={tc("cancel")}>
+            {tc("cancel")}
+          </AlertDialogCancel>
           <Button
+            type="button"
             variant="destructive"
             onClick={onConfirm}
             disabled={!isMatch || loading}
             aria-busy={loading}
+            title={confirmLabel}
           >
-            {loading ? tc("deleting") : t("confirmDelete")}
+            {confirmLabel}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
