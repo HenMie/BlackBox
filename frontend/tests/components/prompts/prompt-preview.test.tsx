@@ -344,6 +344,50 @@ describe("PromptPreview", () => {
       .toHaveTextContent("copyPreview");
   });
 
+  it("keeps copy feedback scoped to the latest copy action", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const previewResult: RenderPreviewResult = {
+      total_chars: 28,
+      total_token_estimate: 6,
+      rendered_blocks: [
+        {
+          block_id: "block-scope-1",
+          role: "system",
+          title: "Scope block one",
+          content: "First scoped block",
+          segments: [],
+        },
+        {
+          block_id: "block-scope-2",
+          role: "user",
+          title: "Scope block two",
+          content: "Second scoped block",
+          segments: [],
+        },
+      ],
+    };
+
+    render(<PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />);
+
+    await user.click(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }));
+    expect(screen.getByText("copyPreviewCopiedFor:Warm Chat")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "copyPreviewBlockFor:Scope block one" }));
+    expect(screen.queryByText("copyPreviewCopiedFor:Warm Chat")).not.toBeInTheDocument();
+    expect(screen.getByText("copyPreviewBlockCopiedFor:Scope block one")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }));
+    expect(screen.getByText("copyPreviewCopiedFor:Warm Chat")).toBeInTheDocument();
+    expect(screen.queryByText("copyPreviewBlockCopiedFor:Scope block one"))
+      .not.toBeInTheDocument();
+    expect(writeText).toHaveBeenLastCalledWith("First scoped block\n\nSecond scoped block");
+  });
+
   it("surfaces preview block copy failures", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockRejectedValue(new Error("clipboard denied"));
