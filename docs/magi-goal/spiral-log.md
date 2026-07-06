@@ -31691,3 +31691,60 @@ Non-claims:
 - This does not change batch update behavior, request sequencing, rollback,
   block persistence, read-only behavior, preview rendering, variable handling,
   or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OQ - 审视
+
+Questions:
+
+1. Does the prompt template sidebar explain which template is already current?
+2. Can selected rows keep their stable selection action name while exposing
+   current state in inspectable copy?
+3. Can this improve template navigation without changing selection behavior?
+
+Findings:
+
+- The selected sidebar row already used visual highlighting and `aria-current`.
+- Its native `title` still repeated the selection action, so hover inspection
+  did not distinguish "select this" from "this is already current."
+- This made the list accessible but less self-explanatory for dense template
+  navigation.
+
+## 2026-07-06 UI Cycle OQ - 执行
+
+Changes:
+
+- Added localized current-template titles for selected sidebar rows.
+- Kept the template button accessible name stable as the selection action.
+- Switched only the native `title` for the selected row to current-state copy.
+- Extended the prompt sidebar regression test to cover `aria-current` and the
+  selected-row title while leaving unselected rows action-labeled.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-sidebar.test.tsx`
+  passed: 1 file / 2 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-sidebar.tsx tests/components/prompts/prompt-sidebar.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-sidebar.tsx frontend/tests/components/prompts/prompt-sidebar.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 819 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OQ - 提升
+
+Direction:
+
+- Template navigation should make selected state inspectable without changing
+  familiar list-button names.
+- State-bearing list rows should combine visual state, ARIA state, and native
+  title text so users can confirm context before acting.
+
+Non-claims:
+
+- This does not change template sorting, selection callbacks, mobile sheet
+  closing, template creation, duplicate/delete actions, or backend prompt APIs.

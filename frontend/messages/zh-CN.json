@@ -1525,6 +1525,7 @@
       "sheetDescription": "浏览提示词模板、新建模板并打开模板操作。",
       "searchPlaceholder": "搜索模板...",
       "selectTemplateFor": "选择模板 {name}",
+      "selectedTemplateFor": "当前模板：{name}",
       "templateActionsFor": "模板 {name} 的操作",
       "duplicateTemplateFor": "复制模板 {name}",
       "deleteTemplateFor": "删除模板 {name}",

@@ -1525,6 +1525,7 @@
       "sheetDescription": "Browse prompt templates, create templates, and open template actions.",
       "searchPlaceholder": "Search templates...",
       "selectTemplateFor": "Select template {name}",
+      "selectedTemplateFor": "Current template: {name}",
       "templateActionsFor": "Template actions for {name}",
       "duplicateTemplateFor": "Duplicate template {name}",
       "deleteTemplateFor": "Delete template {name}",

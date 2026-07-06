@@ -179,6 +179,15 @@ describe("PromptSidebar", () => {
 
     await user.keyboard("{Escape}");
 
+    const selectedDefault = screen.getByRole("button", {
+      name: "prompts.sidebar.selectTemplateFor:Default Chat",
+    });
+    expect(selectedDefault).toHaveAttribute("aria-current", "true");
+    expect(selectedDefault).toHaveAttribute(
+      "title",
+      "prompts.sidebar.selectedTemplateFor:Default Chat",
+    );
+
     const customSelect = screen.getByRole("button", {
       name: "prompts.sidebar.selectTemplateFor:Custom Chat",
     });

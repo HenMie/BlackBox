@@ -131,9 +131,13 @@ function SidebarContent({
             return 0;
           }).map((tpl) => {
             const selectTemplateLabel = ts("selectTemplateFor", { name: tpl.name });
+            const selectedTemplateLabel = ts("selectedTemplateFor", { name: tpl.name });
             const templateActionsLabel = ts("templateActionsFor", { name: tpl.name });
             const duplicateTemplateLabel = ts("duplicateTemplateFor", { name: tpl.name });
             const deleteTemplateLabel = ts("deleteTemplateFor", { name: tpl.name });
+            const templateButtonTitle = selectedId === tpl.id
+              ? selectedTemplateLabel
+              : selectTemplateLabel;
             const defaultTemplateReadonlyLabel = ts("defaultTemplateReadonlyFor", {
               name: tpl.name,
             });
@@ -167,7 +171,7 @@ function SidebarContent({
                   }}
                   aria-current={selectedId === tpl.id ? "true" : undefined}
                   aria-label={selectTemplateLabel}
-                  title={selectTemplateLabel}
+                  title={templateButtonTitle}
                 >
                   <span className="min-w-0 flex-1 truncate">{tpl.name}</span>
                   {tpl.is_default && (
