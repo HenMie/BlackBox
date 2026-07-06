@@ -1671,6 +1671,8 @@
         "totalCharsFor": "Total characters in preview for {name}: {count}",
         "totalBlocks": "Rendered blocks",
         "totalBlocksFor": "Rendered blocks in preview for {name}: {count}",
+        "resolvedVariables": "Resolved variables",
+        "resolvedVariablesFor": "Resolved variables in preview for {name}: {count}",
         "unresolvedVariables": "Unresolved variables",
         "unresolvedVariablesFor": "Unresolved variables in preview for {name}: {count}",
         "totalTokens": "Estimated tokens",

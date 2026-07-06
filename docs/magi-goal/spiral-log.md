@@ -32325,6 +32325,74 @@ Non-claims:
   behavior, variable resolution, character counting, token estimation, preview
   loading/error behavior, block persistence, or backend prompt APIs.
 
+## 2026-07-06 UI Cycle PA - 审视
+
+Questions:
+
+1. After variables are highlighted in the rendered preview, can users quickly
+   tell whether any unresolved variables remain without scanning every block?
+2. Does the empty-preview path still provide a complete structural diagnostic
+   row with zero values?
+3. Can unresolved-variable diagnostics be derived from the existing render
+   result instead of adding another estimator or backend contract?
+
+Findings:
+
+- Unresolved variables were visible only inline where each segment appeared.
+- In longer prompt previews, the stats row did not summarize whether the render
+  still contained placeholder material.
+- `previewResult.rendered_blocks[*].segments` already marks
+  `unresolved_variable` segments and is the right source of truth for this
+  count.
+
+## 2026-07-06 UI Cycle PA - 执行
+
+Changes:
+
+- Added a pure unresolved-variable counter derived from rendered preview
+  segments.
+- Added an unresolved-variable badge to the PromptPreview stats row.
+- The badge uses localized visible text plus `aria-label` and `title`; nonzero
+  counts also receive a restrained warning treatment while still relying on
+  text for meaning.
+- Empty previews now show `0` unresolved variables alongside `0` rendered
+  blocks, characters, and estimated tokens.
+- Updated English and Chinese stats copy.
+- Expanded PromptPreview tests to cover nonzero and zero unresolved-variable
+  counts.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 16 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 827 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle PA - 提升
+
+Direction:
+
+- Prompt preview diagnostics should show both output size and unresolved
+  template health before users copy or debug the render.
+- Derived preview diagnostics should stay anchored to the existing render
+  result to avoid drift between what users see and what stats report.
+
+Non-claims:
+
+- This does not change preview rendering, copied content, clipboard API
+  behavior, variable resolution, character counting, token estimation, preview
+  loading/error behavior, block persistence, or backend prompt APIs.
+
 ## 2026-07-06 UI Cycle PB - 审视
 
 Questions:
@@ -32388,41 +32456,38 @@ Non-claims:
   behavior, variable resolution, character counting, token estimation, preview
   loading/error behavior, block persistence, or backend prompt APIs.
 
-## 2026-07-06 UI Cycle PA - 审视
+## 2026-07-06 UI Cycle PC - 审视
 
 Questions:
 
-1. After variables are highlighted in the rendered preview, can users quickly
-   tell whether any unresolved variables remain without scanning every block?
-2. Does the empty-preview path still provide a complete structural diagnostic
-   row with zero values?
-3. Can unresolved-variable diagnostics be derived from the existing render
-   result instead of adding another estimator or backend contract?
+1. After surfacing unresolved-variable health, can users also see whether the
+   preview successfully resolved any variables?
+2. Can resolved and unresolved counts share one render-result source of truth?
+3. Can the additional diagnostic stay compact enough for the existing stats row
+   without changing copy behavior or backend contracts?
 
 Findings:
 
-- Unresolved variables were visible only inline where each segment appeared.
-- In longer prompt previews, the stats row did not summarize whether the render
-  still contained placeholder material.
-- `previewResult.rendered_blocks[*].segments` already marks
-  `unresolved_variable` segments and is the right source of truth for this
-  count.
+- Inline highlights showed resolved variables where they appeared, but the
+  stats row summarized only unresolved variable count.
+- Users debugging prompt templates benefit from seeing both sides of variable
+  health: how many values were injected and how many placeholders remain.
+- `previewResult.rendered_blocks[*].segments` already distinguishes
+  `resolved_variable` and `unresolved_variable`, so both counts can be derived
+  from the same rendered preview result.
 
-## 2026-07-06 UI Cycle PA - 执行
+## 2026-07-06 UI Cycle PC - 执行
 
 Changes:
 
-- Added a pure unresolved-variable counter derived from rendered preview
-  segments.
-- Added an unresolved-variable badge to the PromptPreview stats row.
-- The badge uses localized visible text plus `aria-label` and `title`; nonzero
-  counts also receive a restrained warning treatment while still relying on
-  text for meaning.
-- Empty previews now show `0` unresolved variables alongside `0` rendered
-  blocks, characters, and estimated tokens.
-- Updated English and Chinese stats copy.
-- Expanded PromptPreview tests to cover nonzero and zero unresolved-variable
-  counts.
+- Replaced the unresolved-only counter with a typed preview-variable counter for
+  resolved and unresolved segment kinds.
+- Added a resolved-variable count badge to the PromptPreview stats row.
+- Added localized English and Chinese stats copy for resolved-variable counts.
+- Expanded PromptPreview tests to cover one resolved variable and zero resolved
+  variables in the empty-preview path.
+- Reordered the recent MAGI log entries so PA, PB, and PC proceed
+  chronologically.
 
 Verification:
 
@@ -32441,14 +32506,15 @@ Verification:
   `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
   temporary server was stopped after validation and port 3000 was clear.
 
-## 2026-07-06 UI Cycle PA - 提升
+## 2026-07-06 UI Cycle PC - 提升
 
 Direction:
 
-- Prompt preview diagnostics should show both output size and unresolved
-  template health before users copy or debug the render.
-- Derived preview diagnostics should stay anchored to the existing render
-  result to avoid drift between what users see and what stats report.
+- Prompt preview diagnostics should make variable health legible at a glance:
+  resolved values, unresolved placeholders, block count, characters, and token
+  estimate.
+- Both positive and warning diagnostics should remain derived from the rendered
+  preview result, keeping visible highlights and stats aligned.
 
 Non-claims:
 

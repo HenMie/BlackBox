@@ -34,15 +34,18 @@ function resolvePreviewCopyErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
-function countUnresolvedVariables(previewResult: RenderPreviewResult | null) {
+function countPreviewVariables(
+  previewResult: RenderPreviewResult | null,
+  kind: Extract<RenderedSegment["kind"], "resolved_variable" | "unresolved_variable">,
+) {
   if (!previewResult) {
     return 0;
   }
   return previewResult.rendered_blocks.reduce((blockTotal, block) => {
-    const unresolvedInBlock = block.segments?.reduce((segmentTotal, segment) => {
-      return segment.kind === "unresolved_variable" ? segmentTotal + 1 : segmentTotal;
+    const matchesInBlock = block.segments?.reduce((segmentTotal, segment) => {
+      return segment.kind === kind ? segmentTotal + 1 : segmentTotal;
     }, 0) ?? 0;
-    return blockTotal + unresolvedInBlock;
+    return blockTotal + matchesInBlock;
   }, 0);
 }
 
@@ -152,7 +155,9 @@ function PromptPreview({
   const formattedTotalChars = previewResult?.total_chars.toLocaleString() ?? "0";
   const formattedTokenEstimate = previewResult?.total_token_estimate.toLocaleString() ?? "0";
   const formattedRenderedBlockCount = previewResult?.rendered_blocks.length.toLocaleString() ?? "0";
-  const unresolvedVariableCount = countUnresolvedVariables(previewResult);
+  const resolvedVariableCount = countPreviewVariables(previewResult, "resolved_variable");
+  const unresolvedVariableCount = countPreviewVariables(previewResult, "unresolved_variable");
+  const formattedResolvedVariableCount = resolvedVariableCount.toLocaleString();
   const formattedUnresolvedVariableCount = unresolvedVariableCount.toLocaleString();
   const totalCharsLabel = t("stats.totalCharsFor", {
     name: templateName,
@@ -165,6 +170,10 @@ function PromptPreview({
   const totalBlocksLabel = t("stats.totalBlocksFor", {
     name: templateName,
     count: formattedRenderedBlockCount,
+  });
+  const resolvedVariablesLabel = t("stats.resolvedVariablesFor", {
+    name: templateName,
+    count: formattedResolvedVariableCount,
   });
   const unresolvedVariablesLabel = t("stats.unresolvedVariablesFor", {
     name: templateName,
@@ -337,6 +346,15 @@ function PromptPreview({
           title={totalBlocksLabel}
         >
           {t("stats.totalBlocks")}: {formattedRenderedBlockCount}
+        </Badge>
+        <Badge
+          variant="outline"
+          className="text-xs"
+          data-testid="prompt-preview-resolved-variables"
+          aria-label={resolvedVariablesLabel}
+          title={resolvedVariablesLabel}
+        >
+          {t("stats.resolvedVariables")}: {formattedResolvedVariableCount}
         </Badge>
         <Badge
           variant="outline"

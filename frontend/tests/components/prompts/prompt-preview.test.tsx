@@ -118,6 +118,16 @@ describe("PromptPreview", () => {
     expect(totalBlocks).toHaveTextContent("1");
     expect(totalBlocks).toHaveAttribute("aria-label", "stats.totalBlocksFor:Warm Chat:1");
     expect(totalBlocks).toHaveAttribute("title", "stats.totalBlocksFor:Warm Chat:1");
+    const resolvedVariables = screen.getByTestId("prompt-preview-resolved-variables");
+    expect(resolvedVariables).toHaveTextContent("1");
+    expect(resolvedVariables).toHaveAttribute(
+      "aria-label",
+      "stats.resolvedVariablesFor:Warm Chat:1",
+    );
+    expect(resolvedVariables).toHaveAttribute(
+      "title",
+      "stats.resolvedVariablesFor:Warm Chat:1",
+    );
     const unresolvedVariables = screen.getByTestId("prompt-preview-unresolved-variables");
     expect(unresolvedVariables).toHaveTextContent("1");
     expect(unresolvedVariables).toHaveAttribute(
@@ -179,6 +189,11 @@ describe("PromptPreview", () => {
       "stats.totalBlocksFor:Warm Chat:0",
     );
     expect(screen.getByTestId("prompt-preview-total-blocks")).toHaveTextContent("0");
+    expect(screen.getByTestId("prompt-preview-resolved-variables")).toHaveAttribute(
+      "title",
+      "stats.resolvedVariablesFor:Warm Chat:0",
+    );
+    expect(screen.getByTestId("prompt-preview-resolved-variables")).toHaveTextContent("0");
     expect(screen.getByTestId("prompt-preview-unresolved-variables")).toHaveAttribute(
       "title",
       "stats.unresolvedVariablesFor:Warm Chat:0",
