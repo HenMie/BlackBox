@@ -33114,3 +33114,68 @@ Non-claims:
 - This does not change copied payloads, preview rendering output, template-change
   clearing behavior, block save semantics, debounce timing, drag-and-drop,
   batch updates, character context, token estimation, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle PM - 审视
+
+Questions:
+
+1. Should a stale preview error remain visible after a saved change has already
+   scheduled a new preview refresh?
+2. Can a new refresh attempt clear the previous error while preserving the last
+   successful preview snapshot?
+3. Can this be done without hiding real failures or changing save/debounce
+   behavior?
+
+Findings:
+
+- Same-template refresh failures now preserve the last successful preview, but
+  the old `previewError` remained visible until a later success or failure.
+- Once a saved edit schedules a new preview refresh, the previous error no
+  longer describes the current pending snapshot and can make recovery feel
+  broken.
+- Clearing only the stale error at refresh scheduling keeps the last preview
+  visible while allowing the next failure to surface explicitly.
+
+## 2026-07-06 UI Cycle PM - 执行
+
+Changes:
+
+- Clear `previewError` when `PromptCanvas` schedules a new preview refresh.
+- Preserve the existing last-successful preview behavior during the new refresh.
+- Added a regression test that loads a preview, records a refresh failure,
+  schedules another refresh, verifies the old error disappears immediately, and
+  then confirms the next successful preview renders.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 13 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run --reporter=dot` passed: 125 files / 833
+  tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle PM - 提升
+
+Direction:
+
+- A new, saved preview refresh should reset stale error messaging while keeping
+  continuity through the previous successful snapshot.
+- Prompt editing should make recovery states feel current: previous failures are
+  visible when they are the latest result, and cleared once a new refresh is in
+  motion.
+
+Non-claims:
+
+- This does not change copied payloads, preview rendering output,
+  template-change clearing behavior, block save semantics, debounce timing,
+  drag-and-drop, batch updates, character context, token estimation, or backend
+  prompt APIs.

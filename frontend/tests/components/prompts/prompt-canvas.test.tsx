@@ -176,6 +176,83 @@ describe("PromptCanvas", () => {
       .toBeInTheDocument();
   });
 
+  it("clears stale preview errors when a new refresh is scheduled", async () => {
+    vi.useFakeTimers();
+    const initialPreview: RenderPreviewResult = {
+      rendered_blocks: [
+        {
+          block_id: "preview-block-stale-error",
+          role: "system",
+          title: "Rendered Opening",
+          content: "Last good preview",
+          segments: [],
+        },
+      ],
+      total_chars: 17,
+      total_token_estimate: 4,
+    };
+    const nextPreview = createDeferred<RenderPreviewResult>();
+    promptApiMocks.renderPreview
+      .mockResolvedValueOnce(initialPreview)
+      .mockRejectedValueOnce(new Error("old render failure"))
+      .mockReturnValueOnce(nextPreview.promise);
+    promptApiMocks.updateBlock
+      .mockResolvedValueOnce({
+        ...promptBlock,
+        enabled: true,
+      })
+      .mockResolvedValueOnce({
+        ...promptBlock,
+        enabled: false,
+      });
+
+    render(<PromptCanvas template={makeTemplate([promptBlock])} />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.getByText("Last good preview")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("switch", { name: "blockInclusion:Opening" }));
+    await act(async () => {
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.getByRole("alert", { name: "previewFailed" }))
+      .toHaveAccessibleDescription("old render failure");
+    expect(screen.getByText("Last good preview")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("switch", { name: "blockInclusion:Opening" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText("old render failure")).not.toBeInTheDocument();
+    expect(screen.getByText("Last good preview")).toBeInTheDocument();
+    expect(promptApiMocks.updateBlock).toHaveBeenLastCalledWith(promptBlock.id, {
+      enabled: false,
+    });
+
+    await act(async () => {
+      nextPreview.resolve({
+        rendered_blocks: [
+          {
+            block_id: "preview-block-next",
+            role: "system",
+            title: "Rendered Opening",
+            content: "Recovered preview",
+            segments: [],
+          },
+        ],
+        total_chars: 17,
+        total_token_estimate: 4,
+      });
+      await vi.advanceTimersByTimeAsync(800);
+      await nextPreview.promise;
+    });
+    expect(screen.getByText("Recovered preview")).toBeInTheDocument();
+  });
+
   it("shows an informative read-only empty block state", () => {
     render(<PromptCanvas template={makeTemplate()} readOnly />);
 
