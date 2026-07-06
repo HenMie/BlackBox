@@ -344,6 +344,79 @@ describe("PromptPreview", () => {
       .toHaveTextContent("copyPreview");
   });
 
+  it("marks copy actions busy while clipboard writes are pending", async () => {
+    const user = userEvent.setup();
+    let resolveFullCopy: (() => void) | undefined;
+    let resolveBlockCopy: (() => void) | undefined;
+    const fullCopy = new Promise<void>((resolve) => {
+      resolveFullCopy = resolve;
+    });
+    const blockCopy = new Promise<void>((resolve) => {
+      resolveBlockCopy = resolve;
+    });
+    const writeText = vi
+      .fn()
+      .mockReturnValueOnce(fullCopy)
+      .mockReturnValueOnce(blockCopy);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const previewResult: RenderPreviewResult = {
+      total_chars: 17,
+      total_token_estimate: 4,
+      rendered_blocks: [
+        {
+          block_id: "block-copy-pending",
+          role: "system",
+          title: "Pending block",
+          content: "Pending block text",
+          segments: [],
+        },
+      ],
+    };
+
+    render(<PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />);
+
+    await user.click(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }));
+    const pendingCopyAllButton = screen.getByRole("button", {
+      name: "copyPreviewPendingFor:Warm Chat",
+    });
+    expect(pendingCopyAllButton).toBeDisabled();
+    expect(pendingCopyAllButton).toHaveAttribute("aria-busy", "true");
+    expect(pendingCopyAllButton).toHaveTextContent("copyPreviewPending");
+    expect(screen.getByRole("status")).toHaveTextContent("copyPreviewPendingFor:Warm Chat");
+    expect(screen.getByRole("button", { name: "copyPreviewBlockFor:Pending block" }))
+      .toBeEnabled();
+
+    await act(async () => {
+      resolveFullCopy?.();
+      await fullCopy;
+    });
+    await waitFor(() => {
+      expect(screen.getByText("copyPreviewCopiedFor:Warm Chat")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "copyPreviewBlockFor:Pending block" }));
+    const pendingBlockCopyButton = screen.getByRole("button", {
+      name: "copyPreviewBlockPendingFor:Pending block",
+    });
+    expect(pendingBlockCopyButton).toBeDisabled();
+    expect(pendingBlockCopyButton).toHaveAttribute("aria-busy", "true");
+    expect(pendingBlockCopyButton).toHaveTextContent("copyPreviewBlockPending");
+    expect(screen.getByText("copyPreviewBlockPendingFor:Pending block")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }))
+      .toBeEnabled();
+
+    await act(async () => {
+      resolveBlockCopy?.();
+      await blockCopy;
+    });
+    await waitFor(() => {
+      expect(screen.getByText("copyPreviewBlockCopiedFor:Pending block")).toBeInTheDocument();
+    });
+  });
+
   it("keeps copy feedback scoped to the latest copy action", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);

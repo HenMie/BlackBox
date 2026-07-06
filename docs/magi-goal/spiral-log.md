@@ -32192,3 +32192,69 @@ Non-claims:
 - This does not change copied content, clipboard API success semantics, preview
   rendering, variable resolution, character counting, token estimation, preview
   loading/error behavior, block persistence, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OY - 审视
+
+Questions:
+
+1. After a user starts a preview copy action, does the interface clearly say the
+   clipboard write is still in progress?
+2. Can users or assistive technology distinguish "copying" from a completed
+   success or failure state?
+3. Can pending feedback be added without blocking intent switching between
+   full-preview and per-block copy actions?
+
+Findings:
+
+- Previous cycles made copy feedback latest-intent based, but the in-flight
+  period still had no explicit pending state.
+- A slow browser clipboard write could leave the clicked button looking idle
+  until success or failure arrived.
+- Product UI controls should expose loading state through visible copy,
+  `aria-busy`, and duplicate-click protection for the active action.
+
+## 2026-07-06 UI Cycle OY - 执行
+
+Changes:
+
+- Added pending copy status for full-preview and per-block copy actions.
+- Pending copy buttons now show a spinner, localized "copying" copy, `aria-busy`,
+  and a disabled state for the active button.
+- Other copy controls remain available so the user can switch intent; the latest
+  attempt guard still decides which result may update feedback.
+- Added localized English and Chinese pending copy strings.
+- Added a PromptPreview test that pauses clipboard promises and verifies pending
+  button state, accessible labels, status messages, and final success recovery.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 16 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 827 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OY - 提升
+
+Direction:
+
+- Copy actions should expose a complete state vocabulary: idle, pending,
+  success, and failure.
+- Pending feedback should be scoped to the active action, not used as a broad
+  global blocker that prevents users from changing intent.
+
+Non-claims:
+
+- This does not change copied content, clipboard API success semantics, stale
+  attempt handling, preview rendering, variable resolution, character counting,
+  token estimation, preview loading/error behavior, block persistence, or
+  backend prompt APIs.
