@@ -299,6 +299,51 @@ describe("PromptPreview", () => {
     expect(screen.getByTestId("prompt-preview-total-chars").closest("[aria-busy='true']")).toBeInTheDocument();
   });
 
+  it("blocks stale preview copy actions while the preview is refreshing", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const previewResult: RenderPreviewResult = {
+      total_chars: 12,
+      total_token_estimate: 3,
+      rendered_blocks: [
+        {
+          block_id: "block-refresh-copy",
+          role: "system",
+          title: "Refreshing block",
+          content: "Last rendered content",
+          segments: [],
+        },
+      ],
+    };
+
+    render(<PromptPreview previewResult={previewResult} loading templateName="Warm Chat" />);
+
+    const copyAllButton = screen.getByRole("button", {
+      name: "copyPreviewRefreshingFor:Warm Chat",
+    });
+    expect(copyAllButton).toBeDisabled();
+    expect(copyAllButton).toHaveTextContent("copyPreviewRefreshing");
+    expect(copyAllButton).toHaveAttribute("title", "copyPreviewRefreshingFor:Warm Chat");
+    const blockCopyButton = screen.getByRole("button", {
+      name: "copyPreviewBlockRefreshingFor:Refreshing block",
+    });
+    expect(blockCopyButton).toBeDisabled();
+    expect(blockCopyButton).toHaveTextContent("copyPreviewBlockRefreshing");
+    expect(blockCopyButton).toHaveAttribute(
+      "title",
+      "copyPreviewBlockRefreshingFor:Refreshing block",
+    );
+
+    await user.click(copyAllButton);
+    await user.click(blockCopyButton);
+
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it("copies the raw rendered block content without diagnostic chip text", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -742,8 +787,8 @@ describe("PromptPreview", () => {
     );
 
     expect(screen.queryByText("copyPreviewPendingFor:Warm Chat")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }))
-      .toHaveTextContent("copyPreview");
+    expect(screen.getByRole("button", { name: "copyPreviewRefreshingFor:Warm Chat" }))
+      .toHaveTextContent("copyPreviewRefreshing");
 
     await act(async () => {
       resolveFullCopy?.();
@@ -751,8 +796,8 @@ describe("PromptPreview", () => {
     });
 
     expect(screen.queryByText("copyPreviewCopiedFor:Warm Chat")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }))
-      .toHaveTextContent("copyPreview");
+    expect(screen.getByRole("button", { name: "copyPreviewRefreshingFor:Warm Chat" }))
+      .toHaveTextContent("copyPreviewRefreshing");
   });
 
   it("clears pending copy feedback when a preview refresh fails", async () => {
