@@ -682,7 +682,7 @@ describe("PromptCanvas", () => {
 
   it("rolls back deletion and shows the concrete delete failure", async () => {
     const user = userEvent.setup();
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const confirmSpy = vi.spyOn(window, "confirm");
     promptApiMocks.deleteBlock.mockRejectedValueOnce(new Error("delete blocked by policy"));
 
     render(<PromptCanvas template={makeTemplate([promptBlock])} />);
@@ -699,7 +699,21 @@ describe("PromptCanvas", () => {
     expect(deleteItem).toHaveAttribute("title", "deleteBlockFor:Opening");
     await user.click(deleteItem);
 
-    expect(confirmSpy).toHaveBeenCalledWith("deleteBlockConfirmFor:Opening");
+    expect(confirmSpy).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "deleteBlockConfirmFor:Opening",
+    });
+    expect(dialog).toHaveAccessibleDescription("deleteBlockConfirmDescriptionFor:Opening");
+
+    await user.click(screen.getByRole("button", { name: "cancel" }));
+    expect(promptApiMocks.deleteBlock).not.toHaveBeenCalled();
+
+    await user.click(blockActionsButton);
+    await user.click(await screen.findByRole("menuitem", {
+      name: "deleteBlockFor:Opening",
+    }));
+    await user.click(await screen.findByRole("button", { name: "delete" }));
+
     const alert = await screen.findByRole("alert", { name: "deleteBlockFailed" });
     expect(alert).toHaveAccessibleDescription("delete blocked by policy");
     expect(alert).toHaveAttribute("aria-live", "assertive");
@@ -709,7 +723,7 @@ describe("PromptCanvas", () => {
 
   it("cancels pending block edits when the block is deleted", async () => {
     const user = userEvent.setup();
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const confirmSpy = vi.spyOn(window, "confirm");
     promptApiMocks.deleteBlock.mockResolvedValueOnce(undefined);
 
     render(<PromptCanvas template={makeTemplate([promptBlock])} />);
@@ -727,8 +741,9 @@ describe("PromptCanvas", () => {
     await user.click(await screen.findByRole("menuitem", {
       name: "deleteBlockFor:Pending delete title",
     }));
+    await user.click(await screen.findByRole("button", { name: "delete" }));
 
-    expect(confirmSpy).toHaveBeenCalledWith("deleteBlockConfirmFor:Pending delete title");
+    expect(confirmSpy).not.toHaveBeenCalled();
     expect(promptApiMocks.deleteBlock).toHaveBeenCalledWith(promptBlock.id);
     expect(screen.queryByText("Pending delete title")).not.toBeInTheDocument();
 

@@ -1656,6 +1656,7 @@
       "blockActionsFor": "Block actions for {title}",
       "deleteBlockFor": "Delete block: {title}",
       "deleteBlockConfirmFor": "Delete block \"{title}\"?",
+      "deleteBlockConfirmDescriptionFor": "This removes \"{title}\" from the template. The block can only be restored by recreating it.",
       "enableAll": "Enable All",
       "enableAllBlocks": "Enable all prompt blocks",
       "allBlocksAlreadyEnabled": "All prompt blocks are already enabled",

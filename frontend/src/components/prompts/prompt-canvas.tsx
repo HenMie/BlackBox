@@ -28,6 +28,15 @@ import {
 import { ChevronsDown, ChevronsUp, Loader2, MoreHorizontal, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -54,6 +63,11 @@ export interface PromptCanvasRef {
 interface PromptCanvasAlertMessage {
   title: string;
   detail: string;
+}
+
+interface PendingDeleteBlock {
+  id: string;
+  title: string;
 }
 
 function resolvePromptCanvasErrorMessage(error: unknown, fallback: string) {
@@ -99,6 +113,7 @@ const PromptCanvas = forwardRef<
   }
 >(function PromptCanvas({ template, characterId, readOnly, onRefresh }, ref) {
   const t = useTranslations("prompts.editor");
+  const tc = useTranslations("common");
   const [blocks, setBlocks] = useState<PromptBlock[]>(template.blocks);
   const [preview, setPreview] = useState<RenderPreviewResult | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -109,6 +124,7 @@ const PromptCanvas = forwardRef<
   );
   const [editorError, setEditorError] = useState<PromptCanvasAlertMessage | null>(null);
   const [addBlockError, setAddBlockError] = useState<PromptCanvasAlertMessage | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PendingDeleteBlock | null>(null);
   const [addingBlock, setAddingBlock] = useState(false);
   const [batchUpdating, setBatchUpdating] = useState(false);
   const addBlockText = addingBlock ? t("addingBlock") : t("addBlock");
@@ -137,6 +153,12 @@ const PromptCanvas = forwardRef<
   const disableAllBlocksTitle = allBlocksDisabled
     ? t("allBlocksAlreadyDisabled")
     : disableAllBlocksLabel;
+  const deleteDialogTitle = deleteTarget
+    ? t("deleteBlockConfirmFor", { title: deleteTarget.title })
+    : t("deleteBlockConfirm");
+  const deleteDialogDescription = deleteTarget
+    ? t("deleteBlockConfirmDescriptionFor", { title: deleteTarget.title })
+    : t("deleteBlockConfirm");
   const committedBlocksRef = useRef<PromptBlock[]>(template.blocks);
   const templateIdRef = useRef(template.id);
   templateIdRef.current = template.id;
@@ -330,6 +352,7 @@ const PromptCanvas = forwardRef<
 
     setBlocks(template.blocks);
     committedBlocksRef.current = template.blocks;
+    setDeleteTarget(null);
     setAddBlockError(null);
     setEditorError(null);
     activeBatchRequestRef.current = null;
@@ -602,8 +625,15 @@ const PromptCanvas = forwardRef<
     }
   }
 
-  async function handleDeleteBlock(id: string, title: string) {
-    if (!confirm(t("deleteBlockConfirmFor", { title }))) return;
+  function handleDeleteBlock(id: string, title: string) {
+    setDeleteTarget({ id, title });
+  }
+
+  async function confirmDeleteBlock() {
+    if (!deleteTarget) return;
+
+    const { id } = deleteTarget;
+    setDeleteTarget(null);
     cancelPendingBlockSave(id);
     setBlocks((prev) => prev.filter((b) => b.id !== id));
     setExpandedIds((prev) => {
@@ -779,159 +809,190 @@ const PromptCanvas = forwardRef<
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      {/* Left: Block Canvas */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium">
-            {t("blocksTitle", { count: blocks.length })}
-          </h3>
-          <div className="flex items-center gap-1">
-            {blocks.length > 0 && (
-              <>
+    <>
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{deleteDialogTitle}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteDialogDescription}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel title={tc("cancel")}>
+              {tc("cancel")}
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => void confirmDeleteBlock()}
+              title={tc("delete")}
+            >
+              {tc("delete")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Left: Block Canvas */}
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-medium">
+              {t("blocksTitle", { count: blocks.length })}
+            </h3>
+            <div className="flex items-center gap-1">
+              {blocks.length > 0 && (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleExpandAll}
+                    disabled={allBlocksExpanded}
+                    aria-label={expandAllBlocksLabel}
+                    title={expandAllBlocksTitle}
+                  >
+                    <ChevronsDown className="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleCollapseAll}
+                    disabled={allBlocksCollapsed}
+                    aria-label={collapseAllBlocksLabel}
+                    title={collapseAllBlocksTitle}
+                  >
+                    <ChevronsUp className="size-3.5" />
+                  </Button>
+                  {!readOnly && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={batchUpdating}
+                          aria-busy={batchUpdating}
+                          aria-label={batchActionsLabel}
+                          title={batchActionsLabel}
+                        >
+                          {batchUpdating ? (
+                            <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                          ) : (
+                            <MoreHorizontal aria-hidden="true" className="size-3.5" />
+                          )}
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          aria-label={enableAllBlocksLabel}
+                          title={enableAllBlocksTitle}
+                          disabled={allBlocksEnabled}
+                          onClick={() => handleBatchToggle(true)}
+                        >
+                          {t("enableAll")}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          aria-label={disableAllBlocksLabel}
+                          title={disableAllBlocksTitle}
+                          disabled={allBlocksDisabled}
+                          onClick={() => handleBatchToggle(false)}
+                        >
+                          {t("disableAll")}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </>
+              )}
+              {!readOnly && (
                 <Button
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
-                  onClick={handleExpandAll}
-                  disabled={allBlocksExpanded}
-                  aria-label={expandAllBlocksLabel}
-                  title={expandAllBlocksTitle}
+                  onClick={handleAddBlock}
+                  disabled={addingBlock}
+                  aria-busy={addingBlock}
+                  aria-label={addBlockLabel}
+                  title={addBlockLabel}
                 >
-                  <ChevronsDown className="size-3.5" />
+                  {addingBlock ? (
+                    <Loader2 aria-hidden="true" className="size-3 mr-1 animate-spin" />
+                  ) : (
+                    <Plus aria-hidden="true" className="size-3 mr-1" />
+                  )}
+                  {addBlockText}
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleCollapseAll}
-                  disabled={allBlocksCollapsed}
-                  aria-label={collapseAllBlocksLabel}
-                  title={collapseAllBlocksTitle}
-                >
-                  <ChevronsUp className="size-3.5" />
-                </Button>
-                {!readOnly && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={batchUpdating}
-                        aria-busy={batchUpdating}
-                        aria-label={batchActionsLabel}
-                        title={batchActionsLabel}
-                      >
-                        {batchUpdating ? (
-                          <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
-                        ) : (
-                          <MoreHorizontal aria-hidden="true" className="size-3.5" />
-                        )}
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        aria-label={enableAllBlocksLabel}
-                        title={enableAllBlocksTitle}
-                        disabled={allBlocksEnabled}
-                        onClick={() => handleBatchToggle(true)}
-                      >
-                        {t("enableAll")}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        aria-label={disableAllBlocksLabel}
-                        title={disableAllBlocksTitle}
-                        disabled={allBlocksDisabled}
-                        onClick={() => handleBatchToggle(false)}
-                      >
-                        {t("disableAll")}
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-              </>
-            )}
-            {!readOnly && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleAddBlock}
-                disabled={addingBlock}
-                aria-busy={addingBlock}
-                aria-label={addBlockLabel}
-                title={addBlockLabel}
-              >
-                {addingBlock ? (
-                  <Loader2 aria-hidden="true" className="size-3 mr-1 animate-spin" />
-                ) : (
-                  <Plus aria-hidden="true" className="size-3 mr-1" />
-                )}
-                {addBlockText}
-              </Button>
-            )}
+              )}
+            </div>
           </div>
+
+          {editorError ? <PromptCanvasInlineAlert {...editorError} /> : null}
+
+          {addBlockError ? <PromptCanvasInlineAlert {...addBlockError} /> : null}
+
+          {blocks.length === 0 ? (
+            <EmptyBlocksState
+              onAdd={handleAddBlock}
+              readOnly={readOnly}
+              actionBusy={addingBlock}
+              templateName={template.name}
+            />
+          ) : readOnly ? (
+            blocks.map((block) => (
+              <InlineBlockCard
+                key={block.id}
+                block={block}
+                readOnly
+                scope={template.scope}
+                expanded={expandedIds.has(block.id)}
+                onToggleExpand={() => toggleExpand(block.id)}
+                onUpdate={handleUpdateBlock}
+                onDelete={handleDeleteBlock}
+                saveStatus={saveStatuses.get(block.id) ?? "idle"}
+              />
+            ))
+          ) : (
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleDragEnd}
+            >
+              <SortableContext
+                items={blocks.map((b) => b.id)}
+                strategy={verticalListSortingStrategy}
+              >
+                {blocks.map((block) => (
+                  <InlineBlockCard
+                    key={block.id}
+                    block={block}
+                    scope={template.scope}
+                    expanded={expandedIds.has(block.id)}
+                    onToggleExpand={() => toggleExpand(block.id)}
+                    onUpdate={handleUpdateBlock}
+                    onDelete={handleDeleteBlock}
+                    saveStatus={saveStatuses.get(block.id) ?? "idle"}
+                  />
+                ))}
+              </SortableContext>
+            </DndContext>
+          )}
         </div>
 
-        {editorError ? <PromptCanvasInlineAlert {...editorError} /> : null}
-
-        {addBlockError ? <PromptCanvasInlineAlert {...addBlockError} /> : null}
-
-        {blocks.length === 0 ? (
-          <EmptyBlocksState
-            onAdd={handleAddBlock}
-            readOnly={readOnly}
-            actionBusy={addingBlock}
+        {/* Right: Preview */}
+        <div>
+          <PromptPreview
+            previewResult={preview}
+            loading={previewLoading}
+            error={previewError}
             templateName={template.name}
           />
-        ) : readOnly ? (
-          blocks.map((block) => (
-            <InlineBlockCard
-              key={block.id}
-              block={block}
-              readOnly
-              scope={template.scope}
-              expanded={expandedIds.has(block.id)}
-              onToggleExpand={() => toggleExpand(block.id)}
-              onUpdate={handleUpdateBlock}
-              onDelete={handleDeleteBlock}
-              saveStatus={saveStatuses.get(block.id) ?? "idle"}
-            />
-          ))
-        ) : (
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragEnd={handleDragEnd}
-          >
-            <SortableContext
-              items={blocks.map((b) => b.id)}
-              strategy={verticalListSortingStrategy}
-            >
-              {blocks.map((block) => (
-                <InlineBlockCard
-                  key={block.id}
-                  block={block}
-                  scope={template.scope}
-                  expanded={expandedIds.has(block.id)}
-                  onToggleExpand={() => toggleExpand(block.id)}
-                  onUpdate={handleUpdateBlock}
-                  onDelete={handleDeleteBlock}
-                  saveStatus={saveStatuses.get(block.id) ?? "idle"}
-                />
-              ))}
-            </SortableContext>
-          </DndContext>
-        )}
+        </div>
       </div>
-
-      {/* Right: Preview */}
-      <div>
-        <PromptPreview
-          previewResult={preview}
-          loading={previewLoading}
-          error={previewError}
-          templateName={template.name}
-        />
-      </div>
-    </div>
+    </>
   );
 });
 

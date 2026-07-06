@@ -1656,6 +1656,7 @@
       "blockActionsFor": "块「{title}」的操作",
       "deleteBlockFor": "删除块：{title}",
       "deleteBlockConfirmFor": "删除块「{title}」？",
+      "deleteBlockConfirmDescriptionFor": "这会从模板中移除「{title}」。如需恢复，只能重新创建该块。",
       "enableAll": "全部启用",
       "enableAllBlocks": "启用全部提示词块",
       "allBlocksAlreadyEnabled": "所有提示词块都已启用",

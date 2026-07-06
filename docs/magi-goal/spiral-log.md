@@ -34056,3 +34056,75 @@ Non-claims:
 - This does not change batch payload semantics, backend prompt APIs, delete or
   reorder behavior, template switching behavior, preview rendering, variables,
   or token estimation.
+
+## 2026-07-06 UI Cycle QA - 审视
+
+Questions:
+
+1. Should deleting a prompt block use the same product confirmation pattern as
+   other destructive actions?
+2. Does the current native browser confirm provide enough context, focus
+   handling, and testable behavior for a polished prompt editor?
+3. Can deletion keep the existing rollback/error path while replacing the
+   confirmation surface?
+
+Findings:
+
+- Prompt block deletion still used `window.confirm`, while the surrounding
+  product already used `AlertDialog` for destructive actions.
+- The native confirm could not carry the product's visual vocabulary, explicit
+  description text, or accessible dialog semantics.
+- The delete operation already had a clear optimistic remove, rollback, and
+  inline error path, so the confirmation surface could be replaced without
+  changing backend semantics.
+
+## 2026-07-06 UI Cycle QA - 执行
+
+Changes:
+
+- Replaced prompt block `window.confirm` with the shared `AlertDialog`
+  confirmation pattern.
+- Added a delete target state so clicking a block delete menu item opens the
+  dialog first; the API call only runs after the explicit delete action.
+- Added English and Chinese dialog description copy explaining that restoring a
+  deleted block requires recreating it.
+- Updated deletion tests to prove cancel does not call the delete API, the
+  browser confirm is not used, failures still roll back, and pending edits are
+  still cancelled when confirmed deletion succeeds.
+
+Verification:
+
+- The focused deletion tests failed before implementation because
+  `window.confirm` was called and no dialog delete button existed.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "rolls back deletion|cancels pending block edits when the block is deleted"`
+  passed after implementation: 1 file / 2 selected tests.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 24 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  passed in `frontend`.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 846 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server on port 3116 and
+  `curl -fsS http://127.0.0.1:3116/healthz` returned `{"status":"ok"}`;
+  the server was stopped after validation and port 3116 was clear.
+
+## 2026-07-06 UI Cycle QA - 提升
+
+Direction:
+
+- Destructive prompt editing actions should stay inside the product's own
+  focus, copy, and visual system instead of delegating trust to browser chrome.
+- The prompt editor now treats deletion like a first-class product action:
+  explicit confirmation, cancellable intent, rollback on failure, and stable
+  automated coverage.
+
+Non-claims:
+
+- This does not change delete API semantics, add/update/reorder behavior,
+  batch updates, template switching, preview rendering, variables, or token
+  estimation.
