@@ -643,6 +643,58 @@ describe("PromptPreview", () => {
       .toHaveTextContent("copyPreviewBlock");
   });
 
+  it("clears pending copy feedback when the preview starts refreshing", async () => {
+    const user = userEvent.setup();
+    let resolveFullCopy: (() => void) | undefined;
+    const fullCopy = new Promise<void>((resolve) => {
+      resolveFullCopy = resolve;
+    });
+    const writeText = vi.fn().mockReturnValueOnce(fullCopy);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const previewResult: RenderPreviewResult = {
+      total_chars: 22,
+      total_token_estimate: 5,
+      rendered_blocks: [
+        {
+          block_id: "block-refresh-scope",
+          role: "system",
+          title: "Refresh scoped block",
+          content: "Refresh scoped content",
+          segments: [],
+        },
+      ],
+    };
+
+    const { rerender } = render(
+      <PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }));
+    expect(screen.getByRole("button", { name: "copyPreviewPendingFor:Warm Chat" }))
+      .toHaveTextContent("copyPreviewPending");
+    expect(screen.getByText("copyPreviewPendingFor:Warm Chat")).toBeInTheDocument();
+
+    rerender(
+      <PromptPreview previewResult={previewResult} loading={true} templateName="Warm Chat" />,
+    );
+
+    expect(screen.queryByText("copyPreviewPendingFor:Warm Chat")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }))
+      .toHaveTextContent("copyPreview");
+
+    await act(async () => {
+      resolveFullCopy?.();
+      await fullCopy;
+    });
+
+    expect(screen.queryByText("copyPreviewCopiedFor:Warm Chat")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }))
+      .toHaveTextContent("copyPreview");
+  });
+
   it("clears stale copy feedback before same-scope retries settle", async () => {
     const user = userEvent.setup();
     let resolveFullRetry: (() => void) | undefined;

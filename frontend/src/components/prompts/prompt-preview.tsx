@@ -237,6 +237,15 @@ function PromptPreview({
     setCopyAllStatus(null);
   }, [previewResult, templateName]);
 
+  useEffect(() => {
+    if (!loading) {
+      return;
+    }
+    latestCopyAttemptRef.current += 1;
+    setCopyStatus(null);
+    setCopyAllStatus(null);
+  }, [loading]);
+
   if (!previewResult) {
     return (
       <section className="space-y-2" aria-busy={loading} aria-label={previewRegionLabel}>

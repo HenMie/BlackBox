@@ -32918,3 +32918,67 @@ Non-claims:
   empty-block handling, variable resolution, character counting, token
   estimation, preview loading/error behavior, block persistence, or backend
   prompt APIs.
+
+## 2026-07-06 UI Cycle PJ - 审视
+
+Questions:
+
+1. Should copy feedback remain visible when the preview enters a refresh state
+   while still showing the previous rendered output?
+2. Can pending clipboard results be invalidated if a newer preview render has
+   started before the clipboard write settles?
+3. Can this be fixed without changing the rendered preview layout, copy
+   payloads, or existing success/error labels?
+
+Findings:
+
+- Copy feedback was scoped to rendered content and template identity, but not
+  to preview refresh lifecycle.
+- During a refresh, the UI can keep the last rendered preview visible while a
+  new render is pending; stale "copying" or "copied" feedback could imply the
+  incoming render had already been copied.
+- Treating refresh start as a scope boundary keeps transient copy feedback tied
+  to a stable preview snapshot.
+
+## 2026-07-06 UI Cycle PJ - 执行
+
+Changes:
+
+- Added a loading-aware effect that clears full-preview and block-level copy
+  feedback when preview refresh starts.
+- The same effect increments the latest copy attempt token so slow clipboard
+  writes that settle after refresh start cannot reintroduce stale copied state.
+- Added a regression test with a pending full-preview copy that starts a
+  refresh, clears pending feedback, then resolves the old clipboard write and
+  verifies no stale copied state appears.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 19 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 830 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle PJ - 提升
+
+Direction:
+
+- Transient copy feedback should be invalidated whenever the preview snapshot
+  becomes unstable, including refresh start.
+- Refreshing a prompt preview should preserve visible last-rendered content
+  while avoiding stale success or pending feedback from the previous snapshot.
+
+Non-claims:
+
+- This does not change copied payloads, preview rendering, copy button labels,
+  empty-block handling, variable resolution, character counting, token
+  estimation, preview error text, block persistence, or backend prompt APIs.
