@@ -235,7 +235,7 @@ function PromptPreview({
     latestCopyAttemptRef.current += 1;
     setCopyStatus(null);
     setCopyAllStatus(null);
-  }, [previewResult]);
+  }, [previewResult, templateName]);
 
   if (!previewResult) {
     return (

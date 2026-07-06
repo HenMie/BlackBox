@@ -32854,3 +32854,67 @@ Non-claims:
   clipboard API behavior, variable resolution, character counting, token
   estimation, preview loading/error behavior, block persistence, or backend
   prompt APIs.
+
+## 2026-07-06 UI Cycle PI - 审视
+
+Questions:
+
+1. Should copy success feedback survive when the user switches from one prompt
+   template identity to another?
+2. Can the component clear stale full-preview and block-level copy state even
+   when the rendered preview object itself is reused?
+3. Can this be fixed without changing the clipboard payload, visual layout, or
+   existing copy action semantics?
+
+Findings:
+
+- Copy feedback reset when `previewResult` changed, but not when `templateName`
+  changed.
+- If the same preview object was rendered under another template identity, a
+  copied state could remain visible and imply the new template had already been
+  copied.
+- Treating the template name as part of copy feedback scope keeps the status
+  attached to the thing the user actually copied.
+
+## 2026-07-06 UI Cycle PI - 执行
+
+Changes:
+
+- Included `templateName` in the PromptPreview copy-feedback reset dependency.
+- Added a regression test that copies a full preview, rerenders the same
+  `previewResult` under another template name, and verifies stale full-preview
+  feedback is cleared.
+- Extended the same test to verify block-level copied feedback also clears when
+  the template identity changes again.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 18 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 829 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle PI - 提升
+
+Direction:
+
+- Transient UI feedback should be scoped to the exact template identity and
+  rendered content that produced it.
+- Copy affordances should avoid implying work was performed on a newly selected
+  template when the action belonged to a previous one.
+
+Non-claims:
+
+- This does not change copied payloads, preview rendering, copy button labels,
+  empty-block handling, variable resolution, character counting, token
+  estimation, preview loading/error behavior, block persistence, or backend
+  prompt APIs.

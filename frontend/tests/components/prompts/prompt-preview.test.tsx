@@ -592,6 +592,57 @@ describe("PromptPreview", () => {
     expect(writeText).toHaveBeenLastCalledWith("First scoped block\n\nSecond scoped block");
   });
 
+  it("clears stale copy feedback when the template identity changes", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const previewResult: RenderPreviewResult = {
+      total_chars: 33,
+      total_token_estimate: 7,
+      rendered_blocks: [
+        {
+          block_id: "block-template-scope",
+          role: "system",
+          title: "Scoped template block",
+          content: "Template scoped content",
+          segments: [],
+        },
+      ],
+    };
+
+    const { rerender } = render(
+      <PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }));
+    expect(screen.getByText("copyPreviewCopiedFor:Warm Chat")).toBeInTheDocument();
+
+    rerender(
+      <PromptPreview previewResult={previewResult} loading={false} templateName="Focus Chat" />,
+    );
+
+    expect(screen.queryByText("copyPreviewCopiedFor:Warm Chat")).not.toBeInTheDocument();
+    expect(screen.queryByText("copyPreviewCopiedFor:Focus Chat")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "copyPreviewFor:Focus Chat" }))
+      .toHaveTextContent("copyPreview");
+
+    await user.click(screen.getByRole("button", { name: "copyPreviewBlockFor:Scoped template block" }));
+    expect(screen.getByText("copyPreviewBlockCopiedFor:Scoped template block"))
+      .toBeInTheDocument();
+
+    rerender(
+      <PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />,
+    );
+
+    expect(screen.queryByText("copyPreviewBlockCopiedFor:Scoped template block"))
+      .not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "copyPreviewBlockFor:Scoped template block" }))
+      .toHaveTextContent("copyPreviewBlock");
+  });
+
   it("clears stale copy feedback before same-scope retries settle", async () => {
     const user = userEvent.setup();
     let resolveFullRetry: (() => void) | undefined;
