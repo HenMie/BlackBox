@@ -152,7 +152,7 @@ function InlineBlockCard({
               title={toggleBlockLabel}
               className="flex items-center gap-2 flex-1 min-w-0 text-left"
             >
-              <span className="text-sm font-medium truncate">
+              <span className="truncate text-sm font-medium" title={block.title}>
                 {block.title}
               </span>
               {!expanded && (

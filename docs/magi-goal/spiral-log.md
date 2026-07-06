@@ -31449,3 +31449,64 @@ Non-claims:
 - This does not change prompt rendering semantics, variable resolution,
   preview loading/error states, token or character stats, editor block data, or
   backend prompt APIs.
+
+## 2026-07-06 UI Cycle OM - 审视
+
+Questions:
+
+1. Can collapsed prompt block rows keep long user-authored titles inspectable
+   without expanding the row?
+2. Does the row continue to distinguish the action label from the block
+   identity itself?
+3. Can this improve dense editing without changing saves, drag reorder, or
+   variable insertion?
+
+Findings:
+
+- The collapsed block row already used truncation for the visible block title.
+- The row button's native `title` described the expand/collapse action, not the
+  full block title.
+- Long block names therefore had no direct native title on the visible title
+  text itself.
+
+## 2026-07-06 UI Cycle OM - 执行
+
+Changes:
+
+- Added the block's full title as the native `title` on the visible inline block
+  title span.
+- Kept the parent row button's native `title` focused on the expand/collapse
+  action.
+- Added a regression test covering the long title, truncation class, and action
+  label separation.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/prompts/inline-block-card.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/inline-block-card.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 818 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OM - 提升
+
+Direction:
+
+- Dense prompt editing rows should preserve both action clarity and object
+  identity: the button names the action, while the visible truncated label
+  exposes its full content.
+- Repeated prompt controls should make long user-authored labels inspectable at
+  the exact text that truncates.
+
+Non-claims:
+
+- This does not change prompt block persistence, debounced saves, batch
+  toggles, drag reorder, variable insertion, preview rendering, or backend
+  prompt APIs.

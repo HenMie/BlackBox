@@ -354,6 +354,27 @@ describe("prompt editor controls", () => {
     expect(screen.getByText("roleOptions.system")).toBeInTheDocument();
   });
 
+  it("keeps long inline block titles inspectable when collapsed", () => {
+    const longTitle = "A very long inline prompt block title for inspecting row identity";
+
+    render(
+      <InlineBlockCard
+        block={{ ...block, title: longTitle }}
+        expanded={false}
+        onToggleExpand={vi.fn()}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        saveStatus="idle"
+      />,
+    );
+
+    const title = screen.getByText(longTitle);
+    expect(title).toHaveAttribute("title", longTitle);
+    expect(title.className).toContain("truncate");
+    expect(screen.getByRole("button", { name: `expandBlock:${longTitle}` }))
+      .toHaveAttribute("title", `expandBlock:${longTitle}`);
+  });
+
   it("previews the first non-empty block content line when collapsed", () => {
     const previewLine =
       "This preview starts after blank lines and keeps enough context for the collapsed block row.";
