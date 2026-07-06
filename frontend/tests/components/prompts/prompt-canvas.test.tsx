@@ -811,6 +811,51 @@ describe("PromptCanvas", () => {
     expect(batchActionsButton).toHaveAttribute("title", "batchActions");
   });
 
+  it("shows per-block save feedback during batch updates", async () => {
+    const user = userEvent.setup();
+    const secondBlock: PromptBlock = {
+      ...promptBlock,
+      id: "block-2",
+      title: "Style",
+      content: "Keep replies concise.",
+      order_no: 1,
+    };
+    const firstUpdate = createDeferred<PromptBlock>();
+    const secondUpdate = createDeferred<PromptBlock>();
+    promptApiMocks.updateBlock
+      .mockReturnValueOnce(firstUpdate.promise)
+      .mockReturnValueOnce(secondUpdate.promise);
+
+    render(<PromptCanvas template={makeTemplate([promptBlock, secondBlock])} />);
+
+    await user.click(screen.getByRole("button", { name: "batchActions" }));
+    await user.click(await screen.findByRole("menuitem", {
+      name: "enableAllBlocks",
+    }));
+
+    expect(screen.getByRole("status", { name: "savingBlockFor:Opening" }))
+      .toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "savingBlockFor:Style" }))
+      .toBeInTheDocument();
+
+    await act(async () => {
+      firstUpdate.resolve({
+        ...promptBlock,
+        enabled: true,
+      });
+      secondUpdate.resolve({
+        ...secondBlock,
+        enabled: true,
+      });
+      await Promise.all([firstUpdate.promise, secondUpdate.promise]);
+    });
+
+    expect(screen.getByRole("status", { name: "savedBlockFor:Opening" }))
+      .toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "savedBlockFor:Style" }))
+      .toBeInTheDocument();
+  });
+
   it("saves pending block edits together with batch inclusion toggles", async () => {
     const user = userEvent.setup();
     promptApiMocks.updateBlock.mockImplementation(async (_blockId, data) => ({

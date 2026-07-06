@@ -33988,3 +33988,71 @@ Non-claims:
 - This does not change batch failure rollback semantics, delete/reorder
   behavior, template switching, explicit flush semantics, preview output,
   variables, token estimation, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle PZ - 审视
+
+Questions:
+
+1. When a user runs a batch enable/disable action, can they see which prompt
+   blocks are actively saving?
+2. Do batch saves share the same per-block feedback vocabulary as individual
+   block saves?
+3. Should a batch save own the affected block-save sequence so older save
+   responses cannot overwrite the batch result?
+
+Findings:
+
+- The batch action button showed a busy state, but each affected block remained
+  visually idle while its update request was in flight.
+- `InlineBlockCard` already had accessible `saving`, `saved`, and `error`
+  indicators, but batch saves did not drive that state.
+- Batch updates were another block-save path, yet they were not participating
+  in the existing per-block request ownership guard.
+
+## 2026-07-06 UI Cycle PZ - 执行
+
+Changes:
+
+- Marked every block touched by a batch update as `saving` while its request is
+  in flight.
+- Marked fulfilled current batch results as `saved`, and marked rejected current
+  results as `error` while keeping the existing global batch failure alert.
+- Registered batch updates with the same per-block save request sequencing used
+  by individual saves, so stale batch results do not overwrite newer block
+  intent.
+- Added a regression test proving two blocks show per-block saving feedback
+  during a batch update and saved feedback after both returned blocks resolve.
+
+Verification:
+
+- The new focused regression test failed before implementation because no
+  `savingBlockFor:*` status existed while the batch button was busy.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "shows per-block save feedback during batch updates"`
+  passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 24 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 846 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server on port 3115 and
+  `curl -fsS http://127.0.0.1:3115/healthz` returned `{"status":"ok"}`;
+  the server was stopped after validation and port 3115 was clear.
+
+## 2026-07-06 UI Cycle PZ - 提升
+
+Direction:
+
+- Batch prompt controls should feel like multiple clear saves, not a hidden
+  background operation represented only by a toolbar spinner.
+- Trust improves when each prompt block has the same save-state language no
+  matter whether the user edits one block or acts on a group.
+
+Non-claims:
+
+- This does not change batch payload semantics, backend prompt APIs, delete or
+  reorder behavior, template switching behavior, preview rendering, variables,
+  or token estimation.

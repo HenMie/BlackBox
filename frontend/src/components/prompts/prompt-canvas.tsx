@@ -697,27 +697,66 @@ const PromptCanvas = forwardRef<
       return {
         blockId: block.id,
         data: pendingData ? { ...pendingData, enabled } : { enabled },
+        requestSeq: startBlockSaveRequest(block.id),
       };
     });
-    try {
-      const results = await Promise.allSettled(
-        batchUpdates.map(({ blockId, data }) => updateBlock(blockId, data))
-      );
-      if (!isCurrentBatchRequest()) return;
+    for (const { blockId } of batchUpdates) {
+      setSaveStatus(blockId, "saving");
+    }
 
-      const failed = results.find((r) => r.status === "rejected");
+    try {
+      const results = await Promise.all(
+        batchUpdates.map(async ({ blockId, data, requestSeq }) => {
+          try {
+            return {
+              status: "fulfilled" as const,
+              blockId,
+              requestSeq,
+              updated: await updateBlock(blockId, data),
+            };
+          } catch (reason) {
+            return {
+              status: "rejected" as const,
+              blockId,
+              requestSeq,
+              reason,
+            };
+          }
+        })
+      );
+      const currentResults = results.filter((result) =>
+        isCurrentBlockSaveRequest(result.blockId, result.requestSeq)
+      );
+      if (!isCurrentBatchRequest()) {
+        for (const result of currentResults) {
+          clearSaveStatus(result.blockId);
+          clearBlockSaveRequest(result.blockId, result.requestSeq);
+        }
+        return;
+      }
+
+      const failed = currentResults.find((r) => r.status === "rejected");
       if (failed?.status === "rejected") {
         setEditorError({
           title: t("batchUpdateFailed"),
           detail: resolvePromptCanvasErrorMessage(failed.reason, t("batchUpdateFailed")),
         });
+        for (const result of currentResults) {
+          if (result.status === "rejected") {
+            setSaveStatus(result.blockId, "error");
+          } else {
+            clearSaveStatus(result.blockId);
+          }
+          clearBlockSaveRequest(result.blockId, result.requestSeq);
+        }
         rollbackToCommitted();
         onRefresh?.();
       } else {
+        const fulfilled = currentResults.filter(
+          (result) => result.status === "fulfilled"
+        );
         const updatedBlocksById = new Map(
-          results.flatMap((result) =>
-            result.status === "fulfilled" ? [[result.value.id, result.value] as const] : []
-          )
+          fulfilled.map((result) => [result.updated.id, result.updated])
         );
         committedBlocksRef.current = committedBlocksRef.current.map((b) =>
           updatedBlocksById.get(b.id) ?? b
@@ -725,6 +764,10 @@ const PromptCanvas = forwardRef<
         setBlocks((prev) =>
           prev.map((b) => updatedBlocksById.get(b.id) ?? b)
         );
+        for (const result of fulfilled) {
+          setSaveStatus(result.blockId, "saved");
+          clearBlockSaveRequest(result.blockId, result.requestSeq);
+        }
       }
       schedulePreviewRefresh();
     } finally {
