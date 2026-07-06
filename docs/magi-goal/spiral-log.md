@@ -31571,3 +31571,63 @@ Non-claims:
 - This does not change toggle persistence, save timing, batch updates,
   read-only behavior, prompt preview rendering, variable handling, or backend
   prompt APIs.
+
+## 2026-07-06 UI Cycle OO - 审视
+
+Questions:
+
+1. Do disabled expand/collapse-all controls explain why they are unavailable?
+2. Can the buttons keep stable action names while making no-op state
+   inspectable?
+3. Can this clarify the block toolbar without changing expansion behavior?
+
+Findings:
+
+- Expand-all and collapse-all controls already disabled impossible no-op
+  actions.
+- The disabled controls reused the same native `title` as the enabled action,
+  so hover inspection did not distinguish "do this" from "already done."
+- The toolbar therefore made the state mechanically safe but not fully
+  self-explanatory.
+
+## 2026-07-06 UI Cycle OO - 执行
+
+Changes:
+
+- Added localized no-op titles for "all blocks already expanded" and "all
+  blocks already collapsed."
+- Kept the buttons' accessible names stable as the action labels.
+- Switched only the native `title` between action and no-op state copy.
+- Extended the prompt canvas regression test to cover title changes across
+  expand/collapse transitions.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 11 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 819 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OO - 提升
+
+Direction:
+
+- Toolbar controls should preserve stable action names while using inspectable
+  text to explain disabled no-op states.
+- Prompt block management should make safe state obvious before users try an
+  unavailable action.
+
+Non-claims:
+
+- This does not change expand/collapse behavior, block persistence, batch
+  updates, read-only behavior, preview rendering, variable handling, or backend
+  prompt APIs.

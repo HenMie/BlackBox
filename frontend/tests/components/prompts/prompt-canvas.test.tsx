@@ -379,18 +379,22 @@ describe("PromptCanvas", () => {
 
     expect(expandAllButton).toHaveAttribute("title", "expandAllBlocks");
     expect(expandAllButton).not.toBeDisabled();
-    expect(collapseAllButton).toHaveAttribute("title", "collapseAllBlocks");
+    expect(collapseAllButton).toHaveAttribute("title", "allBlocksAlreadyCollapsed");
     expect(collapseAllButton).toBeDisabled();
 
     await user.click(expandAllButton);
 
     expect(expandAllButton).toBeDisabled();
+    expect(expandAllButton).toHaveAttribute("title", "allBlocksAlreadyExpanded");
     expect(collapseAllButton).not.toBeDisabled();
+    expect(collapseAllButton).toHaveAttribute("title", "collapseAllBlocks");
 
     await user.click(collapseAllButton);
 
     expect(expandAllButton).not.toBeDisabled();
+    expect(expandAllButton).toHaveAttribute("title", "expandAllBlocks");
     expect(collapseAllButton).toBeDisabled();
+    expect(collapseAllButton).toHaveAttribute("title", "allBlocksAlreadyCollapsed");
   });
 
   it("flushes pending title edits through the ref and exposes failures", async () => {

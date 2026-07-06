@@ -123,6 +123,12 @@ const PromptCanvas = forwardRef<
   const allBlocksCollapsed = expandedBlockCount === 0;
   const allBlocksEnabled = blocks.length > 0 && blocks.every((block) => block.enabled);
   const allBlocksDisabled = blocks.length > 0 && blocks.every((block) => !block.enabled);
+  const expandAllBlocksTitle = allBlocksExpanded
+    ? t("allBlocksAlreadyExpanded")
+    : expandAllBlocksLabel;
+  const collapseAllBlocksTitle = allBlocksCollapsed
+    ? t("allBlocksAlreadyCollapsed")
+    : collapseAllBlocksLabel;
   const committedBlocksRef = useRef<PromptBlock[]>(template.blocks);
   const templateIdRef = useRef(template.id);
   templateIdRef.current = template.id;
@@ -510,7 +516,7 @@ const PromptCanvas = forwardRef<
                   onClick={handleExpandAll}
                   disabled={allBlocksExpanded}
                   aria-label={expandAllBlocksLabel}
-                  title={expandAllBlocksLabel}
+                  title={expandAllBlocksTitle}
                 >
                   <ChevronsDown className="size-3.5" />
                 </Button>
@@ -520,7 +526,7 @@ const PromptCanvas = forwardRef<
                   onClick={handleCollapseAll}
                   disabled={allBlocksCollapsed}
                   aria-label={collapseAllBlocksLabel}
-                  title={collapseAllBlocksLabel}
+                  title={collapseAllBlocksTitle}
                 >
                   <ChevronsUp className="size-3.5" />
                 </Button>
