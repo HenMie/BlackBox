@@ -33519,3 +33519,72 @@ Non-claims:
 - This does not change block content editing, update payloads, preview rendering
   output, variable diagnostics, batch update semantics, token estimation, or
   backend prompt APIs.
+
+## 2026-07-06 UI Cycle PS - 审视
+
+Questions:
+
+1. After a parent calls `flushPendingSaves`, does a successful edit become the
+   rollback baseline for later failures?
+2. Can a later failed save erase a title/content edit that the backend already
+   accepted during flush?
+3. Should flush-state feedback use the same explicit save status path as normal
+   debounced saves?
+
+Findings:
+
+- `flushPendingSaves` sent pending block updates but discarded the successful
+  `updateBlock` response.
+- Because the committed baseline was not updated after a successful flush, a
+  later failed toggle could roll the UI back to the template's original block
+  instead of the block that had already been saved.
+- The normal debounced save path already had the correct baseline update,
+  status feedback, and preview refresh semantics; the ref flush path had drifted
+  from that behavior.
+
+## 2026-07-06 UI Cycle PS - 执行
+
+Changes:
+
+- Updated `flushPendingSaves` to preserve returned updated blocks as the new
+  committed baseline.
+- Marked flushed blocks as `saving` and then `saved`, while failed flushed
+  blocks are marked `error` and still surface the concrete save failure.
+- Refreshed the prompt preview after successful flushed updates.
+- Added a regression test proving a later failed toggle rolls back to the
+  flushed title instead of the original title.
+
+Verification:
+
+- The new focused regression test failed before implementation because the
+  later failed toggle restored the original `Opening` title after
+  `flushPendingSaves` had already saved `Committed title`.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "keeps flushed edits as the rollback baseline"`
+  passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 839 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server on port 3108 and
+  `curl -fsS http://127.0.0.1:3108/healthz` returned `{"status":"ok"}`;
+  the server was stopped after validation and port 3108 was clear.
+
+## 2026-07-06 UI Cycle PS - 提升
+
+Direction:
+
+- A successful flush is a real save boundary, so future error recovery must
+  preserve it as durable state.
+- Prompt editor trust depends on every save path sharing the same visible
+  semantics: pending, accepted, failed, and rollback-to-last-accepted.
+
+Non-claims:
+
+- This does not change update payload shapes, block deletion/reorder behavior,
+  batch update semantics, preview rendering output, variable diagnostics, token
+  estimation, or backend prompt APIs.

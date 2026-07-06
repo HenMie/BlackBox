@@ -312,23 +312,60 @@ const PromptCanvas = forwardRef<
     }
     debounceTimers.current.clear();
 
-    // Flush all pending updates
-    const promises: Promise<void>[] = [];
-    for (const [blockId, data] of pendingUpdates.current.entries()) {
-      promises.push(
-        updateBlock(blockId, data).then(() => {})
-      );
-    }
+    const pendingEntries = Array.from(pendingUpdates.current.entries());
+    if (pendingEntries.length === 0) return;
+
     pendingUpdates.current.clear();
-    const results = await Promise.allSettled(promises);
+    setEditorError(null);
+    for (const [blockId] of pendingEntries) {
+      setSaveStatus(blockId, "saving");
+    }
+
+    const results = await Promise.all(
+      pendingEntries.map(async ([blockId, data]) => {
+        try {
+          return {
+            status: "fulfilled" as const,
+            blockId,
+            updated: await updateBlock(blockId, data),
+          };
+        } catch (reason) {
+          return {
+            status: "rejected" as const,
+            blockId,
+            reason,
+          };
+        }
+      })
+    );
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    if (fulfilled.length > 0) {
+      const updatedById = new Map(
+        fulfilled.map((result) => [result.blockId, result.updated])
+      );
+      committedBlocksRef.current = committedBlocksRef.current.map((block) =>
+        updatedById.get(block.id) ?? block
+      );
+      setBlocks((prev) => prev.map((block) => updatedById.get(block.id) ?? block));
+      for (const result of fulfilled) {
+        setSaveStatus(result.blockId, "saved");
+      }
+      schedulePreviewRefresh();
+    }
+
     const failed = results.find((result) => result.status === "rejected");
     if (failed?.status === "rejected") {
       const message = resolvePromptCanvasErrorMessage(failed.reason, t("saveFailed"));
+      for (const result of results) {
+        if (result.status === "rejected") {
+          setSaveStatus(result.blockId, "error");
+        }
+      }
       setEditorError({ title: t("saveFailed"), detail: message });
       rollbackToCommitted();
       throw failed.reason instanceof Error ? failed.reason : new Error(message);
     }
-  }, [rollbackToCommitted, t]);
+  }, [rollbackToCommitted, schedulePreviewRefresh, setSaveStatus, t]);
 
   useImperativeHandle(
     ref,

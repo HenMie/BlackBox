@@ -733,6 +733,38 @@ describe("PromptCanvas", () => {
     expect(collapseAllButton).toHaveAttribute("title", "allBlocksAlreadyCollapsed");
   });
 
+  it("keeps flushed edits as the rollback baseline for later save failures", async () => {
+    const canvasRef = createRef<PromptCanvasRef>();
+    promptApiMocks.updateBlock
+      .mockResolvedValueOnce({
+        ...promptBlock,
+        title: "Committed title",
+      })
+      .mockRejectedValueOnce(new Error("toggle offline"));
+
+    render(<PromptCanvas ref={canvasRef} template={makeTemplate([promptBlock])} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
+      target: { value: "Committed title" },
+    });
+
+    await act(async () => {
+      await canvasRef.current?.flushPendingSaves();
+    });
+
+    expect(screen.getByDisplayValue("Committed title")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("switch", {
+      name: "blockInclusion:Committed title",
+    }));
+
+    const alert = await screen.findByRole("alert", { name: "saveFailed" });
+    expect(alert).toHaveAccessibleDescription("toggle offline");
+    expect(screen.getByDisplayValue("Committed title")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Opening")).not.toBeInTheDocument();
+  });
+
   it("flushes pending title edits through the ref and exposes failures", async () => {
     const user = userEvent.setup();
     const canvasRef = createRef<PromptCanvasRef>();
