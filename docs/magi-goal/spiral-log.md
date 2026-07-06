@@ -33589,6 +33589,70 @@ Non-claims:
   batch update semantics, preview rendering output, variable diagnostics, token
   estimation, or backend prompt APIs.
 
+## 2026-07-06 UI Cycle PU - 审视
+
+Questions:
+
+1. If a block has a pending debounced edit, should confirming deletion cancel
+   that pending save?
+2. Can a stale autosave still call `updateBlock` for a block that has already
+   been removed?
+3. Can deletion supersede pending edits without hiding current delete failures?
+
+Findings:
+
+- Title and content edits keep pending updates and debounce timers until the
+  500ms save window fires.
+- The delete path removed the block optimistically but did not clear pending
+  updates, debounce timers, or active save ownership for that block.
+- A prior debounce could still call `updateBlock` for a deleted block after the
+  delete operation had already succeeded.
+
+## 2026-07-06 UI Cycle PU - 执行
+
+Changes:
+
+- Added a `cancelPendingBlockSave` helper that clears a block's debounce timer,
+  pending update payload, active save ownership, and save-status feedback.
+- Called that cancellation immediately after delete confirmation and before the
+  optimistic block removal.
+- Added a regression test covering edit-then-delete behavior across the full
+  debounce window.
+
+Verification:
+
+- The new focused regression test failed before implementation because
+  `updateBlock` was called once after deletion with `{ title: "Pending delete title" }`.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "cancels pending block edits"`
+  passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 19 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 841 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server on port 3110 and
+  `curl -fsS http://127.0.0.1:3110/healthz` returned `{"status":"ok"}`;
+  the server was stopped after validation and port 3110 was clear.
+
+## 2026-07-06 UI Cycle PU - 提升
+
+Direction:
+
+- Deletion is a superseding user intent; pending edits should not resurrect save
+  work for removed blocks.
+- Prompt editor trust depends on destructive actions cancelling obsolete
+  background work while current delete failures still surface explicitly.
+
+Non-claims:
+
+- This does not change delete API semantics, update payload shapes, reorder
+  behavior, batch update semantics, preview output, variables, token estimation,
+  or backend prompt APIs.
+
 ## 2026-07-06 UI Cycle PT - 审视
 
 Questions:

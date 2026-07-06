@@ -256,6 +256,19 @@ const PromptCanvas = forwardRef<
     [clearSaveStatusTimer]
   );
 
+  const cancelPendingBlockSave = useCallback(
+    (blockId: string) => {
+      const existingTimer = debounceTimers.current.get(blockId);
+      if (existingTimer) clearTimeout(existingTimer);
+
+      debounceTimers.current.delete(blockId);
+      pendingUpdates.current.delete(blockId);
+      activeBlockSaveRequestRef.current.delete(blockId);
+      clearSaveStatus(blockId);
+    },
+    [clearSaveStatus]
+  );
+
   // --- Auto-refresh preview ---
   const schedulePreviewRefresh = useCallback(() => {
     if (previewTimer.current) clearTimeout(previewTimer.current);
@@ -573,6 +586,7 @@ const PromptCanvas = forwardRef<
 
   async function handleDeleteBlock(id: string, title: string) {
     if (!confirm(t("deleteBlockConfirmFor", { title }))) return;
+    cancelPendingBlockSave(id);
     setBlocks((prev) => prev.filter((b) => b.id !== id));
     setExpandedIds((prev) => {
       const next = new Set(prev);
