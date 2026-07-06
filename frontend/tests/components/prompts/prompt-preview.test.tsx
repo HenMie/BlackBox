@@ -129,6 +129,12 @@ describe("PromptPreview", () => {
       "stats.unresolvedVariablesFor:Warm Chat:1",
     );
     expect(unresolvedVariables.className).toContain("border-amber-500/40");
+    const unresolvedWarning = screen.getByTestId("prompt-preview-unresolved-warning");
+    expect(unresolvedWarning).toHaveTextContent("unresolvedVariablesWarningFor:Warm Chat:1");
+    expect(unresolvedWarning).toHaveAttribute(
+      "title",
+      "unresolvedVariablesWarningFor:Warm Chat:1",
+    );
   });
 
   it("announces loading while rendering an empty preview", () => {
@@ -178,6 +184,7 @@ describe("PromptPreview", () => {
       "stats.unresolvedVariablesFor:Warm Chat:0",
     );
     expect(screen.getByTestId("prompt-preview-unresolved-variables")).toHaveTextContent("0");
+    expect(screen.queryByTestId("prompt-preview-unresolved-warning")).not.toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "previewBlocksFor:Warm Chat" }))
       .not.toBeInTheDocument();
   });
@@ -260,9 +267,8 @@ describe("PromptPreview", () => {
     expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining("resolvedVariableStatus"));
     expect(copyButton).toHaveTextContent("copyPreviewBlockCopied");
     expect(copyButton).toHaveAttribute("title", `copyPreviewBlockCopiedFor:${blockTitle}`);
-    expect(screen.getByRole("status")).toHaveTextContent(
-      `copyPreviewBlockCopiedFor:${blockTitle}`,
-    );
+    const blockCopyStatus = screen.getByText(`copyPreviewBlockCopiedFor:${blockTitle}`);
+    expect(blockCopyStatus).toHaveAttribute("role", "status");
 
     rerender(
       <PromptPreview
@@ -335,7 +341,8 @@ describe("PromptPreview", () => {
     expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining("System context"));
     expect(copyAllButton).toHaveTextContent("copyPreviewCopied");
     expect(copyAllButton).toHaveAttribute("title", "copyPreviewCopiedFor:Warm Chat");
-    expect(screen.getByRole("status")).toHaveTextContent("copyPreviewCopiedFor:Warm Chat");
+    const copyAllStatus = screen.getByText("copyPreviewCopiedFor:Warm Chat");
+    expect(copyAllStatus).toHaveAttribute("role", "status");
   });
 
   it("surfaces full preview copy failures", async () => {

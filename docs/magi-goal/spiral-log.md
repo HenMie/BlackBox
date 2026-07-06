@@ -32325,6 +32325,69 @@ Non-claims:
   behavior, variable resolution, character counting, token estimation, preview
   loading/error behavior, block persistence, or backend prompt APIs.
 
+## 2026-07-06 UI Cycle PB - 审视
+
+Questions:
+
+1. Once unresolved-variable counts are visible, does the preview explain the
+   practical copy consequence clearly enough?
+2. Can the warning stay non-blocking so users still decide whether to copy the
+   raw rendered prompt?
+3. Can the added status coexist with existing copy success/failure feedback
+   without relying on a single global `role=status` assumption?
+
+Findings:
+
+- The unresolved-variable badge identifies a count, but it does not explain
+  that copying the preview preserves unresolved placeholders.
+- Copy should remain available because prompt authors may intentionally inspect
+  or reuse the raw placeholder output.
+- Adding a second status region requires tests to target concrete feedback text,
+  not assume the preview has only one `role=status` element.
+
+## 2026-07-06 UI Cycle PB - 执行
+
+Changes:
+
+- Added a non-blocking unresolved-variable warning below the PromptPreview stats
+  row when unresolved variables are present.
+- The warning is localized, visible, titled, and announced as polite status.
+- Empty or clean previews do not render the warning.
+- Existing copy success tests now assert the concrete copy feedback text remains
+  a status, so copy feedback and preview health status can coexist.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 16 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 827 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle PB - 提升
+
+Direction:
+
+- Preview diagnostics should pair compact counts with concrete user-impact copy
+  when an action like copy would preserve questionable output.
+- Status regions should be specific enough for assistive technology and tests to
+  distinguish preview health from copy feedback.
+
+Non-claims:
+
+- This does not change preview rendering, copied content, clipboard API
+  behavior, variable resolution, character counting, token estimation, preview
+  loading/error behavior, block persistence, or backend prompt APIs.
+
 ## 2026-07-06 UI Cycle PA - 审视
 
 Questions:

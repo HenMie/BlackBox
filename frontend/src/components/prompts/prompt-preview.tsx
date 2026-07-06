@@ -173,6 +173,12 @@ function PromptPreview({
   const unresolvedVariablesClassName = unresolvedVariableCount > 0
     ? "border-amber-500/40 bg-amber-500/10 text-xs text-foreground"
     : "text-xs";
+  const unresolvedVariablesWarning = unresolvedVariableCount > 0
+    ? t("unresolvedVariablesWarningFor", {
+      name: templateName,
+      count: formattedUnresolvedVariableCount,
+    })
+    : null;
   const previewError = error ? (
     <div
       role="alert"
@@ -364,6 +370,17 @@ function PromptPreview({
           </Button>
         ) : null}
       </div>
+      {unresolvedVariablesWarning ? (
+        <p
+          role="status"
+          aria-live="polite"
+          data-testid="prompt-preview-unresolved-warning"
+          title={unresolvedVariablesWarning}
+          className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
+        >
+          {unresolvedVariablesWarning}
+        </p>
+      ) : null}
       {copyAllStatus ? (
         <p
           role={copyAllStatus.kind === "error" ? "alert" : "status"}

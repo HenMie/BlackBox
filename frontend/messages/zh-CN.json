@@ -1596,6 +1596,7 @@
       "resolvedVariableStatus": "已解析",
       "unresolvedVariableLabel": "未解析变量 {key}：{value}",
       "unresolvedVariableStatus": "未解析",
+      "unresolvedVariablesWarningFor": "模板「{name}」的预览仍有 {count} 个未解析变量，复制内容会保留这些占位符。",
       "deleteBlockConfirm": "删除这个块？",
       "newBlockTitle": "新块",
       "blocksTitle": "块（{count}）",

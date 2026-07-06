@@ -1596,6 +1596,7 @@
       "resolvedVariableStatus": "Resolved",
       "unresolvedVariableLabel": "Unresolved variable {key}: {value}",
       "unresolvedVariableStatus": "Unresolved",
+      "unresolvedVariablesWarningFor": "Preview for {name} still has {count} unresolved variables. Copied content will keep those placeholders.",
       "deleteBlockConfirm": "Delete this block?",
       "newBlockTitle": "New Block",
       "blocksTitle": "Blocks ({count})",
