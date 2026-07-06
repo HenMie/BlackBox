@@ -773,7 +773,7 @@ describe("PromptCanvas", () => {
 
   it("marks batch updates busy and blocks duplicate batch actions", async () => {
     const user = userEvent.setup();
-    const updateRequest = createDeferred<unknown>();
+    const updateRequest = createDeferred<PromptBlock>();
     promptApiMocks.updateBlock.mockReturnValueOnce(updateRequest.promise);
 
     render(<PromptCanvas template={makeTemplate([promptBlock])} />);
@@ -796,7 +796,10 @@ describe("PromptCanvas", () => {
     expect(promptApiMocks.updateBlock).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      updateRequest.resolve(undefined);
+      updateRequest.resolve({
+        ...promptBlock,
+        enabled: true,
+      });
       await updateRequest.promise;
     });
 
@@ -842,6 +845,34 @@ describe("PromptCanvas", () => {
     });
 
     expect(promptApiMocks.updateBlock).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses returned blocks after batch inclusion saves pending edits", async () => {
+    const user = userEvent.setup();
+    promptApiMocks.updateBlock.mockResolvedValueOnce({
+      ...promptBlock,
+      title: "Server title",
+      enabled: true,
+    });
+
+    render(<PromptCanvas template={makeTemplate([promptBlock])} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
+      target: { value: "Client title" },
+    });
+
+    await user.click(screen.getByRole("button", { name: "batchActions" }));
+    await user.click(await screen.findByRole("menuitem", {
+      name: "enableAllBlocks",
+    }));
+
+    expect(promptApiMocks.updateBlock).toHaveBeenCalledWith(promptBlock.id, {
+      title: "Client title",
+      enabled: true,
+    });
+    expect(await screen.findByDisplayValue("Server title")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Client title")).not.toBeInTheDocument();
   });
 
   it("disables no-op batch toggle menu items", async () => {

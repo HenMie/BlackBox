@@ -33920,3 +33920,71 @@ Non-claims:
 - This does not change batch enable/disable semantics, deletion behavior,
   template switching behavior, explicit `flushPendingSaves` behavior, preview
   output, variables, token estimation, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle PY - 审视
+
+Questions:
+
+1. After batch inclusion saves pending edits, should the API-returned block be
+   the canonical UI and rollback baseline?
+2. Can local batch payloads hide server-normalized title/content/metadata after
+   a successful batch save?
+3. Can batch success use returned data without weakening explicit failure
+   rollback?
+
+Findings:
+
+- Batch toggles now merged pending edits into the save payload, but the success
+  path still copied local request data into committed and visible state.
+- The real `updateBlock` contract returns a `PromptBlock`, which may include
+  server-normalized fields and timestamps.
+- Ignoring returned blocks made batch success less authoritative than
+  single-block save, flush, and reorder paths.
+
+## 2026-07-06 UI Cycle PY - 执行
+
+Changes:
+
+- Updated the batch enable/disable success path to build committed and visible
+  state from fulfilled `PromptBlock` responses.
+- Kept the failure path unchanged: concrete batch error, rollback to committed
+  state, and `onRefresh` for reconciliation.
+- Added a regression test proving that when the client sends `Client title` and
+  the API returns `Server title`, the editor shows the returned server title.
+- Tightened the busy-state test mock so it resolves with a real `PromptBlock`
+  instead of an undefined success shape.
+
+Verification:
+
+- The new focused regression test failed before implementation because
+  `Server title` was not found and the editor still displayed the client-side
+  title.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "uses returned blocks after batch inclusion saves pending edits"`
+  passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 23 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 845 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server on port 3114 and
+  `curl -fsS http://127.0.0.1:3114/healthz` returned `{"status":"ok"}`;
+  the server was stopped after validation and port 3114 was clear.
+
+## 2026-07-06 UI Cycle PY - 提升
+
+Direction:
+
+- Successful saves should converge the visible editor and rollback baseline to
+  backend truth, not merely the local request shape.
+- Batch controls now share the same trust semantics as single-block saves:
+  explicit failure rolls back, successful responses become canonical.
+
+Non-claims:
+
+- This does not change batch failure rollback semantics, delete/reorder
+  behavior, template switching, explicit flush semantics, preview output,
+  variables, token estimation, or backend prompt APIs.

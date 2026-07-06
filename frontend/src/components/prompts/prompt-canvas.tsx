@@ -699,10 +699,6 @@ const PromptCanvas = forwardRef<
         data: pendingData ? { ...pendingData, enabled } : { enabled },
       };
     });
-    const batchUpdatesById = new Map(
-      batchUpdates.map(({ blockId, data }) => [blockId, data])
-    );
-
     try {
       const results = await Promise.allSettled(
         batchUpdates.map(({ blockId, data }) => updateBlock(blockId, data))
@@ -718,15 +714,16 @@ const PromptCanvas = forwardRef<
         rollbackToCommitted();
         onRefresh?.();
       } else {
-        committedBlocksRef.current = committedBlocksRef.current.map((b) => {
-          const data = batchUpdatesById.get(b.id);
-          return data ? { ...b, ...data } : b;
-        });
+        const updatedBlocksById = new Map(
+          results.flatMap((result) =>
+            result.status === "fulfilled" ? [[result.value.id, result.value] as const] : []
+          )
+        );
+        committedBlocksRef.current = committedBlocksRef.current.map((b) =>
+          updatedBlocksById.get(b.id) ?? b
+        );
         setBlocks((prev) =>
-          prev.map((b) => {
-            const data = batchUpdatesById.get(b.id);
-            return data ? { ...b, ...data } : b;
-          })
+          prev.map((b) => updatedBlocksById.get(b.id) ?? b)
         );
       }
       schedulePreviewRefresh();
