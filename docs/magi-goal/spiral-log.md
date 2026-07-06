@@ -31933,3 +31933,68 @@ Non-claims:
 - This does not change variable resolution, preview block ordering, prompt
   rendering, character counting, token estimation, preview loading/error
   behavior, block persistence, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OU - 审视
+
+Questions:
+
+1. Can users copy the full rendered preview without manually selecting multiple
+   blocks?
+2. Does the full-preview copy action preserve canonical rendered block content
+   rather than copying visual diagnostics, titles, or DOM adornments?
+3. Can this improve full-template debugging without changing rendering,
+   counting, block persistence, or backend prompt APIs?
+
+Findings:
+
+- The previous cycle added safe per-block copying, but full-template debugging
+  still required manual selection across multiple blocks.
+- Manual selection across decorated preview blocks could include role labels,
+  titles, resolved/unresolved chips, or variable-key chips.
+- `RenderPreviewResult.rendered_blocks` already preserves block order and each
+  canonical `content` string, which is the right source for an all-preview copy.
+
+## 2026-07-06 UI Cycle OU - 执行
+
+Changes:
+
+- Added a "copy all" action to rendered prompt previews.
+- The action copies rendered block `content` strings in preview order, separated
+  by blank lines.
+- Added localized success, failure, and unsupported-clipboard copy for the
+  full-preview action.
+- Added explicit success status and failure alert near the preview statistics.
+- Reset full-preview copy feedback on preview refresh.
+- Extended PromptPreview tests to cover ordered raw-copy content and failure
+  surfacing for the full-preview action.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 12 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 823 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OU - 提升
+
+Direction:
+
+- Full-template debugging actions should work from structured preview data,
+  not from rendered DOM selection.
+- Copy affordances should scale from single block to full preview with the same
+  state vocabulary and failure exposure.
+
+Non-claims:
+
+- This does not change variable resolution, preview block ordering, prompt
+  rendering, character counting, token estimation, preview loading/error
+  behavior, block persistence, or backend prompt APIs.

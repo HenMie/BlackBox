@@ -260,6 +260,90 @@ describe("PromptPreview", () => {
       .toHaveTextContent("copyPreviewBlock");
   });
 
+  it("copies the full rendered preview content in block order", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const previewResult: RenderPreviewResult = {
+      total_chars: 75,
+      total_token_estimate: 15,
+      rendered_blocks: [
+        {
+          block_id: "block-copy-all-1",
+          role: "system",
+          title: "System context",
+          content: "System line with 2026-03-05",
+          segments: [
+            { kind: "text", text: "System line with ", full_key: null },
+            { kind: "resolved_variable", text: "2026-03-05", full_key: "system.date" },
+          ],
+        },
+        {
+          block_id: "block-copy-all-2",
+          role: "user",
+          title: "User input",
+          content: "User line with {{chat.current_input}}",
+          segments: [
+            { kind: "text", text: "User line with ", full_key: null },
+            {
+              kind: "unresolved_variable",
+              text: "{{chat.current_input}}",
+              full_key: "chat.current_input",
+            },
+          ],
+        },
+      ],
+    };
+
+    render(<PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />);
+
+    const copyAllButton = screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" });
+    await user.click(copyAllButton);
+
+    expect(writeText).toHaveBeenCalledWith(
+      "System line with 2026-03-05\n\nUser line with {{chat.current_input}}",
+    );
+    expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining("resolvedVariableStatus"));
+    expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining("System context"));
+    expect(copyAllButton).toHaveTextContent("copyPreviewCopied");
+    expect(copyAllButton).toHaveAttribute("title", "copyPreviewCopiedFor:Warm Chat");
+    expect(screen.getByRole("status")).toHaveTextContent("copyPreviewCopiedFor:Warm Chat");
+  });
+
+  it("surfaces full preview copy failures", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockRejectedValue(new Error("clipboard blocked"));
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const previewResult: RenderPreviewResult = {
+      total_chars: 11,
+      total_token_estimate: 2,
+      rendered_blocks: [
+        {
+          block_id: "block-copy-all-error",
+          role: "system",
+          title: "System",
+          content: "Hello world",
+          segments: [],
+        },
+      ],
+    };
+
+    render(<PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />);
+
+    await user.click(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }));
+
+    expect(writeText).toHaveBeenCalledWith("Hello world");
+    expect(screen.getByRole("alert")).toHaveTextContent("clipboard blocked");
+    expect(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }))
+      .toHaveTextContent("copyPreview");
+  });
+
   it("surfaces preview block copy failures", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockRejectedValue(new Error("clipboard denied"));

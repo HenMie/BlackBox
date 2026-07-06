@@ -19,6 +19,11 @@ type CopyPreviewStatus = {
   message: string;
 };
 
+type CopyActionStatus = {
+  kind: "copied" | "error";
+  message: string;
+};
+
 function resolvePreviewCopyErrorMessage(error: unknown, fallback: string) {
   if (error instanceof Error && error.message.trim()) {
     return error.message;
@@ -120,6 +125,7 @@ function PromptPreview({
 }) {
   const t = useTranslations("prompts.editor");
   const [copyStatus, setCopyStatus] = useState<CopyPreviewStatus | null>(null);
+  const [copyAllStatus, setCopyAllStatus] = useState<CopyActionStatus | null>(null);
   const previewErrorTitleId = useId();
   const previewErrorDetailId = useId();
   const pendingTitleId = useId();
@@ -156,6 +162,7 @@ function PromptPreview({
 
   useEffect(() => {
     setCopyStatus(null);
+    setCopyAllStatus(null);
   }, [previewResult]);
 
   if (!previewResult) {
@@ -182,6 +189,32 @@ function PromptPreview({
   }
 
   const hasRenderedBlocks = previewResult.rendered_blocks.length > 0;
+  const renderedPreviewText = previewResult.rendered_blocks
+    .map((block) => block.content)
+    .join("\n\n");
+  const isAllCopied = copyAllStatus?.kind === "copied";
+  const copyAllLabel = isAllCopied
+    ? t("copyPreviewCopiedFor", { name: templateName })
+    : t("copyPreviewFor", { name: templateName });
+  const copyAllText = isAllCopied ? t("copyPreviewCopied") : t("copyPreview");
+
+  async function handleCopyPreview() {
+    try {
+      if (typeof navigator === "undefined" || typeof navigator.clipboard?.writeText !== "function") {
+        throw new Error(t("copyPreviewUnavailable"));
+      }
+      await navigator.clipboard.writeText(renderedPreviewText);
+      setCopyAllStatus({
+        kind: "copied",
+        message: t("copyPreviewCopiedFor", { name: templateName }),
+      });
+    } catch (copyError) {
+      setCopyAllStatus({
+        kind: "error",
+        message: resolvePreviewCopyErrorMessage(copyError, t("copyPreviewFailed")),
+      });
+    }
+  }
 
   async function handleCopyBlock(block: RenderedBlock) {
     try {
@@ -209,7 +242,7 @@ function PromptPreview({
       {previewError}
 
       {/* Stats */}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Badge
           variant="outline"
           className="text-xs"
@@ -228,7 +261,38 @@ function PromptPreview({
         >
           {t("stats.totalTokens")}: {formattedTokenEstimate}
         </Badge>
+        {hasRenderedBlocks ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="ml-auto"
+            aria-label={copyAllLabel}
+            title={copyAllLabel}
+            onClick={() => void handleCopyPreview()}
+          >
+            {isAllCopied ? (
+              <Check aria-hidden="true" className="size-3" />
+            ) : (
+              <Clipboard aria-hidden="true" className="size-3" />
+            )}
+            {copyAllText}
+          </Button>
+        ) : null}
       </div>
+      {copyAllStatus ? (
+        <p
+          role={copyAllStatus.kind === "error" ? "alert" : "status"}
+          aria-live={copyAllStatus.kind === "error" ? "assertive" : "polite"}
+          className={
+            copyAllStatus.kind === "error"
+              ? "text-xs text-destructive"
+              : "text-xs text-muted-foreground"
+          }
+        >
+          {copyAllStatus.message}
+        </p>
+      ) : null}
 
       {hasRenderedBlocks ? (
         <div className="space-y-2" role="list" aria-label={previewBlocksLabel}>
