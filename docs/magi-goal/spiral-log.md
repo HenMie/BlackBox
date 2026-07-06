@@ -31631,3 +31631,63 @@ Non-claims:
 - This does not change expand/collapse behavior, block persistence, batch
   updates, read-only behavior, preview rendering, variable handling, or backend
   prompt APIs.
+
+## 2026-07-06 UI Cycle OP - 审视
+
+Questions:
+
+1. Do disabled batch enable/disable menu items explain why they are unavailable?
+2. Can menu items keep stable action names while exposing no-op state in
+   inspectable copy?
+3. Can this clarify prompt block batch controls without changing update logic?
+
+Findings:
+
+- Batch enable/disable already disabled impossible no-op actions.
+- The disabled menu items reused the same native `title` as the enabled
+  action, so hover inspection did not distinguish "do this" from "already
+  done."
+- This left the batch menu mechanically safe but less self-explanatory than
+  the surrounding block controls.
+
+## 2026-07-06 UI Cycle OP - 执行
+
+Changes:
+
+- Added localized no-op titles for "all blocks already enabled" and "all blocks
+  already disabled."
+- Kept the menu items' accessible names stable as the action labels.
+- Switched only the native `title` between action and no-op state copy.
+- Extended the prompt canvas regression tests to cover both disabled batch
+  states and the still-actionable counterpart.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 11 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 819 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OP - 提升
+
+Direction:
+
+- Batch menus should preserve stable action names while using inspectable text
+  to explain disabled no-op states.
+- Prompt block toolbar controls should communicate both possible action and
+  current aggregate state before users try an unavailable command.
+
+Non-claims:
+
+- This does not change batch update behavior, request sequencing, rollback,
+  block persistence, read-only behavior, preview rendering, variable handling,
+  or backend prompt APIs.

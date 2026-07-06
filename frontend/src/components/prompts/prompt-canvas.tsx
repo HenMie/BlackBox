@@ -129,6 +129,12 @@ const PromptCanvas = forwardRef<
   const collapseAllBlocksTitle = allBlocksCollapsed
     ? t("allBlocksAlreadyCollapsed")
     : collapseAllBlocksLabel;
+  const enableAllBlocksTitle = allBlocksEnabled
+    ? t("allBlocksAlreadyEnabled")
+    : enableAllBlocksLabel;
+  const disableAllBlocksTitle = allBlocksDisabled
+    ? t("allBlocksAlreadyDisabled")
+    : disableAllBlocksLabel;
   const committedBlocksRef = useRef<PromptBlock[]>(template.blocks);
   const templateIdRef = useRef(template.id);
   templateIdRef.current = template.id;
@@ -551,7 +557,7 @@ const PromptCanvas = forwardRef<
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem
                         aria-label={enableAllBlocksLabel}
-                        title={enableAllBlocksLabel}
+                        title={enableAllBlocksTitle}
                         disabled={allBlocksEnabled}
                         onClick={() => handleBatchToggle(true)}
                       >
@@ -559,7 +565,7 @@ const PromptCanvas = forwardRef<
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         aria-label={disableAllBlocksLabel}
-                        title={disableAllBlocksLabel}
+                        title={disableAllBlocksTitle}
                         disabled={allBlocksDisabled}
                         onClick={() => handleBatchToggle(false)}
                       >

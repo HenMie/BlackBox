@@ -280,7 +280,7 @@ describe("PromptCanvas", () => {
     });
     expect(enableAllItem).toHaveAttribute("title", "enableAllBlocks");
     expect(screen.getByRole("menuitem", { name: "disableAllBlocks" }))
-      .toHaveAttribute("title", "disableAllBlocks");
+      .toHaveAttribute("title", "allBlocksAlreadyDisabled");
     await user.click(enableAllItem);
 
     let alert: HTMLElement | null = null;
@@ -348,8 +348,11 @@ describe("PromptCanvas", () => {
       name: "disableAllBlocks",
     });
     expect(disabledDisableAllItem).toHaveAttribute("aria-disabled", "true");
+    expect(disabledDisableAllItem).toHaveAttribute("title", "allBlocksAlreadyDisabled");
     expect(screen.getByRole("menuitem", { name: "enableAllBlocks" }))
       .not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "enableAllBlocks" }))
+      .toHaveAttribute("title", "enableAllBlocks");
     await user.click(disabledDisableAllItem);
     expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
 
@@ -363,8 +366,11 @@ describe("PromptCanvas", () => {
       name: "enableAllBlocks",
     });
     expect(disabledEnableAllItem).toHaveAttribute("aria-disabled", "true");
+    expect(disabledEnableAllItem).toHaveAttribute("title", "allBlocksAlreadyEnabled");
     expect(screen.getByRole("menuitem", { name: "disableAllBlocks" }))
       .not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "disableAllBlocks" }))
+      .toHaveAttribute("title", "disableAllBlocks");
     await user.click(disabledEnableAllItem);
     expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
   });
