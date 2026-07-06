@@ -33588,3 +33588,70 @@ Non-claims:
 - This does not change update payload shapes, block deletion/reorder behavior,
   batch update semantics, preview rendering output, variable diagnostics, token
   estimation, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle PT - 审视
+
+Questions:
+
+1. If a user toggles the same prompt block twice before the first save returns,
+   can the slower first response overwrite the newer choice?
+2. Do debounced block edits, immediate toggles, and ref flush saves share one
+   "latest request owns the block" contract?
+3. Can stale successes and stale failures be ignored without hiding current
+   errors or adding fallback behavior?
+
+Findings:
+
+- Immediate block toggles applied every `updateBlock` response as it arrived.
+- A slower first toggle response could restore the older enabled state after a
+  newer toggle had already saved.
+- Preview requests and batch requests already used sequence ownership; the
+  single-block save paths lacked the same protection.
+
+## 2026-07-06 UI Cycle PT - 执行
+
+Changes:
+
+- Added per-block save request sequencing in `PromptCanvas`.
+- Applied the sequence check to immediate toggles, debounced saves, and
+  `flushPendingSaves`, so only the latest request for a block can update UI,
+  committed state, save status, or preview refresh.
+- Cleared active block-save ownership on template switches, block deletion, and
+  component unmount.
+- Added a regression test proving a stale first toggle response cannot override
+  a later saved toggle state.
+
+Verification:
+
+- The new focused regression test failed before implementation because the
+  slower first response changed the switch back to `aria-checked="true"` after
+  the newer false toggle had saved.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "ignores stale block save responses"`
+  passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 18 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed with no warnings after cleanup ref capture was added.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 840 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server on port 3109 and
+  `curl -fsS http://127.0.0.1:3109/healthz` returned `{"status":"ok"}`;
+  the server was stopped after validation and port 3109 was clear.
+
+## 2026-07-06 UI Cycle PT - 提升
+
+Direction:
+
+- Prompt block saves should be causally ordered by the user's latest action,
+  not by network response order.
+- Every save path should have one visible trust model: last intent owns the
+  block, stale responses are ignored, current errors stay explicit.
+
+Non-claims:
+
+- This does not change update payload shapes, block deletion/reorder behavior,
+  batch update semantics, preview rendering output, variable diagnostics, token
+  estimation, or backend prompt APIs.

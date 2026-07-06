@@ -403,6 +403,52 @@ describe("PromptCanvas", () => {
       .not.toBeInTheDocument();
   });
 
+  it("ignores stale block save responses after a newer toggle saves", async () => {
+    const firstToggle = createDeferred<PromptBlock>();
+    const secondToggle = createDeferred<PromptBlock>();
+    promptApiMocks.updateBlock
+      .mockReturnValueOnce(firstToggle.promise)
+      .mockReturnValueOnce(secondToggle.promise);
+
+    render(<PromptCanvas template={makeTemplate([promptBlock])} />);
+
+    const inclusionSwitch = screen.getByRole("switch", {
+      name: "blockInclusion:Opening",
+    });
+    fireEvent.click(inclusionSwitch);
+    expect(inclusionSwitch).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(inclusionSwitch);
+    expect(inclusionSwitch).toHaveAttribute("aria-checked", "false");
+
+    await act(async () => {
+      secondToggle.resolve({
+        ...promptBlock,
+        enabled: false,
+      });
+      await secondToggle.promise;
+    });
+
+    expect(screen.getByRole("switch", { name: "blockInclusion:Opening" }))
+      .toHaveAttribute("aria-checked", "false");
+
+    await act(async () => {
+      firstToggle.resolve({
+        ...promptBlock,
+        enabled: true,
+      });
+      await firstToggle.promise;
+    });
+
+    expect(promptApiMocks.updateBlock).toHaveBeenNthCalledWith(1, promptBlock.id, {
+      enabled: true,
+    });
+    expect(promptApiMocks.updateBlock).toHaveBeenNthCalledWith(2, promptBlock.id, {
+      enabled: false,
+    });
+    expect(screen.getByRole("switch", { name: "blockInclusion:Opening" }))
+      .toHaveAttribute("aria-checked", "false");
+  });
+
   it("ignores stale preview failures after the template changes", async () => {
     vi.useFakeTimers();
     const stalePreview = createDeferred<RenderPreviewResult>();

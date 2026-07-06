@@ -145,6 +145,8 @@ const PromptCanvas = forwardRef<
   const activeBatchRequestRef = useRef<number | null>(null);
   const previewRequestSeqRef = useRef(0);
   const activePreviewRequestRef = useRef<number | null>(null);
+  const blockSaveRequestSeqRef = useRef(0);
+  const activeBlockSaveRequestRef = useRef<Map<string, number>>(new Map());
 
   // Debounce refs
   const pendingUpdates = useRef<Map<string, Partial<PromptBlock>>>(new Map());
@@ -158,6 +160,25 @@ const PromptCanvas = forwardRef<
 
   const rollbackToCommitted = useCallback(() => {
     setBlocks(committedBlocksRef.current);
+  }, []);
+
+  const startBlockSaveRequest = useCallback((blockId: string) => {
+    const requestSeq = blockSaveRequestSeqRef.current + 1;
+    blockSaveRequestSeqRef.current = requestSeq;
+    activeBlockSaveRequestRef.current.set(blockId, requestSeq);
+    return requestSeq;
+  }, []);
+
+  const isCurrentBlockSaveRequest = useCallback(
+    (blockId: string, requestSeq: number) =>
+      activeBlockSaveRequestRef.current.get(blockId) === requestSeq,
+    []
+  );
+
+  const clearBlockSaveRequest = useCallback((blockId: string, requestSeq: number) => {
+    if (activeBlockSaveRequestRef.current.get(blockId) === requestSeq) {
+      activeBlockSaveRequestRef.current.delete(blockId);
+    }
   }, []);
 
   const clearSaveStatusTimer = useCallback((blockId: string) => {
@@ -284,6 +305,7 @@ const PromptCanvas = forwardRef<
     activeBatchRequestRef.current = null;
     setBatchUpdating(false);
     if (templateChanged) {
+      activeBlockSaveRequestRef.current.clear();
       clearAllSaveStatusTimers();
       setSaveStatuses(new Map());
       setPreview(null);
@@ -312,33 +334,45 @@ const PromptCanvas = forwardRef<
     }
     debounceTimers.current.clear();
 
-    const pendingEntries = Array.from(pendingUpdates.current.entries());
+    const pendingEntries = Array.from(pendingUpdates.current.entries()).map(
+      ([blockId, data]) => ({
+        blockId,
+        data,
+        requestSeq: startBlockSaveRequest(blockId),
+      })
+    );
     if (pendingEntries.length === 0) return;
 
     pendingUpdates.current.clear();
     setEditorError(null);
-    for (const [blockId] of pendingEntries) {
+    for (const { blockId } of pendingEntries) {
       setSaveStatus(blockId, "saving");
     }
 
     const results = await Promise.all(
-      pendingEntries.map(async ([blockId, data]) => {
+      pendingEntries.map(async ({ blockId, data, requestSeq }) => {
         try {
           return {
             status: "fulfilled" as const,
             blockId,
+            requestSeq,
             updated: await updateBlock(blockId, data),
           };
         } catch (reason) {
           return {
             status: "rejected" as const,
             blockId,
+            requestSeq,
             reason,
           };
         }
       })
     );
-    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    const fulfilled = results.filter(
+      (result) =>
+        result.status === "fulfilled" &&
+        isCurrentBlockSaveRequest(result.blockId, result.requestSeq)
+    );
     if (fulfilled.length > 0) {
       const updatedById = new Map(
         fulfilled.map((result) => [result.blockId, result.updated])
@@ -349,23 +383,40 @@ const PromptCanvas = forwardRef<
       setBlocks((prev) => prev.map((block) => updatedById.get(block.id) ?? block));
       for (const result of fulfilled) {
         setSaveStatus(result.blockId, "saved");
+        clearBlockSaveRequest(result.blockId, result.requestSeq);
       }
       schedulePreviewRefresh();
     }
 
-    const failed = results.find((result) => result.status === "rejected");
+    const failed = results.find(
+      (result) =>
+        result.status === "rejected" &&
+        isCurrentBlockSaveRequest(result.blockId, result.requestSeq)
+    );
     if (failed?.status === "rejected") {
       const message = resolvePromptCanvasErrorMessage(failed.reason, t("saveFailed"));
       for (const result of results) {
-        if (result.status === "rejected") {
+        if (
+          result.status === "rejected" &&
+          isCurrentBlockSaveRequest(result.blockId, result.requestSeq)
+        ) {
           setSaveStatus(result.blockId, "error");
+          clearBlockSaveRequest(result.blockId, result.requestSeq);
         }
       }
       setEditorError({ title: t("saveFailed"), detail: message });
       rollbackToCommitted();
       throw failed.reason instanceof Error ? failed.reason : new Error(message);
     }
-  }, [rollbackToCommitted, schedulePreviewRefresh, setSaveStatus, t]);
+  }, [
+    clearBlockSaveRequest,
+    isCurrentBlockSaveRequest,
+    rollbackToCommitted,
+    schedulePreviewRefresh,
+    setSaveStatus,
+    startBlockSaveRequest,
+    t,
+  ]);
 
   useImperativeHandle(
     ref,
@@ -379,6 +430,7 @@ const PromptCanvas = forwardRef<
   useEffect(() => {
     const pendingEntries = pendingUpdates.current;
     const debounceEntries = debounceTimers.current;
+    const activeBlockSaveRequests = activeBlockSaveRequestRef.current;
 
     return () => {
       // Flush all pending updates
@@ -392,6 +444,7 @@ const PromptCanvas = forwardRef<
         clearTimeout(timer);
       }
       debounceEntries.clear();
+      activeBlockSaveRequests.clear();
       if (previewTimer.current) clearTimeout(previewTimer.current);
       clearAllSaveStatusTimers();
     };
@@ -410,18 +463,25 @@ const PromptCanvas = forwardRef<
     if (!data) return;
     pendingUpdates.current.delete(blockId);
 
+    const requestSeq = startBlockSaveRequest(blockId);
     setSaveStatus(blockId, "saving");
     setEditorError(null);
     try {
       const updated = await updateBlock(blockId, data);
+      if (!isCurrentBlockSaveRequest(blockId, requestSeq)) return;
+
       committedBlocksRef.current = committedBlocksRef.current.map((b) =>
         b.id === blockId ? updated : b
       );
       setBlocks((prev) => prev.map((b) => (b.id === blockId ? updated : b)));
       setSaveStatus(blockId, "saved");
+      clearBlockSaveRequest(blockId, requestSeq);
       schedulePreviewRefresh();
     } catch (error) {
+      if (!isCurrentBlockSaveRequest(blockId, requestSeq)) return;
+
       setSaveStatus(blockId, "error");
+      clearBlockSaveRequest(blockId, requestSeq);
       setEditorError({
         title: t("saveFailed"),
         detail: resolvePromptCanvasErrorMessage(error, t("saveFailed")),
@@ -438,19 +498,26 @@ const PromptCanvas = forwardRef<
 
     // For boolean toggles (enabled), send immediately
     if ("enabled" in data && Object.keys(data).length === 1) {
+      const requestSeq = startBlockSaveRequest(id);
       setSaveStatus(id, "saving");
       setEditorError(null);
       updateBlock(id, data)
         .then((updated) => {
+          if (!isCurrentBlockSaveRequest(id, requestSeq)) return;
+
           committedBlocksRef.current = committedBlocksRef.current.map((b) =>
             b.id === id ? updated : b
           );
           setBlocks((prev) => prev.map((b) => (b.id === id ? updated : b)));
           setSaveStatus(id, "saved");
+          clearBlockSaveRequest(id, requestSeq);
           schedulePreviewRefresh();
         })
         .catch((error) => {
+          if (!isCurrentBlockSaveRequest(id, requestSeq)) return;
+
           setSaveStatus(id, "error");
+          clearBlockSaveRequest(id, requestSeq);
           setEditorError({
             title: t("saveFailed"),
             detail: resolvePromptCanvasErrorMessage(error, t("saveFailed")),
@@ -518,6 +585,7 @@ const PromptCanvas = forwardRef<
       committedBlocksRef.current = committedBlocksRef.current.filter(
         (block) => block.id !== id
       );
+      activeBlockSaveRequestRef.current.delete(id);
       clearSaveStatus(id);
       schedulePreviewRefresh();
     } catch (error) {
