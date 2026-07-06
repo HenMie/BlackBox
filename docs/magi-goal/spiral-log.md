@@ -31388,3 +31388,64 @@ Non-claims:
 - This does not change template selection, template creation, duplication,
   custom template deletion, default-template edit protection, editor form
   behavior, prompt rendering, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OL - 审视
+
+Questions:
+
+1. Can rendered preview block cards stay readable when a user-authored block
+   title is long?
+2. Does the dense preview area expose the full block identity without forcing
+   layout expansion?
+3. Can this improve inspection without changing prompt rendering, variable
+   resolution, or token stats?
+
+Findings:
+
+- Preview block cards already had an accessible label that combined role and
+  block title.
+- That label was not available as an inspectable native title on the card.
+- The visible block title was unconstrained and did not expose the full title
+  when space became tight.
+
+## 2026-07-06 UI Cycle OL - 执行
+
+Changes:
+
+- Reused the computed preview block label for both `aria-label` and the card's
+  native `title`.
+- Constrained the preview block header with `min-w-0`, a non-shrinking role
+  badge, and a truncated title span.
+- Added the full block title to the visible title span's native `title`.
+- Extended the preview regression test to cover the card title, visible title,
+  and truncation class.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 8 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 817 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OL - 提升
+
+Direction:
+
+- Rendered prompt previews should keep full block identity inspectable even
+  when the visible header must stay compact.
+- Dense chat/product tooling should prefer stable layout plus explicit
+  inspectability over letting long user-authored labels stretch the surface.
+
+Non-claims:
+
+- This does not change prompt rendering semantics, variable resolution,
+  preview loading/error states, token or character stats, editor block data, or
+  backend prompt APIs.

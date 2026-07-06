@@ -28,6 +28,7 @@ vi.mock("next-intl", () => ({
 
 describe("PromptPreview", () => {
   it("highlights unresolved variables in preview blocks and shows shared stats", () => {
+    const blockTitle = "A very long preview block title for inspecting rendered output";
     const previewResult: RenderPreviewResult = {
       total_chars: 34,
       total_token_estimate: 8,
@@ -35,7 +36,7 @@ describe("PromptPreview", () => {
         {
           block_id: "block-1",
           role: "system",
-          title: "test",
+          title: blockTitle,
           content: "Today 2026-03-05 / {{chat.current_input}}",
           segments: [
             { kind: "text", text: "Today ", full_key: null },
@@ -82,8 +83,16 @@ describe("PromptPreview", () => {
       .toBeInTheDocument();
     expect(screen.getByRole("list", { name: "previewBlocksFor:Warm Chat" }))
       .toBeInTheDocument();
-    expect(screen.getByRole("listitem", { name: "previewBlockLabel:roleOptions.system:test" }))
-      .toBeInTheDocument();
+    const previewBlock = screen.getByRole("listitem", {
+      name: `previewBlockLabel:roleOptions.system:${blockTitle}`,
+    });
+    expect(previewBlock).toHaveAttribute(
+      "title",
+      `previewBlockLabel:roleOptions.system:${blockTitle}`,
+    );
+    const visibleBlockTitle = screen.getByText(blockTitle);
+    expect(visibleBlockTitle).toHaveAttribute("title", blockTitle);
+    expect(visibleBlockTitle.className).toContain("truncate");
     expect(screen.getByText("roleOptions.system")).toBeInTheDocument();
     expect(screen.getByTestId("prompt-preview-total-chars")).toHaveTextContent("34");
     expect(screen.getByTestId("prompt-preview-total-tokens")).toHaveTextContent("8");

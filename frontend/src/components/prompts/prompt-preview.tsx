@@ -172,17 +172,24 @@ function PromptPreview({
         <div className="space-y-2" role="list" aria-label={previewBlocksLabel}>
           {previewResult.rendered_blocks.map((block: RenderedBlock) => {
             const roleLabel = getPromptRoleLabel(t, block.role);
+            const previewBlockLabel = t("previewBlockLabel", {
+              role: roleLabel,
+              title: block.title,
+            });
 
             return (
               <Card
                 key={block.block_id}
                 role="listitem"
-                aria-label={t("previewBlockLabel", { role: roleLabel, title: block.title })}
+                aria-label={previewBlockLabel}
+                title={previewBlockLabel}
               >
                 <CardContent className="p-3">
-                  <div className="flex items-center gap-2 mb-1">
-                    <Badge variant="outline" className="text-xs">{roleLabel}</Badge>
-                    <span className="text-xs font-medium">{block.title}</span>
+                  <div className="mb-1 flex min-w-0 items-center gap-2">
+                    <Badge variant="outline" className="shrink-0 text-xs">{roleLabel}</Badge>
+                    <span className="min-w-0 truncate text-xs font-medium" title={block.title}>
+                      {block.title}
+                    </span>
                   </div>
                   <pre className="text-xs whitespace-pre-wrap font-mono text-muted-foreground">
                     {renderPreviewContent(block, t)}
