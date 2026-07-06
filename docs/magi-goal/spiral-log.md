@@ -33047,3 +33047,70 @@ Non-claims:
 - This does not change copied payloads, preview rendering, copy button labels,
   empty-block handling, variable resolution, character counting, token
   estimation, preview error text, block persistence, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle PL - 审视
+
+Questions:
+
+1. Should a prompt preview refresh failure erase the last successfully rendered
+   preview?
+2. Can the editor keep the previous preview visible while still surfacing the
+   new render error explicitly?
+3. Does the canvas-level refresh behavior match the preview component's
+   existing "error plus last rendered snapshot" state?
+
+Findings:
+
+- `PromptPreview` could display an error alongside an existing rendered
+  preview, but `PromptCanvas` cleared `preview` when a render request failed.
+- The mismatch meant users could lose their last known-good prompt snapshot
+  exactly when they needed context to diagnose the failed refresh.
+- Template changes already clear the preview before loading the new template, so
+  preserving a preview on same-template refresh failure does not leak content
+  across templates.
+
+## 2026-07-06 UI Cycle PL - 执行
+
+Changes:
+
+- Removed the canvas-level `setPreview(null)` from the preview-render failure
+  path so the last successful preview remains visible.
+- Kept the explicit preview error alert unchanged, so failures are still exposed
+  instead of silently falling back.
+- Stabilized the `next-intl` mock in the canvas tests so preview refresh effects
+  are not retriggered by a new mock translator function on every render.
+- Added a regression test that loads an initial preview, triggers a same-template
+  refresh failure from a block toggle, and verifies the error appears while the
+  previous preview remains available.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 12 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run --reporter=dot` passed: 125 files / 832
+  tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle PL - 提升
+
+Direction:
+
+- Same-template preview refresh failures should preserve the user's last
+  successful context while making the failure explicit.
+- Error handling should distinguish between "no preview has ever rendered" and
+  "the latest refresh failed after a usable snapshot already existed."
+
+Non-claims:
+
+- This does not change copied payloads, preview rendering output, template-change
+  clearing behavior, block save semantics, debounce timing, drag-and-drop,
+  batch updates, character context, token estimation, or backend prompt APIs.

@@ -193,7 +193,6 @@ const PromptCanvas = forwardRef<
         setPreviewError(null);
       } catch (error) {
         if (!isCurrentPreviewRequest()) return;
-        setPreview(null);
         setPreviewError(resolvePromptCanvasErrorMessage(error, t("previewFailed")));
       } finally {
         if (activePreviewRequestRef.current === requestSeq) {

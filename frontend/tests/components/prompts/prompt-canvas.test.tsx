@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,22 +17,23 @@ const promptApiMocks = vi.hoisted(() => ({
   updateBlock: vi.fn(),
 }));
 
-vi.mock("next-intl", () => ({
-  useTranslations: () => {
-    const t = (key: string, values?: Record<string, unknown>) => {
-      if (typeof values?.name === "string") {
-        return `${key}:${values.name}`;
-      }
-      if (typeof values?.title === "string") {
-        return `${key}:${values.title}`;
-      }
-      return key;
-    };
-    t.rich = (key: string) => key;
-    t.raw = (key: string) => key;
-    return t;
-  },
-}));
+vi.mock("next-intl", () => {
+  const t = (key: string, values?: Record<string, unknown>) => {
+    if (typeof values?.name === "string") {
+      return `${key}:${values.name}`;
+    }
+    if (typeof values?.title === "string") {
+      return `${key}:${values.title}`;
+    }
+    return key;
+  };
+  t.rich = (key: string) => key;
+  t.raw = (key: string) => key;
+
+  return {
+    useTranslations: () => t,
+  };
+});
 
 vi.mock("@/hooks/use-prompts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/use-prompts")>();
@@ -123,6 +124,56 @@ describe("PromptCanvas", () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent("preview variables unavailable");
+  });
+
+  it("keeps the last successful preview visible when a refresh fails", async () => {
+    vi.useFakeTimers();
+    const initialPreview: RenderPreviewResult = {
+      rendered_blocks: [
+        {
+          block_id: "preview-block-1",
+          role: "system",
+          title: "Rendered Opening",
+          content: "Initial rendered prompt",
+          segments: [],
+        },
+      ],
+      total_chars: 23,
+      total_token_estimate: 5,
+    };
+    promptApiMocks.renderPreview
+      .mockResolvedValueOnce(initialPreview)
+      .mockRejectedValueOnce(new Error("preview render offline"));
+    promptApiMocks.updateBlock.mockResolvedValueOnce({
+      ...promptBlock,
+      enabled: true,
+    });
+
+    render(<PromptCanvas template={makeTemplate([promptBlock])} />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.getByText("Initial rendered prompt")).toBeInTheDocument();
+    expect(screen.queryByText("preview render offline")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("switch", { name: "blockInclusion:Opening" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(promptApiMocks.updateBlock).toHaveBeenCalledWith(promptBlock.id, {
+      enabled: true,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+
+    expect(screen.getByRole("alert", { name: "previewFailed" }))
+      .toHaveAccessibleDescription("preview render offline");
+    expect(screen.getByText("Initial rendered prompt")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "previewBlocksFor:Warm Chat" }))
+      .toBeInTheDocument();
   });
 
   it("shows an informative read-only empty block state", () => {
