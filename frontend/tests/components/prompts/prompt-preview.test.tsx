@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { EmptyBlocksState, PromptPreview } from "@/components/prompts/prompt-preview";
@@ -386,6 +386,67 @@ describe("PromptPreview", () => {
     expect(screen.queryByText("copyPreviewBlockCopiedFor:Scope block one"))
       .not.toBeInTheDocument();
     expect(writeText).toHaveBeenLastCalledWith("First scoped block\n\nSecond scoped block");
+  });
+
+  it("clears stale copy feedback before same-scope retries settle", async () => {
+    const user = userEvent.setup();
+    let resolveFullRetry: (() => void) | undefined;
+    let resolveBlockRetry: (() => void) | undefined;
+    const fullRetry = new Promise<void>((resolve) => {
+      resolveFullRetry = resolve;
+    });
+    const blockRetry = new Promise<void>((resolve) => {
+      resolveBlockRetry = resolve;
+    });
+    const writeText = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("full clipboard blocked"))
+      .mockReturnValueOnce(fullRetry)
+      .mockRejectedValueOnce(new Error("block clipboard blocked"))
+      .mockReturnValueOnce(blockRetry);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const previewResult: RenderPreviewResult = {
+      total_chars: 11,
+      total_token_estimate: 2,
+      rendered_blocks: [
+        {
+          block_id: "block-copy-retry",
+          role: "system",
+          title: "Retry block",
+          content: "Retry text",
+          segments: [],
+        },
+      ],
+    };
+
+    render(<PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />);
+
+    const copyAllButton = screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" });
+    await user.click(copyAllButton);
+    expect(screen.getByRole("alert")).toHaveTextContent("full clipboard blocked");
+
+    await user.click(copyAllButton);
+    expect(screen.queryByText("full clipboard blocked")).not.toBeInTheDocument();
+    resolveFullRetry?.();
+    await waitFor(() => {
+      expect(screen.getByText("copyPreviewCopiedFor:Warm Chat")).toBeInTheDocument();
+    });
+
+    const blockCopyButton = screen.getByRole("button", {
+      name: "copyPreviewBlockFor:Retry block",
+    });
+    await user.click(blockCopyButton);
+    expect(screen.getByRole("alert")).toHaveTextContent("block clipboard blocked");
+
+    await user.click(blockCopyButton);
+    expect(screen.queryByText("block clipboard blocked")).not.toBeInTheDocument();
+    resolveBlockRetry?.();
+    await waitFor(() => {
+      expect(screen.getByText("copyPreviewBlockCopiedFor:Retry block")).toBeInTheDocument();
+    });
   });
 
   it("surfaces preview block copy failures", async () => {

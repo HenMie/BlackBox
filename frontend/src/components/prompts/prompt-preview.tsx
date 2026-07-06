@@ -200,6 +200,7 @@ function PromptPreview({
 
   async function handleCopyPreview() {
     setCopyStatus(null);
+    setCopyAllStatus(null);
     try {
       if (typeof navigator === "undefined" || typeof navigator.clipboard?.writeText !== "function") {
         throw new Error(t("copyPreviewUnavailable"));
@@ -219,6 +220,7 @@ function PromptPreview({
 
   async function handleCopyBlock(block: RenderedBlock) {
     setCopyAllStatus(null);
+    setCopyStatus(null);
     try {
       if (typeof navigator === "undefined" || typeof navigator.clipboard?.writeText !== "function") {
         throw new Error(t("copyPreviewBlockUnavailable"));
