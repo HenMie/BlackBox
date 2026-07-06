@@ -256,17 +256,23 @@ const PromptCanvas = forwardRef<
     [clearSaveStatusTimer]
   );
 
+  const consumePendingBlockUpdate = useCallback((blockId: string) => {
+    const pendingData = pendingUpdates.current.get(blockId);
+    const existingTimer = debounceTimers.current.get(blockId);
+    if (existingTimer) clearTimeout(existingTimer);
+
+    debounceTimers.current.delete(blockId);
+    pendingUpdates.current.delete(blockId);
+    return pendingData;
+  }, []);
+
   const cancelPendingBlockSave = useCallback(
     (blockId: string) => {
-      const existingTimer = debounceTimers.current.get(blockId);
-      if (existingTimer) clearTimeout(existingTimer);
-
-      debounceTimers.current.delete(blockId);
-      pendingUpdates.current.delete(blockId);
+      consumePendingBlockUpdate(blockId);
       activeBlockSaveRequestRef.current.delete(blockId);
       clearSaveStatus(blockId);
     },
-    [clearSaveStatus]
+    [clearSaveStatus, consumePendingBlockUpdate]
   );
 
   const cancelAllPendingBlockSaves = useCallback(() => {
@@ -520,12 +526,8 @@ const PromptCanvas = forwardRef<
 
     // For boolean toggles (enabled), send immediately
     if ("enabled" in data && Object.keys(data).length === 1) {
-      const pendingData = pendingUpdates.current.get(id);
+      const pendingData = consumePendingBlockUpdate(id);
       const updateData = pendingData ? { ...pendingData, ...data } : data;
-      const existingTimer = debounceTimers.current.get(id);
-      if (existingTimer) clearTimeout(existingTimer);
-      debounceTimers.current.delete(id);
-      pendingUpdates.current.delete(id);
 
       const requestSeq = startBlockSaveRequest(id);
       setSaveStatus(id, "saving");
@@ -690,9 +692,20 @@ const PromptCanvas = forwardRef<
     setBlocks((prev) => prev.map((b) => ({ ...b, enabled })));
     setEditorError(null);
 
+    const batchUpdates = blocks.map((block) => {
+      const pendingData = consumePendingBlockUpdate(block.id);
+      return {
+        blockId: block.id,
+        data: pendingData ? { ...pendingData, enabled } : { enabled },
+      };
+    });
+    const batchUpdatesById = new Map(
+      batchUpdates.map(({ blockId, data }) => [blockId, data])
+    );
+
     try {
       const results = await Promise.allSettled(
-        blocks.map((b) => updateBlock(b.id, { enabled }))
+        batchUpdates.map(({ blockId, data }) => updateBlock(blockId, data))
       );
       if (!isCurrentBatchRequest()) return;
 
@@ -705,10 +718,16 @@ const PromptCanvas = forwardRef<
         rollbackToCommitted();
         onRefresh?.();
       } else {
-        committedBlocksRef.current = committedBlocksRef.current.map((b) => ({
-          ...b,
-          enabled,
-        }));
+        committedBlocksRef.current = committedBlocksRef.current.map((b) => {
+          const data = batchUpdatesById.get(b.id);
+          return data ? { ...b, ...data } : b;
+        });
+        setBlocks((prev) =>
+          prev.map((b) => {
+            const data = batchUpdatesById.get(b.id);
+            return data ? { ...b, ...data } : b;
+          })
+        );
       }
       schedulePreviewRefresh();
     } finally {

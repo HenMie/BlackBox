@@ -33589,6 +33589,73 @@ Non-claims:
   batch update semantics, preview rendering output, variable diagnostics, token
   estimation, or backend prompt APIs.
 
+## 2026-07-06 UI Cycle PX - 审视
+
+Questions:
+
+1. If a user edits a block and then uses the batch enable/disable menu, should
+   the pending edit be saved with that batch intent?
+2. Can batch enable/disable leave an older debounce timer alive and create a
+   second save for stale field data?
+3. Can batch operations share the same pending-edit ownership model as single
+   block toggles without hiding batch failures?
+
+Findings:
+
+- Single block inclusion toggles already consumed same-block pending edits and
+  cancelled their debounce timers.
+- Batch enable/disable still sent only `{ enabled }` for each block.
+- Pending title/content edits for those blocks remained queued, so the editor
+  could issue another save after the batch operation.
+
+## 2026-07-06 UI Cycle PX - 执行
+
+Changes:
+
+- Added a shared `consumePendingBlockUpdate` helper for reading and clearing a
+  block's pending edit and debounce timer.
+- Reused that helper for delete cancellation, single inclusion toggles, and
+  batch inclusion toggles.
+- Updated batch toggles to merge each block's pending edit payload with the
+  batch enabled state and commit that merged payload into the rollback baseline
+  after success.
+- Added a regression test proving edit-then-batch-enable sends one combined
+  `updateBlock` call and does not fire a later debounce save.
+
+Verification:
+
+- The new focused regression test failed before implementation because the
+  batch path sent only `{ enabled: true }`.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "saves pending block edits together with batch inclusion toggles"`
+  passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 22 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 844 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server on port 3113 and
+  `curl -fsS http://127.0.0.1:3113/healthz` returned `{"status":"ok"}`;
+  the server was stopped after validation and port 3113 was clear.
+
+## 2026-07-06 UI Cycle PX - 提升
+
+Direction:
+
+- Batch controls are also user-intent boundaries; they should carry nearby
+  pending edits instead of racing them later.
+- The prompt editor now uses one clearer ownership model for pending block
+  edits across delete, single toggle, template switch, and batch toggle paths.
+
+Non-claims:
+
+- This does not change reorder behavior, delete API semantics, template
+  switching semantics, explicit `flushPendingSaves` behavior, preview output,
+  variables, token estimation, or backend prompt APIs.
+
 ## 2026-07-06 UI Cycle PV - 审视
 
 Questions:
