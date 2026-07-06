@@ -1586,6 +1586,8 @@
       "copyPreviewPendingFor": "正在复制模板「{name}」的完整渲染预览",
       "copyPreviewCopied": "已全部复制",
       "copyPreviewCopiedFor": "已复制模板「{name}」的完整渲染预览",
+      "copyPreviewCopiedWithSkippedEmpty": "已复制，已跳过空块",
+      "copyPreviewCopiedWithSkippedEmptyFor": "已复制模板「{name}」的完整渲染预览；已跳过空块：{count}",
       "copyPreviewFailed": "复制完整渲染预览失败",
       "copyPreviewUnavailable": "当前环境不支持剪贴板 API",
       "copyPreviewBlock": "复制",

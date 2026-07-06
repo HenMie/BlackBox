@@ -32719,3 +32719,69 @@ Non-claims:
   blocks, clipboard API behavior, variable resolution, character counting,
   token estimation, preview loading/error behavior, block persistence, or
   backend prompt APIs.
+
+## 2026-07-06 UI Cycle PG - 审视
+
+Questions:
+
+1. After full-preview copy omits whitespace-only rendered blocks, should the
+   success feedback still say that everything was copied?
+2. Can the UI expose skipped empty blocks without changing the clipboard
+   payload?
+3. Can the copied state stay compact while the accessible label and status
+   carry the exact skipped count?
+
+Findings:
+
+- Full-preview copy now correctly skips whitespace-only rendered blocks, but
+  the success button and status still used the generic copied-all language.
+- That made the copy result less transparent because users could see empty
+  blocks in the preview while the clipboard omitted them.
+- The copied-state label is the narrowest place to expose the skipped-count
+  detail without changing pending, failure, empty, or block-level copy flows.
+
+## 2026-07-06 UI Cycle PG - 执行
+
+Changes:
+
+- Added a rendered-block skipped-count helper that shares the same copyable
+  content definition as full-preview copy.
+- Switched full-preview copied state to a skipped-empty success label when one
+  or more rendered blocks had no copyable content.
+- Added English and Chinese localized copy feedback for the skipped-empty
+  copied state.
+- Expanded the full-preview copy test to assert the skipped-empty button text,
+  title, and live status while preserving the exact clipboard payload.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 828 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle PG - 提升
+
+Direction:
+
+- Copy feedback should describe the exact clipboard behavior when visible
+  preview diagnostics are omitted from the copied output.
+- Compact button text can stay short, but accessible labels and live statuses
+  should carry enough detail for users to trust what happened.
+
+Non-claims:
+
+- This does not change copied payloads, preview rendering, block-level copy,
+  clipboard API behavior, variable resolution, character counting, token
+  estimation, preview loading/error behavior, block persistence, or backend
+  prompt APIs.

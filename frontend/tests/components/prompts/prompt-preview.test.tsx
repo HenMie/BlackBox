@@ -416,9 +416,14 @@ describe("PromptPreview", () => {
     expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining("System context"));
     expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining("Whitespace note"));
     expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining(" \n  "));
-    expect(copyAllButton).toHaveTextContent("copyPreviewCopied");
-    expect(copyAllButton).toHaveAttribute("title", "copyPreviewCopiedFor:Warm Chat");
-    const copyAllStatus = screen.getByText("copyPreviewCopiedFor:Warm Chat");
+    expect(copyAllButton).toHaveTextContent("copyPreviewCopiedWithSkippedEmpty");
+    expect(copyAllButton).toHaveAttribute(
+      "title",
+      "copyPreviewCopiedWithSkippedEmptyFor:Warm Chat:1",
+    );
+    const copyAllStatus = screen.getByText(
+      "copyPreviewCopiedWithSkippedEmptyFor:Warm Chat:1",
+    );
     expect(copyAllStatus).toHaveAttribute("role", "status");
   });
 

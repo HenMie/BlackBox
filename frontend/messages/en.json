@@ -1586,6 +1586,8 @@
       "copyPreviewPendingFor": "Copying full rendered preview for {name}",
       "copyPreviewCopied": "Copied all",
       "copyPreviewCopiedFor": "Copied full rendered preview for {name}",
+      "copyPreviewCopiedWithSkippedEmpty": "Copied, skipped empty",
+      "copyPreviewCopiedWithSkippedEmptyFor": "Copied full rendered preview for {name}; skipped empty blocks: {count}",
       "copyPreviewFailed": "Failed to copy rendered preview",
       "copyPreviewUnavailable": "Clipboard API is unavailable",
       "copyPreviewBlock": "Copy",

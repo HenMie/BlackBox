@@ -60,6 +60,12 @@ function getCopyableRenderedPreviewText(blocks: readonly RenderedBlock[]) {
     .join("\n\n");
 }
 
+function countUncopyableRenderedBlocks(blocks: readonly RenderedBlock[]) {
+  return blocks.reduce((count, block) => (
+    hasCopyableRenderedContent(block.content) ? count : count + 1
+  ), 0);
+}
+
 function renderPreviewContent(block: RenderedBlock, t: ReturnType<typeof useTranslations>) {
   if (!hasCopyableRenderedContent(block.content)) {
     const emptyContentLabel = t("previewBlockEmptyContentFor", { title: block.title });
@@ -256,20 +262,31 @@ function PromptPreview({
 
   const hasRenderedBlocks = previewResult.rendered_blocks.length > 0;
   const renderedPreviewText = getCopyableRenderedPreviewText(previewResult.rendered_blocks);
+  const skippedEmptyBlockCount = countUncopyableRenderedBlocks(previewResult.rendered_blocks);
+  const formattedSkippedEmptyBlockCount = skippedEmptyBlockCount.toLocaleString();
   const hasCopyablePreviewContent = renderedPreviewText.length > 0;
   const isAllCopyPending = copyAllStatus?.kind === "pending";
   const isAllCopied = copyAllStatus?.kind === "copied";
+  const copiedPreviewLabel = skippedEmptyBlockCount > 0
+    ? t("copyPreviewCopiedWithSkippedEmptyFor", {
+      name: templateName,
+      count: formattedSkippedEmptyBlockCount,
+    })
+    : t("copyPreviewCopiedFor", { name: templateName });
+  const copiedPreviewText = skippedEmptyBlockCount > 0
+    ? t("copyPreviewCopiedWithSkippedEmpty")
+    : t("copyPreviewCopied");
   const copyAllLabel = isAllCopyPending
     ? t("copyPreviewPendingFor", { name: templateName })
     : isAllCopied
-      ? t("copyPreviewCopiedFor", { name: templateName })
+      ? copiedPreviewLabel
       : hasCopyablePreviewContent
         ? t("copyPreviewFor", { name: templateName })
         : t("copyPreviewEmptyFor", { name: templateName });
   const copyAllText = isAllCopyPending
     ? t("copyPreviewPending")
     : isAllCopied
-      ? t("copyPreviewCopied")
+      ? copiedPreviewText
       : hasCopyablePreviewContent
         ? t("copyPreview")
         : t("copyPreviewEmpty");
@@ -292,7 +309,7 @@ function PromptPreview({
       }
       setCopyAllStatus({
         kind: "copied",
-        message: t("copyPreviewCopiedFor", { name: templateName }),
+        message: copiedPreviewLabel,
       });
     } catch (copyError) {
       if (copyAttemptId !== latestCopyAttemptRef.current) {
