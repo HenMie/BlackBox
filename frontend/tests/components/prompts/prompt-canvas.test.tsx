@@ -359,6 +359,50 @@ describe("PromptCanvas", () => {
       .not.toBeInTheDocument();
   });
 
+  it("keeps the latest saved block confirmation visible through repeated saves", async () => {
+    vi.useFakeTimers();
+    promptApiMocks.updateBlock
+      .mockResolvedValueOnce({
+        ...promptBlock,
+        enabled: true,
+      })
+      .mockResolvedValueOnce({
+        ...promptBlock,
+        enabled: false,
+      });
+
+    render(<PromptCanvas template={makeTemplate([promptBlock])} />);
+
+    fireEvent.click(screen.getByRole("switch", { name: "blockInclusion:Opening" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("status", { name: "savedBlockFor:Opening" }))
+      .toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    fireEvent.click(screen.getByRole("switch", { name: "blockInclusion:Opening" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("status", { name: "savedBlockFor:Opening" }))
+      .toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(501);
+    });
+    expect(screen.getByRole("status", { name: "savedBlockFor:Opening" }))
+      .toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(999);
+    });
+    expect(screen.queryByRole("status", { name: "savedBlockFor:Opening" }))
+      .not.toBeInTheDocument();
+  });
+
   it("ignores stale preview failures after the template changes", async () => {
     vi.useFakeTimers();
     const stalePreview = createDeferred<RenderPreviewResult>();

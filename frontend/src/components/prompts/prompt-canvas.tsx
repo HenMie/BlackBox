@@ -87,6 +87,8 @@ function PromptCanvasInlineAlert({ title, detail }: PromptCanvasAlertMessage) {
   );
 }
 
+const SAVE_STATUS_CONFIRMATION_MS = 1500;
+
 const PromptCanvas = forwardRef<
   PromptCanvasRef,
   {
@@ -150,10 +152,88 @@ const PromptCanvas = forwardRef<
     new Map()
   );
   const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveStatusTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map()
+  );
 
   const rollbackToCommitted = useCallback(() => {
     setBlocks(committedBlocksRef.current);
   }, []);
+
+  const clearSaveStatusTimer = useCallback((blockId: string) => {
+    const timer = saveStatusTimers.current.get(blockId);
+    if (!timer) return;
+
+    clearTimeout(timer);
+    saveStatusTimers.current.delete(blockId);
+  }, []);
+
+  const clearAllSaveStatusTimers = useCallback(() => {
+    for (const timer of saveStatusTimers.current.values()) {
+      clearTimeout(timer);
+    }
+    saveStatusTimers.current.clear();
+  }, []);
+
+  const pruneSaveStatusesToBlocks = useCallback(
+    (nextBlocks: readonly PromptBlock[]) => {
+      const blockIds = new Set(nextBlocks.map((block) => block.id));
+
+      for (const blockId of Array.from(saveStatusTimers.current.keys())) {
+        if (!blockIds.has(blockId)) {
+          clearSaveStatusTimer(blockId);
+        }
+      }
+
+      setSaveStatuses((prev) => {
+        const next = new Map(prev);
+        let changed = false;
+        for (const blockId of prev.keys()) {
+          if (!blockIds.has(blockId)) {
+            next.delete(blockId);
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    },
+    [clearSaveStatusTimer]
+  );
+
+  const clearSaveStatus = useCallback(
+    (blockId: string) => {
+      clearSaveStatusTimer(blockId);
+      setSaveStatuses((prev) => {
+        if (!prev.has(blockId)) return prev;
+
+        const next = new Map(prev);
+        next.delete(blockId);
+        return next;
+      });
+    },
+    [clearSaveStatusTimer]
+  );
+
+  const setSaveStatus = useCallback(
+    (blockId: string, status: SaveStatus) => {
+      clearSaveStatusTimer(blockId);
+      setSaveStatuses((prev) => new Map(prev).set(blockId, status));
+      if (status === "saved") {
+        const timer = setTimeout(() => {
+          saveStatusTimers.current.delete(blockId);
+          setSaveStatuses((prev) => {
+            if (prev.get(blockId) !== "saved") return prev;
+
+            const next = new Map(prev);
+            next.delete(blockId);
+            return next;
+          });
+        }, SAVE_STATUS_CONFIRMATION_MS);
+        saveStatusTimers.current.set(blockId, timer);
+      }
+    },
+    [clearSaveStatusTimer]
+  );
 
   // --- Auto-refresh preview ---
   const schedulePreviewRefresh = useCallback(() => {
@@ -204,7 +284,11 @@ const PromptCanvas = forwardRef<
     activeBatchRequestRef.current = null;
     setBatchUpdating(false);
     if (templateChanged) {
+      clearAllSaveStatusTimers();
+      setSaveStatuses(new Map());
       setPreview(null);
+    } else {
+      pruneSaveStatusesToBlocks(template.blocks);
     }
     schedulePreviewRefresh();
     return () => {
@@ -213,7 +297,12 @@ const PromptCanvas = forwardRef<
         previewTimer.current = null;
       }
     };
-  }, [template, schedulePreviewRefresh]);
+  }, [
+    template,
+    schedulePreviewRefresh,
+    clearAllSaveStatusTimers,
+    pruneSaveStatusesToBlocks,
+  ]);
 
   // --- flushPendingSaves (exposed via ref) ---
   const flushAllPending = useCallback(async () => {
@@ -267,8 +356,9 @@ const PromptCanvas = forwardRef<
       }
       debounceEntries.clear();
       if (previewTimer.current) clearTimeout(previewTimer.current);
+      clearAllSaveStatusTimers();
     };
-  }, []);
+  }, [clearAllSaveStatusTimers]);
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -276,20 +366,6 @@ const PromptCanvas = forwardRef<
       coordinateGetter: sortableKeyboardCoordinates,
     })
   );
-
-  // --- Save status helpers ---
-  function setSaveStatus(blockId: string, status: SaveStatus) {
-    setSaveStatuses((prev) => new Map(prev).set(blockId, status));
-    if (status === "saved") {
-      setTimeout(() => {
-        setSaveStatuses((prev) => {
-          const next = new Map(prev);
-          if (next.get(blockId) === "saved") next.delete(blockId);
-          return next;
-        });
-      }, 1500);
-    }
-  }
 
   // --- Debounced update ---
   async function flushUpdate(blockId: string) {
@@ -405,6 +481,7 @@ const PromptCanvas = forwardRef<
       committedBlocksRef.current = committedBlocksRef.current.filter(
         (block) => block.id !== id
       );
+      clearSaveStatus(id);
       schedulePreviewRefresh();
     } catch (error) {
       setEditorError({

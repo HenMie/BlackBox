@@ -33452,3 +33452,70 @@ Non-claims:
 - This does not change copied payloads when copy is available, preview rendering
   output, variable diagnostics, empty-block handling, template refresh behavior,
   block save semantics, token estimation, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle PR - 审视
+
+Questions:
+
+1. Can repeated Prompt Canvas saves keep their most recent confirmation visible
+   for the intended window?
+2. Do save-status timers remain owned by the block that created them, or can
+   older timers clear newer feedback?
+3. Can deleted blocks, template switches, and unmounts clean up save feedback
+   state without adding fallback behavior?
+
+Findings:
+
+- `saved` feedback was cleared by anonymous `setTimeout` callbacks, so a second
+  save on the same block could be removed by the first save's timer.
+- Save-status timers were not tracked, which also left no direct cleanup path
+  for deleted blocks, template changes, or component unmount.
+- The existing status labels were already accessible; the defect was timing and
+  lifecycle ownership rather than copy, layout, or language text.
+
+## 2026-07-06 UI Cycle PR - 执行
+
+Changes:
+
+- Added per-block save-status timer ownership in `PromptCanvas`, resetting the
+  old confirmation timer before each new save status is applied.
+- Cleared save-status timers when blocks disappear, templates switch, or the
+  canvas unmounts.
+- Added a regression test proving repeated saves keep the latest `saved`
+  confirmation visible until the newest confirmation window expires.
+
+Verification:
+
+- The new focused regression test failed before implementation because the old
+  save timer removed the second `savedBlockFor:Opening` status after 501ms.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "keeps the latest saved block confirmation"`
+  passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 16 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 838 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- `git diff --check` passed.
+- Sensitive diff scan for provider/API secret patterns returned no matches.
+- Started a temporary frontend dev server on port 3107 and
+  `curl -fsS http://127.0.0.1:3107/healthz` returned `{"status":"ok"}`;
+  the server was stopped after validation and port 3107 was clear.
+
+## 2026-07-06 UI Cycle PR - 提升
+
+Direction:
+
+- Save feedback should be tied to the latest completed action, not to whichever
+  timer happens to fire first.
+- Prompt editing tools should keep transient trust signals precise and clean up
+  lifecycle state as deliberately as they expose errors.
+
+Non-claims:
+
+- This does not change block content editing, update payloads, preview rendering
+  output, variable diagnostics, batch update semantics, token estimation, or
+  backend prompt APIs.
