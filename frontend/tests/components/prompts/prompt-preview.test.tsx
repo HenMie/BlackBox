@@ -62,6 +62,8 @@ describe("PromptPreview", () => {
 
     const resolved = screen.getByText("2026-03-05");
     const unresolved = screen.getByText("{{chat.current_input}}");
+    const resolvedStatus = screen.getByText("resolvedVariableStatus");
+    const unresolvedStatus = screen.getByText("unresolvedVariableStatus");
     const unresolvedKey = screen.getByText("chat.current_input");
 
     expect(resolved.closest("span")?.className).toContain("bg-primary/15");
@@ -82,6 +84,10 @@ describe("PromptPreview", () => {
       "title",
       "unresolvedVariableLabel:chat.current_input:{{chat.current_input}}",
     );
+    expect(resolvedStatus).toHaveAttribute("aria-hidden", "true");
+    expect(resolvedStatus.className).toContain("border-primary/30");
+    expect(unresolvedStatus).toHaveAttribute("aria-hidden", "true");
+    expect(unresolvedStatus.className).toContain("border-amber-500/40");
     expect(unresolvedKey.className).toContain("border-amber-500/30");
     expect(unresolvedKey).toHaveAttribute("aria-hidden", "true");
     expect(unresolvedKey).toHaveAttribute("title", "chat.current_input");

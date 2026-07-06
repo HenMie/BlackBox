@@ -31807,3 +31807,63 @@ Non-claims:
 - This does not change preview rendering, variable resolution, character
   counting, token estimation, preview loading/error behavior, or backend prompt
   APIs.
+
+## 2026-07-06 UI Cycle OS - 审视
+
+Questions:
+
+1. Do prompt preview variable highlights expose resolved/unresolved state
+   without relying only on color?
+2. Can the existing diagnostic overlays stay lightweight while making state
+   visible in the rendered preview?
+3. Can this clarify variable trust without changing preview rendering,
+   character counting, or backend prompt APIs?
+
+Findings:
+
+- Variable spans already exposed full `aria-label` and native `title` text.
+- The visible resolved/unresolved distinction still depended on highlight color
+  plus the raw placeholder shape.
+- Existing preview diagnostics already show the variable key as a small chip,
+  so a similarly compact state chip fits the current component vocabulary.
+
+## 2026-07-06 UI Cycle OS - 执行
+
+Changes:
+
+- Added localized visible state chips for resolved and unresolved preview
+  variables.
+- Kept the existing full variable `aria-label` and `title` semantics unchanged.
+- Added English and Chinese status copy.
+- Extended the prompt preview regression test to assert visible non-color state
+  labels and their diagnostic styling.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 8 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 819 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OS - 提升
+
+Direction:
+
+- Preview diagnostics should never communicate critical state by color alone.
+- Variable trust states should be inspectable at a glance while preserving the
+  rendered value and variable key context.
+
+Non-claims:
+
+- This does not change variable resolution, preview block ordering, prompt
+  rendering, character counting, token estimation, preview loading/error
+  behavior, or backend prompt APIs.

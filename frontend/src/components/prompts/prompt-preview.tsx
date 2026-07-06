@@ -28,6 +28,9 @@ function renderPreviewContent(block: RenderedBlock, t: ReturnType<typeof useTran
     const keyClassName = isResolved
       ? "ml-1 align-middle rounded border border-primary/30 bg-background/70 px-1 text-[10px] text-muted-foreground"
       : "ml-1 align-middle rounded border border-amber-500/30 bg-background/70 px-1 text-[10px] text-muted-foreground";
+    const statusClassName = isResolved
+      ? "ml-1 align-middle rounded border border-primary/30 bg-background/70 px-1 text-[10px] font-medium text-foreground"
+      : "ml-1 align-middle rounded border border-amber-500/40 bg-background/70 px-1 text-[10px] font-medium text-foreground";
     const variableKey = segment.full_key ?? segment.text;
     const segmentLabel = t(
       isResolved ? "resolvedVariableLabel" : "unresolvedVariableLabel",
@@ -36,6 +39,7 @@ function renderPreviewContent(block: RenderedBlock, t: ReturnType<typeof useTran
         value: segment.text,
       },
     );
+    const statusText = t(isResolved ? "resolvedVariableStatus" : "unresolvedVariableStatus");
 
     return (
       <span
@@ -45,6 +49,9 @@ function renderPreviewContent(block: RenderedBlock, t: ReturnType<typeof useTran
         title={segmentLabel}
       >
         {segment.text}
+        <span aria-hidden="true" className={statusClassName}>
+          {statusText}
+        </span>
         {segment.full_key && (
           <span aria-hidden="true" className={keyClassName} title={segment.full_key}>
             {segment.full_key}
