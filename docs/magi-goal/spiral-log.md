@@ -31867,3 +31867,69 @@ Non-claims:
 - This does not change variable resolution, preview block ordering, prompt
   rendering, character counting, token estimation, preview loading/error
   behavior, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OT - 审视
+
+Questions:
+
+1. Can users copy the exact rendered prompt block text from preview without
+   also copying diagnostic chips?
+2. Does copy feedback expose success and failure clearly instead of relying on
+   silent clipboard behavior?
+3. Can this improve prompt debugging without changing preview rendering,
+   variable resolution, or backend prompt APIs?
+
+Findings:
+
+- Preview blocks showed the rendered content, but offered no direct copy action.
+- Manual selection could accidentally include visual diagnostics such as
+  resolved/unresolved chips and variable-key chips.
+- The backend preview result already carries the canonical `block.content`
+  string, so the UI can copy that exact rendered text without deriving it from
+  DOM text.
+
+## 2026-07-06 UI Cycle OT - 执行
+
+Changes:
+
+- Added a copy action to each rendered preview block.
+- The action writes `block.content` to the clipboard, not the decorated preview
+  DOM text.
+- Added localized success, failure, and unsupported-clipboard copy.
+- Added explicit inline status for successful copies and explicit alert text
+  for clipboard failures.
+- Reset copy feedback when a new preview result arrives, so stale copied state
+  does not survive a refreshed render.
+- Extended PromptPreview tests to cover raw copy content, failure surfacing,
+  and feedback reset on preview refresh.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 10 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 821 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OT - 提升
+
+Direction:
+
+- Debugging affordances should operate on canonical data rather than DOM text
+  when visual diagnostics are present.
+- Clipboard actions should expose concrete success and failure state locally so
+  users know whether an external browser capability actually worked.
+
+Non-claims:
+
+- This does not change variable resolution, preview block ordering, prompt
+  rendering, character counting, token estimation, preview loading/error
+  behavior, block persistence, or backend prompt APIs.

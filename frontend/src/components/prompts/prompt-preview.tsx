@@ -1,10 +1,10 @@
 "use client";
 
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { FileText, Plus, Loader2 } from "lucide-react";
+import { Check, Clipboard, FileText, Plus, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   type RenderPreviewResult,
@@ -12,6 +12,22 @@ import {
   type RenderedSegment,
 } from "@/hooks/use-prompts";
 import { getPromptRoleLabel } from "./prompt-role-label";
+
+type CopyPreviewStatus = {
+  blockId: string;
+  kind: "copied" | "error";
+  message: string;
+};
+
+function resolvePreviewCopyErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  return fallback;
+}
 
 function renderPreviewContent(block: RenderedBlock, t: ReturnType<typeof useTranslations>) {
   if (!block.segments || block.segments.length === 0) {
@@ -103,6 +119,7 @@ function PromptPreview({
   templateName: string;
 }) {
   const t = useTranslations("prompts.editor");
+  const [copyStatus, setCopyStatus] = useState<CopyPreviewStatus | null>(null);
   const previewErrorTitleId = useId();
   const previewErrorDetailId = useId();
   const pendingTitleId = useId();
@@ -137,6 +154,10 @@ function PromptPreview({
     </div>
   ) : null;
 
+  useEffect(() => {
+    setCopyStatus(null);
+  }, [previewResult]);
+
   if (!previewResult) {
     return (
       <section className="space-y-2" aria-busy={loading} aria-label={previewRegionLabel}>
@@ -161,6 +182,26 @@ function PromptPreview({
   }
 
   const hasRenderedBlocks = previewResult.rendered_blocks.length > 0;
+
+  async function handleCopyBlock(block: RenderedBlock) {
+    try {
+      if (typeof navigator === "undefined" || typeof navigator.clipboard?.writeText !== "function") {
+        throw new Error(t("copyPreviewBlockUnavailable"));
+      }
+      await navigator.clipboard.writeText(block.content);
+      setCopyStatus({
+        blockId: block.block_id,
+        kind: "copied",
+        message: t("copyPreviewBlockCopiedFor", { title: block.title }),
+      });
+    } catch (copyError) {
+      setCopyStatus({
+        blockId: block.block_id,
+        kind: "error",
+        message: resolvePreviewCopyErrorMessage(copyError, t("copyPreviewBlockFailed")),
+      });
+    }
+  }
 
   return (
     <section className="space-y-2" aria-busy={loading} aria-label={previewRegionLabel}>
@@ -197,6 +238,14 @@ function PromptPreview({
               role: roleLabel,
               title: block.title,
             });
+            const isCopied = copyStatus?.blockId === block.block_id && copyStatus.kind === "copied";
+            const blockCopyLabel = isCopied
+              ? t("copyPreviewBlockCopiedFor", { title: block.title })
+              : t("copyPreviewBlockFor", { title: block.title });
+            const blockCopyText = isCopied
+              ? t("copyPreviewBlockCopied")
+              : t("copyPreviewBlock");
+            const blockCopyStatus = copyStatus?.blockId === block.block_id ? copyStatus : null;
 
             return (
               <Card
@@ -211,10 +260,39 @@ function PromptPreview({
                     <span className="min-w-0 truncate text-xs font-medium" title={block.title}>
                       {block.title}
                     </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      className="ml-auto"
+                      aria-label={blockCopyLabel}
+                      title={blockCopyLabel}
+                      onClick={() => void handleCopyBlock(block)}
+                    >
+                      {isCopied ? (
+                        <Check aria-hidden="true" className="size-3" />
+                      ) : (
+                        <Clipboard aria-hidden="true" className="size-3" />
+                      )}
+                      {blockCopyText}
+                    </Button>
                   </div>
                   <pre className="text-xs whitespace-pre-wrap font-mono text-muted-foreground">
                     {renderPreviewContent(block, t)}
                   </pre>
+                  {blockCopyStatus ? (
+                    <p
+                      role={blockCopyStatus.kind === "error" ? "alert" : "status"}
+                      aria-live={blockCopyStatus.kind === "error" ? "assertive" : "polite"}
+                      className={
+                        blockCopyStatus.kind === "error"
+                          ? "mt-2 text-xs text-destructive"
+                          : "mt-2 text-xs text-muted-foreground"
+                      }
+                    >
+                      {blockCopyStatus.message}
+                    </p>
+                  ) : null}
                 </CardContent>
               </Card>
             );
