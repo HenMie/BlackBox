@@ -33242,3 +33242,74 @@ Non-claims:
   template-change clearing behavior, block save semantics, debounce duration,
   drag-and-drop, batch updates, character context, token estimation, or backend
   prompt APIs.
+
+## 2026-07-06 UI Cycle PO - 审视
+
+Questions:
+
+1. If the parent refreshes the same template id with newer block data, does the
+   preview refresh with that external update?
+2. Can same-template refreshes keep the last stable preview visible while still
+   exposing that a new preview render is pending?
+3. Can this be fixed without changing cross-template clearing behavior,
+   debounce timing, or backend preview APIs?
+
+Findings:
+
+- External template sync ran for any new `template` object, but preview
+  auto-load only depended on `template.id`.
+- A same-id template refresh could update the editor blocks while the preview
+  still represented the older source.
+- The stale state was quiet: no loading status appeared because no preview
+  refresh was scheduled for the same template id.
+
+## 2026-07-06 UI Cycle PO - 执行
+
+Changes:
+
+- Added template identity tracking so cross-template switches still clear the
+  old preview, while same-template external refreshes preserve the last stable
+  preview.
+- Unified external template sync with preview scheduling so refreshed block
+  sources trigger a debounced render and visible loading state.
+- Added a regression test for same-template external updates: the old preview
+  remains during refresh and is replaced by the newly rendered preview.
+
+Verification:
+
+- The new focused regression test failed before the implementation because no
+  `previewLoadingFor:Warm Chat` status appeared after a same-id template
+  refresh.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "refreshes the preview when the same template updates externally"`
+  passed after the implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 15 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run --reporter=dot` passed: 125 files / 835
+  tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -i http://127.0.0.1:3000/healthz` returned HTTP 200 with
+  `{"status":"ok"}`; the temporary server was stopped after validation and port
+  3000 was clear.
+
+## 2026-07-06 UI Cycle PO - 提升
+
+Direction:
+
+- Prompt previews should follow source freshness, not only template identity:
+  when the editor receives newer block data, the rendered preview must catch up.
+- Same-template refreshes should feel continuous rather than blank: keep the
+  last stable preview visible, surface pending work, and replace it only when
+  the new render completes.
+
+Non-claims:
+
+- This does not change copied payloads, preview rendering output,
+  block save semantics, debounce duration, drag-and-drop, batch updates,
+  character context, token estimation, or backend prompt APIs.

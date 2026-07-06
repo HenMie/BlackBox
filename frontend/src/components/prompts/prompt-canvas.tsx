@@ -138,6 +138,7 @@ const PromptCanvas = forwardRef<
   const committedBlocksRef = useRef<PromptBlock[]>(template.blocks);
   const templateIdRef = useRef(template.id);
   templateIdRef.current = template.id;
+  const previousTemplateIdRef = useRef(template.id);
   const batchRequestSeqRef = useRef(0);
   const activeBatchRequestRef = useRef<number | null>(null);
   const previewRequestSeqRef = useRef(0);
@@ -149,19 +150,6 @@ const PromptCanvas = forwardRef<
     new Map()
   );
   const previewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Sync blocks when template changes externally
-  useEffect(() => {
-    setBlocks(template.blocks);
-    committedBlocksRef.current = template.blocks;
-    setAddBlockError(null);
-    setEditorError(null);
-    setPreviewError(null);
-    setPreviewLoading(false);
-    activeBatchRequestRef.current = null;
-    activePreviewRequestRef.current = null;
-    setBatchUpdating(false);
-  }, [template]);
 
   const rollbackToCommitted = useCallback(() => {
     setBlocks(committedBlocksRef.current);
@@ -204,14 +192,28 @@ const PromptCanvas = forwardRef<
     }, 800);
   }, [template.id, characterId, t]);
 
-  // Auto-load preview on template change
+  // Sync external template state and refresh the preview source together.
   useEffect(() => {
-    setPreview(null);
+    const templateChanged = previousTemplateIdRef.current !== template.id;
+    previousTemplateIdRef.current = template.id;
+
+    setBlocks(template.blocks);
+    committedBlocksRef.current = template.blocks;
+    setAddBlockError(null);
+    setEditorError(null);
+    activeBatchRequestRef.current = null;
+    setBatchUpdating(false);
+    if (templateChanged) {
+      setPreview(null);
+    }
     schedulePreviewRefresh();
     return () => {
-      if (previewTimer.current) clearTimeout(previewTimer.current);
+      if (previewTimer.current) {
+        clearTimeout(previewTimer.current);
+        previewTimer.current = null;
+      }
     };
-  }, [template.id, schedulePreviewRefresh]);
+  }, [template, schedulePreviewRefresh]);
 
   // --- flushPendingSaves (exposed via ref) ---
   const flushAllPending = useCallback(async () => {

@@ -412,6 +412,67 @@ describe("PromptCanvas", () => {
     });
   });
 
+  it("refreshes the preview when the same template updates externally", async () => {
+    vi.useFakeTimers();
+    const updatedBlock: PromptBlock = {
+      ...promptBlock,
+      content: "Set a clearer tone.",
+      updated_at: "2026-01-01T00:01:00Z",
+    };
+    const initialPreview: RenderPreviewResult = {
+      rendered_blocks: [
+        {
+          block_id: "preview-block-initial",
+          role: "system",
+          title: "Rendered Opening",
+          content: "Initial external preview",
+          segments: [],
+        },
+      ],
+      total_chars: 24,
+      total_token_estimate: 5,
+    };
+    const refreshedPreview: RenderPreviewResult = {
+      rendered_blocks: [
+        {
+          block_id: "preview-block-refreshed",
+          role: "system",
+          title: "Rendered Opening",
+          content: "Synced external preview",
+          segments: [],
+        },
+      ],
+      total_chars: 23,
+      total_token_estimate: 5,
+    };
+    promptApiMocks.renderPreview
+      .mockResolvedValueOnce(initialPreview)
+      .mockResolvedValueOnce(refreshedPreview);
+
+    const { rerender } = render(
+      <PromptCanvas template={makeTemplate([promptBlock])} />
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.getByText("Initial external preview")).toBeInTheDocument();
+
+    rerender(<PromptCanvas template={makeTemplate([updatedBlock])} />);
+
+    expect(screen.getByText("Initial external preview")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "previewLoadingFor:Warm Chat" }))
+      .toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+
+    expect(promptApiMocks.renderPreview).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Synced external preview")).toBeInTheDocument();
+    expect(screen.queryByText("Initial external preview")).not.toBeInTheDocument();
+  });
+
   it("shows the concrete add-block failure message", async () => {
     const user = userEvent.setup();
     promptApiMocks.createBlock.mockRejectedValueOnce(new Error("block quota reached"));
