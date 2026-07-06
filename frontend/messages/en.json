@@ -1573,6 +1573,8 @@
       "previewEmptyTitle": "Preview has no enabled blocks",
       "previewEmptyTitleFor": "Preview for template {name} has no enabled blocks",
       "previewEmptyDescription": "Enable or add a prompt block to include content in this template.",
+      "previewBlockEmptyContent": "This block rendered no content.",
+      "previewBlockEmptyContentFor": "Rendered block has no content: {title}",
       "previewBlocks": "Rendered prompt blocks",
       "previewBlocksFor": "Rendered prompt blocks for template: {name}",
       "previewBlockLabel": "{role} block: {title}",

@@ -204,7 +204,7 @@ describe("PromptPreview", () => {
       .not.toBeInTheDocument();
   });
 
-  it("disables preview copy actions when rendered blocks have no content", async () => {
+  it("disables preview copy actions and explains blocks with no rendered content", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn();
     Object.defineProperty(navigator, "clipboard", {
@@ -212,14 +212,14 @@ describe("PromptPreview", () => {
       value: { writeText },
     });
     const previewResult: RenderPreviewResult = {
-      total_chars: 0,
+      total_chars: 4,
       total_token_estimate: 0,
       rendered_blocks: [
         {
           block_id: "block-empty-copy",
           role: "system",
           title: "Empty block",
-          content: "",
+          content: " \n  ",
           segments: [],
         },
       ],
@@ -242,6 +242,12 @@ describe("PromptPreview", () => {
       "title",
       "copyPreviewBlockEmptyFor:Empty block",
     );
+    const emptyContent = screen.getByText("previewBlockEmptyContent");
+    expect(emptyContent).toHaveAttribute(
+      "aria-label",
+      "previewBlockEmptyContentFor:Empty block",
+    );
+    expect(emptyContent).toHaveAttribute("title", "previewBlockEmptyContentFor:Empty block");
 
     await user.click(copyAllButton);
     await user.click(blockCopyButton);

@@ -49,7 +49,23 @@ function countPreviewVariables(
   }, 0);
 }
 
+function hasCopyableRenderedContent(content: string) {
+  return content.trim().length > 0;
+}
+
 function renderPreviewContent(block: RenderedBlock, t: ReturnType<typeof useTranslations>) {
+  if (!hasCopyableRenderedContent(block.content)) {
+    const emptyContentLabel = t("previewBlockEmptyContentFor", { title: block.title });
+    return (
+      <span
+        aria-label={emptyContentLabel}
+        className="font-sans text-muted-foreground"
+        title={emptyContentLabel}
+      >
+        {t("previewBlockEmptyContent")}
+      </span>
+    );
+  }
   if (!block.segments || block.segments.length === 0) {
     return block.content;
   }
@@ -236,7 +252,7 @@ function PromptPreview({
     .map((block) => block.content)
     .join("\n\n");
   const hasCopyablePreviewContent = previewResult.rendered_blocks.some(
-    (block) => block.content.length > 0,
+    (block) => hasCopyableRenderedContent(block.content),
   );
   const isAllCopyPending = copyAllStatus?.kind === "pending";
   const isAllCopied = copyAllStatus?.kind === "copied";
@@ -428,7 +444,7 @@ function PromptPreview({
               role: roleLabel,
               title: block.title,
             });
-            const hasCopyableBlockContent = block.content.length > 0;
+            const hasCopyableBlockContent = hasCopyableRenderedContent(block.content);
             const isCopied = copyStatus?.blockId === block.block_id && copyStatus.kind === "copied";
             const isCopyPending = copyStatus?.blockId === block.block_id && copyStatus.kind === "pending";
             const blockCopyLabel = isCopied

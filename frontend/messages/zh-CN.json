@@ -1573,6 +1573,8 @@
       "previewEmptyTitle": "预览中没有启用的块",
       "previewEmptyTitleFor": "模板「{name}」的预览中没有启用的块",
       "previewEmptyDescription": "启用或添加提示词块后，这个模板才会生成预览内容。",
+      "previewBlockEmptyContent": "这个块没有渲染出内容。",
+      "previewBlockEmptyContentFor": "已渲染块「{title}」没有内容",
       "previewBlocks": "已渲染的提示词块",
       "previewBlocksFor": "模板「{name}」已渲染的提示词块",
       "previewBlockLabel": "{role} 块：{title}",

@@ -32589,3 +32589,70 @@ Non-claims:
   previews, clipboard API behavior, variable resolution, character counting,
   token estimation, preview loading/error behavior, block persistence, or
   backend prompt APIs.
+
+## 2026-07-06 UI Cycle PE - 审视
+
+Questions:
+
+1. After disabling empty-content copy actions, does the rendered block body
+   still explain why the card appears blank?
+2. Should whitespace-only rendered content be treated as copyable output or as
+   an empty diagnostic state?
+3. Can empty-block explanation improve debugging without changing copy output
+   for non-empty previews?
+
+Findings:
+
+- A rendered block with empty or whitespace-only content still appeared as a
+  blank body, which could look like a broken preview instead of a valid empty
+  render.
+- Copy buttons were disabled only for zero-length content, so whitespace-only
+  output could still be copied despite being visually empty.
+- The preview body is the right place to explain empty renders because the
+  block header still preserves role and title context.
+
+## 2026-07-06 UI Cycle PE - 执行
+
+Changes:
+
+- Added a shared `hasCopyableRenderedContent` helper that treats trimmed-empty
+  rendered content as non-copyable.
+- Reused that helper for full-preview and block-level copy availability.
+- Rendered empty or whitespace-only block bodies now show a localized inline
+  placeholder instead of a blank preview area.
+- Added English and Chinese copy for the empty rendered block body state.
+- Expanded the PromptPreview empty-content test to cover whitespace-only block
+  content and the accessible placeholder label/title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 828 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle PE - 提升
+
+Direction:
+
+- Empty preview bodies should be explicit diagnostic states, not silent blank
+  surfaces.
+- Copyability should track meaningful rendered content while preserving exact
+  copy output for non-empty previews.
+
+Non-claims:
+
+- This does not change preview rendering for non-empty content, copied content
+  format for non-empty previews, clipboard API behavior, variable resolution,
+  character counting, token estimation, preview loading/error behavior, block
+  persistence, or backend prompt APIs.
