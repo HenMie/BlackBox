@@ -32125,3 +32125,70 @@ Non-claims:
 - This does not add a pending spinner, change copied content, preview rendering,
   variable resolution, character counting, token estimation, preview
   loading/error behavior, block persistence, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OX - 审视
+
+Questions:
+
+1. If an older clipboard request resolves after a newer copy action, can its
+   result overwrite the feedback for the user's latest intent?
+2. Does the previous same-scope retry cleanup also protect cross-scope
+   out-of-order resolution?
+3. Can stale async results be ignored without hiding real current failures or
+   changing the copied payload?
+
+Findings:
+
+- Copy feedback was cleared at action start, but each async handler still wrote
+  its result when its clipboard promise settled.
+- A slow "copy all" operation could resolve after a successful block copy and
+  reintroduce full-preview feedback.
+- A slow block copy could resolve after a newer full-preview copy and reintroduce
+  block-level feedback.
+- Feedback should follow the latest copy attempt, not whichever browser promise
+  settles last.
+
+## 2026-07-06 UI Cycle OX - 执行
+
+Changes:
+
+- Added a local copy-attempt sequence ref to PromptPreview.
+- Each copy action now records its attempt id before calling the browser
+  clipboard API.
+- Copy success and failure handlers write UI state only when their attempt is
+  still the latest attempt.
+- Preview refresh invalidates prior copy attempts and clears copy feedback.
+- Added a PromptPreview test for out-of-order full-preview and per-block copy
+  resolution in both directions.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 15 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 826 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OX - 提升
+
+Direction:
+
+- Any asynchronous UI feedback tied to user intent should carry a freshness
+  token, especially when browser APIs can settle after the user has moved on.
+- Prompt preview clipboard feedback is now latest-intent based rather than
+  settle-order based.
+
+Non-claims:
+
+- This does not change copied content, clipboard API success semantics, preview
+  rendering, variable resolution, character counting, token estimation, preview
+  loading/error behavior, block persistence, or backend prompt APIs.

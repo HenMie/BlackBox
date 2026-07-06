@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -126,6 +126,7 @@ function PromptPreview({
   const t = useTranslations("prompts.editor");
   const [copyStatus, setCopyStatus] = useState<CopyPreviewStatus | null>(null);
   const [copyAllStatus, setCopyAllStatus] = useState<CopyActionStatus | null>(null);
+  const latestCopyAttemptRef = useRef(0);
   const previewErrorTitleId = useId();
   const previewErrorDetailId = useId();
   const pendingTitleId = useId();
@@ -161,6 +162,7 @@ function PromptPreview({
   ) : null;
 
   useEffect(() => {
+    latestCopyAttemptRef.current += 1;
     setCopyStatus(null);
     setCopyAllStatus(null);
   }, [previewResult]);
@@ -199,6 +201,8 @@ function PromptPreview({
   const copyAllText = isAllCopied ? t("copyPreviewCopied") : t("copyPreview");
 
   async function handleCopyPreview() {
+    const copyAttemptId = latestCopyAttemptRef.current + 1;
+    latestCopyAttemptRef.current = copyAttemptId;
     setCopyStatus(null);
     setCopyAllStatus(null);
     try {
@@ -206,11 +210,17 @@ function PromptPreview({
         throw new Error(t("copyPreviewUnavailable"));
       }
       await navigator.clipboard.writeText(renderedPreviewText);
+      if (copyAttemptId !== latestCopyAttemptRef.current) {
+        return;
+      }
       setCopyAllStatus({
         kind: "copied",
         message: t("copyPreviewCopiedFor", { name: templateName }),
       });
     } catch (copyError) {
+      if (copyAttemptId !== latestCopyAttemptRef.current) {
+        return;
+      }
       setCopyAllStatus({
         kind: "error",
         message: resolvePreviewCopyErrorMessage(copyError, t("copyPreviewFailed")),
@@ -219,6 +229,8 @@ function PromptPreview({
   }
 
   async function handleCopyBlock(block: RenderedBlock) {
+    const copyAttemptId = latestCopyAttemptRef.current + 1;
+    latestCopyAttemptRef.current = copyAttemptId;
     setCopyAllStatus(null);
     setCopyStatus(null);
     try {
@@ -226,12 +238,18 @@ function PromptPreview({
         throw new Error(t("copyPreviewBlockUnavailable"));
       }
       await navigator.clipboard.writeText(block.content);
+      if (copyAttemptId !== latestCopyAttemptRef.current) {
+        return;
+      }
       setCopyStatus({
         blockId: block.block_id,
         kind: "copied",
         message: t("copyPreviewBlockCopiedFor", { title: block.title }),
       });
     } catch (copyError) {
+      if (copyAttemptId !== latestCopyAttemptRef.current) {
+        return;
+      }
       setCopyStatus({
         blockId: block.block_id,
         kind: "error",

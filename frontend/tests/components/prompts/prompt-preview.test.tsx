@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { EmptyBlocksState, PromptPreview } from "@/components/prompts/prompt-preview";
@@ -447,6 +447,71 @@ describe("PromptPreview", () => {
     await waitFor(() => {
       expect(screen.getByText("copyPreviewBlockCopiedFor:Retry block")).toBeInTheDocument();
     });
+  });
+
+  it("ignores stale copy results that settle after a newer copy action", async () => {
+    const user = userEvent.setup();
+    let resolveFullCopy: (() => void) | undefined;
+    let resolveBlockCopy: (() => void) | undefined;
+    const slowFullCopy = new Promise<void>((resolve) => {
+      resolveFullCopy = resolve;
+    });
+    const slowBlockCopy = new Promise<void>((resolve) => {
+      resolveBlockCopy = resolve;
+    });
+    const writeText = vi
+      .fn()
+      .mockReturnValueOnce(slowFullCopy)
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(slowBlockCopy)
+      .mockResolvedValueOnce(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const previewResult: RenderPreviewResult = {
+      total_chars: 20,
+      total_token_estimate: 4,
+      rendered_blocks: [
+        {
+          block_id: "block-copy-race",
+          role: "system",
+          title: "Race block",
+          content: "Race block text",
+          segments: [],
+        },
+      ],
+    };
+
+    render(<PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />);
+
+    await user.click(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }));
+    await user.click(screen.getByRole("button", { name: "copyPreviewBlockFor:Race block" }));
+    expect(screen.getByText("copyPreviewBlockCopiedFor:Race block")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveFullCopy?.();
+      await slowFullCopy;
+    });
+
+    expect(screen.queryByText("copyPreviewCopiedFor:Warm Chat")).not.toBeInTheDocument();
+    expect(screen.getByText("copyPreviewBlockCopiedFor:Race block")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "copyPreviewBlockCopiedFor:Race block" }));
+    await user.click(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }));
+    expect(screen.getByText("copyPreviewCopiedFor:Warm Chat")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveBlockCopy?.();
+      await slowBlockCopy;
+    });
+
+    expect(screen.queryByText("copyPreviewBlockCopiedFor:Race block")).not.toBeInTheDocument();
+    expect(screen.getByText("copyPreviewCopiedFor:Warm Chat")).toBeInTheDocument();
+    expect(writeText).toHaveBeenNthCalledWith(1, "Race block text");
+    expect(writeText).toHaveBeenNthCalledWith(2, "Race block text");
+    expect(writeText).toHaveBeenNthCalledWith(3, "Race block text");
+    expect(writeText).toHaveBeenNthCalledWith(4, "Race block text");
   });
 
   it("surfaces preview block copy failures", async () => {
