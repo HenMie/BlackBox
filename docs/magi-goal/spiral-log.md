@@ -33179,3 +33179,66 @@ Non-claims:
   template-change clearing behavior, block save semantics, debounce timing,
   drag-and-drop, batch updates, character context, token estimation, or backend
   prompt APIs.
+
+## 2026-07-06 UI Cycle PN - 审视
+
+Questions:
+
+1. Can an older in-flight preview response overwrite the visible preview after a
+   newer saved edit has already scheduled another refresh?
+2. Should scheduling a new refresh immediately show the user that preview work is
+   pending, instead of waiting for the debounce timer to fire?
+3. Can preview request ordering be tightened without changing debounce duration,
+   save semantics, or backend APIs?
+
+Findings:
+
+- Preview request ownership was assigned only when the debounced timer fired.
+- If a previous preview request was still in flight, a newer saved edit could
+  schedule a refresh while the old request still counted as current.
+- That older request could then land during the debounce window and temporarily
+  show stale rendered content for the newly saved block state.
+
+## 2026-07-06 UI Cycle PN - 执行
+
+Changes:
+
+- Moved preview request sequence assignment to refresh scheduling time.
+- A newly scheduled refresh now immediately marks the preview as loading and
+  invalidates any older in-flight preview response.
+- Added a regression test that keeps one preview request in flight, schedules a
+  newer refresh, resolves the stale request, and verifies it cannot replace the
+  last stable preview before the latest result arrives.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 14 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run --reporter=dot` passed: 125 files / 834
+  tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle PN - 提升
+
+Direction:
+
+- Preview ownership should begin when a refresh is scheduled, not only when the
+  network request starts.
+- Prompt editing should keep the last stable preview visible, show pending work
+  immediately, and reject stale responses from older saved states.
+
+Non-claims:
+
+- This does not change copied payloads, preview rendering output,
+  template-change clearing behavior, block save semantics, debounce duration,
+  drag-and-drop, batch updates, character context, token estimation, or backend
+  prompt APIs.

@@ -170,14 +170,14 @@ const PromptCanvas = forwardRef<
   // --- Auto-refresh preview ---
   const schedulePreviewRefresh = useCallback(() => {
     if (previewTimer.current) clearTimeout(previewTimer.current);
+    const requestTemplateId = template.id;
+    const requestSeq = previewRequestSeqRef.current + 1;
+    previewRequestSeqRef.current = requestSeq;
+    activePreviewRequestRef.current = requestSeq;
     setPreviewError(null);
+    setPreviewLoading(true);
     previewTimer.current = setTimeout(async () => {
       previewTimer.current = null;
-      const requestTemplateId = template.id;
-      const requestSeq = previewRequestSeqRef.current + 1;
-      previewRequestSeqRef.current = requestSeq;
-      activePreviewRequestRef.current = requestSeq;
-      setPreviewLoading(true);
 
       const isCurrentPreviewRequest = () =>
         activePreviewRequestRef.current === requestSeq &&

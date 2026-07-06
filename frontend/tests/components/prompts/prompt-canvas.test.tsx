@@ -253,6 +253,103 @@ describe("PromptCanvas", () => {
     expect(screen.getByText("Recovered preview")).toBeInTheDocument();
   });
 
+  it("ignores in-flight preview results after a newer refresh is scheduled", async () => {
+    vi.useFakeTimers();
+    const initialPreview: RenderPreviewResult = {
+      rendered_blocks: [
+        {
+          block_id: "preview-block-current",
+          role: "system",
+          title: "Rendered Opening",
+          content: "Current stable preview",
+          segments: [],
+        },
+      ],
+      total_chars: 22,
+      total_token_estimate: 5,
+    };
+    const stalePreview = createDeferred<RenderPreviewResult>();
+    const latestPreview = createDeferred<RenderPreviewResult>();
+    promptApiMocks.renderPreview
+      .mockResolvedValueOnce(initialPreview)
+      .mockReturnValueOnce(stalePreview.promise)
+      .mockReturnValueOnce(latestPreview.promise);
+    promptApiMocks.updateBlock
+      .mockResolvedValueOnce({
+        ...promptBlock,
+        enabled: true,
+      })
+      .mockResolvedValueOnce({
+        ...promptBlock,
+        enabled: false,
+      });
+
+    render(<PromptCanvas template={makeTemplate([promptBlock])} />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.getByText("Current stable preview")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("switch", { name: "blockInclusion:Opening" }));
+    await act(async () => {
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(promptApiMocks.renderPreview).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("status", { name: "previewLoadingFor:Warm Chat" }))
+      .toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("switch", { name: "blockInclusion:Opening" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(promptApiMocks.updateBlock).toHaveBeenLastCalledWith(promptBlock.id, {
+      enabled: false,
+    });
+
+    await act(async () => {
+      stalePreview.resolve({
+        rendered_blocks: [
+          {
+            block_id: "preview-block-stale",
+            role: "system",
+            title: "Rendered Opening",
+            content: "Stale in-flight preview",
+            segments: [],
+          },
+        ],
+        total_chars: 23,
+        total_token_estimate: 5,
+      });
+      await stalePreview.promise;
+    });
+    expect(screen.queryByText("Stale in-flight preview")).not.toBeInTheDocument();
+    expect(screen.getByText("Current stable preview")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "previewLoadingFor:Warm Chat" }))
+      .toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+      latestPreview.resolve({
+        rendered_blocks: [
+          {
+            block_id: "preview-block-latest",
+            role: "system",
+            title: "Rendered Opening",
+            content: "Latest rendered preview",
+            segments: [],
+          },
+        ],
+        total_chars: 23,
+        total_token_estimate: 5,
+      });
+      await latestPreview.promise;
+    });
+    expect(screen.getByText("Latest rendered preview")).toBeInTheDocument();
+    expect(screen.queryByText("Current stable preview")).not.toBeInTheDocument();
+  });
+
   it("shows an informative read-only empty block state", () => {
     render(<PromptCanvas template={makeTemplate()} readOnly />);
 
