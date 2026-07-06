@@ -33313,3 +33313,72 @@ Non-claims:
 - This does not change copied payloads, preview rendering output,
   block save semantics, debounce duration, drag-and-drop, batch updates,
   character context, token estimation, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle PP - 审视
+
+Questions:
+
+1. After a successful preview copy, should the UI keep showing "copied" as a
+   durable state?
+2. Can copy confirmation be brief while copy errors remain visible until the
+   user retries or preview state changes?
+3. Can copy feedback cleanup avoid stale timers clearing newer copy actions?
+
+Findings:
+
+- Full-preview and block-level copied states stayed visible indefinitely until
+  another copy action, preview refresh, template change, or error reset them.
+- That made a transient clipboard confirmation read like long-lived content
+  state.
+- Existing request sequencing already identified the latest copy attempt, so a
+  timed reset could be scoped without accepting stale copy completions.
+
+## 2026-07-06 UI Cycle PP - 执行
+
+Changes:
+
+- Added a 2.5 second confirmation window for successful full-preview and
+  block-level copy feedback.
+- Cleared pending success-reset timers when preview content changes, rendering
+  starts, rendering errors arrive, the component unmounts, or a newer copy
+  attempt starts.
+- Kept copy failures persistent so errors stay visible until a retry or preview
+  state change.
+- Added a regression test that proves full-preview and block-level copied
+  feedback reset back to normal copy controls after the confirmation window.
+
+Verification:
+
+- The new focused regression test failed before implementation because
+  `copyPreviewCopiedFor:Warm Chat` still remained after advancing 2500ms.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx -t "clears copied feedback after the confirmation window"`
+  passed after the implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 21 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run --reporter=dot` passed: 125 files / 836
+  tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -i http://127.0.0.1:3000/healthz` returned HTTP 200 with
+  `{"status":"ok"}`; the temporary server was stopped after validation and port
+  3000 was clear.
+
+## 2026-07-06 UI Cycle PP - 提升
+
+Direction:
+
+- Clipboard success is momentary confirmation, not durable content state.
+- Preview copy controls should return to their ordinary affordance quickly,
+  while failures stay explicit enough for the user to understand and retry.
+
+Non-claims:
+
+- This does not change copied payloads, preview rendering output,
+  variable diagnostics, empty-block handling, template refresh behavior, block
+  save semantics, token estimation, or backend prompt APIs.

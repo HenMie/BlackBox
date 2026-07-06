@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +23,8 @@ type CopyActionStatus = {
   kind: "pending" | "copied" | "error";
   message: string;
 };
+
+const COPY_FEEDBACK_CONFIRMATION_MS = 2500;
 
 function resolvePreviewCopyErrorMessage(error: unknown, fallback: string) {
   if (error instanceof Error && error.message.trim()) {
@@ -171,6 +173,7 @@ function PromptPreview({
   const [copyStatus, setCopyStatus] = useState<CopyPreviewStatus | null>(null);
   const [copyAllStatus, setCopyAllStatus] = useState<CopyActionStatus | null>(null);
   const latestCopyAttemptRef = useRef(0);
+  const copyFeedbackResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewErrorTitleId = useId();
   const previewErrorDetailId = useId();
   const pendingTitleId = useId();
@@ -231,29 +234,57 @@ function PromptPreview({
     </div>
   ) : null;
 
+  const clearCopyFeedbackResetTimer = useCallback(() => {
+    if (copyFeedbackResetTimerRef.current) {
+      clearTimeout(copyFeedbackResetTimerRef.current);
+      copyFeedbackResetTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleCopyFeedbackReset = useCallback((copyAttemptId: number) => {
+    clearCopyFeedbackResetTimer();
+    copyFeedbackResetTimerRef.current = setTimeout(() => {
+      copyFeedbackResetTimerRef.current = null;
+      if (copyAttemptId !== latestCopyAttemptRef.current) {
+        return;
+      }
+      setCopyStatus(null);
+      setCopyAllStatus(null);
+    }, COPY_FEEDBACK_CONFIRMATION_MS);
+  }, [clearCopyFeedbackResetTimer]);
+
   useEffect(() => {
+    clearCopyFeedbackResetTimer();
     latestCopyAttemptRef.current += 1;
     setCopyStatus(null);
     setCopyAllStatus(null);
-  }, [previewResult, templateName]);
+  }, [previewResult, templateName, clearCopyFeedbackResetTimer]);
 
   useEffect(() => {
     if (!loading) {
       return;
     }
+    clearCopyFeedbackResetTimer();
     latestCopyAttemptRef.current += 1;
     setCopyStatus(null);
     setCopyAllStatus(null);
-  }, [loading]);
+  }, [loading, clearCopyFeedbackResetTimer]);
 
   useEffect(() => {
     if (!error) {
       return;
     }
+    clearCopyFeedbackResetTimer();
     latestCopyAttemptRef.current += 1;
     setCopyStatus(null);
     setCopyAllStatus(null);
-  }, [error]);
+  }, [error, clearCopyFeedbackResetTimer]);
+
+  useEffect(() => {
+    return () => {
+      clearCopyFeedbackResetTimer();
+    };
+  }, [clearCopyFeedbackResetTimer]);
 
   if (!previewResult) {
     return (
@@ -326,6 +357,7 @@ function PromptPreview({
   async function handleCopyPreview() {
     const copyAttemptId = latestCopyAttemptRef.current + 1;
     latestCopyAttemptRef.current = copyAttemptId;
+    clearCopyFeedbackResetTimer();
     setCopyStatus(null);
     setCopyAllStatus({
       kind: "pending",
@@ -343,6 +375,7 @@ function PromptPreview({
         kind: "copied",
         message: copiedPreviewLabel,
       });
+      scheduleCopyFeedbackReset(copyAttemptId);
     } catch (copyError) {
       if (copyAttemptId !== latestCopyAttemptRef.current) {
         return;
@@ -357,6 +390,7 @@ function PromptPreview({
   async function handleCopyBlock(block: RenderedBlock) {
     const copyAttemptId = latestCopyAttemptRef.current + 1;
     latestCopyAttemptRef.current = copyAttemptId;
+    clearCopyFeedbackResetTimer();
     setCopyAllStatus(null);
     setCopyStatus({
       blockId: block.block_id,
@@ -376,6 +410,7 @@ function PromptPreview({
         kind: "copied",
         message: t("copyPreviewBlockCopiedFor", { title: block.title }),
       });
+      scheduleCopyFeedbackReset(copyAttemptId);
     } catch (copyError) {
       if (copyAttemptId !== latestCopyAttemptRef.current) {
         return;

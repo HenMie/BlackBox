@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { EmptyBlocksState, PromptPreview } from "@/components/prompts/prompt-preview";
@@ -33,6 +33,10 @@ vi.mock("next-intl", () => ({
 }));
 
 describe("PromptPreview", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("highlights unresolved variables in preview blocks and shows shared stats", () => {
     const blockTitle = "A very long preview block title for inspecting rendered output";
     const previewResult: RenderPreviewResult = {
@@ -442,6 +446,62 @@ describe("PromptPreview", () => {
       "copyPreviewCopiedWithSkippedEmptyFor:Warm Chat:1",
     );
     expect(copyAllStatus).toHaveAttribute("role", "status");
+  });
+
+  it("clears copied feedback after the confirmation window", async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const previewResult: RenderPreviewResult = {
+      total_chars: 17,
+      total_token_estimate: 4,
+      rendered_blocks: [
+        {
+          block_id: "block-copy-reset",
+          role: "system",
+          title: "Reset block",
+          content: "Reset block text",
+          segments: [],
+        },
+      ],
+    };
+
+    render(<PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "copyPreviewCopiedFor:Warm Chat" }))
+      .toHaveTextContent("copyPreviewCopied");
+    expect(screen.getByText("copyPreviewCopiedFor:Warm Chat")).toBeInTheDocument();
+
+    await act(async () => {
+      vi.advanceTimersByTime(2500);
+    });
+
+    expect(screen.queryByText("copyPreviewCopiedFor:Warm Chat")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }))
+      .toHaveTextContent("copyPreview");
+
+    fireEvent.click(screen.getByRole("button", { name: "copyPreviewBlockFor:Reset block" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "copyPreviewBlockCopiedFor:Reset block" }))
+      .toHaveTextContent("copyPreviewBlockCopied");
+    expect(screen.getByText("copyPreviewBlockCopiedFor:Reset block")).toBeInTheDocument();
+
+    await act(async () => {
+      vi.advanceTimersByTime(2500);
+    });
+
+    expect(screen.queryByText("copyPreviewBlockCopiedFor:Reset block")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "copyPreviewBlockFor:Reset block" }))
+      .toHaveTextContent("copyPreviewBlock");
   });
 
   it("surfaces full preview copy failures", async () => {
