@@ -32982,3 +32982,68 @@ Non-claims:
 - This does not change copied payloads, preview rendering, copy button labels,
   empty-block handling, variable resolution, character counting, token
   estimation, preview error text, block persistence, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle PK - 审视
+
+Questions:
+
+1. Should copy feedback remain visible when a preview refresh fails while the
+   previous rendered preview stays on screen?
+2. Can an error state invalidate pending clipboard results without changing the
+   visible preview/error surface?
+3. Can the component keep copy feedback scoped to successful, stable render
+   snapshots?
+
+Findings:
+
+- Copy feedback was reset on content/template changes and refresh start, but
+  not on render errors.
+- A failed refresh can leave the previous preview visible together with an
+  error alert; stale copying/copied feedback could imply the failed/current
+  render had been copied.
+- Render errors should be treated as a snapshot boundary for transient copy
+  feedback.
+
+## 2026-07-06 UI Cycle PK - 执行
+
+Changes:
+
+- Added an error-aware effect that clears full-preview and block-level copy
+  feedback when preview error becomes present.
+- The effect increments the copy attempt token so slow clipboard writes
+  settling after an error cannot reintroduce stale copied state.
+- Added a regression test that starts a pending copy, rerenders with an error
+  over the same preview, verifies pending feedback is cleared, and confirms the
+  old clipboard result is ignored.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 20 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run --reporter=dot` passed: 125 files / 831
+  tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle PK - 提升
+
+Direction:
+
+- Render errors should invalidate transient copy feedback while preserving
+  last-rendered preview context.
+- Copy feedback should describe only stable successful snapshots, not failed
+  refresh attempts.
+
+Non-claims:
+
+- This does not change copied payloads, preview rendering, copy button labels,
+  empty-block handling, variable resolution, character counting, token
+  estimation, preview error text, block persistence, or backend prompt APIs.

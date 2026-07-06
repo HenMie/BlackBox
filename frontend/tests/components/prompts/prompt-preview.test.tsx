@@ -695,6 +695,63 @@ describe("PromptPreview", () => {
       .toHaveTextContent("copyPreview");
   });
 
+  it("clears pending copy feedback when a preview refresh fails", async () => {
+    const user = userEvent.setup();
+    let resolveFullCopy: (() => void) | undefined;
+    const fullCopy = new Promise<void>((resolve) => {
+      resolveFullCopy = resolve;
+    });
+    const writeText = vi.fn().mockReturnValueOnce(fullCopy);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const previewResult: RenderPreviewResult = {
+      total_chars: 20,
+      total_token_estimate: 4,
+      rendered_blocks: [
+        {
+          block_id: "block-error-scope",
+          role: "system",
+          title: "Error scoped block",
+          content: "Error scoped content",
+          segments: [],
+        },
+      ],
+    };
+
+    const { rerender } = render(
+      <PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }));
+    expect(screen.getByText("copyPreviewPendingFor:Warm Chat")).toBeInTheDocument();
+
+    rerender(
+      <PromptPreview
+        previewResult={previewResult}
+        loading={false}
+        error="Render failed"
+        templateName="Warm Chat"
+      />,
+    );
+
+    expect(screen.getByRole("alert", { name: "previewFailed" }))
+      .toHaveAccessibleDescription("Render failed");
+    expect(screen.queryByText("copyPreviewPendingFor:Warm Chat")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }))
+      .toHaveTextContent("copyPreview");
+
+    await act(async () => {
+      resolveFullCopy?.();
+      await fullCopy;
+    });
+
+    expect(screen.queryByText("copyPreviewCopiedFor:Warm Chat")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }))
+      .toHaveTextContent("copyPreview");
+  });
+
   it("clears stale copy feedback before same-scope retries settle", async () => {
     const user = userEvent.setup();
     let resolveFullRetry: (() => void) | undefined;
