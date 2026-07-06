@@ -563,6 +563,37 @@ describe("PromptCanvas", () => {
     expect(screen.queryByText("Initial external preview")).not.toBeInTheDocument();
   });
 
+  it("cancels pending block edits when switching templates", async () => {
+    vi.useFakeTimers();
+    const secondBlock: PromptBlock = {
+      ...promptBlock,
+      id: "block-2",
+      template_id: "template-2",
+      title: "Second Opening",
+    };
+    const { rerender } = render(
+      <PromptCanvas template={makeTemplate([promptBlock], "template-1")} />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
+      target: { value: "Unsaved old title" },
+    });
+
+    expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
+
+    rerender(<PromptCanvas template={makeTemplate([secondBlock], "template-2")} />);
+
+    expect(screen.getByText("Second Opening")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Unsaved old title")).not.toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(501);
+    });
+
+    expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
+  });
+
   it("shows the concrete add-block failure message", async () => {
     const user = userEvent.setup();
     promptApiMocks.createBlock.mockRejectedValueOnce(new Error("block quota reached"));

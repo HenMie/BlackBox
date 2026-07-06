@@ -269,6 +269,17 @@ const PromptCanvas = forwardRef<
     [clearSaveStatus]
   );
 
+  const cancelAllPendingBlockSaves = useCallback(() => {
+    for (const timer of debounceTimers.current.values()) {
+      clearTimeout(timer);
+    }
+    debounceTimers.current.clear();
+    pendingUpdates.current.clear();
+    activeBlockSaveRequestRef.current.clear();
+    clearAllSaveStatusTimers();
+    setSaveStatuses(new Map());
+  }, [clearAllSaveStatusTimers]);
+
   // --- Auto-refresh preview ---
   const schedulePreviewRefresh = useCallback(() => {
     if (previewTimer.current) clearTimeout(previewTimer.current);
@@ -318,9 +329,7 @@ const PromptCanvas = forwardRef<
     activeBatchRequestRef.current = null;
     setBatchUpdating(false);
     if (templateChanged) {
-      activeBlockSaveRequestRef.current.clear();
-      clearAllSaveStatusTimers();
-      setSaveStatuses(new Map());
+      cancelAllPendingBlockSaves();
       setPreview(null);
     } else {
       pruneSaveStatusesToBlocks(template.blocks);
@@ -335,7 +344,7 @@ const PromptCanvas = forwardRef<
   }, [
     template,
     schedulePreviewRefresh,
-    clearAllSaveStatusTimers,
+    cancelAllPendingBlockSaves,
     pruneSaveStatusesToBlocks,
   ]);
 

@@ -33589,6 +33589,74 @@ Non-claims:
   batch update semantics, preview rendering output, variable diagnostics, token
   estimation, or backend prompt APIs.
 
+## 2026-07-06 UI Cycle PV - 审视
+
+Questions:
+
+1. If a user edits one prompt template and immediately switches to another, can
+   the old template still receive the pending debounced save?
+2. Does template switching cancel the old editor instance's timers and pending
+   payloads as deliberately as deletion now does?
+3. Can stale template edits be cancelled without hiding current save errors or
+   changing explicit flush behavior?
+
+Findings:
+
+- Template changes reset visible blocks and committed baseline, but did not
+  clear `pendingUpdates` or debounce timers for the previous template.
+- A pending title/content edit from `template-1` could still call `updateBlock`
+  for its old block after the UI was already showing `template-2`.
+- The delete path already had a narrow cancellation helper; template switching
+  needed the same stale-work cleanup at the broader editor boundary.
+
+## 2026-07-06 UI Cycle PV - 执行
+
+Changes:
+
+- Added `cancelAllPendingBlockSaves` to clear all block debounce timers, pending
+  payloads, active save ownership, and save-status feedback.
+- Applied that cancellation only when the template id changes, preserving the
+  existing same-template external refresh behavior.
+- Added a regression test proving a pending old-template edit does not call
+  `updateBlock` after switching templates and waiting through the debounce
+  window.
+
+Verification:
+
+- The new focused regression test failed before implementation because
+  `updateBlock("block-1", { title: "Unsaved old title" })` fired after the
+  switch to `template-2`.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "cancels pending block edits when switching templates"`
+  passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 20 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 842 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server on port 3111 and
+  `curl -fsS http://127.0.0.1:3111/healthz` returned `{"status":"ok"}`;
+  the server was stopped after validation and port 3111 was clear.
+
+## 2026-07-06 UI Cycle PV - 提升
+
+Direction:
+
+- Template switching is an editor-boundary change, so stale pending work from
+  the previous template must be cancelled before it can reach persistence.
+- Prompt editing trust depends on each boundary having a clear ownership model:
+  same-template edits may finish, but old-template edits cannot write behind the
+  user's current context.
+
+Non-claims:
+
+- This does not change explicit `flushPendingSaves` behavior, unmount flushing,
+  delete API semantics, same-template external refresh behavior, update payload
+  shapes, preview output, variables, token estimation, or backend prompt APIs.
+
 ## 2026-07-06 UI Cycle PU - 审视
 
 Questions:
