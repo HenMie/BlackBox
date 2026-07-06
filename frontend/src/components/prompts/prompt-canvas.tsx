@@ -520,10 +520,17 @@ const PromptCanvas = forwardRef<
 
     // For boolean toggles (enabled), send immediately
     if ("enabled" in data && Object.keys(data).length === 1) {
+      const pendingData = pendingUpdates.current.get(id);
+      const updateData = pendingData ? { ...pendingData, ...data } : data;
+      const existingTimer = debounceTimers.current.get(id);
+      if (existingTimer) clearTimeout(existingTimer);
+      debounceTimers.current.delete(id);
+      pendingUpdates.current.delete(id);
+
       const requestSeq = startBlockSaveRequest(id);
       setSaveStatus(id, "saving");
       setEditorError(null);
-      updateBlock(id, data)
+      updateBlock(id, updateData)
         .then((updated) => {
           if (!isCurrentBlockSaveRequest(id, requestSeq)) return;
 

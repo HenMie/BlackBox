@@ -449,6 +449,42 @@ describe("PromptCanvas", () => {
       .toHaveAttribute("aria-checked", "false");
   });
 
+  it("saves pending block edits together with an immediate inclusion toggle", async () => {
+    vi.useFakeTimers();
+    promptApiMocks.updateBlock.mockImplementation(async (_blockId, data) => ({
+      ...promptBlock,
+      ...data,
+    }));
+
+    render(<PromptCanvas template={makeTemplate([promptBlock])} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
+      target: { value: "Toggled title" },
+    });
+
+    fireEvent.click(screen.getByRole("switch", {
+      name: "blockInclusion:Toggled title",
+    }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(promptApiMocks.updateBlock).toHaveBeenCalledTimes(1);
+    expect(promptApiMocks.updateBlock).toHaveBeenCalledWith(promptBlock.id, {
+      title: "Toggled title",
+      enabled: true,
+    });
+    expect(screen.getByRole("switch", { name: "blockInclusion:Toggled title" }))
+      .toHaveAttribute("aria-checked", "true");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(501);
+    });
+
+    expect(promptApiMocks.updateBlock).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores stale preview failures after the template changes", async () => {
     vi.useFakeTimers();
     const stalePreview = createDeferred<RenderPreviewResult>();

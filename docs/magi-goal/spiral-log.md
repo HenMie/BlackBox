@@ -33787,3 +33787,69 @@ Non-claims:
 - This does not change update payload shapes, block deletion/reorder behavior,
   batch update semantics, preview rendering output, variable diagnostics, token
   estimation, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle PW - 审视
+
+Questions:
+
+1. If a user edits a block title/content and immediately toggles that block's
+   inclusion, should those two current intents be split into separate saves?
+2. Can an older debounced edit still fire after an immediate toggle and overwrite
+   the user's current inclusion state?
+3. Can the toggle path become the save boundary for existing pending edits
+   without hiding save failures?
+
+Findings:
+
+- Title/content edits were stored in `pendingUpdates` and scheduled through the
+  500ms debounce window.
+- The immediate `enabled` toggle path ignored existing pending data for the same
+  block, so it sent only `{ enabled }`.
+- The old debounce timer remained active after the toggle, causing a second
+  `updateBlock` call for the older edit intent.
+
+## 2026-07-06 UI Cycle PW - 执行
+
+Changes:
+
+- Updated the immediate inclusion toggle path to merge same-block pending edits
+  into the toggle payload.
+- Cleared the existing debounce timer and pending payload once the merged save
+  is sent.
+- Added a regression test proving edit-then-toggle sends one combined
+  `updateBlock` payload and does not fire a later debounce save.
+
+Verification:
+
+- The new focused regression test failed before implementation because
+  `updateBlock` received only `{ enabled: true }` instead of the pending title
+  plus enabled state.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "saves pending block edits together with an immediate inclusion toggle"`
+  passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 21 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 843 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server on port 3112 and
+  `curl -fsS http://127.0.0.1:3112/healthz` returned `{"status":"ok"}`;
+  the server was stopped after validation and port 3112 was clear.
+
+## 2026-07-06 UI Cycle PW - 提升
+
+Direction:
+
+- An immediate block toggle is a natural commit boundary for any pending edits
+  on that same block.
+- Prompt editor trust improves when nearby changes are saved as one coherent
+  user intent instead of racing as separate background requests.
+
+Non-claims:
+
+- This does not change batch enable/disable semantics, deletion behavior,
+  template switching behavior, explicit `flushPendingSaves` behavior, preview
+  output, variables, token estimation, or backend prompt APIs.
