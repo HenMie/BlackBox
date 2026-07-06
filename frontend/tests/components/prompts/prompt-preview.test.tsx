@@ -382,6 +382,13 @@ describe("PromptPreview", () => {
         },
         {
           block_id: "block-copy-all-2",
+          role: "assistant",
+          title: "Whitespace note",
+          content: " \n  ",
+          segments: [],
+        },
+        {
+          block_id: "block-copy-all-3",
           role: "user",
           title: "User input",
           content: "User line with {{chat.current_input}}",
@@ -407,6 +414,8 @@ describe("PromptPreview", () => {
     );
     expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining("resolvedVariableStatus"));
     expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining("System context"));
+    expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining("Whitespace note"));
+    expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining(" \n  "));
     expect(copyAllButton).toHaveTextContent("copyPreviewCopied");
     expect(copyAllButton).toHaveAttribute("title", "copyPreviewCopiedFor:Warm Chat");
     const copyAllStatus = screen.getByText("copyPreviewCopiedFor:Warm Chat");

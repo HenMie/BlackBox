@@ -32656,3 +32656,66 @@ Non-claims:
   format for non-empty previews, clipboard API behavior, variable resolution,
   character counting, token estimation, preview loading/error behavior, block
   persistence, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle PF - 审视
+
+Questions:
+
+1. Should full-preview copy preserve whitespace-only rendered blocks after
+   block-level copy has marked those blocks as non-copyable?
+2. Can full copy keep block order while omitting invisible empty output?
+3. Can the copy path reuse one source of truth for copyable rendered content?
+
+Findings:
+
+- Full-preview copy still joined every rendered block's raw content, including
+  whitespace-only blocks that the UI already treated as non-copyable at the
+  block level.
+- That mismatch could add invisible whitespace and extra separators to the
+  copied prompt even though the visible copy controls labeled the empty block as
+  not copyable.
+- The existing trimmed-content helper is the right source of truth for both
+  full-preview copy availability and full-preview copy text.
+
+## 2026-07-06 UI Cycle PF - 执行
+
+Changes:
+
+- Added `getCopyableRenderedPreviewText` to build full-preview clipboard text
+  from copyable rendered blocks only.
+- Reused that helper for the full-preview copy payload and enabled-state check.
+- Expanded the full-preview copy test so a whitespace-only block appears in the
+  rendered block list but is omitted from the copied text.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 828 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle PF - 提升
+
+Direction:
+
+- Copy controls should share one semantic definition of copyable rendered
+  content across full-preview and block-level actions.
+- Full-preview copy should preserve meaningful block order while avoiding
+  invisible clipboard noise from diagnostic empty blocks.
+
+Non-claims:
+
+- This does not change preview rendering, block-level copy output for copyable
+  blocks, clipboard API behavior, variable resolution, character counting,
+  token estimation, preview loading/error behavior, block persistence, or
+  backend prompt APIs.

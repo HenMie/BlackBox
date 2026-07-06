@@ -53,6 +53,13 @@ function hasCopyableRenderedContent(content: string) {
   return content.trim().length > 0;
 }
 
+function getCopyableRenderedPreviewText(blocks: readonly RenderedBlock[]) {
+  return blocks
+    .filter((block) => hasCopyableRenderedContent(block.content))
+    .map((block) => block.content)
+    .join("\n\n");
+}
+
 function renderPreviewContent(block: RenderedBlock, t: ReturnType<typeof useTranslations>) {
   if (!hasCopyableRenderedContent(block.content)) {
     const emptyContentLabel = t("previewBlockEmptyContentFor", { title: block.title });
@@ -248,12 +255,8 @@ function PromptPreview({
   }
 
   const hasRenderedBlocks = previewResult.rendered_blocks.length > 0;
-  const renderedPreviewText = previewResult.rendered_blocks
-    .map((block) => block.content)
-    .join("\n\n");
-  const hasCopyablePreviewContent = previewResult.rendered_blocks.some(
-    (block) => hasCopyableRenderedContent(block.content),
-  );
+  const renderedPreviewText = getCopyableRenderedPreviewText(previewResult.rendered_blocks);
+  const hasCopyablePreviewContent = renderedPreviewText.length > 0;
   const isAllCopyPending = copyAllStatus?.kind === "pending";
   const isAllCopied = copyAllStatus?.kind === "copied";
   const copyAllLabel = isAllCopyPending
