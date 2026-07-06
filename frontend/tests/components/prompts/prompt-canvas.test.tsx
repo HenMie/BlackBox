@@ -47,6 +47,64 @@ vi.mock("@/hooks/use-prompts", async (importOriginal) => {
   };
 });
 
+vi.mock("@dnd-kit/core", async () => {
+  const React = await import("react");
+
+  return {
+    closestCenter: vi.fn(),
+    KeyboardSensor: vi.fn(),
+    PointerSensor: vi.fn(),
+    useSensor: vi.fn((sensor, options) => ({ sensor, options })),
+    useSensors: vi.fn((...sensors) => sensors),
+    DndContext: ({
+      children,
+      onDragEnd,
+    }: {
+      children: React.ReactNode;
+      onDragEnd: (event: { active: { id: string }; over: { id: string } }) => void;
+    }) =>
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement("button", {
+          type: "button",
+          "data-testid": "test-reorder-blocks",
+          hidden: true,
+          onClick: () => onDragEnd({
+            active: { id: "block-2" },
+            over: { id: "block-1" },
+          }),
+        }),
+        children,
+      ),
+  };
+});
+
+vi.mock("@dnd-kit/sortable", async () => {
+  const React = await import("react");
+
+  return {
+    arrayMove: <T,>(items: T[], from: number, to: number) => {
+      const next = [...items];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      return next;
+    },
+    SortableContext: ({ children }: { children: React.ReactNode }) =>
+      React.createElement(React.Fragment, null, children),
+    sortableKeyboardCoordinates: vi.fn(),
+    verticalListSortingStrategy: vi.fn(),
+    useSortable: () => ({
+      attributes: {},
+      listeners: {},
+      setNodeRef: vi.fn(),
+      transform: null,
+      transition: undefined,
+      isDragging: false,
+    }),
+  };
+});
+
 const promptBlock: PromptBlock = {
   id: "block-1",
   template_id: "template-1",
@@ -753,6 +811,57 @@ describe("PromptCanvas", () => {
 
     expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert", { name: "saveFailed" })).not.toBeInTheDocument();
+  });
+
+  it("shows reordering feedback and blocks duplicate reorder requests", async () => {
+    const secondBlock: PromptBlock = {
+      ...promptBlock,
+      id: "block-2",
+      title: "Style",
+      content: "Keep replies concise.",
+      order_no: 1,
+    };
+    const reorderRequest = createDeferred<PromptBlock[]>();
+    const reorderedBlocks = [
+      { ...secondBlock, order_no: 0 },
+      { ...promptBlock, order_no: 1 },
+    ];
+    promptApiMocks.reorderBlocks.mockReturnValueOnce(reorderRequest.promise);
+
+    render(<PromptCanvas template={makeTemplate([promptBlock, secondBlock])} />);
+
+    fireEvent.click(screen.getByTestId("test-reorder-blocks"));
+
+    expect(promptApiMocks.reorderBlocks).toHaveBeenCalledWith("template-1", [
+      "block-2",
+      "block-1",
+    ]);
+    const reorderStatus = screen.getByRole("status", {
+      name: "reorderingBlocksFor:Warm Chat",
+    });
+    expect(reorderStatus).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "reorderingBlockFor:Opening" }))
+      .toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "reorderingBlockFor:Opening" }))
+      .toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("test-reorder-blocks"));
+
+    expect(promptApiMocks.reorderBlocks).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      reorderRequest.resolve(reorderedBlocks);
+      await reorderRequest.promise;
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("status", { name: "reorderingBlocksFor:Warm Chat" }))
+        .not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: "dragBlockFor:Opening" }))
+      .not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "dragBlockFor:Opening" }))
+      .toHaveAttribute("aria-busy", "false");
   });
 
   it("rolls back batch updates and shows the concrete failure", async () => {

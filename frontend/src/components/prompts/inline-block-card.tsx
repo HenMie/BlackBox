@@ -33,6 +33,7 @@ import {
   AlertCircle,
   MoreHorizontal,
   Trash2,
+  Loader2,
 } from "lucide-react";
 import { type PromptBlock } from "@/hooks/use-prompts";
 import { HighlightTextarea } from "./highlight-textarea";
@@ -49,6 +50,7 @@ interface InlineBlockCardProps {
   expanded: boolean;
   readOnly?: boolean;
   scope?: string;
+  reordering?: boolean;
   onToggleExpand: () => void;
   onUpdate: (id: string, data: Partial<PromptBlock>) => void;
   onDelete: (id: string, title: string) => void;
@@ -83,6 +85,7 @@ function InlineBlockCard({
   expanded,
   readOnly,
   scope,
+  reordering = false,
   onToggleExpand,
   onUpdate,
   onDelete,
@@ -96,7 +99,7 @@ function InlineBlockCard({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: block.id });
+  } = useSortable({ id: block.id, disabled: readOnly || reordering });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -107,6 +110,8 @@ function InlineBlockCard({
   const contentPreview = getContentPreview(block.content, t("contentPreview"));
   const roleLabel = getPromptRoleLabel(t, block.role);
   const dragBlockLabel = t("dragBlockFor", { title: block.title });
+  const reorderingBlockLabel = t("reorderingBlockFor", { title: block.title });
+  const dragHandleLabel = reordering ? reorderingBlockLabel : dragBlockLabel;
   const toggleBlockLabel = t(expanded ? "collapseBlock" : "expandBlock", {
     title: block.title,
   });
@@ -133,13 +138,23 @@ function InlineBlockCard({
           {!readOnly && (
             <button
               type="button"
-              className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
-              aria-label={dragBlockLabel}
-              title={dragBlockLabel}
+              className={`text-muted-foreground transition-opacity ${
+                reordering
+                  ? "cursor-wait opacity-100"
+                  : "cursor-grab active:cursor-grabbing hover:text-foreground opacity-0 group-hover:opacity-100"
+              }`}
+              disabled={reordering}
+              aria-busy={reordering}
+              aria-label={dragHandleLabel}
+              title={dragHandleLabel}
               {...attributes}
               {...listeners}
             >
-              <GripVertical aria-hidden="true" className="size-4" />
+              {reordering ? (
+                <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+              ) : (
+                <GripVertical aria-hidden="true" className="size-4" />
+              )}
             </button>
           )}
 

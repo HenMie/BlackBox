@@ -127,11 +127,13 @@ const PromptCanvas = forwardRef<
   const [deleteTarget, setDeleteTarget] = useState<PendingDeleteBlock | null>(null);
   const [addingBlock, setAddingBlock] = useState(false);
   const [batchUpdating, setBatchUpdating] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const addBlockText = addingBlock ? t("addingBlock") : t("addBlock");
   const addBlockLabel = addingBlock
     ? t("addingBlockFor", { name: template.name })
     : t("addBlockFor", { name: template.name });
   const batchActionsLabel = batchUpdating ? t("updatingBlocks") : t("batchActions");
+  const reorderStatusLabel = t("reorderingBlocksFor", { name: template.name });
   const expandAllBlocksLabel = t("expandAllBlocks");
   const collapseAllBlocksLabel = t("collapseAllBlocks");
   const enableAllBlocksLabel = t("enableAllBlocks");
@@ -165,6 +167,8 @@ const PromptCanvas = forwardRef<
   const previousTemplateIdRef = useRef(template.id);
   const batchRequestSeqRef = useRef(0);
   const activeBatchRequestRef = useRef<number | null>(null);
+  const reorderRequestSeqRef = useRef(0);
+  const activeReorderRequestRef = useRef<number | null>(null);
   const previewRequestSeqRef = useRef(0);
   const activePreviewRequestRef = useRef<number | null>(null);
   const blockSaveRequestSeqRef = useRef(0);
@@ -357,6 +361,8 @@ const PromptCanvas = forwardRef<
     setEditorError(null);
     activeBatchRequestRef.current = null;
     setBatchUpdating(false);
+    activeReorderRequestRef.current = null;
+    setReordering(false);
     if (templateChanged) {
       cancelAllPendingBlockSaves();
       setPreview(null);
@@ -599,11 +605,25 @@ const PromptCanvas = forwardRef<
   }
 
   async function handleDragEnd(event: DragEndEvent) {
+    if (activeReorderRequestRef.current !== null) return;
+
     const { active, over } = event;
     if (!over || active.id === over.id) return;
 
     const oldIndex = blocks.findIndex((b) => b.id === active.id);
     const newIndex = blocks.findIndex((b) => b.id === over.id);
+    if (oldIndex < 0 || newIndex < 0) return;
+
+    const requestTemplateId = template.id;
+    const requestSeq = reorderRequestSeqRef.current + 1;
+    reorderRequestSeqRef.current = requestSeq;
+    activeReorderRequestRef.current = requestSeq;
+    setReordering(true);
+
+    const isCurrentReorderRequest = () =>
+      activeReorderRequestRef.current === requestSeq &&
+      templateIdRef.current === requestTemplateId;
+
     const reordered = arrayMove(blocks, oldIndex, newIndex);
     setBlocks(reordered);
     setEditorError(null);
@@ -613,15 +633,24 @@ const PromptCanvas = forwardRef<
         template.id,
         reordered.map((b) => b.id)
       );
+      if (!isCurrentReorderRequest()) return;
+
       committedBlocksRef.current = updated;
       setBlocks(updated);
       schedulePreviewRefresh();
     } catch (error) {
+      if (!isCurrentReorderRequest()) return;
+
       setEditorError({
         title: t("reorderFailed"),
         detail: resolvePromptCanvasErrorMessage(error, t("reorderFailed")),
       });
       rollbackToCommitted();
+    } finally {
+      if (activeReorderRequestRef.current === requestSeq) {
+        activeReorderRequestRef.current = null;
+        setReordering(false);
+      }
     }
   }
 
@@ -934,6 +963,20 @@ const PromptCanvas = forwardRef<
 
           {addBlockError ? <PromptCanvasInlineAlert {...addBlockError} /> : null}
 
+          {reordering ? (
+            <div
+              role="status"
+              aria-busy="true"
+              aria-live="polite"
+              aria-label={reorderStatusLabel}
+              title={reorderStatusLabel}
+              className="inline-flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+            >
+              <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+              <span>{t("reorderingBlocks")}</span>
+            </div>
+          ) : null}
+
           {blocks.length === 0 ? (
             <EmptyBlocksState
               onAdd={handleAddBlock}
@@ -952,6 +995,7 @@ const PromptCanvas = forwardRef<
                 onToggleExpand={() => toggleExpand(block.id)}
                 onUpdate={handleUpdateBlock}
                 onDelete={handleDeleteBlock}
+                reordering={reordering}
                 saveStatus={saveStatuses.get(block.id) ?? "idle"}
               />
             ))
@@ -974,6 +1018,7 @@ const PromptCanvas = forwardRef<
                     onToggleExpand={() => toggleExpand(block.id)}
                     onUpdate={handleUpdateBlock}
                     onDelete={handleDeleteBlock}
+                    reordering={reordering}
                     saveStatus={saveStatuses.get(block.id) ?? "idle"}
                   />
                 ))}

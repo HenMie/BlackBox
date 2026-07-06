@@ -34128,3 +34128,77 @@ Non-claims:
 - This does not change delete API semantics, add/update/reorder behavior,
   batch updates, template switching, preview rendering, variables, or token
   estimation.
+
+## 2026-07-06 UI Cycle QB - 审视
+
+Questions:
+
+1. When a user drags prompt blocks into a new order, can they tell that the new
+   order is being saved?
+2. Can a second drag gesture fire another reorder request while the first
+   reorder is still in flight?
+3. Can reorder feedback share the same explicit, accessible trust language as
+   add, delete, save, and batch update actions?
+
+Findings:
+
+- Prompt block reorder already had optimistic UI, server confirmation, and
+  rollback on failure, but the in-flight state was invisible.
+- The reorder path did not own an active request, so a repeated drag could send
+  duplicate reorder API calls before the first request settled.
+- Drag handles remained visually available while the server was still
+  confirming the new order, which made the list feel less trustworthy than
+  other block-editing actions.
+
+## 2026-07-06 UI Cycle QB - 执行
+
+Changes:
+
+- Added explicit reorder request ownership to Prompt Canvas and blocked
+  duplicate reorder submissions while a reorder save is in flight.
+- Added a compact accessible reorder status row above the block list.
+- Disabled each drag handle during reorder saving, swapped the handle icon to a
+  spinner, and exposed per-block busy labels for assistive technology.
+- Added English and Chinese copy for list-level and block-level reorder saving
+  states.
+- Added a regression test proving the reorder status appears, drag handles are
+  busy/disabled, and a duplicate reorder trigger does not call the reorder API
+  again before the first request settles.
+
+Verification:
+
+- The new focused regression test failed before implementation because no
+  `reorderingBlocksFor:*` status existed while the reorder request was in
+  flight.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "shows reordering feedback"`
+  passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 25 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx src/components/prompts/inline-block-card.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('messages/zh-CN.json','utf8')); console.log('messages json ok')"`
+  passed in `frontend`.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/src/components/prompts/inline-block-card.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 847 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server on port 3117 and
+  `curl -fsS http://127.0.0.1:3117/healthz` returned `{"status":"ok"}`;
+  the server was stopped after validation and port 3117 was clear.
+
+## 2026-07-06 UI Cycle QB - 提升
+
+Direction:
+
+- Prompt block structure changes should feel as accountable as content saves:
+  visible in-flight state, clear ownership, and no duplicate backend intent.
+- The prompt editor now treats add, delete, batch update, and reorder as
+  first-class actions with explicit feedback rather than hidden background
+  operations.
+
+Non-claims:
+
+- This does not change reorder API semantics, add/delete/batch behavior,
+  individual block save payloads, template switching, preview rendering,
+  variables, or token estimation.
