@@ -32324,3 +32324,71 @@ Non-claims:
 - This does not change preview rendering, copied content, clipboard API
   behavior, variable resolution, character counting, token estimation, preview
   loading/error behavior, block persistence, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle PA - 审视
+
+Questions:
+
+1. After variables are highlighted in the rendered preview, can users quickly
+   tell whether any unresolved variables remain without scanning every block?
+2. Does the empty-preview path still provide a complete structural diagnostic
+   row with zero values?
+3. Can unresolved-variable diagnostics be derived from the existing render
+   result instead of adding another estimator or backend contract?
+
+Findings:
+
+- Unresolved variables were visible only inline where each segment appeared.
+- In longer prompt previews, the stats row did not summarize whether the render
+  still contained placeholder material.
+- `previewResult.rendered_blocks[*].segments` already marks
+  `unresolved_variable` segments and is the right source of truth for this
+  count.
+
+## 2026-07-06 UI Cycle PA - 执行
+
+Changes:
+
+- Added a pure unresolved-variable counter derived from rendered preview
+  segments.
+- Added an unresolved-variable badge to the PromptPreview stats row.
+- The badge uses localized visible text plus `aria-label` and `title`; nonzero
+  counts also receive a restrained warning treatment while still relying on
+  text for meaning.
+- Empty previews now show `0` unresolved variables alongside `0` rendered
+  blocks, characters, and estimated tokens.
+- Updated English and Chinese stats copy.
+- Expanded PromptPreview tests to cover nonzero and zero unresolved-variable
+  counts.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 16 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 827 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle PA - 提升
+
+Direction:
+
+- Prompt preview diagnostics should show both output size and unresolved
+  template health before users copy or debug the render.
+- Derived preview diagnostics should stay anchored to the existing render
+  result to avoid drift between what users see and what stats report.
+
+Non-claims:
+
+- This does not change preview rendering, copied content, clipboard API
+  behavior, variable resolution, character counting, token estimation, preview
+  loading/error behavior, block persistence, or backend prompt APIs.

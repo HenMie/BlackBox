@@ -34,6 +34,18 @@ function resolvePreviewCopyErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+function countUnresolvedVariables(previewResult: RenderPreviewResult | null) {
+  if (!previewResult) {
+    return 0;
+  }
+  return previewResult.rendered_blocks.reduce((blockTotal, block) => {
+    const unresolvedInBlock = block.segments?.reduce((segmentTotal, segment) => {
+      return segment.kind === "unresolved_variable" ? segmentTotal + 1 : segmentTotal;
+    }, 0) ?? 0;
+    return blockTotal + unresolvedInBlock;
+  }, 0);
+}
+
 function renderPreviewContent(block: RenderedBlock, t: ReturnType<typeof useTranslations>) {
   if (!block.segments || block.segments.length === 0) {
     return block.content;
@@ -140,6 +152,8 @@ function PromptPreview({
   const formattedTotalChars = previewResult?.total_chars.toLocaleString() ?? "0";
   const formattedTokenEstimate = previewResult?.total_token_estimate.toLocaleString() ?? "0";
   const formattedRenderedBlockCount = previewResult?.rendered_blocks.length.toLocaleString() ?? "0";
+  const unresolvedVariableCount = countUnresolvedVariables(previewResult);
+  const formattedUnresolvedVariableCount = unresolvedVariableCount.toLocaleString();
   const totalCharsLabel = t("stats.totalCharsFor", {
     name: templateName,
     count: formattedTotalChars,
@@ -152,6 +166,13 @@ function PromptPreview({
     name: templateName,
     count: formattedRenderedBlockCount,
   });
+  const unresolvedVariablesLabel = t("stats.unresolvedVariablesFor", {
+    name: templateName,
+    count: formattedUnresolvedVariableCount,
+  });
+  const unresolvedVariablesClassName = unresolvedVariableCount > 0
+    ? "border-amber-500/40 bg-amber-500/10 text-xs text-foreground"
+    : "text-xs";
   const previewError = error ? (
     <div
       role="alert"
@@ -310,6 +331,15 @@ function PromptPreview({
           title={totalBlocksLabel}
         >
           {t("stats.totalBlocks")}: {formattedRenderedBlockCount}
+        </Badge>
+        <Badge
+          variant="outline"
+          className={unresolvedVariablesClassName}
+          data-testid="prompt-preview-unresolved-variables"
+          aria-label={unresolvedVariablesLabel}
+          title={unresolvedVariablesLabel}
+        >
+          {t("stats.unresolvedVariables")}: {formattedUnresolvedVariableCount}
         </Badge>
         {hasRenderedBlocks ? (
           <Button

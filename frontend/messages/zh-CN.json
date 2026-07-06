@@ -1670,6 +1670,8 @@
         "totalCharsFor": "模板「{name}」预览的总字符：{count}",
         "totalBlocks": "渲染块数",
         "totalBlocksFor": "模板「{name}」预览的渲染块数：{count}",
+        "unresolvedVariables": "未解析变量",
+        "unresolvedVariablesFor": "模板「{name}」预览的未解析变量：{count}",
         "totalTokens": "预计 Token",
         "totalTokensFor": "模板「{name}」预览的预计 Token：{count}"
       }
