@@ -204,6 +204,53 @@ describe("PromptPreview", () => {
       .not.toBeInTheDocument();
   });
 
+  it("disables preview copy actions when rendered blocks have no content", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const previewResult: RenderPreviewResult = {
+      total_chars: 0,
+      total_token_estimate: 0,
+      rendered_blocks: [
+        {
+          block_id: "block-empty-copy",
+          role: "system",
+          title: "Empty block",
+          content: "",
+          segments: [],
+        },
+      ],
+    };
+
+    render(<PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />);
+
+    const copyAllButton = screen.getByRole("button", {
+      name: "copyPreviewEmptyFor:Warm Chat",
+    });
+    expect(copyAllButton).toBeDisabled();
+    expect(copyAllButton).toHaveTextContent("copyPreviewEmpty");
+    expect(copyAllButton).toHaveAttribute("title", "copyPreviewEmptyFor:Warm Chat");
+    const blockCopyButton = screen.getByRole("button", {
+      name: "copyPreviewBlockEmptyFor:Empty block",
+    });
+    expect(blockCopyButton).toBeDisabled();
+    expect(blockCopyButton).toHaveTextContent("copyPreviewBlockEmpty");
+    expect(blockCopyButton).toHaveAttribute(
+      "title",
+      "copyPreviewBlockEmptyFor:Empty block",
+    );
+
+    await user.click(copyAllButton);
+    await user.click(blockCopyButton);
+
+    expect(writeText).not.toHaveBeenCalled();
+    expect(screen.queryByText("copyPreviewCopiedFor:Warm Chat")).not.toBeInTheDocument();
+    expect(screen.queryByText("copyPreviewBlockCopiedFor:Empty block")).not.toBeInTheDocument();
+  });
+
   it("keeps refresh state named while showing the last rendered preview", () => {
     const previewResult: RenderPreviewResult = {
       total_chars: 12,

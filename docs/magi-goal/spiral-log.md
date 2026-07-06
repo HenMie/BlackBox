@@ -32521,3 +32521,71 @@ Non-claims:
 - This does not change preview rendering, copied content, clipboard API
   behavior, variable resolution, character counting, token estimation, preview
   loading/error behavior, block persistence, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle PD - 审视
+
+Questions:
+
+1. Should copy controls be available when the rendered preview has blocks but no
+   actual rendered content?
+2. Can empty-content copy affordances explain why they are unavailable without
+   hiding the block structure from users?
+3. Can this edge case be handled without changing the rendered preview text,
+   block ordering, or successful copy format?
+
+Findings:
+
+- The full-preview copy button was shown whenever at least one rendered block
+  existed, even if every rendered block had empty content.
+- Block-level copy controls had the same issue: an empty rendered block still
+  exposed a copy action that would write an empty string to the clipboard.
+- Copy availability should follow copyable content, while the preview should
+  still show the empty rendered block so users can debug why output is empty.
+
+## 2026-07-06 UI Cycle PD - 执行
+
+Changes:
+
+- Added copyable-content checks for the full preview and each rendered block.
+- Full-preview copy now stays visible but disabled when rendered blocks exist
+  without content, with localized `aria-label` and `title` explaining the
+  unavailable state.
+- Empty rendered blocks now show a disabled block-level copy action with the
+  same explicit unavailable-state naming.
+- Added English and Chinese copy for empty full-preview and empty block copy
+  states.
+- Expanded PromptPreview tests to verify disabled empty-content copy controls do
+  not call the Clipboard API or show stale success feedback.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 828 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle PD - 提升
+
+Direction:
+
+- Preview actions should remain visible enough to teach the surface, but their
+  enabled state should reflect the actual operation that would happen.
+- Empty rendered output is diagnostic information, not a successful copy target;
+  keep that distinction explicit in labels and tests.
+
+Non-claims:
+
+- This does not change preview rendering, copied content format for non-empty
+  previews, clipboard API behavior, variable resolution, character counting,
+  token estimation, preview loading/error behavior, block persistence, or
+  backend prompt APIs.
