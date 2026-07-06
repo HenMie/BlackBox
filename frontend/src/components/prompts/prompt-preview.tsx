@@ -139,6 +139,7 @@ function PromptPreview({
   const previewBlocksLabel = t("previewBlocksFor", { name: templateName });
   const formattedTotalChars = previewResult?.total_chars.toLocaleString() ?? "0";
   const formattedTokenEstimate = previewResult?.total_token_estimate.toLocaleString() ?? "0";
+  const formattedRenderedBlockCount = previewResult?.rendered_blocks.length.toLocaleString() ?? "0";
   const totalCharsLabel = t("stats.totalCharsFor", {
     name: templateName,
     count: formattedTotalChars,
@@ -146,6 +147,10 @@ function PromptPreview({
   const totalTokensLabel = t("stats.totalTokensFor", {
     name: templateName,
     count: formattedTokenEstimate,
+  });
+  const totalBlocksLabel = t("stats.totalBlocksFor", {
+    name: templateName,
+    count: formattedRenderedBlockCount,
   });
   const previewError = error ? (
     <div
@@ -296,6 +301,15 @@ function PromptPreview({
           title={totalTokensLabel}
         >
           {t("stats.totalTokens")}: {formattedTokenEstimate}
+        </Badge>
+        <Badge
+          variant="outline"
+          className="text-xs"
+          data-testid="prompt-preview-total-blocks"
+          aria-label={totalBlocksLabel}
+          title={totalBlocksLabel}
+        >
+          {t("stats.totalBlocks")}: {formattedRenderedBlockCount}
         </Badge>
         {hasRenderedBlocks ? (
           <Button

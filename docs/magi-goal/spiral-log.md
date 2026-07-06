@@ -32258,3 +32258,69 @@ Non-claims:
   attempt handling, preview rendering, variable resolution, character counting,
   token estimation, preview loading/error behavior, block persistence, or
   backend prompt APIs.
+
+## 2026-07-06 UI Cycle OZ - 审视
+
+Questions:
+
+1. When users debug a prompt template preview, can they quickly tell how many
+   blocks actually rendered?
+2. Does an empty preview expose a clear structural count of zero, rather than
+   only size estimates?
+3. Can this diagnostic be added without changing render output, copy behavior,
+   variable resolution, or backend prompt APIs?
+
+Findings:
+
+- The preview already exposes total characters and estimated tokens, but it
+  does not expose the rendered block count.
+- `previewResult.rendered_blocks.length` is the authoritative structural count
+  already used by the block list and empty-state logic.
+- A visible and accessible block count helps template authors distinguish "no
+  blocks rendered" from "blocks rendered with short content" before copying or
+  debugging variables.
+
+## 2026-07-06 UI Cycle OZ - 执行
+
+Changes:
+
+- Added a rendered-block count badge to the PromptPreview stats row.
+- The badge uses localized visible text plus `aria-label` and `title` labels
+  scoped to the active template name.
+- Empty previews now show `0` rendered blocks alongside `0` characters and `0`
+  estimated tokens.
+- Updated English and Chinese stats copy.
+- Expanded PromptPreview tests to cover one rendered block and zero rendered
+  blocks.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 16 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `git diff --check` passed.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 827 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OZ - 提升
+
+Direction:
+
+- Prompt preview diagnostics should expose both size estimates and structure:
+  rendered block count, characters, and estimated tokens.
+- Structural counts should stay derived from the render result itself, not a
+  parallel estimator, so the preview remains a single-source diagnostic surface.
+
+Non-claims:
+
+- This does not change preview rendering, copied content, clipboard API
+  behavior, variable resolution, character counting, token estimation, preview
+  loading/error behavior, block persistence, or backend prompt APIs.

@@ -114,6 +114,10 @@ describe("PromptPreview", () => {
     expect(totalTokens).toHaveTextContent("8");
     expect(totalTokens).toHaveAttribute("aria-label", "stats.totalTokensFor:Warm Chat:8");
     expect(totalTokens).toHaveAttribute("title", "stats.totalTokensFor:Warm Chat:8");
+    const totalBlocks = screen.getByTestId("prompt-preview-total-blocks");
+    expect(totalBlocks).toHaveTextContent("1");
+    expect(totalBlocks).toHaveAttribute("aria-label", "stats.totalBlocksFor:Warm Chat:1");
+    expect(totalBlocks).toHaveAttribute("title", "stats.totalBlocksFor:Warm Chat:1");
   });
 
   it("announces loading while rendering an empty preview", () => {
@@ -153,6 +157,11 @@ describe("PromptPreview", () => {
       "stats.totalTokensFor:Warm Chat:0",
     );
     expect(screen.getByTestId("prompt-preview-total-tokens")).toHaveTextContent("0");
+    expect(screen.getByTestId("prompt-preview-total-blocks")).toHaveAttribute(
+      "title",
+      "stats.totalBlocksFor:Warm Chat:0",
+    );
+    expect(screen.getByTestId("prompt-preview-total-blocks")).toHaveTextContent("0");
     expect(screen.queryByRole("list", { name: "previewBlocksFor:Warm Chat" }))
       .not.toBeInTheDocument();
   });

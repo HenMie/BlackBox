@@ -1668,6 +1668,8 @@
       "stats": {
         "totalChars": "总字符",
         "totalCharsFor": "模板「{name}」预览的总字符：{count}",
+        "totalBlocks": "渲染块数",
+        "totalBlocksFor": "模板「{name}」预览的渲染块数：{count}",
         "totalTokens": "预计 Token",
         "totalTokensFor": "模板「{name}」预览的预计 Token：{count}"
       }

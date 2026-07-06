@@ -1668,6 +1668,8 @@
       "stats": {
         "totalChars": "Total characters",
         "totalCharsFor": "Total characters in preview for {name}: {count}",
+        "totalBlocks": "Rendered blocks",
+        "totalBlocksFor": "Rendered blocks in preview for {name}: {count}",
         "totalTokens": "Estimated tokens",
         "totalTokensFor": "Estimated tokens in preview for {name}: {count}"
       }
