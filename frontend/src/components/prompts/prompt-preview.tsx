@@ -264,10 +264,24 @@ function PromptPreview({
   const renderedPreviewText = getCopyableRenderedPreviewText(previewResult.rendered_blocks);
   const skippedEmptyBlockCount = countUncopyableRenderedBlocks(previewResult.rendered_blocks);
   const formattedSkippedEmptyBlockCount = skippedEmptyBlockCount.toLocaleString();
+  const hasSkippedEmptyBlocks = skippedEmptyBlockCount > 0;
   const hasCopyablePreviewContent = renderedPreviewText.length > 0;
   const isAllCopyPending = copyAllStatus?.kind === "pending";
   const isAllCopied = copyAllStatus?.kind === "copied";
-  const copiedPreviewLabel = skippedEmptyBlockCount > 0
+  const emptyBlocksLabel = t("stats.emptyBlocksFor", {
+    name: templateName,
+    count: formattedSkippedEmptyBlockCount,
+  });
+  const copyablePreviewLabel = hasSkippedEmptyBlocks
+    ? t("copyPreviewWithSkippedEmptyFor", {
+      name: templateName,
+      count: formattedSkippedEmptyBlockCount,
+    })
+    : t("copyPreviewFor", { name: templateName });
+  const copyablePreviewText = hasSkippedEmptyBlocks
+    ? t("copyPreviewWithSkippedEmpty")
+    : t("copyPreview");
+  const copiedPreviewLabel = hasSkippedEmptyBlocks
     ? t("copyPreviewCopiedWithSkippedEmptyFor", {
       name: templateName,
       count: formattedSkippedEmptyBlockCount,
@@ -281,14 +295,14 @@ function PromptPreview({
     : isAllCopied
       ? copiedPreviewLabel
       : hasCopyablePreviewContent
-        ? t("copyPreviewFor", { name: templateName })
+        ? copyablePreviewLabel
         : t("copyPreviewEmptyFor", { name: templateName });
   const copyAllText = isAllCopyPending
     ? t("copyPreviewPending")
     : isAllCopied
       ? copiedPreviewText
       : hasCopyablePreviewContent
-        ? t("copyPreview")
+        ? copyablePreviewText
         : t("copyPreviewEmpty");
 
   async function handleCopyPreview() {
@@ -390,6 +404,17 @@ function PromptPreview({
         >
           {t("stats.totalBlocks")}: {formattedRenderedBlockCount}
         </Badge>
+        {hasSkippedEmptyBlocks ? (
+          <Badge
+            variant="outline"
+            className="text-xs"
+            data-testid="prompt-preview-empty-blocks"
+            aria-label={emptyBlocksLabel}
+            title={emptyBlocksLabel}
+          >
+            {t("stats.emptyBlocks")}: {formattedSkippedEmptyBlockCount}
+          </Badge>
+        ) : null}
         <Badge
           variant="outline"
           className="text-xs"

@@ -118,6 +118,7 @@ describe("PromptPreview", () => {
     expect(totalBlocks).toHaveTextContent("1");
     expect(totalBlocks).toHaveAttribute("aria-label", "stats.totalBlocksFor:Warm Chat:1");
     expect(totalBlocks).toHaveAttribute("title", "stats.totalBlocksFor:Warm Chat:1");
+    expect(screen.queryByTestId("prompt-preview-empty-blocks")).not.toBeInTheDocument();
     const resolvedVariables = screen.getByTestId("prompt-preview-resolved-variables");
     expect(resolvedVariables).toHaveTextContent("1");
     expect(resolvedVariables).toHaveAttribute(
@@ -189,6 +190,7 @@ describe("PromptPreview", () => {
       "stats.totalBlocksFor:Warm Chat:0",
     );
     expect(screen.getByTestId("prompt-preview-total-blocks")).toHaveTextContent("0");
+    expect(screen.queryByTestId("prompt-preview-empty-blocks")).not.toBeInTheDocument();
     expect(screen.getByTestId("prompt-preview-resolved-variables")).toHaveAttribute(
       "title",
       "stats.resolvedVariablesFor:Warm Chat:0",
@@ -233,6 +235,10 @@ describe("PromptPreview", () => {
     expect(copyAllButton).toBeDisabled();
     expect(copyAllButton).toHaveTextContent("copyPreviewEmpty");
     expect(copyAllButton).toHaveAttribute("title", "copyPreviewEmptyFor:Warm Chat");
+    const emptyBlocks = screen.getByTestId("prompt-preview-empty-blocks");
+    expect(emptyBlocks).toHaveTextContent("1");
+    expect(emptyBlocks).toHaveAttribute("aria-label", "stats.emptyBlocksFor:Warm Chat:1");
+    expect(emptyBlocks).toHaveAttribute("title", "stats.emptyBlocksFor:Warm Chat:1");
     const blockCopyButton = screen.getByRole("button", {
       name: "copyPreviewBlockEmptyFor:Empty block",
     });
@@ -406,7 +412,18 @@ describe("PromptPreview", () => {
 
     render(<PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />);
 
-    const copyAllButton = screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" });
+    const emptyBlocks = screen.getByTestId("prompt-preview-empty-blocks");
+    expect(emptyBlocks).toHaveTextContent("1");
+    expect(emptyBlocks).toHaveAttribute("aria-label", "stats.emptyBlocksFor:Warm Chat:1");
+    expect(emptyBlocks).toHaveAttribute("title", "stats.emptyBlocksFor:Warm Chat:1");
+    const copyAllButton = screen.getByRole("button", {
+      name: "copyPreviewWithSkippedEmptyFor:Warm Chat:1",
+    });
+    expect(copyAllButton).toHaveTextContent("copyPreviewWithSkippedEmpty");
+    expect(copyAllButton).toHaveAttribute(
+      "title",
+      "copyPreviewWithSkippedEmptyFor:Warm Chat:1",
+    );
     await user.click(copyAllButton);
 
     expect(writeText).toHaveBeenCalledWith(
