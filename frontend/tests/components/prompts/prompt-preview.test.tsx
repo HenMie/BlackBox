@@ -14,6 +14,12 @@ vi.mock("next-intl", () => ({
       if (typeof values?.key === "string" && typeof values?.value === "string") {
         return `${key}:${values.key}:${values.value}`;
       }
+      if (
+        typeof values?.name === "string" &&
+        (typeof values?.count === "string" || typeof values?.count === "number")
+      ) {
+        return `${key}:${values.name}:${values.count}`;
+      }
       if (typeof values?.name === "string") {
         return `${key}:${values.name}`;
       }
@@ -94,8 +100,14 @@ describe("PromptPreview", () => {
     expect(visibleBlockTitle).toHaveAttribute("title", blockTitle);
     expect(visibleBlockTitle.className).toContain("truncate");
     expect(screen.getByText("roleOptions.system")).toBeInTheDocument();
-    expect(screen.getByTestId("prompt-preview-total-chars")).toHaveTextContent("34");
-    expect(screen.getByTestId("prompt-preview-total-tokens")).toHaveTextContent("8");
+    const totalChars = screen.getByTestId("prompt-preview-total-chars");
+    expect(totalChars).toHaveTextContent("34");
+    expect(totalChars).toHaveAttribute("aria-label", "stats.totalCharsFor:Warm Chat:34");
+    expect(totalChars).toHaveAttribute("title", "stats.totalCharsFor:Warm Chat:34");
+    const totalTokens = screen.getByTestId("prompt-preview-total-tokens");
+    expect(totalTokens).toHaveTextContent("8");
+    expect(totalTokens).toHaveAttribute("aria-label", "stats.totalTokensFor:Warm Chat:8");
+    expect(totalTokens).toHaveAttribute("title", "stats.totalTokensFor:Warm Chat:8");
   });
 
   it("announces loading while rendering an empty preview", () => {
@@ -125,7 +137,15 @@ describe("PromptPreview", () => {
       name: "previewEmptyTitleFor:Warm Chat",
     });
     expect(emptyPreview).toHaveAccessibleDescription("previewEmptyDescription");
+    expect(screen.getByTestId("prompt-preview-total-chars")).toHaveAttribute(
+      "title",
+      "stats.totalCharsFor:Warm Chat:0",
+    );
     expect(screen.getByTestId("prompt-preview-total-chars")).toHaveTextContent("0");
+    expect(screen.getByTestId("prompt-preview-total-tokens")).toHaveAttribute(
+      "title",
+      "stats.totalTokensFor:Warm Chat:0",
+    );
     expect(screen.getByTestId("prompt-preview-total-tokens")).toHaveTextContent("0");
     expect(screen.queryByRole("list", { name: "previewBlocksFor:Warm Chat" }))
       .not.toBeInTheDocument();

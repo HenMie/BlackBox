@@ -1649,7 +1649,9 @@
       "none": "None",
       "stats": {
         "totalChars": "Total characters",
-        "totalTokens": "Estimated tokens"
+        "totalCharsFor": "Total characters in preview for {name}: {count}",
+        "totalTokens": "Estimated tokens",
+        "totalTokensFor": "Estimated tokens in preview for {name}: {count}"
       }
     }
   },

@@ -31748,3 +31748,62 @@ Non-claims:
 
 - This does not change template sorting, selection callbacks, mobile sheet
   closing, template creation, duplicate/delete actions, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OR - 审视
+
+Questions:
+
+1. Do prompt preview statistics expose what template they summarize?
+2. Can the existing visible counters stay unchanged while gaining inspectable
+   context?
+3. Can this clarify preview state without changing token or character counting?
+
+Findings:
+
+- The preview statistics already showed total characters and estimated tokens.
+- The badges had no native `title` or explicit accessible label, so inspection
+  did not include the template context.
+- This made the numbers visible but less self-explanatory when comparing or
+  refreshing templates.
+
+## 2026-07-06 UI Cycle OR - 执行
+
+Changes:
+
+- Added localized template-specific labels for preview character and token
+  statistics.
+- Applied those labels as `aria-label` and native `title` on the stat badges.
+- Kept the visible badge text and existing count formatting unchanged.
+- Extended the prompt preview regression tests to cover non-zero and empty
+  preview statistics.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed: 1 file / 8 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-preview.tsx frontend/tests/components/prompts/prompt-preview.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 819 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OR - 提升
+
+Direction:
+
+- Preview metrics should carry enough object context to remain clear when users
+  switch templates or inspect stale rendered output.
+- Non-interactive status badges should still expose precise labels when their
+  numbers are important to decision-making.
+
+Non-claims:
+
+- This does not change preview rendering, variable resolution, character
+  counting, token estimation, preview loading/error behavior, or backend prompt
+  APIs.

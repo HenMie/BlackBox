@@ -106,6 +106,16 @@ function PromptPreview({
   const pendingTitle = t("previewPendingTitleFor", { name: templateName });
   const emptyPreviewTitle = t("previewEmptyTitleFor", { name: templateName });
   const previewBlocksLabel = t("previewBlocksFor", { name: templateName });
+  const formattedTotalChars = previewResult?.total_chars.toLocaleString() ?? "0";
+  const formattedTokenEstimate = previewResult?.total_token_estimate.toLocaleString() ?? "0";
+  const totalCharsLabel = t("stats.totalCharsFor", {
+    name: templateName,
+    count: formattedTotalChars,
+  });
+  const totalTokensLabel = t("stats.totalTokensFor", {
+    name: templateName,
+    count: formattedTokenEstimate,
+  });
   const previewError = error ? (
     <div
       role="alert"
@@ -156,15 +166,19 @@ function PromptPreview({
           variant="outline"
           className="text-xs"
           data-testid="prompt-preview-total-chars"
+          aria-label={totalCharsLabel}
+          title={totalCharsLabel}
         >
-          {t("stats.totalChars")}: {previewResult.total_chars.toLocaleString()}
+          {t("stats.totalChars")}: {formattedTotalChars}
         </Badge>
         <Badge
           variant="outline"
           className="text-xs"
           data-testid="prompt-preview-total-tokens"
+          aria-label={totalTokensLabel}
+          title={totalTokensLabel}
         >
-          {t("stats.totalTokens")}: {previewResult.total_token_estimate.toLocaleString()}
+          {t("stats.totalTokens")}: {formattedTokenEstimate}
         </Badge>
       </div>
 

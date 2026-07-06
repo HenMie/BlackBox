@@ -1649,7 +1649,9 @@
       "none": "无",
       "stats": {
         "totalChars": "总字符",
-        "totalTokens": "预计 Token"
+        "totalCharsFor": "模板「{name}」预览的总字符：{count}",
+        "totalTokens": "预计 Token",
+        "totalTokensFor": "模板「{name}」预览的预计 Token：{count}"
       }
     }
   },
