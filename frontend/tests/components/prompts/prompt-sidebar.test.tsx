@@ -157,6 +157,28 @@ describe("PromptSidebar", () => {
     await user.click(createButton);
     expect(onCreate).toHaveBeenCalledTimes(1);
 
+    const defaultActionsButton = screen.getByRole("button", {
+      name: "prompts.sidebar.templateActionsFor:Default Chat",
+    });
+    await user.click(defaultActionsButton);
+    const defaultReadonlyItem = screen.getByRole("menuitem", {
+      name: "prompts.sidebar.defaultTemplateReadonlyFor:Default Chat",
+    });
+    expect(defaultReadonlyItem).toHaveAttribute(
+      "title",
+      "prompts.sidebar.defaultTemplateReadonlyFor:Default Chat",
+    );
+    expect(defaultReadonlyItem).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.queryByRole("menuitem", {
+        name: "prompts.sidebar.deleteTemplateFor:Default Chat",
+      }),
+    ).not.toBeInTheDocument();
+    await user.click(defaultReadonlyItem);
+    expect(onDelete).not.toHaveBeenCalled();
+
+    await user.keyboard("{Escape}");
+
     const customSelect = screen.getByRole("button", {
       name: "prompts.sidebar.selectTemplateFor:Custom Chat",
     });

@@ -134,6 +134,9 @@ function SidebarContent({
             const templateActionsLabel = ts("templateActionsFor", { name: tpl.name });
             const duplicateTemplateLabel = ts("duplicateTemplateFor", { name: tpl.name });
             const deleteTemplateLabel = ts("deleteTemplateFor", { name: tpl.name });
+            const defaultTemplateReadonlyLabel = ts("defaultTemplateReadonlyFor", {
+              name: tpl.name,
+            });
             const scopeLabel = t(`scopes.${tpl.scope}`);
             const templateScopeLabel = ts("templateScopeFor", {
               name: tpl.name,
@@ -215,17 +218,26 @@ function SidebarContent({
                       title={duplicateTemplateLabel}
                       onClick={() => onDuplicate(tpl.id)}
                     >
-                      <Copy className="mr-2 size-3.5" />
+                      <Copy aria-hidden="true" className="mr-2 size-3.5" />
                       {t("duplicate")}
                     </DropdownMenuItem>
-                    {!tpl.is_default && (
+                    {tpl.is_default ? (
+                      <DropdownMenuItem
+                        disabled
+                        aria-label={defaultTemplateReadonlyLabel}
+                        title={defaultTemplateReadonlyLabel}
+                      >
+                        <Lock aria-hidden="true" className="mr-2 size-3.5" />
+                        {t("defaultTemplateReadonly")}
+                      </DropdownMenuItem>
+                    ) : (
                       <DropdownMenuItem
                         variant="destructive"
                         aria-label={deleteTemplateLabel}
                         title={deleteTemplateLabel}
                         onClick={() => onDelete(tpl.id)}
                       >
-                        <Trash2 className="mr-2 size-3.5" />
+                        <Trash2 aria-hidden="true" className="mr-2 size-3.5" />
                         {tc("delete")}
                       </DropdownMenuItem>
                     )}

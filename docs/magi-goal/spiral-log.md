@@ -31326,3 +31326,65 @@ Non-claims:
 - This does not change batch update API calls when a real state change is
   available, duplicate in-flight protection, add/delete/reorder behavior,
   preview refresh timing, block editing, or backend prompt APIs.
+
+## 2026-07-06 UI Cycle OK - 审视
+
+Questions:
+
+1. Does the template sidebar explain default-template restrictions at the
+   exact action point where users look for destructive actions?
+2. Can the default template remain protected without hiding the reason for the
+   missing delete action?
+3. Can this make the safe path obvious without changing selection, duplicate,
+   custom delete, or editor read-only behavior?
+
+Findings:
+
+- Default templates already showed a lock indicator and could be duplicated.
+- The default template action menu omitted delete entirely, so the menu did not
+  explain why deletion was unavailable.
+- The localized `defaultTemplateReadonly` copy already existed, but the sidebar
+  action menu did not surface it.
+
+## 2026-07-06 UI Cycle OK - 执行
+
+Changes:
+
+- Added a template-specific read-only explanation for default templates in the
+  sidebar action menu.
+- Rendered that explanation as a disabled menu item with an inspectable title.
+- Kept duplicate available for default templates and delete available only for
+  custom templates.
+- Added a regression test proving the default-template menu explains the
+  restriction and does not call delete.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-sidebar.test.tsx`
+  passed: 1 file / 2 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-sidebar.tsx tests/components/prompts/prompt-sidebar.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-sidebar.tsx frontend/tests/components/prompts/prompt-sidebar.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 817 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle OK - 提升
+
+Direction:
+
+- Protected actions should explain their restriction at the action surface, not
+  rely only on an icon elsewhere in the row.
+- Hiding an unsafe action is acceptable, but a disabled explanatory row is
+  clearer when users naturally open the menu to look for that action.
+
+Non-claims:
+
+- This does not change template selection, template creation, duplication,
+  custom template deletion, default-template edit protection, editor form
+  behavior, prompt rendering, or backend prompt APIs.

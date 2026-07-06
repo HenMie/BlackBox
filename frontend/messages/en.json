@@ -1529,6 +1529,7 @@
       "duplicateTemplateFor": "Duplicate template {name}",
       "deleteTemplateFor": "Delete template {name}",
       "defaultTemplateFor": "Default template: {name}",
+      "defaultTemplateReadonlyFor": "Default template {name} is read-only. Duplicate to customize.",
       "templateScopeFor": "Scope for {name}: {scope}",
       "boundCharactersFor": "{count} characters bound to {name}"
     },
