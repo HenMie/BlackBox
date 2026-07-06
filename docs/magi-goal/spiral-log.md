@@ -31510,3 +31510,64 @@ Non-claims:
 - This does not change prompt block persistence, debounced saves, batch
   toggles, drag reorder, variable insertion, preview rendering, or backend
   prompt APIs.
+
+## 2026-07-06 UI Cycle ON - 审视
+
+Questions:
+
+1. Does the prompt block inclusion switch expose the current inclusion state
+   where users inspect the control?
+2. Can the switch keep a stable accessible name while giving a clearer native
+   title for enabled and disabled blocks?
+3. Can this clarify dense editing without changing toggle persistence or
+   preview rendering?
+
+Findings:
+
+- The switch already had a stable accessible name for including the block in
+  the prompt.
+- Its native `title` repeated that action label, so hover inspection did not
+  say whether the block was currently included or excluded.
+- The switch's visual state remained the source of truth, but the tooltip
+  lacked the same explicit state language used elsewhere in the editor.
+
+## 2026-07-06 UI Cycle ON - 执行
+
+Changes:
+
+- Added localized state labels for included and excluded prompt blocks.
+- Kept the switch accessible name stable as the block inclusion control.
+- Used the state-specific label as the switch's native `title`.
+- Added a regression test proving the title changes with enabled state while
+  the switch name remains stable.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 1 file / 10 tests.
+- `cd frontend && npm run lint -- src/components/prompts/inline-block-card.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node -e "JSON.parse(require('fs').readFileSync('frontend/messages/en.json','utf8')); JSON.parse(require('fs').readFileSync('frontend/messages/zh-CN.json','utf8'));"` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/inline-block-card.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm test -- --run` passed: 125 files / 819 tests.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server and
+  `curl -fsS http://127.0.0.1:3000/healthz` returned `{"status":"ok"}`; the
+  temporary server was stopped after validation and port 3000 was clear.
+
+## 2026-07-06 UI Cycle ON - 提升
+
+Direction:
+
+- Stateful controls in dense prompt editing should keep stable control names
+  while exposing current state in inspectable copy.
+- Prompt block inclusion should be understandable from both visible switch
+  state and hover/title text, not only position and color.
+
+Non-claims:
+
+- This does not change toggle persistence, save timing, batch updates,
+  read-only behavior, prompt preview rendering, variable handling, or backend
+  prompt APIs.

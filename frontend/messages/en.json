@@ -1614,6 +1614,8 @@
       "dragBlock": "Drag block",
       "dragBlockFor": "Drag block: {title}",
       "blockInclusion": "Include block in prompt: {title}",
+      "blockIncludedFor": "Block is included in the prompt: {title}",
+      "blockExcludedFor": "Block is excluded from the prompt: {title}",
       "blockActions": "Block actions",
       "blockActionsFor": "Block actions for {title}",
       "deleteBlockFor": "Delete block: {title}",

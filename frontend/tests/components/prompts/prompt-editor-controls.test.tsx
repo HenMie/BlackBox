@@ -316,7 +316,7 @@ describe("prompt editor controls", () => {
     );
     expect(screen.getByRole("switch", { name: "blockInclusion:Opening" })).toHaveAttribute(
       "title",
-      "blockInclusion:Opening",
+      "blockIncludedFor:Opening",
     );
     const blockActionsButton = screen.getByRole("button", {
       name: "blockActionsFor:Opening",
@@ -352,6 +352,38 @@ describe("prompt editor controls", () => {
     expect(expandButton).toHaveAttribute("title", "expandBlock:Opening");
     expect(expandButton).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText("roleOptions.system")).toBeInTheDocument();
+  });
+
+  it("keeps inline block inclusion switch labels stable while exposing state", () => {
+    const { rerender } = render(
+      <InlineBlockCard
+        block={block}
+        expanded={false}
+        onToggleExpand={vi.fn()}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        saveStatus="idle"
+      />,
+    );
+
+    const includedSwitch = screen.getByRole("switch", { name: "blockInclusion:Opening" });
+    expect(includedSwitch).toHaveAttribute("title", "blockIncludedFor:Opening");
+    expect(includedSwitch).toBeChecked();
+
+    rerender(
+      <InlineBlockCard
+        block={{ ...block, enabled: false }}
+        expanded={false}
+        onToggleExpand={vi.fn()}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        saveStatus="idle"
+      />,
+    );
+
+    const excludedSwitch = screen.getByRole("switch", { name: "blockInclusion:Opening" });
+    expect(excludedSwitch).toHaveAttribute("title", "blockExcludedFor:Opening");
+    expect(excludedSwitch).not.toBeChecked();
   });
 
   it("keeps long inline block titles inspectable when collapsed", () => {

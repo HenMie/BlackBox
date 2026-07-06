@@ -1614,6 +1614,8 @@
       "dragBlock": "拖拽块",
       "dragBlockFor": "拖拽块：{title}",
       "blockInclusion": "将块纳入提示词：{title}",
+      "blockIncludedFor": "块已纳入提示词：{title}",
+      "blockExcludedFor": "块未纳入提示词：{title}",
       "blockActions": "块操作",
       "blockActionsFor": "块「{title}」的操作",
       "deleteBlockFor": "删除块：{title}",

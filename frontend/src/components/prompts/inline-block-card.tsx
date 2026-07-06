@@ -111,6 +111,10 @@ function InlineBlockCard({
     title: block.title,
   });
   const blockInclusionLabel = t("blockInclusion", { title: block.title });
+  const blockInclusionStateLabel = t(
+    block.enabled ? "blockIncludedFor" : "blockExcludedFor",
+    { title: block.title },
+  );
   const blockActionsLabel = t("blockActionsFor", { title: block.title });
   const deleteBlockLabel = t("deleteBlockFor", { title: block.title });
   const savingBlockLabel = t("savingBlockFor", { title: block.title });
@@ -206,7 +210,7 @@ function InlineBlockCard({
             disabled={readOnly}
             onCheckedChange={(v) => onUpdate(block.id, { enabled: v })}
             aria-label={blockInclusionLabel}
-            title={blockInclusionLabel}
+            title={blockInclusionStateLabel}
           />
 
           {/* Three-dot dropdown menu */}
