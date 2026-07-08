@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { AlertCircle, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +24,7 @@ import { api, ApiError } from "@/lib/api";
 import { setTokens } from "@/lib/auth";
 import { useRegistrationStatus } from "@/hooks/use-registration-status";
 import { resolveLoginErrorKey } from "@/lib/login-error";
+import { AuthInlineAlert } from "@/components/auth-inline-alert";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -109,14 +110,9 @@ export default function LoginPage() {
                     animate="animate"
                     exit="exit"
                     transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.out }}
-                    role="alert"
-                    className="rounded-[1.4rem] border border-destructive/25 bg-destructive/10 px-4 py-3 text-sm text-destructive shadow-[inset_0_1px_0_oklch(1_0_0/0.3)]"
                     style={{ animationIterationCount: 1 }}
                   >
-                    <div className="flex items-start gap-2.5">
-                      <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                      <span>{error}</span>
-                    </div>
+                    <AuthInlineAlert title={t("loginErrorTitle")} detail={error} />
                   </motion.div>
                 )}
               </AnimatePresence>

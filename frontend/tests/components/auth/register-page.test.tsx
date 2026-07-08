@@ -89,9 +89,8 @@ describe("RegisterPage", () => {
     await user.click(screen.getByRole("button", { name: "createAccount" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "registrationDisabled",
-      );
+      expect(screen.getByRole("alert", { name: "registerErrorTitle" }))
+        .toHaveAccessibleDescription("registrationDisabled");
     });
     expect(mocks.setTokens).not.toHaveBeenCalled();
   });

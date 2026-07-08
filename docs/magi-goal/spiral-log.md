@@ -37576,3 +37576,59 @@ Non-claims:
 - This does not change model preset API contracts, validation or delete request
   payloads, pricing summaries, dialog save or decrypt behavior, task default
   assignment, provider validation semantics, or backend credential probing.
+
+## 2026-07-08 UI Cycle RAB - 审视
+
+Questions:
+
+1. 登录失败时，辅助技术是否能先听到“登录失败”这个动作标题，再听到具体原因？
+2. 注册失败时，是否能区分“创建账号失败”和后端返回的具体注册限制？
+3. 认证入口的错误反馈是否可复用，而不是在登录页和注册页重复裸 alert 结构？
+
+Findings:
+
+- 登录页和注册页的表单错误都能显示具体文本，但 `role="alert"` 没有可访问名称。
+- 登录失败中的 `invalidCredentials` 和注册失败中的 `registrationDisabled` 都是可读详情，却没有动作标题帮助用户快速判断恢复路径。
+- 两个认证页复制了相同的图标、边框和文本结构，后续维护容易继续扩散不一致语义。
+
+## 2026-07-08 UI Cycle RAB - 执行
+
+Changes:
+
+- 增加 `AuthInlineAlert`，集中提供认证入口的图标、样式、`aria-labelledby` 和 `aria-describedby` 绑定。
+- 登录失败现在用 `loginErrorTitle` 命名 alert，并把映射后的登录错误作为 accessible description。
+- 注册失败现在用 `registerErrorTitle` 命名 alert，并把后端限制或校验结果作为 accessible description。
+- 增加中英文 `loginErrorTitle` / `registerErrorTitle` 文案，避免把带恢复建议的正文文案复用成标题。
+- 更新登录和注册页面测试，先证明旧实现无法按名称找到失败 alert，再覆盖修复后的标题与详情语义。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/auth/login-page.test.tsx tests/components/auth/register-page.test.tsx`
+  failed before implementation because login and register alerts had no
+  `loginErrorTitle` or `registerErrorTitle` accessible names.
+- `cd frontend && npm test -- --run tests/components/auth/login-page.test.tsx tests/components/auth/register-page.test.tsx`
+  passed after implementation: 2 files / 8 tests.
+- `cd frontend && npm run lint -- src/app/auth/login/page.tsx src/app/auth/register/page.tsx src/components/auth-inline-alert.tsx tests/components/auth/login-page.test.tsx tests/components/auth/register-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/auth/login/page.tsx frontend/src/app/auth/register/page.tsx frontend/src/components/auth-inline-alert.tsx frontend/tests/components/auth/login-page.test.tsx frontend/tests/components/auth/register-page.test.tsx`
+  returned `[]`.
+- Local auth alert static scan over login, register and `AuthInlineAlert`
+  returned `auth alert names verified`.
+- `make test-frontend` passed: 125 files / 893 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RAB - 提升
+
+Direction:
+
+- 认证入口错误反馈应把“动作失败”和“具体原因”拆开表达；标题帮助定位，详情帮助恢复。
+- 登录、注册、注册状态这三类入口状态要保持清晰边界：状态不可用和提交失败不应混成同一种提示。
+- 可复用的轻量错误组件优先沉淀在入口级 UI，避免后续页面复制裸 alert 并丢失语义。
+
+Non-claims:
+
+- This does not change auth API contracts, login or registration payloads,
+  token storage, registration-status lookup behavior, redirect routing, password
+  visibility behavior, backend account-disabled semantics, or public
+  registration policy.
