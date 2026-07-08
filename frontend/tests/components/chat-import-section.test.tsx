@@ -453,6 +453,57 @@ describe("ChatImportSection", () => {
     expect(screen.queryByRole("alert", { name: "importFailed" })).not.toBeInTheDocument();
   });
 
+  it("keeps the created conversation selected when a new-conversation import fails", async () => {
+    let conversationListRequests = 0;
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path.startsWith("/v1/conversations?")) {
+        conversationListRequests += 1;
+        return Promise.resolve(
+          conversationListRequests === 1
+            ? []
+            : [{ id: "conv-new", title: "Draft Import" }],
+        );
+      }
+      if (path === "/v1/conversations" && options?.method === "POST") {
+        return Promise.resolve({ id: "conv-new" });
+      }
+      if (path === "/v1/conversations/conv-new/import?format=sillytavern" && options?.method === "POST") {
+        return Promise.reject(new ApiError(422, "unsupported archive"));
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+    const { container } = renderSection();
+
+    await screen.findByText("importNoConversations");
+
+    uploadChatFile(container);
+
+    const alert = await screen.findByRole("alert", { name: "importFailed" });
+    expect(alert).toHaveAccessibleDescription("importFailed: unsupported archive");
+    await waitFor(() => {
+      expect(
+        apiMock.mock.calls.filter(([path]) => String(path).startsWith("/v1/conversations?")),
+      ).toHaveLength(2);
+    });
+    expect(await screen.findByRole("combobox", { name: "importTarget" }))
+      .toHaveTextContent("Draft Import");
+
+    uploadChatFile(container);
+
+    await waitFor(() => {
+      expect(
+        apiMock.mock.calls.filter(([path]) =>
+          path === "/v1/conversations/conv-new/import?format=sillytavern",
+        ),
+      ).toHaveLength(2);
+    });
+    expect(
+      apiMock.mock.calls.filter(([path, options]) =>
+        path === "/v1/conversations" && (options as RequestInit | undefined)?.method === "POST",
+      ),
+    ).toHaveLength(1);
+  });
+
   it("keeps file picker requirements tied to the selected import format", async () => {
     const user = userEvent.setup();
     apiMock.mockResolvedValueOnce([]);

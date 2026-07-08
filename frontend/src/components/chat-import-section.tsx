@@ -213,10 +213,10 @@ export function ChatImportSection({
 
     setImporting(true);
     setResult(null);
+    let createdConversationId: string | null = null;
 
     try {
       let convId = targetId;
-      let createdConversationId: string | null = null;
 
       // Create a new conversation if needed
       if (convId === NEW_CONVERSATION) {
@@ -262,6 +262,10 @@ export function ChatImportSection({
       void fetchConversations();
     } catch (err) {
       if (!isCurrentImportRequest()) return;
+      if (createdConversationId) {
+        setTargetState({ characterId: requestCharacterId, targetId: createdConversationId });
+        void fetchConversations();
+      }
       const detail = resolveChatImportErrorMessage(err, "");
       const fallback = t("importFailed");
       setResult({

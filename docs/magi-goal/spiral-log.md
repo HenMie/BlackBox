@@ -42732,3 +42732,60 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDO - 审视
+
+Questions:
+
+1. 新建会话创建成功、但文件导入失败后，用户重试是否会复用已创建会话？
+2. 失败后 UI 是否仍显示“无对话”，导致用户以为没有任何会话被创建？
+3. 能否只修复前端重试目标，不改变后端创建、解析或导入协议？
+
+Findings:
+
+- 成功路径会在导入完成后选择新建会话并刷新列表。
+- 失败路径在导入请求 reject 后只显示错误，没有保留 `created.id`。
+- 用户在失败后再次上传会继续以 `__new__` 为目标，可能重复创建空会话。
+
+## 2026-07-09 UI Cycle RDO - 执行
+
+Changes:
+
+- 将 `createdConversationId` 提升到 `try/catch` 外层，使导入失败分支也能知道
+  本轮已经创建的会话。
+- 导入失败且已有 `createdConversationId` 时，切换目标到该会话并刷新会话列表。
+- 新增测试覆盖：第一次新建会话导入失败后刷新出 `Draft Import`，第二次上传复用
+  `/v1/conversations/conv-new/import`，不会再次 POST `/v1/conversations`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 15 tests, conversation list requests
+  stayed at 1 instead of 2 after import failure.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 15 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- Local static scan found `createdConversationId`, `Draft Import`, the new
+  failure-path test, and the single-create assertion.
+- `make test-frontend` passed: 125 files / 959 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RDO - 提升
+
+Direction:
+
+- 新建导入失败现在变成可恢复状态：用户能继续对同一个已创建会话重试文件导入。
+- 失败不会静默制造重复空会话，导入面板的对象生命周期更符合用户预期。
+- 本块只声明前端失败路径的目标保留与列表刷新，不扩大到后端幂等、会话清理、
+  文件解析、错误分类或导入结果计数。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.
