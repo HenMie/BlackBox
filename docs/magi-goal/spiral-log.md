@@ -40290,3 +40290,57 @@ Non-claims:
 - This does not change table scheme delete request execution, duplicate/save
   behavior, refresh timing, delete failure handling, table editing, storage
   semantics, or backend table scheme APIs.
+
+## 2026-07-09 UI Cycle RBZ - 审视
+
+Questions:
+
+1. 填表方案区块删除确认后，请求进行中时确认按钮是否明确表达“删除中”？
+2. 删除请求挂起期间，对话框是否继续锁定取消和确认，避免重复提交？
+3. 区块删除是否与记忆表行、填表方案、表方案删除使用一致的 destructive action pending vocabulary？
+
+Findings:
+
+- `SchemeEditor` 的区块删除确认按钮在 `deletingBlock` 时会禁用并设置 `aria-busy`。
+- 同一按钮仍固定显示 `delete`，且缺少 `aria-live` / `aria-atomic`。
+- 现有测试覆盖区块删除失败保留对话框，但没有覆盖区块删除请求进行中的确认按钮语义。
+
+## 2026-07-09 UI Cycle RBZ - 执行
+
+Changes:
+
+- 区块删除确认按钮在 `deletingBlock` 时从 `delete` 切换为 `common.deleting`。
+- 同一按钮增加条件式 `aria-busy="true"`、`aria-live="polite"` 与 `aria-atomic="true"`。
+- 新增测试覆盖区块删除请求挂起时对话框仍打开、确认按钮读作 `deleting`、取消按钮禁用、删除 API 只调用一次且未提前刷新。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  failed before implementation: 1 failed / 16 tests, unable to find button named
+  `deleting`.
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  passed after implementation: 1 file / 16 tests.
+- `cd frontend && npm run lint -- src/components/memory/scheme-editor.tsx tests/components/memory/scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/scheme-editor.tsx frontend/tests/components/memory/scheme-editor.test.tsx`
+  returned `[]`.
+- Local static scan found `announces block deletion`, conditional
+  `aria-live`, `aria-atomic`, `deletingBlock ? tc("deleting")`, and
+  `createDeferred`.
+- `make test-frontend` passed: 125 files / 937 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RBZ - 提升
+
+Direction:
+
+- 填表方案内部的方案删除和区块删除应使用同一套“命令 -> 进行中 -> 错误保留”语义，减少用户在相邻操作间切换心智模型。
+- 删除类确认按钮不能只依赖禁用样式表达请求已经发出；按钮文案和 live/atomic 语义要一起承担反馈。
+- 后续检查记忆配置面板时，优先搜索固定 `{tc("delete")}` 且只设置 `aria-busy` 的 destructive action。
+
+Non-claims:
+
+- This does not change block delete request execution, block editing, block save
+  behavior, scheme delete behavior, duplicate/create behavior, refresh timing,
+  delete failure handling, storage semantics, or backend table-fill APIs.

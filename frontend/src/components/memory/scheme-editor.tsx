@@ -739,10 +739,12 @@ function BlocksEditor({
                 void handleDeleteBlock();
               }}
               disabled={deletingBlock}
-              aria-busy={deletingBlock}
+              aria-busy={deletingBlock ? "true" : undefined}
+              aria-live={deletingBlock ? "polite" : undefined}
+              aria-atomic={deletingBlock ? "true" : undefined}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90 cursor-pointer"
             >
-              {tc("delete")}
+              {deletingBlock ? tc("deleting") : tc("delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

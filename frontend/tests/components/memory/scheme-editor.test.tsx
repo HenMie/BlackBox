@@ -406,6 +406,34 @@ describe("SchemeEditor", () => {
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDelete);
   });
 
+  it("announces block deletion while the confirmation request is running", async () => {
+    const user = userEvent.setup();
+    const refresh = mockSchemesState({ schemes: [fillScheme] });
+    const deleteDeferred = createDeferred<void>();
+    tableFillApiMocks.deleteSchemeBlock.mockReturnValueOnce(deleteDeferred.promise);
+
+    render(<SchemeEditor />);
+
+    await user.click(screen.getByRole("button", { name: "editSchemeFor:Editable Fill Scheme" }));
+    await user.click(
+      screen.getByRole("button", { name: "deleteBlockFor:Greeting Block" })
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    const refreshCallsBeforeDelete = refresh.mock.calls.length;
+
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    const deletingButton = within(dialog).getByRole("button", { name: "deleting" });
+    expect(deletingButton).toBeDisabled();
+    expect(deletingButton).toHaveAttribute("aria-busy", "true");
+    expect(deletingButton).toHaveAttribute("aria-live", "polite");
+    expect(deletingButton).toHaveAttribute("aria-atomic", "true");
+    expect(within(dialog).getByRole("button", { name: "cancel" })).toBeDisabled();
+    expect(tableFillApiMocks.deleteSchemeBlock).toHaveBeenCalledWith(fillBlock.id);
+    expect(tableFillApiMocks.deleteSchemeBlock).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDelete);
+  });
+
   it("shows the concrete block save failure message", async () => {
     const user = userEvent.setup();
     const refresh = mockSchemesState({ schemes: [fillScheme] });
