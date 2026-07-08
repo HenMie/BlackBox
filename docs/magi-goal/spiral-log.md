@@ -35172,3 +35172,63 @@ Non-claims:
 - This does not change saved prompt payloads, preview refresh, delete/add/order
   API behavior, batch update semantics, read-only expansion behavior, or
   individual field save timing.
+
+## 2026-07-08 UI Cycle QS - 审视
+
+Questions:
+
+1. While one preview copy action is waiting on the clipboard API, can another
+   copy action still start?
+2. Does relying on "latest copy wins" feedback still leave the actual clipboard
+   content ambiguous for the user?
+3. Should full-preview copy and per-block copy share one copy-in-progress
+   boundary?
+
+Findings:
+
+- Prompt Preview already scoped feedback to the latest copy action and ignored
+  stale completions.
+- It still allowed a full-preview copy and a block copy to overlap while the
+  first clipboard write was pending.
+- That made the visible status deterministic but allowed the final clipboard
+  content to depend on write completion order outside the UI's control.
+
+## 2026-07-08 UI Cycle QS - 执行
+
+Changes:
+
+- Made preview copy actions mutually exclusive while any clipboard write is
+  pending.
+- Kept the active copy button busy and disabled non-active copy buttons with a
+  specific "another copy is still running" accessible label/title.
+- Added English and Chinese copy-in-progress explanations for full-preview and
+  per-block copy actions.
+- Updated copy tests so disabled copy entries cannot start overlapping
+  clipboard writes.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx -t "copy actions"`
+  failed before implementation because non-active copy buttons kept their normal
+  labels and remained enabled.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx -t "copy actions"`
+  passed after implementation: 1 file / 5 tests.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed after implementation: 1 file / 24 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed after implementation.
+
+## 2026-07-08 UI Cycle QS - 提升
+
+Direction:
+
+- Prompt Preview now exposes a single copy-in-progress boundary instead of
+  allowing competing clipboard writes and resolving only the visible feedback.
+- The user can still retry after completion or failure, but cannot accidentally
+  queue conflicting copy requests from the same rendered preview.
+
+Non-claims:
+
+- This does not change rendered preview payloads, variable diagnostics, stale
+  preview refresh rules, clipboard error exposure, block rendering, or preview
+  statistics.

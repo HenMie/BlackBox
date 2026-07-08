@@ -680,8 +680,14 @@ describe("PromptPreview", () => {
     expect(pendingCopyAllButton).toHaveAttribute("aria-busy", "true");
     expect(pendingCopyAllButton).toHaveTextContent("copyPreviewPending");
     expect(screen.getByRole("status")).toHaveTextContent("copyPreviewPendingFor:Warm Chat");
-    expect(screen.getByRole("button", { name: "copyPreviewBlockFor:Pending block" }))
-      .toBeEnabled();
+    const blockedBlockButton = screen.getByRole("button", {
+      name: "copyPreviewBlockBlockedByCopyFor:Pending block",
+    });
+    expect(blockedBlockButton).toBeDisabled();
+    expect(blockedBlockButton).toHaveAttribute("aria-busy", "false");
+    expect(blockedBlockButton).toHaveTextContent("copyPreviewBlock");
+    await user.click(blockedBlockButton);
+    expect(writeText).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       resolveFullCopy?.();
@@ -699,8 +705,14 @@ describe("PromptPreview", () => {
     expect(pendingBlockCopyButton).toHaveAttribute("aria-busy", "true");
     expect(pendingBlockCopyButton).toHaveTextContent("copyPreviewBlockPending");
     expect(screen.getByText("copyPreviewBlockPendingFor:Pending block")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }))
-      .toBeEnabled();
+    const blockedFullCopyButton = screen.getByRole("button", {
+      name: "copyPreviewBlockedByCopyFor:Warm Chat",
+    });
+    expect(blockedFullCopyButton).toBeDisabled();
+    expect(blockedFullCopyButton).toHaveAttribute("aria-busy", "false");
+    expect(blockedFullCopyButton).toHaveTextContent("copyPreview");
+    await user.click(blockedFullCopyButton);
+    expect(writeText).toHaveBeenCalledTimes(2);
 
     await act(async () => {
       resolveBlockCopy?.();
@@ -1027,7 +1039,7 @@ describe("PromptPreview", () => {
     });
   });
 
-  it("ignores stale copy results that settle after a newer copy action", async () => {
+  it("does not start overlapping copy actions while a clipboard write is pending", async () => {
     const user = userEvent.setup();
     let resolveFullCopy: (() => void) | undefined;
     let resolveBlockCopy: (() => void) | undefined;
@@ -1040,9 +1052,7 @@ describe("PromptPreview", () => {
     const writeText = vi
       .fn()
       .mockReturnValueOnce(slowFullCopy)
-      .mockResolvedValueOnce(undefined)
-      .mockReturnValueOnce(slowBlockCopy)
-      .mockResolvedValueOnce(undefined);
+      .mockReturnValueOnce(slowBlockCopy);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText },
@@ -1064,32 +1074,40 @@ describe("PromptPreview", () => {
     render(<PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />);
 
     await user.click(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }));
-    await user.click(screen.getByRole("button", { name: "copyPreviewBlockFor:Race block" }));
-    expect(screen.getByText("copyPreviewBlockCopiedFor:Race block")).toBeInTheDocument();
+    const blockedBlockButton = screen.getByRole("button", {
+      name: "copyPreviewBlockBlockedByCopyFor:Race block",
+    });
+    expect(blockedBlockButton).toBeDisabled();
+    await user.click(blockedBlockButton);
+    expect(writeText).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       resolveFullCopy?.();
       await slowFullCopy;
     });
 
-    expect(screen.queryByText("copyPreviewCopiedFor:Warm Chat")).not.toBeInTheDocument();
-    expect(screen.getByText("copyPreviewBlockCopiedFor:Race block")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("copyPreviewCopiedFor:Warm Chat")).toBeInTheDocument();
+    });
 
-    await user.click(screen.getByRole("button", { name: "copyPreviewBlockCopiedFor:Race block" }));
-    await user.click(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }));
-    expect(screen.getByText("copyPreviewCopiedFor:Warm Chat")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "copyPreviewBlockFor:Race block" }));
+    const blockedFullCopyButton = screen.getByRole("button", {
+      name: "copyPreviewBlockedByCopyFor:Warm Chat",
+    });
+    expect(blockedFullCopyButton).toBeDisabled();
+    await user.click(blockedFullCopyButton);
+    expect(writeText).toHaveBeenCalledTimes(2);
 
     await act(async () => {
       resolveBlockCopy?.();
       await slowBlockCopy;
     });
 
-    expect(screen.queryByText("copyPreviewBlockCopiedFor:Race block")).not.toBeInTheDocument();
-    expect(screen.getByText("copyPreviewCopiedFor:Warm Chat")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("copyPreviewBlockCopiedFor:Race block")).toBeInTheDocument();
+    });
     expect(writeText).toHaveBeenNthCalledWith(1, "Race block text");
     expect(writeText).toHaveBeenNthCalledWith(2, "Race block text");
-    expect(writeText).toHaveBeenNthCalledWith(3, "Race block text");
-    expect(writeText).toHaveBeenNthCalledWith(4, "Race block text");
   });
 
   it("surfaces preview block copy failures", async () => {

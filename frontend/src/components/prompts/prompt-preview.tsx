@@ -328,6 +328,8 @@ function PromptPreview({
   const hasCopyablePreviewContent = renderedPreviewText.length > 0;
   const isAllCopyPending = copyAllStatus?.kind === "pending";
   const isAllCopied = copyAllStatus?.kind === "copied";
+  const pendingBlockCopyId = copyStatus?.kind === "pending" ? copyStatus.blockId : null;
+  const copyAllBlockedByCopy = !isAllCopyPending && pendingBlockCopyId !== null;
   const showAllCopyPending = !loading && !hasPreviewError && isAllCopyPending;
   const showAllCopied = !loading && !hasPreviewError && isAllCopied;
   const emptyBlocksLabel = t("stats.emptyBlocksFor", {
@@ -358,22 +360,26 @@ function PromptPreview({
       ? t("copyPreviewRefreshingFor", { name: templateName })
       : hasPreviewError
         ? t("copyPreviewStaleFor", { name: templateName })
-        : isAllCopyPending
-          ? t("copyPreviewPendingFor", { name: templateName })
-          : isAllCopied
-            ? copiedPreviewLabel
-            : copyablePreviewLabel;
+        : copyAllBlockedByCopy
+          ? t("copyPreviewBlockedByCopyFor", { name: templateName })
+          : isAllCopyPending
+            ? t("copyPreviewPendingFor", { name: templateName })
+            : isAllCopied
+              ? copiedPreviewLabel
+              : copyablePreviewLabel;
   const copyAllText = !hasCopyablePreviewContent
     ? t("copyPreviewEmpty")
     : loading
       ? t("copyPreviewRefreshing")
       : hasPreviewError
         ? t("copyPreviewStale")
-        : isAllCopyPending
-          ? t("copyPreviewPending")
-          : isAllCopied
-            ? copiedPreviewText
-            : copyablePreviewText;
+        : copyAllBlockedByCopy
+          ? t("copyPreview")
+          : isAllCopyPending
+            ? t("copyPreviewPending")
+            : isAllCopied
+              ? copiedPreviewText
+              : copyablePreviewText;
 
   async function handleCopyPreview() {
     const copyAttemptId = latestCopyAttemptRef.current + 1;
@@ -516,7 +522,13 @@ function PromptPreview({
             aria-label={copyAllLabel}
             aria-busy={showAllCopyPending}
             title={copyAllLabel}
-            disabled={isAllCopyPending || loading || hasPreviewError || !hasCopyablePreviewContent}
+            disabled={
+              isAllCopyPending ||
+              copyAllBlockedByCopy ||
+              loading ||
+              hasPreviewError ||
+              !hasCopyablePreviewContent
+            }
             onClick={() => void handleCopyPreview()}
           >
             {showAllCopyPending ? (
@@ -566,6 +578,10 @@ function PromptPreview({
             const hasCopyableBlockContent = hasCopyableRenderedContent(block.content);
             const isCopied = copyStatus?.blockId === block.block_id && copyStatus.kind === "copied";
             const isCopyPending = copyStatus?.blockId === block.block_id && copyStatus.kind === "pending";
+            const blockCopyBlockedByCopy =
+              !isCopyPending &&
+              (isAllCopyPending ||
+                (pendingBlockCopyId !== null && pendingBlockCopyId !== block.block_id));
             const showBlockCopyPending = !loading && !hasPreviewError && isCopyPending;
             const showBlockCopied = !loading && !hasPreviewError && isCopied;
             const blockCopyLabel = !hasCopyableBlockContent
@@ -574,22 +590,26 @@ function PromptPreview({
                 ? t("copyPreviewBlockRefreshingFor", { title: block.title })
                 : hasPreviewError
                   ? t("copyPreviewBlockStaleFor", { title: block.title })
-                  : isCopied
-                    ? t("copyPreviewBlockCopiedFor", { title: block.title })
-                    : isCopyPending
-                      ? t("copyPreviewBlockPendingFor", { title: block.title })
-                      : t("copyPreviewBlockFor", { title: block.title });
+                  : blockCopyBlockedByCopy
+                    ? t("copyPreviewBlockBlockedByCopyFor", { title: block.title })
+                    : isCopied
+                      ? t("copyPreviewBlockCopiedFor", { title: block.title })
+                      : isCopyPending
+                        ? t("copyPreviewBlockPendingFor", { title: block.title })
+                        : t("copyPreviewBlockFor", { title: block.title });
             const blockCopyText = !hasCopyableBlockContent
               ? t("copyPreviewBlockEmpty")
               : loading
                 ? t("copyPreviewBlockRefreshing")
                 : hasPreviewError
                   ? t("copyPreviewBlockStale")
-                  : isCopied
-                    ? t("copyPreviewBlockCopied")
-                    : isCopyPending
-                      ? t("copyPreviewBlockPending")
-                      : t("copyPreviewBlock");
+                  : blockCopyBlockedByCopy
+                    ? t("copyPreviewBlock")
+                    : isCopied
+                      ? t("copyPreviewBlockCopied")
+                      : isCopyPending
+                        ? t("copyPreviewBlockPending")
+                        : t("copyPreviewBlock");
             const blockCopyStatus = copyStatus?.blockId === block.block_id ? copyStatus : null;
 
             return (
@@ -613,7 +633,13 @@ function PromptPreview({
                       aria-label={blockCopyLabel}
                       aria-busy={showBlockCopyPending}
                       title={blockCopyLabel}
-                      disabled={isCopyPending || loading || hasPreviewError || !hasCopyableBlockContent}
+                      disabled={
+                        isCopyPending ||
+                        blockCopyBlockedByCopy ||
+                        loading ||
+                        hasPreviewError ||
+                        !hasCopyableBlockContent
+                      }
                       onClick={() => void handleCopyBlock(block)}
                     >
                       {showBlockCopyPending ? (
