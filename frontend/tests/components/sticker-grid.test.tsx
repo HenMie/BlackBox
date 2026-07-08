@@ -528,6 +528,13 @@ describe("StickerGrid", () => {
     await waitFor(() => {
       const addingButton = screen.getByRole("button", { name: "adding" });
       expect(addingButton).toHaveAttribute("aria-busy", "true");
+      expect(addingButton).toHaveAttribute("aria-live", "polite");
+      expect(addingButton).toHaveAttribute("aria-atomic", "true");
+      expect(addingButton).toHaveAttribute("title", "adding");
+      expect(addingButton.querySelector(".animate-spin")).toHaveAttribute(
+        "aria-hidden",
+        "true",
+      );
       expect(screen.getByRole("button", { name: "cancel" })).toBeDisabled();
       expect(screen.queryByRole("button", { name: "close" })).not.toBeInTheDocument();
     });

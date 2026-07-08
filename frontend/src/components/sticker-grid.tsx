@@ -730,10 +730,15 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
             <Button
               type="submit"
               disabled={saving || !mediaAssetId || !tags.trim() || autoTagging}
-              aria-busy={saving}
+              aria-busy={saving ? "true" : undefined}
+              aria-live={saving ? "polite" : undefined}
+              aria-atomic={saving ? "true" : undefined}
               aria-label={submitLabel}
               title={submitLabel}
             >
+              {saving && (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              )}
               {submitLabel}
             </Button>
           </DialogFooter>

@@ -41605,3 +41605,65 @@ Non-claims:
   delete failure copy, selected-pack reset semantics, pack list refresh
   behavior, sticker delete behavior, pack creation behavior, pack rename
   behavior, upload/autotag behavior, storage semantics, or backend sticker APIs.
+
+## 2026-07-09 UI Cycle RCV - 审视
+
+Questions:
+
+1. 添加贴纸保存中是否有和其它贴纸动作一致的 pending 反馈？
+2. 保存按钮是否在 pending 时同时提供可见进度、live announcement 与稳定标题？
+3. 现有测试是否覆盖保存中的 spinner、busy/live/atomic 和关闭阻断？
+
+Findings:
+
+- 添加贴纸保存时已经禁用取消、隐藏关闭按钮、阻止 Escape 关闭，并把提交按钮命名为
+  `adding`。
+- 保存按钮只有 `aria-busy` 和文字，没有 `aria-live` / `aria-atomic`，也没有 spinner。
+- 现有测试覆盖关闭阻断和成功回调，但没有覆盖保存按钮的 live announcement 与隐藏
+  spinner。
+
+## 2026-07-09 UI Cycle RCV - 执行
+
+Changes:
+
+- 保存按钮 pending 时使用条件式 `aria-busy="true"`、`aria-live="polite"` 和
+  `aria-atomic="true"`。
+- 保存按钮 pending 时在 `adding` 文案前显示 `Loader2` spinner，并保持图标
+  `aria-hidden`。
+- 扩展添加贴纸保存测试，覆盖 `aria-live`、`aria-atomic`、`title`、隐藏 spinner、
+  取消禁用、关闭按钮隐藏和 Escape 关闭阻断。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  failed before implementation: 1 failed / 14 tests, the saving submit button
+  lacked `aria-live`.
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  passed after implementation: 1 file / 14 tests.
+- `cd frontend && npm run lint -- src/components/sticker-grid.tsx tests/components/sticker-grid.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx frontend/tests/components/sticker-grid.test.tsx`
+  returned `[]`.
+- Local static scan found conditional saving `aria-busy`, `aria-live`,
+  `aria-atomic`, `Loader2`, `animate-spin`, and the expanded add sticker saving
+  test.
+- `make test-frontend` passed: 125 files / 952 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCV - 提升
+
+Direction:
+
+- 对话框保存动作的 pending 反馈应和图标按钮、确认按钮保持同一质量线：明确名称、
+  spinner、禁用和辅助技术公告同步出现。
+- 添加贴纸流程现在覆盖上传后保存的主要 pending 状态；后续可单独审视自动标记状态的
+  图标语义和错误恢复细节。
+- 本块只声明保存提交状态已收敛，不把上传器、自动标记或媒体处理视为已审完。
+
+Non-claims:
+
+- This does not change add sticker payload semantics, save success handling,
+  save failure copy, dialog reset behavior, upload behavior, auto-tagging
+  behavior, pack creation behavior, pack delete behavior, sticker delete
+  behavior, storage semantics, or backend sticker APIs.
