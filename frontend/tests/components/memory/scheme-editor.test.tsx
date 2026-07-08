@@ -95,6 +95,16 @@ function mockSchemesState(
   return refresh;
 }
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("SchemeEditor", () => {
   beforeEach(() => {
     useTableFillSchemesMock.mockReset();
@@ -256,6 +266,33 @@ describe("SchemeEditor", () => {
     expect(alert).toHaveTextContent("fill scheme is still assigned");
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(tableFillApiMocks.deleteTableFillScheme).toHaveBeenCalledWith(fillScheme.id);
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDelete);
+  });
+
+  it("announces fill scheme deletion while the confirmation request is running", async () => {
+    const user = userEvent.setup();
+    const refresh = mockSchemesState({ schemes: [fillScheme] });
+    const deleteDeferred = createDeferred<void>();
+    tableFillApiMocks.deleteTableFillScheme.mockReturnValueOnce(deleteDeferred.promise);
+
+    render(<SchemeEditor />);
+
+    await user.click(
+      screen.getByRole("button", { name: "deleteSchemeFor:Editable Fill Scheme" })
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    const refreshCallsBeforeDelete = refresh.mock.calls.length;
+
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    const deletingButton = within(dialog).getByRole("button", { name: "deleting" });
+    expect(deletingButton).toBeDisabled();
+    expect(deletingButton).toHaveAttribute("aria-busy", "true");
+    expect(deletingButton).toHaveAttribute("aria-live", "polite");
+    expect(deletingButton).toHaveAttribute("aria-atomic", "true");
+    expect(within(dialog).getByRole("button", { name: "cancel" })).toBeDisabled();
+    expect(tableFillApiMocks.deleteTableFillScheme).toHaveBeenCalledWith(fillScheme.id);
+    expect(tableFillApiMocks.deleteTableFillScheme).toHaveBeenCalledTimes(1);
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDelete);
   });
 

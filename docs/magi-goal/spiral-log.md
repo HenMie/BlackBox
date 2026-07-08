@@ -40184,3 +40184,56 @@ Non-claims:
   selection, confirmation open/close rules, delete failure handling, list
   filtering, status updates, save behavior, drawer behavior, storage semantics,
   or backend memory APIs.
+
+## 2026-07-09 UI Cycle RBX - 审视
+
+Questions:
+
+1. 填表方案删除确认后，请求进行中时确认按钮是否明确表达“删除中”？
+2. 删除请求挂起期间，对话框是否继续锁定取消和确认，避免重复提交？
+3. 填表方案删除是否与记忆表行删除使用一致的 destructive action pending vocabulary？
+
+Findings:
+
+- `SchemeEditor` 的填表方案删除确认按钮在 `deleting` 时会禁用并设置 `aria-busy`。
+- 同一按钮仍固定显示 `delete`，且缺少 `aria-live` / `aria-atomic`。
+- 现有测试覆盖删除失败保留对话框，但没有覆盖删除请求进行中的确认按钮语义。
+
+## 2026-07-09 UI Cycle RBX - 执行
+
+Changes:
+
+- 填表方案删除确认按钮在 `deleting` 时从 `delete` 切换为 `common.deleting`。
+- 同一按钮增加条件式 `aria-busy="true"`、`aria-live="polite"` 与 `aria-atomic="true"`。
+- 新增测试覆盖删除请求挂起时对话框仍打开、确认按钮读作 `deleting`、取消按钮禁用、删除 API 只调用一次且未提前刷新。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  failed before implementation: 1 failed / 15 tests, unable to find button named
+  `deleting`.
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  passed after implementation: 1 file / 15 tests.
+- `cd frontend && npm run lint -- src/components/memory/scheme-editor.tsx tests/components/memory/scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/scheme-editor.tsx frontend/tests/components/memory/scheme-editor.test.tsx`
+  returned `[]`.
+- Local static scan found `announces fill scheme deletion`, conditional
+  `aria-live`, `aria-atomic`, `tc("deleting")`, and `createDeferred`.
+- `make test-frontend` passed: 125 files / 935 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RBX - 提升
+
+Direction:
+
+- 方案级删除和记录级删除都属于不可撤回操作，pending 状态应使用同一套“命令 -> 进行中 -> 错误保留”的语义。
+- 固定 `delete` 文案会让用户误判请求是否已经发出；进行中文案和 live/atomic 能降低重复操作风险。
+- 后续检查区块删除和表方案删除时，继续搜索确认按钮中固定 `{tc("delete")}` 且只设置 `aria-busy` 的路径。
+
+Non-claims:
+
+- This does not change fill scheme delete request execution, duplicate/create
+  behavior, refresh timing, delete failure handling, block editing, block
+  deletion, table scheme deletion, storage semantics, or backend table-fill APIs.
