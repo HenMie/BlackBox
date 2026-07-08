@@ -42668,3 +42668,67 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDN - 审视
+
+Questions:
+
+1. 新建对话导入被画像前置条件阻塞时，普通视觉用户是否能直接看到原因？
+2. `noProfiles` 与画像加载中的状态是否只藏在按钮描述或 hover title 中？
+3. 可见提示是否能与已有画像加载失败 alert 分工，而不重复显示错误？
+
+Findings:
+
+- 上传按钮和隐藏描述已经携带 `noProfiles` / `importLoadingProfiles`。
+- 面板上没有直接可见的画像前置条件状态；用户只能看到禁用按钮。
+- 画像加载失败已有独立 alert 和重试入口，本块应避免重复错误提示。
+
+## 2026-07-09 UI Cycle RDN - 执行
+
+Changes:
+
+- 新增 `profileRequirementMessage`，仅在新建对话导入被画像前置条件阻塞、
+  且没有画像加载失败 alert 时显示。
+- 在上传按钮前增加轻量 `role="status"` 提示，显示 `noProfiles` 或
+  `importLoadingProfiles`。
+- 画像加载中提示带 `aria-busy="true"`、`aria-live="polite"` 和
+  `aria-atomic="true"`，无画像状态保持同样的可见 live status。
+- 扩展测试：无画像与画像加载中用例现在断言可见 `<p role="status">`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 2 failed / 14 tests, no visible `<p>` for
+  `noProfiles` or `importLoadingProfiles`.
+- After implementation, the focused suite first failed because the old test used
+  an ambiguous single-status query after the page correctly had two status
+  regions; the test was tightened to the concrete `importNoConversations`
+  paragraph.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 14 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- Local static scan found `profileRequirementMessage`, `noProfilesNotice`,
+  `profileLoadingNotice`, and `aria-busy`.
+- `make test-frontend` passed: 125 files / 958 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RDN - 提升
+
+Direction:
+
+- 新建对话导入现在把“为什么不能上传”的画像前置条件直接放到用户视野内，
+  不再依赖 hover title 或屏幕阅读器描述。
+- 错误恢复仍由画像加载失败 alert 负责，普通阻塞状态与失败状态分层更清晰。
+- 本块只声明导入面板的画像前置条件可见性，不扩大到画像创建入口、画像加载实现、
+  后端会话创建协议、文件解析或导入幂等。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.

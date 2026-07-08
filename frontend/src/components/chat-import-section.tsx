@@ -114,6 +114,11 @@ export function ChatImportSection({
       ? t("importLoadingConversations")
       : conversationLoadError?.message ?? profileBlockedReason
     : null;
+  const profileRequirementMessage = (
+    profileBlockedReason &&
+    !profileLoadErrorMessage &&
+    conversationLoadError === null
+  ) ? profileBlockedReason : null;
   const uploadDisabled = (
     importing ||
     loadingConversations ||
@@ -387,6 +392,17 @@ export function ChatImportSection({
           <span id={uploadBlockedReasonId} className="sr-only">
             {uploadBlockedReason}
           </span>
+        ) : null}
+        {profileRequirementMessage ? (
+          <p
+            role="status"
+            aria-busy={profilesLoading ? "true" : undefined}
+            aria-live="polite"
+            aria-atomic="true"
+            className="text-xs text-muted-foreground"
+          >
+            {profileRequirementMessage}
+          </p>
         ) : null}
         <Button
           type="button"

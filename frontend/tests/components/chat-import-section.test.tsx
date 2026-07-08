@@ -290,13 +290,16 @@ describe("ChatImportSection", () => {
     const { container } = renderSection();
 
     await waitFor(() => {
-      expect(screen.getByRole("status")).toHaveTextContent("importNoConversations");
+      expect(screen.getByText("importNoConversations", { selector: "p" })).toHaveAttribute("role", "status");
     });
 
     const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
     expect(uploadButton).toBeDisabled();
     expect(uploadButton).toHaveAccessibleDescription("SillyTavern (.jsonl) noProfiles");
     expect(uploadButton).toHaveAttribute("title", "importSelectFile - SillyTavern (.jsonl) - noProfiles");
+    const noProfilesNotice = screen.getByText("noProfiles", { selector: "p" });
+    expect(noProfilesNotice).toHaveAttribute("role", "status");
+    expect(noProfilesNotice).toHaveAttribute("aria-live", "polite");
     expect(getFileInput(container)).toBeDisabled();
     expect(getFileInput(container)).toHaveAttribute(
       "aria-label",
@@ -315,7 +318,7 @@ describe("ChatImportSection", () => {
     const { container } = renderSection();
 
     await waitFor(() => {
-      expect(screen.getByRole("status")).toHaveTextContent("importNoConversations");
+      expect(screen.getByText("importNoConversations", { selector: "p" })).toHaveAttribute("role", "status");
     });
 
     const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
@@ -325,6 +328,10 @@ describe("ChatImportSection", () => {
       "title",
       "importSelectFile - SillyTavern (.jsonl) - importLoadingProfiles",
     );
+    const profileLoadingNotice = screen.getByText("importLoadingProfiles", { selector: "p" });
+    expect(profileLoadingNotice).toHaveAttribute("role", "status");
+    expect(profileLoadingNotice).toHaveAttribute("aria-busy", "true");
+    expect(profileLoadingNotice).toHaveAttribute("aria-live", "polite");
     expect(getFileInput(container)).toBeDisabled();
     expect(getFileInput(container)).toHaveAttribute(
       "aria-label",
