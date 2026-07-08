@@ -175,8 +175,15 @@ function SchemeList({
 
   if (loading && schemes.length === 0) {
     return (
-      <div role="status" aria-busy="true" className="flex items-center justify-center py-12">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+      <div
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+        aria-atomic="true"
+        className="flex flex-col items-center justify-center gap-2 py-12"
+      >
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-hidden="true" />
+        <p className="text-xs text-muted-foreground">{tc("loading")}</p>
       </div>
     );
   }
@@ -211,7 +218,13 @@ function SchemeList({
         </div>
       ) : null}
       {loading ? (
-        <p role="status" aria-busy="true" className="text-xs text-muted-foreground">
+        <p
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          aria-atomic="true"
+          className="text-xs text-muted-foreground"
+        >
           {tc("loading")}
         </p>
       ) : null}

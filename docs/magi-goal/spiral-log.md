@@ -39801,3 +39801,61 @@ Non-claims:
   fetching, refresh timing, save payload construction, save request execution,
   table-fill generation, apply behavior, storage semantics, or backend
   table-fill APIs.
+
+## 2026-07-09 UI Cycle RBQ - 审视
+
+Questions:
+
+1. 填充方案编辑器和表方案编辑器初次加载时，用户是否能听到/看到明确的加载状态？
+2. 已有方案列表刷新时，是否能在保留列表的同时暴露“仍在刷新”的状态？
+3. 补齐加载态语义后，列表、错误、创建、复制、删除和详情编辑流程是否保持不变？
+
+Findings:
+
+- `SchemeList` 和 `TableSchemeList` 的初始加载分支只有 `role="status"` 和裸 `Loader2`，缺少可读加载文本、`aria-live`、`aria-atomic` 和装饰性 spinner 标记。
+- 两个列表的刷新中状态已有 `loading` 文本和 `aria-busy`，但同样缺少 `aria-live` 与 `aria-atomic`。
+- 现有测试覆盖加载失败、刷新失败和编辑操作，但没有覆盖初始加载或保留列表时的刷新加载语义。
+
+## 2026-07-09 UI Cycle RBQ - 执行
+
+Changes:
+
+- 为填充方案编辑器和表方案编辑器的初始加载态增加可读 `common.loading` 文本。
+- 初始加载和已有列表刷新加载统一暴露 `aria-live="polite"`、`aria-busy="true"`、`aria-atomic="true"`。
+- 初始加载 spinner 标记为 `aria-hidden="true"`，避免辅助技术读出装饰图标。
+- 新增测试覆盖两个编辑器的初始加载态和保留列表刷新态。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  failed before implementation: 2 failed / 14 tests, both missing `aria-live`.
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx`
+  failed before implementation: 2 failed / 10 tests, both missing `aria-live`.
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  passed after implementation: 1 file / 14 tests.
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx`
+  passed after implementation: 1 file / 10 tests.
+- `cd frontend && npm run lint -- src/components/memory/scheme-editor.tsx src/components/memory/table-scheme-editor.tsx tests/components/memory/scheme-editor.test.tsx tests/components/memory/table-scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/scheme-editor.tsx frontend/src/components/memory/table-scheme-editor.tsx frontend/tests/components/memory/scheme-editor.test.tsx frontend/tests/components/memory/table-scheme-editor.test.tsx`
+  returned `[]`.
+- Local static scan found the four new loading-state tests plus
+  `aria-live="polite"`, `aria-atomic="true"`, `aria-hidden="true"`, and
+  `tc("loading")`.
+- `make test-frontend` passed: 125 files / 926 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RBQ - 提升
+
+Direction:
+
+- Memory 设置页的目录型编辑器应把“初始加载”和“刷新中但已有内容可用”作为两个明确状态处理。
+- 用户继续看得到旧列表时，刷新状态也要有 live region，而不是只依赖视觉小字。
+- 后续检查 memory 管理面板时，优先排查只有 `loading` 文本但没有 live/busy/atomic 的列表刷新态。
+
+Non-claims:
+
+- This does not change scheme fetching, table-scheme fetching, refresh timing,
+  create/duplicate/delete/save request execution, editor data models, storage
+  semantics, table-fill generation, or backend memory APIs.

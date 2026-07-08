@@ -103,6 +103,38 @@ describe("SchemeEditor", () => {
     toastMocks.success.mockReset();
   });
 
+  it("announces initial fill scheme loading state", () => {
+    mockSchemesState({
+      schemes: [],
+      loading: true,
+    });
+
+    render(<SchemeEditor />);
+
+    const loadingStatus = screen.getByRole("status");
+    expect(loadingStatus).toHaveAttribute("aria-live", "polite");
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+    expect(loadingStatus).toHaveAttribute("aria-atomic", "true");
+    expect(loadingStatus).toHaveTextContent("loading");
+    expect(loadingStatus.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("announces fill scheme refresh loading while keeping the list visible", () => {
+    mockSchemesState({
+      schemes: [fillScheme],
+      loading: true,
+    });
+
+    render(<SchemeEditor />);
+
+    expect(screen.getByText("Editable Fill Scheme")).toBeInTheDocument();
+    const loadingStatus = screen.getByRole("status");
+    expect(loadingStatus).toHaveAttribute("aria-live", "polite");
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+    expect(loadingStatus).toHaveAttribute("aria-atomic", "true");
+    expect(loadingStatus).toHaveTextContent("loading");
+  });
+
   it("shows a retryable load failure instead of the empty fill-scheme state", async () => {
     const user = userEvent.setup();
     const refresh = mockSchemesState({

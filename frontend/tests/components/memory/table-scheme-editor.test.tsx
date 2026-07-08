@@ -83,6 +83,42 @@ describe("TableSchemeEditor", () => {
     toastMocks.success.mockReset();
   });
 
+  it("announces initial table scheme loading state", () => {
+    useTableSchemesMock.mockReturnValue({
+      schemes: [],
+      loading: true,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(<TableSchemeEditor />);
+
+    const loadingStatus = screen.getByRole("status");
+    expect(loadingStatus).toHaveAttribute("aria-live", "polite");
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+    expect(loadingStatus).toHaveAttribute("aria-atomic", "true");
+    expect(loadingStatus).toHaveTextContent("loading");
+    expect(loadingStatus.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("announces table scheme refresh loading while keeping the list visible", () => {
+    useTableSchemesMock.mockReturnValue({
+      schemes: [tableScheme],
+      loading: true,
+      error: null,
+      refresh: vi.fn(),
+    });
+
+    render(<TableSchemeEditor />);
+
+    expect(screen.getByText("Default Table Scheme")).toBeInTheDocument();
+    const loadingStatus = screen.getByRole("status");
+    expect(loadingStatus).toHaveAttribute("aria-live", "polite");
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+    expect(loadingStatus).toHaveAttribute("aria-atomic", "true");
+    expect(loadingStatus).toHaveTextContent("loading");
+  });
+
   it("shows a retryable load failure instead of the empty table-scheme state", async () => {
     const user = userEvent.setup();
     const refresh = vi.fn();
