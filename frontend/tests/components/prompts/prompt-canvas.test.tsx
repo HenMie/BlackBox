@@ -954,6 +954,71 @@ describe("PromptCanvas", () => {
       .not.toBeInTheDocument();
   });
 
+  it("freezes block editing controls while a delete request is in flight", async () => {
+    const secondBlock: PromptBlock = {
+      ...promptBlock,
+      id: "block-2",
+      title: "Style",
+      content: "Keep replies concise.",
+      order_no: 1,
+    };
+    const deleteRequest = createDeferred<void>();
+    promptApiMocks.deleteBlock.mockReturnValueOnce(deleteRequest.promise);
+
+    render(<PromptCanvas template={makeTemplate([promptBlock, secondBlock])} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    await userEvent.click(screen.getByRole("button", { name: "blockActionsFor:Style" }));
+    await userEvent.click(await screen.findByRole("menuitem", {
+      name: "deleteBlockFor:Style",
+    }));
+    await userEvent.click(await screen.findByRole("button", { name: "delete" }));
+
+    await waitFor(() => {
+      expect(promptApiMocks.deleteBlock).toHaveBeenCalledWith(secondBlock.id);
+    });
+    const deleteStatus = screen.getByRole("status", {
+      name: "deletingBlockFor:Warm Chat",
+    });
+    expect(deleteStatus).toHaveAttribute("aria-busy", "true");
+    expect(deleteStatus).toHaveTextContent("deletingBlock");
+    expect(screen.getByRole("button", { name: "batchActions" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "dragBlockFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("switch", { name: "blockInclusion:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "blockActionsFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "fields.roleFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "fields.contentFor:Opening" }))
+      .toBeDisabled();
+
+    fireEvent.click(screen.getByRole("switch", { name: "blockInclusion:Opening" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
+      target: { value: "Ignored during delete" },
+    });
+
+    expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      deleteRequest.resolve();
+      await deleteRequest.promise;
+    });
+
+    expect(screen.getByRole("button", { name: "batchActions" }))
+      .not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }))
+      .not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "dragBlockFor:Opening" }))
+      .not.toBeDisabled();
+  });
+
   it("shows reordering feedback and blocks duplicate reorder requests", async () => {
     const secondBlock: PromptBlock = {
       ...promptBlock,

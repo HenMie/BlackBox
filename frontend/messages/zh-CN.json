@@ -1632,6 +1632,8 @@
       "updatingBlocks": "正在更新块...",
       "reorderingBlocks": "正在保存新的块顺序...",
       "reorderingBlocksFor": "正在保存模板「{name}」的新块顺序",
+      "deletingBlock": "正在删除块...",
+      "deletingBlockFor": "正在从模板「{name}」删除块",
       "noBlocks": "还没有块，点击「添加块」开始。",
       "emptyTitle": "还没有提示词块",
       "emptyTitleFor": "模板「{name}」还没有提示词块",

@@ -51,6 +51,7 @@ interface InlineBlockCardProps {
   readOnly?: boolean;
   scope?: string;
   reordering?: boolean;
+  interactionLocked?: boolean;
   onToggleExpand: () => void;
   onUpdate: (id: string, data: Partial<PromptBlock>) => void;
   onDelete: (id: string, title: string) => void;
@@ -86,12 +87,14 @@ function InlineBlockCard({
   readOnly,
   scope,
   reordering = false,
+  interactionLocked = false,
   onToggleExpand,
   onUpdate,
   onDelete,
   saveStatus,
 }: InlineBlockCardProps) {
   const t = useTranslations("prompts.editor");
+  const structureLocked = reordering || interactionLocked;
   const {
     attributes,
     listeners,
@@ -99,14 +102,14 @@ function InlineBlockCard({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: block.id, disabled: readOnly || reordering });
+  } = useSortable({ id: block.id, disabled: readOnly || structureLocked });
 
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.5 : 1,
   };
-  const editingDisabled = readOnly || reordering;
+  const editingDisabled = readOnly || structureLocked;
 
   const contentPreview = getContentPreview(block.content, t("contentPreview"));
   const roleLabel = getPromptRoleLabel(t, block.role);
@@ -140,12 +143,12 @@ function InlineBlockCard({
             <button
               type="button"
               className={`text-muted-foreground transition-opacity ${
-                reordering
+                structureLocked
                   ? "cursor-wait opacity-100"
                   : "cursor-grab active:cursor-grabbing hover:text-foreground opacity-0 group-hover:opacity-100"
               }`}
-              disabled={reordering}
-              aria-busy={reordering}
+              disabled={structureLocked}
+              aria-busy={structureLocked}
               aria-label={dragHandleLabel}
               title={dragHandleLabel}
               {...attributes}
@@ -238,8 +241,8 @@ function InlineBlockCard({
                   variant="ghost"
                   size="icon"
                   className="size-7 shrink-0"
-                  disabled={reordering}
-                  aria-busy={reordering}
+                  disabled={structureLocked}
+                  aria-busy={structureLocked}
                   aria-label={blockActionsLabel}
                   title={blockActionsLabel}
                 >

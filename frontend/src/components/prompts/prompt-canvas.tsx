@@ -128,12 +128,15 @@ const PromptCanvas = forwardRef<
   const [addingBlock, setAddingBlock] = useState(false);
   const [batchUpdating, setBatchUpdating] = useState(false);
   const [reordering, setReordering] = useState(false);
+  const [deletingBlockId, setDeletingBlockId] = useState<string | null>(null);
+  const structureSaving = reordering || deletingBlockId !== null;
   const addBlockText = addingBlock ? t("addingBlock") : t("addBlock");
   const addBlockLabel = addingBlock
     ? t("addingBlockFor", { name: template.name })
     : t("addBlockFor", { name: template.name });
   const batchActionsLabel = batchUpdating ? t("updatingBlocks") : t("batchActions");
   const reorderStatusLabel = t("reorderingBlocksFor", { name: template.name });
+  const deleteStatusLabel = t("deletingBlockFor", { name: template.name });
   const expandAllBlocksLabel = t("expandAllBlocks");
   const collapseAllBlocksLabel = t("collapseAllBlocks");
   const enableAllBlocksLabel = t("enableAllBlocks");
@@ -363,6 +366,7 @@ const PromptCanvas = forwardRef<
     setBatchUpdating(false);
     activeReorderRequestRef.current = null;
     setReordering(false);
+    setDeletingBlockId(null);
     if (templateChanged) {
       cancelAllPendingBlockSaves();
       setPreview(null);
@@ -548,7 +552,7 @@ const PromptCanvas = forwardRef<
   }
 
   function handleUpdateBlock(id: string, data: Partial<PromptBlock>) {
-    if (reordering) return;
+    if (structureSaving) return;
 
     // Optimistic update
     setBlocks((prev) =>
@@ -607,7 +611,7 @@ const PromptCanvas = forwardRef<
   }
 
   async function handleDragEnd(event: DragEndEvent) {
-    if (activeReorderRequestRef.current !== null) return;
+    if (activeReorderRequestRef.current !== null || structureSaving) return;
 
     const { active, over } = event;
     if (!over || active.id === over.id) return;
@@ -674,11 +678,13 @@ const PromptCanvas = forwardRef<
   }
 
   function handleDeleteBlock(id: string, title: string) {
+    if (structureSaving) return;
+
     setDeleteTarget({ id, title });
   }
 
   async function confirmDeleteBlock() {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deletingBlockId !== null) return;
 
     const { id } = deleteTarget;
     setDeleteTarget(null);
@@ -691,6 +697,7 @@ const PromptCanvas = forwardRef<
         return;
       }
 
+      setDeletingBlockId(id);
       setBlocks((prev) => prev.filter((b) => b.id !== id));
       setExpandedIds((prev) => {
         const next = new Set(prev);
@@ -710,11 +717,13 @@ const PromptCanvas = forwardRef<
         detail: resolvePromptCanvasErrorMessage(error, t("deleteBlockFailed")),
       });
       rollbackToCommitted();
+    } finally {
+      setDeletingBlockId(null);
     }
   }
 
   async function handleAddBlock() {
-    if (addingBlock || reordering) return;
+    if (addingBlock || structureSaving) return;
 
     setAddingBlock(true);
     setAddBlockError(null);
@@ -765,7 +774,7 @@ const PromptCanvas = forwardRef<
 
   // --- Batch enable/disable ---
   async function handleBatchToggle(enabled: boolean) {
-    if (activeBatchRequestRef.current !== null) return;
+    if (activeBatchRequestRef.current !== null || structureSaving) return;
     if ((enabled && allBlocksEnabled) || (!enabled && allBlocksDisabled)) return;
 
     const requestTemplateId = template.id;
@@ -935,8 +944,8 @@ const PromptCanvas = forwardRef<
                         <Button
                           variant="ghost"
                           size="sm"
-                          disabled={batchUpdating || reordering}
-                          aria-busy={batchUpdating || reordering}
+                          disabled={batchUpdating || structureSaving}
+                          aria-busy={batchUpdating || structureSaving}
                           aria-label={batchActionsLabel}
                           title={batchActionsLabel}
                         >
@@ -974,8 +983,8 @@ const PromptCanvas = forwardRef<
                   variant="outline"
                   size="sm"
                   onClick={handleAddBlock}
-                  disabled={addingBlock || reordering}
-                  aria-busy={addingBlock || reordering}
+                  disabled={addingBlock || structureSaving}
+                  aria-busy={addingBlock || structureSaving}
                   aria-label={addBlockLabel}
                   title={addBlockLabel}
                 >
@@ -1008,6 +1017,20 @@ const PromptCanvas = forwardRef<
             </div>
           ) : null}
 
+          {deletingBlockId !== null ? (
+            <div
+              role="status"
+              aria-busy="true"
+              aria-live="polite"
+              aria-label={deleteStatusLabel}
+              title={deleteStatusLabel}
+              className="inline-flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+            >
+              <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+              <span>{t("deletingBlock")}</span>
+            </div>
+          ) : null}
+
           {blocks.length === 0 ? (
             <EmptyBlocksState
               onAdd={handleAddBlock}
@@ -1027,6 +1050,7 @@ const PromptCanvas = forwardRef<
                 onUpdate={handleUpdateBlock}
                 onDelete={handleDeleteBlock}
                 reordering={reordering}
+                interactionLocked={deletingBlockId !== null}
                 saveStatus={saveStatuses.get(block.id) ?? "idle"}
               />
             ))
@@ -1050,6 +1074,7 @@ const PromptCanvas = forwardRef<
                     onUpdate={handleUpdateBlock}
                     onDelete={handleDeleteBlock}
                     reordering={reordering}
+                    interactionLocked={deletingBlockId !== null}
                     saveStatus={saveStatuses.get(block.id) ?? "idle"}
                   />
                 ))}

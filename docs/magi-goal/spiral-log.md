@@ -34469,3 +34469,67 @@ Non-claims:
 - This does not add a dedicated delete-loading visual state, change delete API
   semantics, alter target-block pending-edit cancellation, or change preview,
   token estimation, reorder, add, batch, or template switching behavior.
+
+## 2026-07-08 UI Cycle QG - 审视
+
+Questions:
+
+1. After a delete request is sent and before the backend responds, can the user
+   still edit the remaining blocks?
+2. If the delete request fails, could rollback overwrite edits made during that
+   in-flight window?
+3. Should the delete save window expose the same trust boundary as reorder
+   saving, instead of silently disabling or silently allowing conflicting
+   edits?
+
+Findings:
+
+- Deleting a block optimistically removed the target block while the delete
+  request was in flight, but the remaining block controls, add button, and
+  batch menu stayed active.
+- A later delete failure calls `rollbackToCommitted`, so edits made after the
+  delete request started could be replaced by the committed block snapshot.
+- Reorder already had visible saving feedback and froze conflicting controls;
+  delete needed the same structure-save boundary.
+
+## 2026-07-08 UI Cycle QG - 执行
+
+Changes:
+
+- Added `deletingBlockId` as a Canvas structure-save state and folded it into a
+  shared `structureSaving` guard for block updates, drag end, add, delete, and
+  batch actions.
+- Added a visible, accessible delete status row while the delete request is in
+  flight, with synchronized English and Chinese copy.
+- Extended `InlineBlockCard` with `interactionLocked` so remaining blocks freeze
+  switches, action menus, drag handles, role selection, title/content editing,
+  and variable insertion while delete saving is active.
+- Added a regression test proving delete in-flight freezes block and toolbar
+  controls, ignores programmatic update events, and restores controls after the
+  delete completes.
+
+Verification:
+
+- The new focused regression test failed before implementation because the
+  batch menu remained enabled during delete saving.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "freezes block editing controls while a delete request is in flight"`
+  passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 32 tests.
+
+## 2026-07-08 UI Cycle QG - 提升
+
+Direction:
+
+- Prompt Canvas now makes delete saving an explicit structure-save interval:
+  users can see that deletion is being saved, conflicting edits are paused, and
+  controls return after backend truth settles.
+- This keeps add, delete, reorder, and batch changes on the same interaction
+  model: resolve local edits, perform the structure change, lock conflicting
+  controls during the backend save, then resume from confirmed state.
+
+Non-claims:
+
+- This does not change delete API semantics, target-block pending-edit
+  cancellation, add/reorder/batch payloads, preview rendering, token
+  estimation, template switching, or broader prompt-template CRUD behavior.
