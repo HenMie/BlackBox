@@ -36851,3 +36851,72 @@ Non-claims:
   profile editing behavior after the save completes, conversation list loading,
   current profile rendering, backend cancellation, or stale handling caused by
   parent unmounts.
+
+## 2026-07-08 UI Cycle RQ - 审视
+
+Questions:
+
+1. Do memory table record editors follow the same pending-lock contract as
+   newer chat and settings dialogs?
+2. After a multi-row memory record save starts, can the user still close the
+   dialog with Escape or the top-right close control?
+3. Can save failures remain recoverable in the same editor instead of the user
+   hiding the in-flight write by local dismissal?
+
+Findings:
+
+- `MemoryTableView` already tracked `saving` and passed it into the table form,
+  so form submit controls could represent the pending write.
+- The edit/create `Dialog` still used `onOpenChange={setDialogOpen}`, which
+  let Escape and the close affordance dismiss the editor while `update` or
+  `create` was unresolved.
+- The cancel path lived inline rather than sharing a guarded close function.
+- A backup confirmation dialog was also inspected, but its controller closes
+  immediately after confirmation and surfaces results outside the dialog; that
+  behavior needs a separate interaction decision rather than a narrow lock fix.
+
+## 2026-07-08 UI Cycle RQ - 执行
+
+Changes:
+
+- Added a guarded `handleEditorOpenChange` for memory table edit/create dialogs.
+- Kept the editor open when close requests arrive during `saving`.
+- Hid the top-right dialog close button while a table record save is pending.
+- Routed the form cancel action through the same guarded close path.
+- Expanded regression coverage so pending table saves disable save/cancel,
+  remove the close affordance, block Escape dismissal, and close normally after
+  the save resolves.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx -t "locks the edit dialog close affordances"`
+  failed before implementation because the close button remained visible.
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx -t "locks the edit dialog close affordances"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 1 file / 18 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-table-view.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-table-view.tsx frontend/tests/components/memory/memory-management-surfaces.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 885 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RQ - 提升
+
+Direction:
+
+- Memory editing now follows the same rule as adjacent product surfaces: once a
+  write starts, dismissal affordances do not imply the request was canceled.
+- Record-level memory failures stay tied to the editor that initiated them,
+  preserving the user's context and retry path.
+- Dialog pending-lock behavior should be checked at the shell level, not only
+  at primary and cancel buttons.
+
+Non-claims:
+
+- This does not change memory table API semantics, single-row memory forms,
+  drawer inline editors, delete confirmation behavior, status updates, table
+  fill, backup confirmation behavior, backend cancellation, or stale handling
+  caused by parent unmounts.

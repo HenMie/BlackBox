@@ -215,6 +215,14 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
     }
   }
 
+  function handleEditorOpenChange(open: boolean) {
+    if (!open && saving) return;
+    setDialogOpen(open);
+    if (!open) {
+      setEditingRecord(null);
+    }
+  }
+
   function openCreate() {
     setEditingRecord(null);
     setActionError(null);
@@ -380,8 +388,8 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
       )}
 
       {/* Edit/Create Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto">
+      <Dialog open={dialogOpen} onOpenChange={handleEditorOpenChange}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto" showCloseButton={!saving}>
           <DialogHeader>
             <DialogTitle>
               {editingRecord ? t("editRecord") : t("newRecordTitle")}
@@ -396,10 +404,7 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
           <FormComponent
             record={editingRecord}
             onSave={handleSave}
-            onCancel={() => {
-              setDialogOpen(false);
-              setEditingRecord(null);
-            }}
+            onCancel={() => handleEditorOpenChange(false)}
             saving={saving}
           />
         </DialogContent>

@@ -165,7 +165,7 @@ vi.mock("@/components/memory/forms", () => ({
             mockSave
           </button>
           {onCancel && (
-            <button type="button" onClick={onCancel}>
+            <button type="button" disabled={saving} onClick={onCancel}>
               mockCancel
             </button>
           )}
@@ -339,6 +339,36 @@ describe("memory management surfaces", () => {
       await screen.findByRole("alert", { name: "memorySaveFailed" }),
     ).toHaveAccessibleDescription("table write locked");
     expect(screen.getByText("editRecord")).toBeInTheDocument();
+  });
+
+  it("locks the edit dialog close affordances while a table save is pending", async () => {
+    const user = userEvent.setup();
+    const pendingUpdate = createDeferred<void>();
+    updateMock.mockReturnValueOnce(pendingUpdate.promise);
+
+    render(<MemoryTableView tableName="tasks" characterId="char-1" />);
+
+    await user.click(screen.getByRole("button", { name: "editMemoryRecordFor:Existing Task" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "mockSave" }));
+
+    expect(within(dialog).getByRole("button", { name: "mockSave" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "mockCancel" })).toBeDisabled();
+    expect(within(dialog).queryByRole("button", { name: "close" })).not.toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(updateMock).toHaveBeenCalledWith("task-1", { title: "Updated Task" });
+
+    await act(async () => {
+      pendingUpdate.resolve();
+      await pendingUpdate.promise;
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   });
 
   it("keeps audit logs visible when audit refresh exposes a load error", () => {
