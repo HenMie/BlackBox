@@ -80,9 +80,17 @@ export function UserProfileEditorDialog({
   const tc = useTranslations("common");
   const saveButtonLabel = saving ? tc("saving") : editing ? tc("save") : tc("create");
 
+  function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen && saving) return;
+    onOpenChange(nextOpen);
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="!flex max-h-[90vh] overflow-hidden sm:max-w-lg !flex-col">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent
+        className="!flex max-h-[90vh] overflow-hidden sm:max-w-lg !flex-col"
+        showCloseButton={!saving}
+      >
         <DialogHeader>
           <DialogTitle>{editing ? t("editProfile") : t("addProfile")}</DialogTitle>
           <DialogDescription className="sr-only">
@@ -161,7 +169,7 @@ export function UserProfileEditorDialog({
           <Button
             type="button"
             variant="outline"
-            onClick={() => onOpenChange(false)}
+            onClick={() => handleOpenChange(false)}
             disabled={saving}
             aria-label={tc("cancel")}
             title={tc("cancel")}

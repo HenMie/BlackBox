@@ -36214,3 +36214,71 @@ Non-claims:
 - This does not change model preset API semantics, provider validation,
   credential encryption/decryption behavior, pricing calculations, preset list
   refresh behavior, backend request cancellation, or admin authorization.
+
+## 2026-07-08 UI Cycle RH - 审视
+
+Questions:
+
+1. While a user profile save is pending, does the editor still expose a close
+   action that suggests the in-flight save can be canceled?
+2. Does the profile editor use the same pending-save contract as the character
+   and model preset dialogs?
+3. Because user profiles carry relationship identity and persona context, is
+   the save state trustworthy enough for a primary relationship product?
+
+Findings:
+
+- `UserProfileEditorDialog` already disabled the footer cancel action and named
+  the saving button with `aria-busy`.
+- The top-right dialog close affordance remained visible while `saving` was
+  true.
+- The dialog root forwarded close requests directly to the parent, where a
+  close invalidates the active save sequence. That made an already-started
+  profile save look cancelable from the UI.
+
+## 2026-07-08 UI Cycle RH - 执行
+
+Changes:
+
+- Added a save-aware open-change handler to the user profile editor dialog.
+- Hid the top-right close affordance while a profile save is pending.
+- Routed footer cancel through the same guarded open-change path.
+- Added regression coverage that verifies disabled cancel, hidden close, and
+  blocked Escape dismissal during saving.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/user-profile-editor-dialog.test.tsx -t "close affordances"`
+  failed before implementation because a button named `close` remained present
+  while saving.
+- `cd frontend && npm test -- --run tests/components/settings/user-profile-editor-dialog.test.tsx -t "close affordances"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/settings/user-profile-editor-dialog.test.tsx`
+  passed: 1 file / 4 tests.
+- `cd frontend && npm test -- --run tests/components/settings/user-profiles-panel.test.tsx`
+  passed: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/settings/user-profile-editor-dialog.tsx tests/components/settings/user-profile-editor-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/user-profile-editor-dialog.tsx frontend/tests/components/settings/user-profile-editor-dialog.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 879 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RH - 提升
+
+Direction:
+
+- User profile editing now follows the same pending-save dialog contract as
+  character creation and model preset editing: visible cancel disables, chrome
+  close disappears, and Escape close is ignored after submission starts.
+- Relationship identity edits should not appear dismissible once a save request
+  has already been sent.
+- The app now has a clearer cross-surface rule for trust-critical dialogs:
+  explicit escape before submission, explicit pending state after submission.
+
+Non-claims:
+
+- This does not change profile API semantics, avatar upload behavior, profile
+  list refresh behavior, default-profile selection, profile deletion,
+  conversation binding counts, backend request cancellation, or authorization.

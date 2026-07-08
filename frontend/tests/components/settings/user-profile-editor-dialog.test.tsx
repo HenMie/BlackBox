@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   EMPTY_USER_PROFILE_FORM,
   UserProfileEditorDialog,
@@ -106,5 +107,32 @@ describe("UserProfileEditorDialog", () => {
     expect(saveButton).toHaveAttribute("aria-busy", "true");
     expect(saveButton).toHaveAttribute("aria-label", "saving");
     expect(saveButton).toHaveAttribute("title", "saving");
+  });
+
+  it("keeps profile editor close affordances disabled while saving", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+
+    render(
+      <UserProfileEditorDialog
+        open={true}
+        editing={true}
+        form={{
+          ...EMPTY_USER_PROFILE_FORM,
+          username: "Avery",
+        }}
+        saving={true}
+        onOpenChange={onOpenChange}
+        onSave={vi.fn()}
+        setForm={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "cancel" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "close" })).not.toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 });
