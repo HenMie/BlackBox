@@ -82,9 +82,12 @@ export function ChatImportSection({
   const conversationLoadErrorDetailId = useId();
   const importErrorTitleId = useId();
   const importErrorDetailId = useId();
+  const uploadRequirementId = useId();
   characterIdRef.current = characterId;
   const targetId = targetState.characterId === characterId ? targetState.targetId : NEW_CONVERSATION;
   const uploadLabel = importing ? t("importUploading") : t("importSelectFile");
+  const selectedFormatLabel = format === "sillytavern" ? "SillyTavern (.jsonl)" : "LobeHub (.json)";
+  const uploadActionTitle = `${uploadLabel} - ${selectedFormatLabel}`;
   const retryingConversations = loadingConversations && conversationLoadError !== null;
   const retryLoadLabel = retryingConversations ? t("importLoadingConversations") : t("retryLoad");
 
@@ -316,17 +319,23 @@ export function ChatImportSection({
           accept={accept}
           className="hidden"
           disabled={importing}
+          aria-label={uploadActionTitle}
+          title={uploadActionTitle}
           onChange={handleFileChange}
         />
+        <span id={uploadRequirementId} className="sr-only">
+          {selectedFormatLabel}
+        </span>
         <Button
           type="button"
           variant="outline"
           className="w-full"
           disabled={importing}
           aria-busy={importing}
+          aria-describedby={uploadRequirementId}
           aria-live={importing ? "polite" : undefined}
           aria-atomic={importing ? "true" : undefined}
-          title={uploadLabel}
+          title={uploadActionTitle}
           onClick={() => fileRef.current?.click()}
         >
           {importing ? (

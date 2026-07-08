@@ -303,8 +303,32 @@ describe("ChatImportSection", () => {
     expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(alert).toHaveAttribute("aria-atomic", "true");
     const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
-    expect(uploadButton).toHaveAttribute("title", "importSelectFile");
+    expect(uploadButton).toHaveAttribute("title", "importSelectFile - SillyTavern (.jsonl)");
     expect(uploadButton).not.toBeDisabled();
+  });
+
+  it("keeps file picker requirements tied to the selected import format", async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValueOnce([]);
+
+    const { container } = renderSection();
+
+    await screen.findByText("importNoConversations");
+
+    const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
+    const fileInput = getFileInput(container);
+    expect(uploadButton).toHaveAccessibleDescription("SillyTavern (.jsonl)");
+    expect(uploadButton).toHaveAttribute("title", "importSelectFile - SillyTavern (.jsonl)");
+    expect(fileInput).toHaveAttribute("accept", ".jsonl");
+    expect(fileInput).toHaveAttribute("aria-label", "importSelectFile - SillyTavern (.jsonl)");
+
+    await user.click(screen.getByRole("combobox", { name: "importFormat" }));
+    await user.click(await screen.findByText("LobeHub (.json)"));
+
+    expect(uploadButton).toHaveAccessibleDescription("LobeHub (.json)");
+    expect(uploadButton).toHaveAttribute("title", "importSelectFile - LobeHub (.json)");
+    expect(fileInput).toHaveAttribute("accept", ".json");
+    expect(fileInput).toHaveAttribute("aria-label", "importSelectFile - LobeHub (.json)");
   });
 
   it("locks format, target, and file selection while an import is pending", async () => {

@@ -42251,3 +42251,66 @@ Non-claims:
 - This does not change chat import request semantics, retry policy, imported or
   skipped counts, file format rules, conversation creation, success/error copy,
   media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDG - 审视
+
+Questions:
+
+1. 导入格式切换后，上传动作本身是否表达当前需要的文件类型？
+2. 可见上传按钮和 hidden file input 是否共享同一份格式要求？
+3. 现有测试是否覆盖格式切换后的上传控件可访问描述和原生 accept？
+
+Findings:
+
+- 格式选择会正确切换 `accept`，但可见上传按钮只显示“选择文件”，没有表达当前格式。
+- hidden file input 没有独立的可访问名称或标题说明当前格式要求。
+- 现有测试覆盖了 SillyTavern/LobeHub 的请求路径和 pending 锁定，没有覆盖格式要求
+  是否暴露给上传控件。
+
+## 2026-07-09 UI Cycle RDG - 执行
+
+Changes:
+
+- ChatImportSection 为当前格式生成共享上传要求：`SillyTavern (.jsonl)` 或
+  `LobeHub (.json)`。
+- 可见上传按钮通过 `aria-describedby` 暴露当前格式要求，并把 `title` 扩展为
+  “选择文件 - 当前格式”。
+- hidden file input 增加同一格式要求的 `aria-label` 和 `title`。
+- 新增格式切换测试，覆盖按钮可访问描述、按钮标题、file input `accept` 和
+  file input 可访问名称。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 10 tests, upload button accessible
+  description still came from the old generic title instead of the selected
+  format requirement.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 10 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- Local static scan found shared selected format labels, `aria-describedby`,
+  input `aria-label`, updated titles, and SillyTavern/LobeHub assertions.
+- `make test-frontend` passed: 125 files / 954 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RDG - 提升
+
+Direction:
+
+- 导入面板的格式选择现在不只影响请求参数和文件过滤，也会进入用户实际触发上传的
+  控件语义。
+- 用户切换 LobeHub / SillyTavern 后，按钮提示、辅助技术描述和原生 file input
+  要求保持一致，减少选错格式文件的风险。
+- 本块只声明上传控件格式要求可感知性收敛，不扩大到文件内容验证、解析逻辑、
+  后端导入协议或格式自动识别。
+
+Non-claims:
+
+- This does not change chat import request semantics, server-side file
+  validation, parser behavior, automatic format detection, conversation
+  creation, imported/skipped counts, media/storage semantics, or backend import
+  handling.
