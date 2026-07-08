@@ -415,9 +415,8 @@ describe("PromptManagementDialog", () => {
     expect(screen.getByTestId("prompt-canvas")).toBeInTheDocument();
   });
 
-  it("names delete scheme action and blocks duplicate deletes while pending", async () => {
+  it("confirms scheme deletion in-product and blocks duplicate deletes while pending", async () => {
     const user = userEvent.setup();
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     const deleteRequest = createDeferred<void>();
     deletePromptSchemeMock.mockReturnValueOnce(deleteRequest.promise);
 
@@ -434,7 +433,20 @@ describe("PromptManagementDialog", () => {
 
     await user.click(deleteButton);
 
-    expect(confirmSpy).toHaveBeenCalledWith("promptManagement.deleteSchemeConfirm");
+    const confirmDialog = await screen.findByRole("alertdialog", {
+      name: "promptManagement.deleteSchemeDialogTitle",
+    });
+    expect(confirmDialog).toHaveAccessibleDescription(
+      "promptManagement.deleteSchemeDialogDescription",
+    );
+    expect(deletePromptSchemeMock).not.toHaveBeenCalled();
+
+    await user.click(
+      within(confirmDialog).getByRole("button", {
+        name: "promptManagement.deleteSchemeFor",
+      }),
+    );
+
     expect(deletePromptSchemeMock).toHaveBeenCalledWith("scheme-2");
     expect(deletePromptSchemeMock).toHaveBeenCalledTimes(1);
     const busyDeleteButton = await screen.findByRole("button", {
@@ -457,13 +469,40 @@ describe("PromptManagementDialog", () => {
       expect(mockRefresh).toHaveBeenCalledTimes(1);
     });
     expect(onChatSchemeChange).toHaveBeenCalledWith(null);
+  });
 
-    confirmSpy.mockRestore();
+  it("cancels scheme deletion without calling the delete API", async () => {
+    const user = userEvent.setup();
+
+    await renderDialog({
+      chatSchemeId: "scheme-2",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: "promptManagement.deleteSchemeFor" }),
+    );
+
+    const confirmDialog = await screen.findByRole("alertdialog", {
+      name: "promptManagement.deleteSchemeDialogTitle",
+    });
+
+    await user.click(within(confirmDialog).getByRole("button", { name: "common.cancel" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alertdialog", {
+          name: "promptManagement.deleteSchemeDialogTitle",
+        }),
+      ).not.toBeInTheDocument();
+    });
+    expect(deletePromptSchemeMock).not.toHaveBeenCalled();
+    expect(onChatSchemeChange).not.toHaveBeenCalled();
   });
 
   it("ignores stale delete failures after the selected scheme changes", async () => {
     const user = userEvent.setup();
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     const deleteRequest = createDeferred<void>();
     deletePromptSchemeMock.mockReturnValueOnce(deleteRequest.promise);
 
@@ -475,6 +514,13 @@ describe("PromptManagementDialog", () => {
 
     await user.click(
       screen.getByRole("button", { name: "promptManagement.deleteSchemeFor" }),
+    );
+    await user.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "promptManagement.deleteSchemeDialogTitle",
+        }),
+      ).getByRole("button", { name: "promptManagement.deleteSchemeFor" }),
     );
 
     rerender(
@@ -498,13 +544,10 @@ describe("PromptManagementDialog", () => {
 
     expect(screen.queryByText("delete service offline")).not.toBeInTheDocument();
     expect(onChatSchemeChange).not.toHaveBeenCalledWith(null);
-
-    confirmSpy.mockRestore();
   });
 
   it("keeps the selected scheme after delete failures and names the recovery state", async () => {
     const user = userEvent.setup();
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     deletePromptSchemeMock.mockRejectedValueOnce(new Error("delete service offline"));
 
     await renderDialog({
@@ -516,6 +559,13 @@ describe("PromptManagementDialog", () => {
     await user.click(
       screen.getByRole("button", { name: "promptManagement.deleteSchemeFor" }),
     );
+    await user.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "promptManagement.deleteSchemeDialogTitle",
+        }),
+      ).getByRole("button", { name: "promptManagement.deleteSchemeFor" }),
+    );
 
     const alert = await screen.findByRole("alert", {
       name: "promptManagement.deleteSchemeFailed",
@@ -525,13 +575,10 @@ describe("PromptManagementDialog", () => {
     expect(deletePromptSchemeMock).toHaveBeenCalledWith("scheme-2");
     expect(mockRefresh).not.toHaveBeenCalled();
     expect(onChatSchemeChange).not.toHaveBeenCalledWith(null);
-
-    confirmSpy.mockRestore();
   });
 
   it("clears delete errors when the user selects another scheme", async () => {
     const user = userEvent.setup();
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     deletePromptSchemeMock.mockRejectedValueOnce(new Error("delete service offline"));
 
     await renderDialog();
@@ -541,6 +588,13 @@ describe("PromptManagementDialog", () => {
 
     await user.click(
       await screen.findByRole("button", { name: "promptManagement.deleteSchemeFor" }),
+    );
+    await user.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "promptManagement.deleteSchemeDialogTitle",
+        }),
+      ).getByRole("button", { name: "promptManagement.deleteSchemeFor" }),
     );
 
     expect(
@@ -557,8 +611,6 @@ describe("PromptManagementDialog", () => {
         name: "promptManagement.deleteSchemeFailed",
       }),
     ).not.toBeInTheDocument();
-
-    confirmSpy.mockRestore();
   });
 
   it("shows a retryable scheme load failure without hiding existing schemes", async () => {

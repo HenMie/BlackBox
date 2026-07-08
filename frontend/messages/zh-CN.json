@@ -1477,14 +1477,15 @@
     "createSchemeFailed": "创建方案失败，请稍后重试。",
     "deleteScheme": "删除方案",
     "deleteSchemeFor": "删除方案 {name}",
+    "deleteSchemeDialogTitle": "删除提示词方案？",
+    "deleteSchemeDialogDescription": "这会从方案列表移除“{name}”，且无法撤销。",
     "deletingSchemeFor": "正在删除方案 {name}...",
     "deleteSchemeFailed": "删除方案失败，请稍后重试。",
     "retryLoad": "重新加载",
     "templateLoadFailed": "加载模板失败，请稍后重试。",
     "boundCharactersLoadFailed": "加载绑定角色失败，当前绑定状态未被替换。",
     "templateUpdateFailed": "更新模板失败，请稍后重试。",
-    "duplicateTemplateFailed": "复制模板失败，请稍后重试。",
-    "deleteSchemeConfirm": "删除方案 \"{name}\"？"
+    "duplicateTemplateFailed": "复制模板失败，请稍后重试。"
   },
   "prompts": {
     "title": "提示词模板",

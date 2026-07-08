@@ -35861,3 +35861,74 @@ Non-claims:
 - This does not change prompt scheme creation APIs, backend cancellation,
   duplicate-template behavior, delete semantics, prompt canvas editing, or
   provider/model validation.
+
+## 2026-07-08 UI Cycle RC - 审视
+
+Questions:
+
+1. Does deleting a prompt scheme use the product's own confirmation language
+   and focus behavior instead of browser chrome?
+2. Can the user cancel a scheme delete without touching the API?
+3. While a delete request is pending, is the destructive confirmation action
+   clearly busy and blocked from duplicate submission?
+4. If selection changes while an old delete request resolves, can stale errors
+   still leak into the newly selected scheme?
+
+Findings:
+
+- The delete action used `window.confirm`, which made the destructive step feel
+  outside the product and left the confirmation flow hard to test in the same
+  accessibility vocabulary as other dialogs.
+- Cancel was implicit in browser chrome, not part of the app's button rhythm.
+- Existing stale-delete guards were useful, but the confirmation UI itself did
+  not expose named cancel/confirm states that matched the rest of the settings
+  surface.
+
+## 2026-07-08 UI Cycle RC - 执行
+
+Changes:
+
+- Replaced native `window.confirm` scheme deletion with a controlled
+  `AlertDialog` using the app's shared dialog components.
+- Added explicit cancel and destructive confirm actions; cancel closes the
+  dialog without calling the delete API.
+- Bound deletion to the scheme captured by the confirmation dialog, so external
+  selection changes cannot redirect the pending delete to another scheme.
+- Kept the existing stale result behavior: late failures from a no-longer-active
+  scheme do not surface on the new selection.
+- Added English and Chinese copy for the in-product confirmation title and
+  description, and removed the obsolete browser-confirm message key.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "confirms scheme deletion|cancels scheme deletion|stale delete failures|delete failures|clears delete errors"`
+  failed before implementation because no `alertdialog` named
+  `promptManagement.deleteSchemeDialogTitle` existed and `window.confirm()` was
+  still called.
+- The same targeted command passed after implementation: 1 file / 5 tests.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed: 1 file / 26 tests.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/tests/components/prompt-management-dialog.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 873 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RC - 提升
+
+Direction:
+
+- Destructive prompt-scheme management now uses the same calm, named, accessible
+  confirmation pattern as the rest of the product instead of browser chrome.
+- Delete cancellation and busy states are visible product states, which makes
+  the settings surface easier to trust during repeated prompt iteration.
+- The delete flow is now tied to the confirmed scheme identity, reducing the
+  chance that selection changes make a pending action feel ambiguous.
+
+Non-claims:
+
+- This does not change delete API semantics, backend authorization, default
+  scheme protections, prompt template deletion behavior, prompt canvas editing,
+  or provider/model validation.

@@ -1477,14 +1477,15 @@
     "createSchemeFailed": "Failed to create scheme. Please try again.",
     "deleteScheme": "Delete Scheme",
     "deleteSchemeFor": "Delete scheme {name}",
+    "deleteSchemeDialogTitle": "Delete prompt scheme?",
+    "deleteSchemeDialogDescription": "This removes \"{name}\" from the scheme list. This cannot be undone.",
     "deletingSchemeFor": "Deleting scheme {name}...",
     "deleteSchemeFailed": "Failed to delete scheme. Please try again.",
     "retryLoad": "Reload",
     "templateLoadFailed": "Failed to load template. Please try again.",
     "boundCharactersLoadFailed": "Failed to load bound characters. Current binding state was not replaced.",
     "templateUpdateFailed": "Failed to update template. Please try again.",
-    "duplicateTemplateFailed": "Failed to duplicate template. Please try again.",
-    "deleteSchemeConfirm": "Delete scheme \"{name}\"?"
+    "duplicateTemplateFailed": "Failed to duplicate template. Please try again."
   },
   "prompts": {
     "title": "Prompt Templates",

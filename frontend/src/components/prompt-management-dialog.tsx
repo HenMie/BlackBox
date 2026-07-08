@@ -18,6 +18,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -282,6 +291,7 @@ function ScopeTabContent({
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
   const [deletingSchemeId, setDeletingSchemeId] = useState<string | null>(null);
+  const [deleteConfirmSchemeId, setDeleteConfirmSchemeId] = useState<string | null>(null);
   const createOpenRef = useRef(createOpen);
   const createDialogSessionSeqRef = useRef(0);
   const createRequestSeqRef = useRef(0);
@@ -349,22 +359,34 @@ function ScopeTabContent({
   };
 
   // Delete scheme
-  const handleDeleteScheme = async () => {
+  const handleDeleteClick = () => {
     if (!activeSchemeId || deletingSchemeIdRef.current === activeSchemeId) return;
-    const requestSchemeId = activeSchemeId;
-    const scheme = schemes.find((s) => s.id === requestSchemeId);
+    const scheme = schemes.find((s) => s.id === activeSchemeId);
     if (!scheme || scheme.is_default) return;
-    if (!confirm(t("deleteSchemeConfirm", { name: scheme.name }))) return;
+    setActionError(null);
+    setDeleteConfirmSchemeId(scheme.id);
+  };
+
+  const handleDeleteScheme = async () => {
+    const requestSchemeId = deleteConfirmSchemeId ?? activeSchemeId;
+    if (!requestSchemeId || deletingSchemeIdRef.current === requestSchemeId) return;
+    const scheme = schemes.find((s) => s.id === requestSchemeId);
+    if (!scheme || scheme.is_default) {
+      setDeleteConfirmSchemeId(null);
+      return;
+    }
     deletingSchemeIdRef.current = requestSchemeId;
     setDeletingSchemeId(requestSchemeId);
     setActionError(null);
     try {
       await deletePromptScheme(requestSchemeId);
       await refreshSchemes();
+      setDeleteConfirmSchemeId(null);
       if (activeSchemeIdRef.current === requestSchemeId) {
         handleSchemeChange(null);
       }
     } catch (error) {
+      setDeleteConfirmSchemeId(null);
       if (activeSchemeIdRef.current === requestSchemeId) {
         setActionError({
           title: t("deleteSchemeFailed"),
@@ -382,11 +404,22 @@ function ScopeTabContent({
   };
 
   const deletingActiveScheme = !!activeSchemeId && deletingSchemeId === activeSchemeId;
+  const deleteConfirmScheme = deleteConfirmSchemeId
+    ? schemes.find((scheme) => scheme.id === deleteConfirmSchemeId) ?? null
+    : null;
+  const deletingConfirmedScheme = !!deleteConfirmScheme
+    && deletingSchemeId === deleteConfirmScheme.id;
   const deleteSchemeLabel = activeScheme
     ? t("deleteSchemeFor", { name: activeScheme.name })
     : t("deleteScheme");
   const deletingSchemeLabel = activeScheme
     ? t("deletingSchemeFor", { name: activeScheme.name })
+    : common("deleting");
+  const deleteConfirmButtonLabel = deleteConfirmScheme
+    ? t("deleteSchemeFor", { name: deleteConfirmScheme.name })
+    : t("deleteScheme");
+  const deletingConfirmButtonLabel = deleteConfirmScheme
+    ? t("deletingSchemeFor", { name: deleteConfirmScheme.name })
     : common("deleting");
   const createSchemeLabel = t("createScheme");
   const createSchemeSubmitLabel = creating ? t("creatingScheme") : tc("createScheme");
@@ -460,7 +493,7 @@ function ScopeTabContent({
           <Button
             variant="outline"
             size="sm"
-            onClick={handleDeleteScheme}
+            onClick={handleDeleteClick}
             disabled={deletingActiveScheme}
             aria-busy={deletingActiveScheme}
             aria-label={deletingActiveScheme ? deletingSchemeLabel : deleteSchemeLabel}
@@ -475,6 +508,57 @@ function ScopeTabContent({
           </Button>
         )}
       </div>
+
+      {deleteConfirmScheme ? (
+        <AlertDialog
+          open={!!deleteConfirmScheme}
+          onOpenChange={(open) => {
+            if (!open && !deletingConfirmedScheme) {
+              setDeleteConfirmSchemeId(null);
+            }
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {t("deleteSchemeDialogTitle", { name: deleteConfirmScheme.name })}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {t("deleteSchemeDialogDescription", { name: deleteConfirmScheme.name })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={deletingConfirmedScheme}>
+                {common("cancel")}
+              </AlertDialogCancel>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={deletingConfirmedScheme}
+                aria-busy={deletingConfirmedScheme}
+                aria-label={
+                  deletingConfirmedScheme
+                    ? deletingConfirmButtonLabel
+                    : deleteConfirmButtonLabel
+                }
+                title={
+                  deletingConfirmedScheme
+                    ? deletingConfirmButtonLabel
+                    : deleteConfirmButtonLabel
+                }
+                onClick={() => void handleDeleteScheme()}
+              >
+                {deletingConfirmedScheme ? (
+                  <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                ) : null}
+                {deletingConfirmedScheme
+                  ? deletingConfirmButtonLabel
+                  : deleteConfirmButtonLabel}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
 
       {/* Impact warning */}
       {isCharacterMode && activeSchemeId && characterId && (
