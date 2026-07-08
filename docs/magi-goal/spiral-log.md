@@ -38116,3 +38116,57 @@ Non-claims:
   behavior, draft state, save payloads, table/fill scheme selection, manual
   generation, apply behavior, localization keys, toast behavior, storage
   semantics, or backend auto-fill APIs.
+
+## 2026-07-09 UI Cycle RAL - 审视
+
+Questions:
+
+1. 表填充面板的填充方案加载失败，是否和方案编辑器列表使用同一错误语义？
+2. 配置页和手动填充页是否都能先读到“填充方案加载失败”，再读到底层原因？
+3. 加载刷新失败时，已有填充方案和生成控件是否继续可用？
+
+Findings:
+
+- 自动填充配置页和手动填充页的填充方案选择器仍使用裸 `role="alert"`。
+- 两处只展示底层 `schemesError` 文本，没有 accessible name，和前几轮统一的 `MemoryInlineError` 不一致。
+- 现有测试没有覆盖这两个选择器的填充方案加载失败状态，也没有验证已有控件是否保持可用。
+
+## 2026-07-09 UI Cycle RAL - 执行
+
+Changes:
+
+- 为自动填充配置页的填充方案加载失败提示复用 `MemoryInlineError`。
+- 为手动填充页的填充方案加载失败提示复用 `MemoryInlineError`。
+- 使用 `schemeLoadFailed` 作为错误名称，把真实 `schemesError` 暴露为 accessible description。
+- 补充测试覆盖配置页和手动填充页的加载失败语义，并确认已有方案按钮和生成按钮仍可见。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because both fill scheme load alerts had no
+  `schemeLoadFailed` accessible name.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 14 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local table fill panel fill scheme load alert static scan returned `table fill panel fill scheme load error semantics verified`.
+- `make test-frontend` passed: 125 files / 897 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAL - 提升
+
+Direction:
+
+- 同一来源的填充方案加载失败，应在编辑器、自动配置和手动填充入口保持一致语义。
+- 刷新失败要保留当前可用控件，避免把临时后端故障放大成用户工作阻断。
+- 后续继续处理手动填充执行错误和单条应用结果错误，按“执行失败”和“局部结果失败”分开命名。
+
+Non-claims:
+
+- This does not change fill scheme loading requests, refresh timing, retry
+  behavior, scheme selection, auto-fill draft state, save payloads, manual
+  generation payloads, apply behavior, localization keys, toast behavior,
+  storage semantics, or backend table-fill APIs.

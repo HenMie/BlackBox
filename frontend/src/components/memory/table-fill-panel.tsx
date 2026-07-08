@@ -393,7 +393,10 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
           </div>
         )}
         {schemesError ? (
-          <p role="alert" className="text-xs leading-5 text-destructive">{schemesError}</p>
+          <MemoryInlineError
+            title={t("schemeLoadFailed")}
+            detail={schemesError}
+          />
         ) : null}
       </div>
 
@@ -865,7 +868,10 @@ function ManualFillTab({
           </div>
         )}
         {schemesError ? (
-          <p role="alert" className="text-xs leading-5 text-destructive">{schemesError}</p>
+          <MemoryInlineError
+            title={t("schemeLoadFailed")}
+            detail={schemesError}
+          />
         ) : null}
       </div>
 

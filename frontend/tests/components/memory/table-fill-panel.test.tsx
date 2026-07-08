@@ -314,6 +314,19 @@ describe("TableFillPanel", () => {
     });
   });
 
+  it("describes fill scheme load failures while keeping auto-fill config visible", async () => {
+    mockTableFillSchemesError = "fill scheme catalog offline";
+
+    render(<TableFillPanel characterId="char-1" />);
+
+    await screen.findByText("autoFillEnabled");
+
+    const alert = screen.getByRole("alert", { name: "schemeLoadFailed" });
+    expect(alert).toHaveAccessibleDescription("fill scheme catalog offline");
+    expect(alert).toHaveTextContent("fill scheme catalog offline");
+    expect(screen.getByRole("button", { name: "Default Fill" })).toBeInTheDocument();
+  });
+
   it("names manual fill context depth and sends it to generation", async () => {
     render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
 
@@ -347,6 +360,19 @@ describe("TableFillPanel", () => {
       "aria-checked",
       "false",
     );
+  });
+
+  it("describes manual fill scheme load failures without hiding generation controls", async () => {
+    mockTableFillSchemesError = "manual fill schemes temporarily unavailable";
+
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "manualFill" }));
+
+    const alert = screen.getByRole("alert", { name: "schemeLoadFailed" });
+    expect(alert).toHaveAccessibleDescription("manual fill schemes temporarily unavailable");
+    expect(alert).toHaveTextContent("manual fill schemes temporarily unavailable");
+    expect(screen.getByRole("button", { name: "fillGenerate" })).toBeInTheDocument();
   });
 
   it("shows a concrete manual fill apply failure while keeping suggestions visible", async () => {
