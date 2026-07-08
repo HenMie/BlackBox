@@ -17,8 +17,10 @@ let mockAutoFillConfigLoading = false;
 let mockAutoFillConfigError: string | null = null;
 let mockAutoFillConfigSaving = false;
 let mockTableFillSchemes: TableFillScheme[] = [];
+let mockTableFillSchemesLoading = false;
 let mockTableFillSchemesError: string | null = null;
 let mockTableSchemes: TableScheme[] = [];
+let mockTableSchemesLoading = false;
 let mockTableSchemesError: string | null = null;
 let mockTableFillState: {
   generating: boolean;
@@ -59,7 +61,7 @@ vi.mock("@/hooks/use-table-fill", async (importOriginal) => {
     useTableFill: () => mockTableFillState,
     useTableFillSchemes: () => ({
       schemes: mockTableFillSchemes,
-      loading: false,
+      loading: mockTableFillSchemesLoading,
       error: mockTableFillSchemesError,
       refresh: vi.fn(),
     }),
@@ -72,7 +74,7 @@ vi.mock("@/hooks/use-table-scheme", async (importOriginal) => {
     ...mod,
     useTableSchemes: () => ({
       schemes: mockTableSchemes,
-      loading: false,
+      loading: mockTableSchemesLoading,
       error: mockTableSchemesError,
       refresh: vi.fn(),
     }),
@@ -187,8 +189,10 @@ describe("TableFillPanel", () => {
     mockAutoFillConfigError = null;
     mockAutoFillConfigSaving = false;
     mockTableSchemes = [buildMockTableScheme()];
+    mockTableSchemesLoading = false;
     mockTableSchemesError = null;
     mockTableFillSchemes = [buildMockFillScheme()];
+    mockTableFillSchemesLoading = false;
     mockTableFillSchemesError = null;
     mockTableFillState = {
       generating: false,
@@ -312,6 +316,27 @@ describe("TableFillPanel", () => {
     expect(
       within(tableSchemeGroup).getByRole("button", { name: "Custom Table Scheme" }),
     ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("announces auto-fill scheme catalog loading states", async () => {
+    mockTableFillSchemesLoading = true;
+    mockTableSchemesLoading = true;
+
+    render(<TableFillPanel characterId="char-1" />);
+
+    await screen.findByText("autoFillEnabled");
+
+    const fillSchemeLoading = screen.getByRole("status", { name: "fillScheme loading" });
+    expect(fillSchemeLoading).toHaveAttribute("aria-live", "polite");
+    expect(fillSchemeLoading).toHaveAttribute("aria-busy", "true");
+    expect(fillSchemeLoading).toHaveTextContent("loading");
+    expect(fillSchemeLoading.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+
+    const tableSchemeLoading = screen.getByRole("status", { name: "tsEditor loading" });
+    expect(tableSchemeLoading).toHaveAttribute("aria-live", "polite");
+    expect(tableSchemeLoading).toHaveAttribute("aria-busy", "true");
+    expect(tableSchemeLoading).toHaveTextContent("loading");
+    expect(tableSchemeLoading.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("exposes auto-fill configuration and manual fill as linked tabs", async () => {
@@ -567,6 +592,27 @@ describe("TableFillPanel", () => {
     expect(
       within(tableSchemeGroup).getByRole("button", { name: "Custom Table Scheme" }),
     ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("announces manual fill scheme catalog loading states", () => {
+    mockTableFillSchemesLoading = true;
+    mockTableSchemesLoading = true;
+
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    switchToManualFillTab();
+
+    const fillSchemeLoading = screen.getByRole("status", { name: "fillScheme loading" });
+    expect(fillSchemeLoading).toHaveAttribute("aria-live", "polite");
+    expect(fillSchemeLoading).toHaveAttribute("aria-busy", "true");
+    expect(fillSchemeLoading).toHaveTextContent("loading");
+    expect(fillSchemeLoading.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+
+    const tableSchemeLoading = screen.getByRole("status", { name: "tsEditor loading" });
+    expect(tableSchemeLoading).toHaveAttribute("aria-live", "polite");
+    expect(tableSchemeLoading).toHaveAttribute("aria-busy", "true");
+    expect(tableSchemeLoading).toHaveTextContent("loading");
+    expect(tableSchemeLoading.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("names manual fill table selectors as checkboxes", async () => {

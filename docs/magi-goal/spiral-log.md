@@ -39744,3 +39744,60 @@ Non-claims:
   construction, save request execution, save failure toast behavior, scheme
   catalog loading, table-fill generation, apply behavior, storage semantics, or
   backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RBP - 审视
+
+Questions:
+
+1. 填充方案和表方案目录刷新时，用户是否能知道是哪个目录正在加载？
+2. 当前 inline loading 是否只有裸 spinner，缺少 `status`、busy 和可读文本？
+3. 抽出共用 inline loading 后，配置页和手动填充页的方案选择、失败提示、生成与保存是否保持不变？
+
+Findings:
+
+- `AutoFillConfigTab` 和 `ManualFillTab` 的 `schemesLoading` / `tableSchemesLoading` 分支都只渲染小号 `Loader2`。
+- 这些 spinner 位于具体目录区域，但辅助技术无法知道是 `fillScheme` 还是 `tsEditor` 正在刷新。
+- 现有测试覆盖目录失败提示和正常选择态，没有覆盖目录加载态。
+
+## 2026-07-09 UI Cycle RBP - 执行
+
+Changes:
+
+- 新增 `InlineLoadingStatus`，为 inline 目录加载态提供可命名的 `role="status"`。
+- 自动填充配置页和手动填充页的 fill scheme / table scheme loading 分支统一使用该状态组件。
+- 加载状态暴露 `aria-live="polite"`、`aria-busy="true"`、`aria-atomic="true"`，并复用 `common.loading` 文本。
+- 新增测试覆盖配置页和手动填充页两类目录加载态，确认状态名称、busy、文本和装饰性 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because the scheme catalog loading branches had no named `status`.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 32 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `InlineLoadingStatus`,
+  `announces auto-fill scheme catalog loading states`,
+  `announces manual fill scheme catalog loading states`,
+  `mockTableFillSchemesLoading`, `mockTableSchemesLoading`, `aria-busy="true"`,
+  and `aria-atomic="true"`.
+- `make test-frontend` passed: 125 files / 922 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RBP - 提升
+
+Direction:
+
+- 局部目录刷新也应是用户可感知状态，而不是只显示无名 spinner。
+- inline loading 需要说明“哪个区域在等”，否则多个目录同时刷新时状态不可区分。
+- 后续检查设置型组件时，优先查找“区域标题旁有 loading spinner，但没有命名 status”的等待状态。
+
+Non-claims:
+
+- This does not change config fetching, scheme catalog fetching, table scheme
+  fetching, refresh timing, save payload construction, save request execution,
+  table-fill generation, apply behavior, storage semantics, or backend
+  table-fill APIs.

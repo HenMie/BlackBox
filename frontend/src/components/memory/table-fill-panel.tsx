@@ -131,6 +131,28 @@ function toDomIdSegment(value: string): string {
   return value.replace(/[^A-Za-z0-9_-]/g, "-");
 }
 
+function InlineLoadingStatus({
+  label,
+  loadingText,
+}: {
+  label: string;
+  loadingText: string;
+}) {
+  return (
+    <div
+      role="status"
+      aria-label={`${label} ${loadingText}`}
+      aria-live="polite"
+      aria-busy="true"
+      aria-atomic="true"
+      className="flex items-center gap-1.5 text-xs text-muted-foreground"
+    >
+      <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+      <span>{loadingText}</span>
+    </div>
+  );
+}
+
 const OP_STYLES: Record<
   string,
   { border: string; variant: "default" | "secondary" | "outline" | "destructive" }
@@ -461,7 +483,10 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
       <div className="space-y-2">
         <Label className="text-xs text-muted-foreground">{t("fillScheme")}</Label>
         {schemesLoading ? (
-          <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
+          <InlineLoadingStatus
+            label={t("fillScheme")}
+            loadingText={tCommon("loading")}
+          />
         ) : (
           <div
             role="group"
@@ -512,7 +537,10 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
           {t("tsEditor")}
         </Label>
         {tableSchemesLoading ? (
-          <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
+          <InlineLoadingStatus
+            label={t("tsEditor")}
+            loadingText={tCommon("loading")}
+          />
         ) : (
           <div
             role="group"
@@ -736,6 +764,7 @@ function ManualFillTab({
   conversationId?: string;
 }) {
   const t = useTranslations("memory");
+  const tCommon = useTranslations("common");
   const locale = useLocale();
   const contextDepthHintId = useId();
   const tableSelectionRequiredHintId = useId();
@@ -1002,7 +1031,10 @@ function ManualFillTab({
       <div className="space-y-2">
         <Label className="text-xs text-muted-foreground">{t("fillScheme")}</Label>
         {schemesLoading ? (
-          <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
+          <InlineLoadingStatus
+            label={t("fillScheme")}
+            loadingText={tCommon("loading")}
+          />
         ) : (
           <div
             role="group"
@@ -1047,7 +1079,10 @@ function ManualFillTab({
           {t("tsEditor")}
         </Label>
         {tableSchemesLoading ? (
-          <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
+          <InlineLoadingStatus
+            label={t("tsEditor")}
+            loadingText={tCommon("loading")}
+          />
         ) : (
           <div
             role="group"
