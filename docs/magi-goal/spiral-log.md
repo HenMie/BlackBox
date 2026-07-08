@@ -34202,3 +34202,77 @@ Non-claims:
 - This does not change reorder API semantics, add/delete/batch behavior,
   individual block save payloads, template switching, preview rendering,
   variables, or token estimation.
+
+## 2026-07-08 UI Cycle QC - 审视
+
+Questions:
+
+1. If a user edits a prompt block title or content and immediately drags the
+   block list into a new order, does the editor preserve that pending edit?
+2. Should reorder behave as another commit boundary for pending block edits,
+   the same way immediate toggles and batch inclusion actions now do?
+3. If the pending edit cannot be saved, should the editor still submit a new
+   order based on stale block data?
+
+Findings:
+
+- Reorder saving previously ran against the current visible block order without
+  first flushing debounced block edits.
+- A successful reorder response could replace the visible list with
+  server-returned blocks that did not include the user's still-pending local
+  title/content edit.
+- This made reorder less trustworthy than toggles and batch updates, which
+  already merge or flush nearby pending edits into the same user intent.
+
+## 2026-07-08 UI Cycle QC - 执行
+
+Changes:
+
+- Updated `handleDragEnd` to flush all pending block edits before submitting
+  the new order.
+- Recomputed the reorder indices from `committedBlocksRef.current` after the
+  pending saves finish, so the reorder payload uses the latest server-confirmed
+  block list.
+- Preserved the existing reorder request ownership and busy state while pending
+  edits are being flushed.
+- If the pending edit save fails, the reorder request now stops and keeps the
+  concrete save failure path instead of sending a stale reorder.
+- Added a regression test proving `updateBlock` runs before `reorderBlocks`
+  when a pending title edit is followed immediately by reorder, and that the UI
+  keeps the saved title after reorder completes.
+
+Verification:
+
+- The new focused regression test failed before implementation because
+  `updateBlock` was not called before the reorder request.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "flushes pending block edits before saving a new block order"`
+  passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 26 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 848 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server on port 3118 and
+  `curl -fsS http://127.0.0.1:3118/healthz` returned `{"status":"ok"}`;
+  the server was stopped after validation and port 3118 was clear.
+
+## 2026-07-08 UI Cycle QC - 提升
+
+Direction:
+
+- Prompt block reorder should not be treated as isolated layout metadata when
+  nearby content edits are still pending; it is another user intent that must
+  converge to server-confirmed block truth.
+- The prompt editor now has a more consistent edit model: toggles, batch
+  actions, flush, and reorder all respect pending block edits before committing
+  broader structure changes.
+
+Non-claims:
+
+- This does not change reorder API semantics, drag sensor behavior, delete or
+  batch payloads, preview rendering, variables, token estimation, or template
+  switching behavior.

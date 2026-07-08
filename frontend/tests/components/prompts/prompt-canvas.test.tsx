@@ -830,12 +830,17 @@ describe("PromptCanvas", () => {
 
     render(<PromptCanvas template={makeTemplate([promptBlock, secondBlock])} />);
 
-    fireEvent.click(screen.getByTestId("test-reorder-blocks"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("test-reorder-blocks"));
+      await Promise.resolve();
+    });
 
-    expect(promptApiMocks.reorderBlocks).toHaveBeenCalledWith("template-1", [
-      "block-2",
-      "block-1",
-    ]);
+    await waitFor(() => {
+      expect(promptApiMocks.reorderBlocks).toHaveBeenCalledWith("template-1", [
+        "block-2",
+        "block-1",
+      ]);
+    });
     const reorderStatus = screen.getByRole("status", {
       name: "reorderingBlocksFor:Warm Chat",
     });
@@ -862,6 +867,53 @@ describe("PromptCanvas", () => {
       .not.toBeDisabled();
     expect(screen.getByRole("button", { name: "dragBlockFor:Opening" }))
       .toHaveAttribute("aria-busy", "false");
+  });
+
+  it("flushes pending block edits before saving a new block order", async () => {
+    const secondBlock: PromptBlock = {
+      ...promptBlock,
+      id: "block-2",
+      title: "Style",
+      content: "Keep replies concise.",
+      order_no: 1,
+    };
+    const savedFirstBlock = {
+      ...promptBlock,
+      title: "Edited opening",
+      order_no: 1,
+    };
+    promptApiMocks.updateBlock.mockResolvedValueOnce(savedFirstBlock);
+    promptApiMocks.reorderBlocks.mockResolvedValueOnce([
+      { ...secondBlock, order_no: 0 },
+      savedFirstBlock,
+    ]);
+
+    render(<PromptCanvas template={makeTemplate([promptBlock, secondBlock])} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
+      target: { value: "Edited opening" },
+    });
+
+    fireEvent.click(screen.getByTestId("test-reorder-blocks"));
+
+    await waitFor(() => {
+      expect(promptApiMocks.reorderBlocks).toHaveBeenCalledWith("template-1", [
+        "block-2",
+        "block-1",
+      ]);
+    });
+    expect(promptApiMocks.updateBlock).toHaveBeenCalledWith(promptBlock.id, {
+      title: "Edited opening",
+    });
+    expect(promptApiMocks.updateBlock.mock.invocationCallOrder[0])
+      .toBeLessThan(promptApiMocks.reorderBlocks.mock.invocationCallOrder[0]);
+
+    expect(await screen.findByRole("button", {
+      name: "dragBlockFor:Edited opening",
+    })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "dragBlockFor:Opening" }))
+      .not.toBeInTheDocument();
   });
 
   it("rolls back batch updates and shows the concrete failure", async () => {

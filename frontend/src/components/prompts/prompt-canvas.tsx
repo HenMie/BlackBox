@@ -610,8 +610,8 @@ const PromptCanvas = forwardRef<
     const { active, over } = event;
     if (!over || active.id === over.id) return;
 
-    const oldIndex = blocks.findIndex((b) => b.id === active.id);
-    const newIndex = blocks.findIndex((b) => b.id === over.id);
+    const oldIndex = blocks.findIndex((block) => block.id === active.id);
+    const newIndex = blocks.findIndex((block) => block.id === over.id);
     if (oldIndex < 0 || newIndex < 0) return;
 
     const requestTemplateId = template.id;
@@ -624,11 +624,28 @@ const PromptCanvas = forwardRef<
       activeReorderRequestRef.current === requestSeq &&
       templateIdRef.current === requestTemplateId;
 
-    const reordered = arrayMove(blocks, oldIndex, newIndex);
-    setBlocks(reordered);
     setEditorError(null);
 
     try {
+      try {
+        await flushAllPending();
+      } catch {
+        return;
+      }
+      if (!isCurrentReorderRequest()) return;
+
+      const currentBlocks = committedBlocksRef.current;
+      const currentOldIndex = currentBlocks.findIndex(
+        (block) => block.id === active.id
+      );
+      const currentNewIndex = currentBlocks.findIndex(
+        (block) => block.id === over.id
+      );
+      if (currentOldIndex < 0 || currentNewIndex < 0) return;
+
+      const reordered = arrayMove(currentBlocks, currentOldIndex, currentNewIndex);
+      setBlocks(reordered);
+
       const updated = await reorderBlocks(
         template.id,
         reordered.map((b) => b.id)
