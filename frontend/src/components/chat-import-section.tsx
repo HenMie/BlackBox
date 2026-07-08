@@ -83,11 +83,24 @@ export function ChatImportSection({
   const importErrorTitleId = useId();
   const importErrorDetailId = useId();
   const uploadRequirementId = useId();
+  const uploadBlockedReasonId = useId();
   characterIdRef.current = characterId;
   const targetId = targetState.characterId === characterId ? targetState.targetId : NEW_CONVERSATION;
   const uploadLabel = importing ? t("importUploading") : t("importSelectFile");
   const selectedFormatLabel = format === "sillytavern" ? "SillyTavern (.jsonl)" : "LobeHub (.json)";
   const uploadActionTitle = `${uploadLabel} - ${selectedFormatLabel}`;
+  const uploadBlockedReason = !importing
+    ? loadingConversations
+      ? t("importLoadingConversations")
+      : conversationLoadError?.message ?? null
+    : null;
+  const uploadDisabled = importing || loadingConversations || conversationLoadError !== null;
+  const uploadDescriptionIds = uploadBlockedReason
+    ? `${uploadRequirementId} ${uploadBlockedReasonId}`
+    : uploadRequirementId;
+  const fileInputLabel = uploadBlockedReason
+    ? `${uploadActionTitle} - ${uploadBlockedReason}`
+    : uploadActionTitle;
   const retryingConversations = loadingConversations && conversationLoadError !== null;
   const retryLoadLabel = retryingConversations ? t("importLoadingConversations") : t("retryLoad");
 
@@ -157,7 +170,7 @@ export function ChatImportSection({
     const input = e.currentTarget;
     const file = input.files?.[0];
     input.value = "";
-    if (!file || importing) return;
+    if (!file || uploadDisabled) return;
 
     const requestCharacterId = characterId;
     const requestSeq = importRequestSeqRef.current + 1;
@@ -331,21 +344,26 @@ export function ChatImportSection({
           type="file"
           accept={accept}
           className="hidden"
-          disabled={importing}
-          aria-label={uploadActionTitle}
-          title={uploadActionTitle}
+          disabled={uploadDisabled}
+          aria-label={fileInputLabel}
+          title={fileInputLabel}
           onChange={handleFileChange}
         />
         <span id={uploadRequirementId} className="sr-only">
           {selectedFormatLabel}
         </span>
+        {uploadBlockedReason ? (
+          <span id={uploadBlockedReasonId} className="sr-only">
+            {uploadBlockedReason}
+          </span>
+        ) : null}
         <Button
           type="button"
           variant="outline"
           className="w-full"
-          disabled={importing}
+          disabled={uploadDisabled}
           aria-busy={importing}
-          aria-describedby={uploadRequirementId}
+          aria-describedby={uploadDescriptionIds}
           aria-live={importing ? "polite" : undefined}
           aria-atomic={importing ? "true" : undefined}
           title={uploadActionTitle}

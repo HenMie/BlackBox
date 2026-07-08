@@ -42371,3 +42371,62 @@ Non-claims:
 - This does not change chat import request semantics, retry policy, upload
   request cancellation, server-side idempotency, parser behavior, imported or
   skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDI - 审视
+
+Questions:
+
+1. 目标对话仍在加载时，用户是否可以提前触发导入？
+2. 目标对话加载失败后，上传入口是否还会在目标上下文不可见时可用？
+3. 禁用上传时，用户和辅助技术是否能获得明确的禁用原因？
+
+Findings:
+
+- 目标对话加载中时，上传按钮和 hidden file input 仍可触发。
+- 目标对话加载失败时，目标选择器被错误提示替代，但上传入口仍保持可用。
+- 上传按钮已有格式要求描述，但没有把“目标未就绪”的禁用原因纳入描述。
+
+## 2026-07-09 UI Cycle RDI - 执行
+
+Changes:
+
+- 增加 `uploadDisabled`，在导入中、目标对话加载中或目标对话加载失败时统一锁定
+  可见按钮和 hidden file input。
+- 增加 `uploadBlockedReason`，把加载中或加载失败的具体原因加入上传按钮的
+  `aria-describedby`。
+- hidden file input 的 `aria-label` / `title` 同步格式要求和禁用原因。
+- 扩展加载中与加载失败测试，覆盖上传按钮、file input 锁定，以及可访问描述。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 2 failed / 11 tests, upload was still enabled
+  while target conversations were loading or failed.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 11 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- Local static scan found `uploadBlockedReason`, `uploadDisabled`,
+  `uploadDescriptionIds`, `fileInputLabel`, and the disabled/description
+  assertions.
+- `make test-frontend` passed: 125 files / 955 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RDI - 提升
+
+Direction:
+
+- 导入面板现在要求目标上下文先稳定，再允许上传文件；加载中和加载失败不会再让用户
+  进入隐式默认目标或不可见目标。
+- 上传控件的语义从“只说明文件格式”提升为“说明文件格式 + 当前不可用原因”。
+- 本块只声明目标对话状态对上传入口的可用性收敛，不扩大到后端导入协议、
+  请求取消、目标自动恢复、文件解析或服务端校验。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side validation, parser behavior, conversation creation,
+  imported/skipped counts, media/storage semantics, or backend import handling.

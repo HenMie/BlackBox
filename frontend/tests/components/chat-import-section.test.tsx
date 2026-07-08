@@ -83,6 +83,14 @@ describe("ChatImportSection", () => {
     expect(status).toHaveAttribute("aria-busy", "true");
     expect(status).toHaveAttribute("aria-live", "polite");
     expect(status).toHaveAttribute("aria-atomic", "true");
+    const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
+    expect(uploadButton).toBeDisabled();
+    expect(uploadButton).toHaveAccessibleDescription("SillyTavern (.jsonl) importLoadingConversations");
+    expect(getFileInput(document.body)).toBeDisabled();
+    expect(getFileInput(document.body)).toHaveAttribute(
+      "aria-label",
+      "importSelectFile - SillyTavern (.jsonl) - importLoadingConversations",
+    );
 
     await act(async () => {
       pendingLoad.resolve([{ id: "conv-1", title: "Thread One" }]);
@@ -105,6 +113,14 @@ describe("ChatImportSection", () => {
     expect(alert).toHaveTextContent("conversation index offline");
     expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(alert).toHaveAttribute("aria-atomic", "true");
+    const blockedUploadButton = screen.getByRole("button", { name: "importSelectFile" });
+    expect(blockedUploadButton).toBeDisabled();
+    expect(blockedUploadButton).toHaveAccessibleDescription("SillyTavern (.jsonl) conversation index offline");
+    expect(getFileInput(document.body)).toBeDisabled();
+    expect(getFileInput(document.body)).toHaveAttribute(
+      "aria-label",
+      "importSelectFile - SillyTavern (.jsonl) - conversation index offline",
+    );
 
     const retryButton = screen.getByRole("button", { name: "retryLoad" });
     expect(retryButton).toHaveAttribute("title", "retryLoad");
