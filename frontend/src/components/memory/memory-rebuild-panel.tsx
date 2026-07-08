@@ -107,6 +107,29 @@ function MemoryRebuildInlineWarning({
   );
 }
 
+function MemoryRebuildStatus({
+  text,
+  busy = false,
+  className,
+}: {
+  text: string;
+  busy?: boolean;
+  className?: string;
+}) {
+  return (
+    <p
+      role="status"
+      aria-live="polite"
+      aria-busy={busy ? "true" : undefined}
+      aria-atomic="true"
+      aria-label={text}
+      className={className}
+    >
+      {text}
+    </p>
+  );
+}
+
 /* ── Main Component ───────────────────────────────────────── */
 
 interface MemoryRebuildPanelProps {
@@ -204,9 +227,11 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
           <Label className="text-sm font-medium">{t("rebuildTitle")}</Label>
         </div>
 
-        <p role="status" aria-busy="true" className="text-sm text-muted-foreground">
-          {progressText}
-        </p>
+        <MemoryRebuildStatus
+          text={progressText}
+          busy
+          className="text-sm text-muted-foreground"
+        />
 
         {/* Progress bar */}
         <div
@@ -267,14 +292,10 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
           <RefreshCw className="h-4 w-4 text-green-600 dark:text-green-400" aria-hidden="true" />
           <Label className="text-sm font-medium">{t("rebuildTitle")}</Label>
         </div>
-        <p
-          role="status"
-          aria-live="polite"
-          aria-label={completedText}
+        <MemoryRebuildStatus
+          text={completedText}
           className="text-sm text-green-600 dark:text-green-400"
-        >
-          {completedText}
-        </p>
+        />
         <Button
           variant="outline"
           onClick={() => setActiveJob(null)}
@@ -321,14 +342,10 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
           <RefreshCw className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           <Label className="text-sm font-medium">{t("rebuildTitle")}</Label>
         </div>
-        <p
-          role="status"
-          aria-live="polite"
-          aria-label={cancelledText}
+        <MemoryRebuildStatus
+          text={cancelledText}
           className="text-sm text-muted-foreground"
-        >
-          {cancelledText}
-        </p>
+        />
         <Button
           variant="outline"
           onClick={() => setActiveJob(null)}

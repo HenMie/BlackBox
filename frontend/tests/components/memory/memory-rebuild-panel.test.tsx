@@ -154,7 +154,11 @@ describe("MemoryRebuildPanel", () => {
 
     render(<MemoryRebuildPanel characterId="char-1" />);
 
-    expect(screen.getByRole("status")).toHaveTextContent("rebuildProgress");
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("rebuildProgress");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveAttribute("aria-busy", "true");
+    expect(status).toHaveAttribute("aria-atomic", "true");
     expect(screen.getByRole("progressbar", { name: "rebuildProgress" })).toHaveAttribute(
       "aria-valuenow",
       "30",
@@ -169,6 +173,7 @@ describe("MemoryRebuildPanel", () => {
     const status = screen.getByRole("status", { name: "rebuildCompleted" });
     expect(status).toHaveTextContent("rebuildCompleted");
     expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveAttribute("aria-atomic", "true");
     expect(screen.getByRole("button", { name: "rebuildStart" })).toBeInTheDocument();
   });
 
@@ -180,6 +185,7 @@ describe("MemoryRebuildPanel", () => {
     const status = screen.getByRole("status", { name: "rebuildCancelled" });
     expect(status).toHaveTextContent("rebuildCancelled");
     expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveAttribute("aria-atomic", "true");
     expect(screen.getByRole("button", { name: "rebuildStart" })).toBeInTheDocument();
   });
 
@@ -191,6 +197,7 @@ describe("MemoryRebuildPanel", () => {
     const status = screen.getByRole("status", { name: "rebuildDiscarded" });
     expect(status).toHaveTextContent("rebuildDiscarded");
     expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveAttribute("aria-atomic", "true");
     expect(screen.getByRole("button", { name: "rebuildStart" })).toBeInTheDocument();
   });
 

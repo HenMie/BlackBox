@@ -39916,3 +39916,57 @@ Non-claims:
 - This does not change memory table fetching, audit fetching, visibility
   fetching, recall config fetching, retry behavior, save/delete request
   execution, stale request guards, storage semantics, or backend memory APIs.
+
+## 2026-07-09 UI Cycle RBS - 审视
+
+Questions:
+
+1. 记忆重建这种长耗时操作的运行中状态是否会被辅助技术持续、完整地播报？
+2. 完成、取消、清空取消这些终态是否和运行中状态使用同一套 status 语义？
+3. 补齐状态语义后，重建进度条、确认、取消和重启入口是否保持不变？
+
+Findings:
+
+- `MemoryRebuildPanel` 的运行中状态有 `role="status"` 和 `aria-busy`，但缺少显式 `aria-live` 与 `aria-atomic`。
+- 完成、取消、清空取消终态已有 `aria-live="polite"`，但缺少显式 `aria-atomic`。
+- 现有测试覆盖了重建模式、进度条、终态和错误提示，但没有卡住运行中/终态 status 的完整 live region 语义。
+
+## 2026-07-09 UI Cycle RBS - 执行
+
+Changes:
+
+- 新增 `MemoryRebuildStatus`，统一输出记忆重建运行中和终态的 status 文本。
+- 运行中进度文本增加 `aria-live="polite"` 与 `aria-atomic="true"`，继续保留 `aria-busy="true"`。
+- 完成、取消、清空取消终态增加 `aria-atomic="true"`，保留原有文案、颜色和重启按钮。
+- 扩展 `memory-rebuild-panel` 测试，覆盖运行中、完成、取消、清空取消四类状态的 live/busy/atomic 语义。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-rebuild-panel.test.tsx`
+  failed before implementation: 4 failed / 10 tests, missing `aria-live` or `aria-atomic`.
+- `cd frontend && npm test -- --run tests/components/memory/memory-rebuild-panel.test.tsx`
+  passed after implementation: 1 file / 10 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-rebuild-panel.tsx tests/components/memory/memory-rebuild-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-rebuild-panel.tsx frontend/tests/components/memory/memory-rebuild-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `MemoryRebuildStatus`, `aria-live="polite"`,
+  `aria-busy={busy ? "true" : undefined}`, `aria-atomic="true"`, and the
+  updated running/completed/cancelled/discarded status tests.
+- `make test-frontend` passed: 125 files / 930 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RBS - 提升
+
+Direction:
+
+- 高风险、长耗时操作的状态文本应使用统一的 live region，而不是各分支手写属性。
+- 运行中与终态都应保持原子播报，避免只读出进度片段或漏掉完成/取消结果。
+- 后续检查 memory 重建和批处理 UI 时，优先搜索裸 `role="status"` 但缺少 `aria-live` 或 `aria-atomic` 的状态文本。
+
+Non-claims:
+
+- This does not change rebuild estimate fetching, rebuild start payloads,
+  polling, progress math, cancel/discard execution, restart behavior,
+  memory-clearing semantics, or backend memory rebuild APIs.
