@@ -288,7 +288,10 @@ function ScopeTabContent({
   const handleCreateOpenChange = (open: boolean) => {
     createDialogSessionSeqRef.current += 1;
     if (!open) {
+      activeCreateRequestRef.current = null;
+      setCreating(false);
       setActionError(null);
+      setNewName("");
     }
     setCreateOpen(open);
   };
@@ -335,8 +338,8 @@ function ScopeTabContent({
     } finally {
       if (activeCreateRequestRef.current === requestSeq) {
         activeCreateRequestRef.current = null;
+        setCreating(false);
       }
-      setCreating(false);
     }
   };
 

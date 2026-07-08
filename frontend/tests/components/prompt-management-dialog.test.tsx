@@ -777,4 +777,73 @@ describe("PromptManagementDialog", () => {
     expect(mockRefresh).not.toHaveBeenCalled();
     expect(onChatSchemeChange).not.toHaveBeenCalled();
   });
+
+  it("resets create busy state when the create dialog closes before the request settles", async () => {
+    const user = userEvent.setup();
+    const staleCreateRequest = createDeferred<{ id: string }>();
+    createTemplateMock
+      .mockReturnValueOnce(staleCreateRequest.promise)
+      .mockResolvedValueOnce({ id: "tpl-retry", name: "Retry Chat" });
+
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    await user.click(screen.getByRole("button", { name: "promptManagement.createScheme" }));
+    await user.type(
+      screen.getByRole("textbox", { name: "character.schemeName" }),
+      "Stale Chat",
+    );
+    await user.click(screen.getByRole("button", { name: "character.createScheme" }));
+
+    expect(
+      await screen.findByRole("button", { name: "promptManagement.creatingScheme" }),
+    ).toHaveAttribute("aria-busy", "true");
+
+    await user.click(screen.getByRole("button", { name: "common.close" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("textbox", { name: "character.schemeName" }),
+      ).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "promptManagement.createScheme" }));
+    const reopenedNameInput = screen.getByRole("textbox", {
+      name: "character.schemeName",
+    });
+    expect(reopenedNameInput).toBeEnabled();
+    expect(reopenedNameInput).toHaveValue("");
+
+    await user.type(reopenedNameInput, "Retry Chat");
+    await user.click(screen.getByRole("button", { name: "character.createScheme" }));
+
+    await waitFor(() => {
+      expect(createTemplateMock).toHaveBeenCalledTimes(2);
+    });
+    expect(createTemplateMock).toHaveBeenLastCalledWith({
+      name: "Retry Chat",
+      scope: "chat",
+    });
+    await waitFor(() => {
+      expect(createPromptSchemeMock).toHaveBeenCalledWith({
+        name: "Retry Chat",
+        scope: "chat",
+        template_id: "tpl-retry",
+      });
+    });
+
+    await act(async () => {
+      staleCreateRequest.resolve({ id: "tpl-stale" });
+      await staleCreateRequest.promise;
+    });
+
+    expect(createPromptSchemeMock).toHaveBeenCalledTimes(1);
+    expect(createPromptSchemeMock).not.toHaveBeenCalledWith({
+      name: "Stale Chat",
+      scope: "chat",
+      template_id: "tpl-stale",
+    });
+  });
 });

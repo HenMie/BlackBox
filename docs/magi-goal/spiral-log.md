@@ -35362,3 +35362,70 @@ Non-claims:
 - This does not change prompt scheme API behavior, character-bound scheme
   selection, template loading, template duplication, scheme deletion, or prompt
   canvas editing semantics.
+
+## 2026-07-08 UI Cycle QV - 审视
+
+Questions:
+
+1. If scheme creation is pending and the create dialog is closed, does the next
+   open start from a clean usable form?
+2. Can a stale create request keep the reopened dialog disabled until the old
+   network request settles?
+3. Can a stale create request continue into scheme creation after the dialog
+   session has been cancelled?
+
+Findings:
+
+- The create flow already used request/session ids to ignore stale completions
+  after the dialog closed.
+- Closing the dialog did not clear `creating`, `newName`, or the active request
+  marker immediately.
+- Reopening before the old request settled could show the previous name in a
+  disabled input and block a fresh create attempt.
+
+## 2026-07-08 UI Cycle QV - 执行
+
+Changes:
+
+- Closing the create dialog now clears the local active create request marker.
+- Closing also resets the busy state, clears the inline action error, and clears
+  the draft scheme name.
+- The create request `finally` now only clears busy state if it still owns the
+  active request marker.
+- Added a regression test that closes a pending create, reopens immediately,
+  starts a second create, and verifies the stale first request cannot create a
+  scheme later.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "resets create busy state"`
+  failed before implementation because the reopened input was still disabled
+  and still contained `Stale Chat`.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "resets create busy state"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed after implementation.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed after implementation: 1 file / 22 tests.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/tests/components/prompt-management-dialog.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 864 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3126/healthz` returned `{"status":"ok"}` from a
+  temporary dev server, and port 3126 was clear after shutdown.
+
+## 2026-07-08 UI Cycle QV - 提升
+
+Direction:
+
+- Prompt scheme creation now treats dialog close as a clear UI-session boundary.
+- Users can cancel and immediately retry creation without waiting for an old
+  request to settle, while stale completions remain unable to mutate the visible
+  scheme state.
+
+Non-claims:
+
+- This does not change prompt scheme API behavior, template creation payloads,
+  successful create semantics, scheme deletion, template editing, or prompt
+  canvas editing.
