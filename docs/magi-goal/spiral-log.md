@@ -41091,3 +41091,64 @@ Non-claims:
 - This does not change profile payloads, avatar upload behavior, default
   profile behavior, dialog open or close rules, username validation, success or
   failure copy, storage semantics, or backend profile APIs.
+
+## 2026-07-09 UI Cycle RCN - 审视
+
+Questions:
+
+1. 模型预设新增/编辑弹窗的保存按钮是否仍只暴露 `aria-busy`？
+2. 预设保存请求挂起时，视觉用户是否能看到明确的 spinner 反馈？
+3. 现有模型预设弹窗测试是否覆盖保存中 live/atomic 与隐藏 spinner？
+
+Findings:
+
+- `ModelPresetDialog` 的保存按钮在 `saving` 时会禁用并显示
+  `common.saving`，但只设置了 `aria-busy`。
+- 该弹窗已经会在保存中隐藏关闭按钮并禁用取消按钮，但保存按钮缺少 live/atomic
+  语义和视觉 spinner。
+- 现有测试覆盖保存中禁用、关闭锁定和 `aria-busy`，但没有覆盖
+  `aria-live`、`aria-atomic` 与隐藏 spinner。
+
+## 2026-07-09 UI Cycle RCN - 执行
+
+Changes:
+
+- 模型预设新增/编辑保存按钮在 `saving` 时增加条件式
+  `aria-busy="true"`、`aria-live="polite"` 与 `aria-atomic="true"`。
+- 请求挂起时在按钮内显示 `Loader2` spinner，并保持图标 `aria-hidden`。
+- 扩展模型预设弹窗测试，覆盖保存中按钮禁用、busy/live/atomic 和隐藏 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx`
+  failed before implementation: 1 failed / 9 tests, `aria-live="polite"` was
+  missing from the `saving` button.
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx`
+  passed after implementation: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-preset-dialog.tsx tests/components/admin/model-preset-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-dialog.tsx frontend/tests/components/admin/model-preset-dialog.test.tsx`
+  returned `[]`.
+- Local static scan found conditional `aria-busy`, conditional `aria-live`,
+  conditional `aria-atomic`, `Loader2`, `animate-spin`, and the focused test
+  assertion for the hidden spinner.
+- `make test-frontend` passed: 125 files / 945 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCN - 提升
+
+Direction:
+
+- 设置域的保存按钮应继续收敛到同一套 pending 反馈：按钮名称、disabled、
+  busy/live/atomic 和 spinner。
+- 模型预设弹窗同时有保存和解密两种异步动作；本轮先统一保存动作，避免把不同
+  操作的反馈语义混在一个提交里。
+- 供应商凭据类表单更需要明确的挂起反馈，因为用户会等待网络验证或加密存储
+  路径完成。
+
+Non-claims:
+
+- This does not change preset payloads, price parsing, provider or model
+  options, API key decrypt behavior, validation semantics, save success or
+  failure copy, storage semantics, or backend model preset APIs.

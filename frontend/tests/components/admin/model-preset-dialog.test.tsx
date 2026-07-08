@@ -148,6 +148,9 @@ describe("ModelPresetDialog", () => {
     const savingButton = await screen.findByRole("button", { name: "saving" });
     expect(savingButton).toBeDisabled();
     expect(savingButton).toHaveAttribute("aria-busy", "true");
+    expect(savingButton).toHaveAttribute("aria-live", "polite");
+    expect(savingButton).toHaveAttribute("aria-atomic", "true");
+    expect(savingButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByRole("button", { name: "cancel" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "close" })).not.toBeInTheDocument();
 

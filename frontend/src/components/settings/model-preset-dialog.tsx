@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import {
   DialogDescription,
   Dialog,
@@ -517,10 +517,14 @@ export function ModelPresetDialog({
             type="button"
             onClick={handleSave}
             disabled={dialogBusy || !canSave}
-            aria-busy={saving}
+            aria-busy={saving ? "true" : undefined}
+            aria-live={saving ? "polite" : undefined}
+            aria-atomic={saving ? "true" : undefined}
             aria-label={saveLabel}
             title={saveLabel}
+            className="gap-1.5"
           >
+            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
             {saveLabel}
           </Button>
         </DialogFooter>
