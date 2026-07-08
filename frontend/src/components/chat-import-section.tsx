@@ -52,6 +52,10 @@ type ChatImportResultState =
   | { readonly type: "success"; readonly text: string }
   | { readonly type: "error"; readonly title: string; readonly message: string };
 
+interface FetchConversationsOptions {
+  readonly preserveError?: boolean;
+}
+
 export function ChatImportSection({
   characterId,
   onImportingChange,
@@ -81,12 +85,14 @@ export function ChatImportSection({
   characterIdRef.current = characterId;
   const targetId = targetState.characterId === characterId ? targetState.targetId : NEW_CONVERSATION;
   const uploadLabel = importing ? t("importUploading") : t("importSelectFile");
+  const retryingConversations = loadingConversations && conversationLoadError !== null;
+  const retryLoadLabel = retryingConversations ? t("importLoadingConversations") : t("retryLoad");
 
   useEffect(() => {
     onImportingChange?.(importing);
   }, [importing, onImportingChange]);
 
-  const fetchConversations = useCallback(async () => {
+  const fetchConversations = useCallback(async (options: FetchConversationsOptions = {}) => {
     const requestCharacterId = characterId;
     if (characterIdRef.current !== requestCharacterId) return;
     const requestSeq = conversationsRequestSeqRef.current + 1;
@@ -97,13 +103,16 @@ export function ChatImportSection({
     );
 
     setLoadingConversations(true);
-    setConversationLoadError(null);
+    if (!options.preserveError) {
+      setConversationLoadError(null);
+    }
     try {
       const data = await api<ConversationItem[]>(
         `/v1/conversations?character_id=${requestCharacterId}`
       );
       if (!isCurrentConversationsRequest()) return;
       setConversations(data);
+      setConversationLoadError(null);
     } catch (error) {
       if (!isCurrentConversationsRequest()) return;
       setConversations([]);
@@ -250,10 +259,18 @@ export function ChatImportSection({
                 size="sm"
                 className="h-7 px-2 text-xs"
                 disabled={loadingConversations}
-                aria-busy={loadingConversations}
-                title={t("retryLoad")}
-                onClick={fetchConversations}
+                aria-busy={retryingConversations}
+                aria-live={retryingConversations ? "polite" : undefined}
+                aria-atomic={retryingConversations ? "true" : undefined}
+                aria-label={retryLoadLabel}
+                title={retryLoadLabel}
+                onClick={() => {
+                  void fetchConversations({ preserveError: true });
+                }}
               >
+                {retryingConversations ? (
+                  <Loader2 className="size-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+                ) : null}
                 {t("retryLoad")}
               </Button>
             </div>

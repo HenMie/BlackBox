@@ -92,9 +92,10 @@ describe("ChatImportSection", () => {
 
   it("shows a concrete conversation load failure and lets the user retry", async () => {
     const user = userEvent.setup();
+    const retryLoad = createDeferred<Array<{ id: string; title: string }>>();
     apiMock
       .mockRejectedValueOnce(new ApiError(503, "conversation index offline"))
-      .mockResolvedValueOnce([{ id: "conv-1", title: "Thread One" }]);
+      .mockReturnValueOnce(retryLoad.promise);
 
     renderSection();
 
@@ -107,9 +108,24 @@ describe("ChatImportSection", () => {
     expect(retryButton).toHaveAttribute("title", "retryLoad");
     await user.click(retryButton);
 
+    const retryingButton = screen.getByRole("button", { name: "importLoadingConversations" });
+    expect(retryingButton).toBeDisabled();
+    expect(retryingButton).toHaveAttribute("aria-busy", "true");
+    expect(retryingButton).toHaveAttribute("aria-live", "polite");
+    expect(retryingButton).toHaveAttribute("aria-atomic", "true");
+    expect(retryingButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByRole("alert", { name: "importLoadConversationsFailed" }))
+      .toHaveAccessibleDescription("conversation index offline");
+
     await waitFor(() => {
       expect(apiMock).toHaveBeenCalledTimes(2);
     });
+
+    await act(async () => {
+      retryLoad.resolve([{ id: "conv-1", title: "Thread One" }]);
+      await retryLoad.promise;
+    });
+
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "importTarget" })).toBeInTheDocument();
   });

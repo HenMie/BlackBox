@@ -42014,3 +42014,65 @@ Non-claims:
 - This does not change chat import request semantics, import upload behavior,
   file format rules, conversation creation, stale request handling, success/error
   copy, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDC - 审视
+
+Questions:
+
+1. 目标对话加载失败后点击重试，用户是否还能保留失败上下文？
+2. 重试 pending 是否和普通加载、导入执行 pending 共享 busy/live/atomic 与 spinner
+   基线？
+3. 现有测试是否覆盖失败后重试中的按钮状态和上下文保留？
+
+Findings:
+
+- 失败 alert 已有具体错误、重试按钮和可访问描述。
+- 点击重试后组件会清空错误并切到通用加载 status，用户暂时失去原错误上下文。
+- 重试按钮虽然写了 disabled / busy 属性，但在重试 pending 渲染中不可见，测试也
+  没有覆盖。
+
+## 2026-07-09 UI Cycle RDC - 执行
+
+Changes:
+
+- ChatImportSection 的对话加载函数增加显式 `preserveError` 选项，只在失败后手动
+  重试时保留当前错误卡片。
+- 失败后重试 pending 时，重试按钮禁用并暴露 `aria-busy`、`aria-live`、
+  `aria-atomic`、loading `aria-label` 和隐藏于读屏的 `Loader2` spinner。
+- 保持可见按钮文案为“重试”，避免英文 loading 文案撑宽小按钮；辅助技术和 title
+  暴露当前加载状态。
+- 扩展加载失败重试测试，覆盖 pending 按钮语义、隐藏 spinner 和原错误上下文保留。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 9 tests, retry pending rendered the
+  generic loading status and no `importLoadingConversations` retry button.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- Local static scan found `preserveError`, `retryingConversations`, pending
+  retry `aria-label`, `importLoadingConversations`, and hidden retry spinner.
+- `make test-frontend` passed: 125 files / 953 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RDC - 提升
+
+Direction:
+
+- 导入面板现在区分三种等待：首次加载目标对话、失败后重试加载、执行导入；每种
+  状态都有明确职责，不再互相替代。
+- 失败后重试保留错误上下文，符合“错误可恢复、恢复路径可见”的信任基线。
+- 本块只声明目标对话失败后的重试 pending 反馈收敛，不扩大到导入文件解析、
+  请求重试策略、后端导入或全局错误系统。
+
+Non-claims:
+
+- This does not change chat import request semantics, import upload behavior,
+  automatic retry policy, file format rules, conversation creation, stale import
+  handling, success/error copy, media/storage semantics, or backend import
+  handling.
