@@ -37469,3 +37469,56 @@ Non-claims:
 - This does not change task routing save payloads, model preset filtering,
   profile refresh logic, retry behavior, mobile group state, backend model
   assignment APIs, or provider validation semantics.
+
+## 2026-07-08 UI Cycle RZ - 审视
+
+Questions:
+
+1. 管理员创建用户失败时，错误反馈是否说明是“创建”动作失败？
+2. 删除用户失败时，错误反馈是否说明是“删除”动作失败，而不是泛化保存失败？
+3. 真实服务端错误能否作为详情保留，方便管理员判断下一步恢复动作？
+
+Findings:
+
+- 管理员用户页的创建失败和删除失败仍是纯文本 `role="alert"`，没有可访问名称。
+- 删除失败的 fallback 使用的是 `saveFailed`，语义上弱于 `deleteFailed`。
+- 注册开关错误、用户资料和备份设置已经有标题/详情式错误反馈，用户管理页在同一信任边界下显得不一致。
+
+## 2026-07-08 UI Cycle RZ - 执行
+
+Changes:
+
+- 为管理员用户页增加 `AdminUserInlineAlert`，用屏幕阅读器标题命名失败动作，并用详情绑定真实错误。
+- 创建用户失败现在暴露 `createFailed` 作为 alert 名称，后端错误作为 accessible description。
+- 删除用户失败现在暴露 `deleteFailed` 作为 alert 名称，后端错误作为 accessible description。
+- 删除失败 fallback 从 `saveFailed` 改为 `deleteFailed`，使恢复路径的语言与实际操作一致。
+- 更新管理员用户页测试，先证明旧实现找不到命名 alert，再覆盖修复后的创建/删除失败语义。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  failed before implementation because create/delete failure alerts had no
+  `createFailed` or `deleteFailed` accessible names.
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  passed after implementation: 1 file / 5 tests.
+- `cd frontend && npm run lint -- src/app/admin/users/page.tsx tests/components/admin/admin-users-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/users/page.tsx frontend/tests/components/admin/admin-users-page.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 892 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RZ - 提升
+
+Direction:
+
+- 权限管理类失败反馈应直接命名失败动作；管理员不应从一条裸错误文本里推断上下文。
+- 删除、创建、保存等动作的 fallback 文案要匹配实际操作，否则会削弱恢复判断。
+- 信任边界内的错误卡片继续统一为“操作标题 + 真实详情”的模式，视觉保持克制，语义保持明确。
+
+Non-claims:
+
+- This does not change admin user API contracts, create/delete request payloads,
+  role or status toggles, pagination, public registration behavior, toast
+  delivery, or backend authorization semantics.

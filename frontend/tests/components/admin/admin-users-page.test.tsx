@@ -131,7 +131,9 @@ describe("AdminUsersPage", () => {
     expect(within(dialog).getByRole("combobox", { name: "role" })).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "create" }));
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("email already exists");
+    expect(await within(dialog).findByRole("alert", {
+      name: "createFailed",
+    })).toHaveAccessibleDescription("email already exists");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(mocks.toastError).toHaveBeenCalledWith("email already exists");
     expect(mocks.refetchUsers).not.toHaveBeenCalled();
@@ -170,9 +172,9 @@ describe("AdminUsersPage", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "cannot delete active owner"
-    );
+    expect(await within(dialog).findByRole("alert", {
+      name: "deleteFailed",
+    })).toHaveAccessibleDescription("cannot delete active owner");
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(mocks.deleteUser).toHaveBeenCalledWith("user-1");
     expect(mocks.refetchUsers).not.toHaveBeenCalled();

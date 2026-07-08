@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Plus, Search, MoreHorizontal, ChevronLeft, ChevronRight } from "lucide-react";
@@ -16,6 +16,29 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useAdminUsers, adminCreateUser, adminUpdateUser, adminDeleteUser, useAdminSystemSettings, updateAdminSystemSettings, type AdminUser } from "@/hooks/use-admin";
+
+function AdminUserInlineAlert({
+  title,
+  detail,
+}: {
+  title: string;
+  detail: string;
+}) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+    >
+      <p id={titleId} className="sr-only">{title}</p>
+      <p id={detailId}>{detail}</p>
+    </div>
+  );
+}
 
 function formatTimestamp(value: string | null): string {
   if (!value) return "-";
@@ -109,7 +132,7 @@ export default function AdminUsersPage() {
       setDeleteTarget(null);
       refetch();
     } catch (error: unknown) {
-      setDeleteError(resolveAdminUserActionError(error, tCommon("saveFailed")));
+      setDeleteError(resolveAdminUserActionError(error, tCommon("deleteFailed")));
     } finally {
       setDeleting(false);
     }
@@ -319,9 +342,10 @@ export default function AdminUsersPage() {
             <DialogDescription className="sr-only">{tUser("createUserDesc")}</DialogDescription>
           </DialogHeader>
           {createError ? (
-            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {createError}
-            </p>
+            <AdminUserInlineAlert
+              title={tCommon("createFailed")}
+              detail={createError}
+            />
           ) : null}
           <div className="space-y-4 py-2">
             <div className="space-y-2"><Label htmlFor="admin-create-email">{tUser("email")}</Label><Input id="admin-create-email" type="email" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} /></div>
@@ -351,9 +375,10 @@ export default function AdminUsersPage() {
             <AlertDialogDescription>{deleteTarget && tUser("confirmDelete", { email: deleteTarget.email })}</AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError ? (
-            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {deleteError}
-            </p>
+            <AdminUserInlineAlert
+              title={tCommon("deleteFailed")}
+              detail={deleteError}
+            />
           ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>{tCommon("cancel")}</AlertDialogCancel>
