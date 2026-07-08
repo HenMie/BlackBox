@@ -37846,3 +37846,57 @@ Non-claims:
   update payloads, deletion request semantics, refresh timing, block editing,
   block deletion, localization keys, toast behavior, storage semantics, or
   backend table-fill APIs.
+
+## 2026-07-08 UI Cycle RAG - 审视
+
+Questions:
+
+1. 删除填充方案块失败时，用户是否能先知道是删除/保存动作失败？
+2. 真实失败原因是否保留为详情，方便判断被当前草稿占用、权限拒绝或服务异常？
+3. 失败后确认弹窗是否继续保持打开，保留当前块上下文？
+
+Findings:
+
+- 块删除确认弹窗里的失败提示仍是裸 `role="alert"`，只有错误文本，没有可访问名称。
+- 测试只验证文本和弹窗保持打开，没有证明错误提示有动作标题和详情。
+- 方案删除已收敛为 `MemoryInlineError`，块删除还不一致。
+
+## 2026-07-08 UI Cycle RAG - 执行
+
+Changes:
+
+- 为块删除失败提示复用 `MemoryInlineError`。
+- 使用 `saveFailed` 命名失败动作，把 `deleteBlockError` 暴露为 accessible description。
+- 更新测试要求弹窗内错误 alert 可通过 `saveFailed` 定位并保留具体错误。
+- 保留块删除请求、确认弹窗、刷新调用、块编辑和保存行为不变。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  failed before implementation because the block delete alert had no
+  `saveFailed` accessible name.
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  passed after implementation: 1 file / 11 tests.
+- `cd frontend && npm run lint -- src/components/memory/scheme-editor.tsx tests/components/memory/scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/scheme-editor.tsx frontend/tests/components/memory/scheme-editor.test.tsx`
+  returned `[]`.
+- Local block delete alert static scan returned `block delete error semantics verified`.
+- `make test-frontend` passed: 125 files / 893 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RAG - 提升
+
+Direction:
+
+- 同一编辑器内破坏性删除失败统一使用同一 inline error 结构。
+- 确认弹窗里的失败反馈应同时包含动作标题和真实失败原因，减少用户在恢复路径上的猜测。
+- 后续继续收敛加载失败和残余裸 alert，让记忆管理表面保持一致语义。
+
+Non-claims:
+
+- This does not change table-fill scheme loading, creation, duplication,
+  update payloads, deletion request semantics, refresh timing, block editing,
+  block deletion request semantics, localization keys, toast behavior, storage
+  semantics, or backend table-fill APIs.

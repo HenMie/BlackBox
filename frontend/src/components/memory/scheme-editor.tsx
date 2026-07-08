@@ -704,12 +704,11 @@ function BlocksEditor({
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteBlockError ? (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-            >
-              {deleteBlockError}
-            </p>
+            <MemoryInlineError
+              title={tc("saveFailed")}
+              detail={deleteBlockError}
+              className="bg-destructive/10"
+            />
           ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel className="cursor-pointer" disabled={deletingBlock}>
