@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import {
@@ -138,6 +138,38 @@ const OP_STYLES: Record<
 
 type PanelTab = "config" | "fill";
 
+const PANEL_TAB_ORDER: readonly PanelTab[] = ["config", "fill"];
+const PANEL_TAB_IDS: Record<PanelTab, { tabId: string; panelId: string }> = {
+  config: {
+    tabId: "table-fill-config-tab",
+    panelId: "table-fill-config-panel",
+  },
+  fill: {
+    tabId: "table-fill-manual-tab",
+    panelId: "table-fill-manual-panel",
+  },
+};
+
+function resolvePanelTabFromKey(currentTab: PanelTab, key: string): PanelTab | null {
+  const currentIndex = PANEL_TAB_ORDER.indexOf(currentTab);
+  const lastIndex = PANEL_TAB_ORDER.length - 1;
+
+  switch (key) {
+    case "ArrowRight":
+    case "ArrowDown":
+      return PANEL_TAB_ORDER[(currentIndex + 1) % PANEL_TAB_ORDER.length] ?? currentTab;
+    case "ArrowLeft":
+    case "ArrowUp":
+      return PANEL_TAB_ORDER[(currentIndex - 1 + PANEL_TAB_ORDER.length) % PANEL_TAB_ORDER.length] ?? currentTab;
+    case "Home":
+      return PANEL_TAB_ORDER[0] ?? currentTab;
+    case "End":
+      return PANEL_TAB_ORDER[lastIndex] ?? currentTab;
+    default:
+      return null;
+  }
+}
+
 /* ── Main Panel ────────────────────────────────────────────── */
 
 interface TableFillPanelProps {
@@ -148,21 +180,49 @@ interface TableFillPanelProps {
 export function TableFillPanel({ characterId, conversationId }: TableFillPanelProps) {
   const t = useTranslations("memory");
   const [activeTab, setActiveTab] = useState<PanelTab>("config");
+  const tabRefs = useRef<Record<PanelTab, HTMLButtonElement | null>>({
+    config: null,
+    fill: null,
+  });
 
   const tabs: { key: PanelTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { key: "config", label: t("autoFillConfig"), icon: Settings },
     { key: "fill", label: t("manualFill"), icon: Sparkles },
   ];
 
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const nextTab = resolvePanelTabFromKey(activeTab, event.key);
+    if (!nextTab) {
+      return;
+    }
+
+    event.preventDefault();
+    setActiveTab(nextTab);
+    tabRefs.current[nextTab]?.focus();
+  };
+
   return (
     <div className="space-y-4">
       {/* Sub-tab pills */}
-      <div className="flex gap-1.5">
+      <div
+        role="tablist"
+        aria-label={`${t("autoFillConfig")} / ${t("manualFill")}`}
+        className="flex gap-1.5"
+      >
         {tabs.map(({ key, label, icon: Icon }) => (
           <button
             key={key}
+            ref={(node) => {
+              tabRefs.current[key] = node;
+            }}
             type="button"
+            role="tab"
+            id={PANEL_TAB_IDS[key].tabId}
+            aria-selected={activeTab === key}
+            aria-controls={PANEL_TAB_IDS[key].panelId}
+            tabIndex={activeTab === key ? 0 : -1}
             onClick={() => setActiveTab(key)}
+            onKeyDown={handleTabKeyDown}
             className={cn(
               "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
               activeTab === key
@@ -177,9 +237,23 @@ export function TableFillPanel({ characterId, conversationId }: TableFillPanelPr
       </div>
 
       {/* Tab content */}
-      {activeTab === "config" && <AutoFillConfigTab characterId={characterId} />}
+      {activeTab === "config" && (
+        <div
+          role="tabpanel"
+          id={PANEL_TAB_IDS.config.panelId}
+          aria-labelledby={PANEL_TAB_IDS.config.tabId}
+        >
+          <AutoFillConfigTab characterId={characterId} />
+        </div>
+      )}
       {activeTab === "fill" && (
-        <ManualFillTab characterId={characterId} conversationId={conversationId} />
+        <div
+          role="tabpanel"
+          id={PANEL_TAB_IDS.fill.panelId}
+          aria-labelledby={PANEL_TAB_IDS.fill.tabId}
+        >
+          <ManualFillTab characterId={characterId} conversationId={conversationId} />
+        </div>
       )}
     </div>
   );

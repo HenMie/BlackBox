@@ -38277,3 +38277,55 @@ Non-claims:
   behavior, table scheme selection, active table resolution, table selection,
   generation payloads, save payloads, localization keys, toast behavior,
   storage semantics, or backend table-scheme APIs.
+
+## 2026-07-09 UI Cycle RAO - 审视
+
+Questions:
+
+1. 表填充面板顶部“自动更新 / 手动填表”是否向辅助技术表达了真正的标签页关系？
+2. 用户用键盘切换两个面板时，是否能按标准标签页预期使用方向键和 Home 键？
+3. 补充语义后，现有自动更新配置和手动填表行为是否保持不变？
+
+Findings:
+
+- 表填充面板顶部切换器视觉上是标签页，但 DOM 里只是两个普通 `button`。
+- 当前面板内容没有 `tabpanel`，按钮和面板之间没有 `aria-controls` / `aria-labelledby` 关联。
+- 现有测试通过 `button` 查询“手动填表”，没有固定标签页选中态、面板关联或键盘切换语义。
+
+## 2026-07-09 UI Cycle RAO - 执行
+
+Changes:
+
+- 为表填充面板顶部切换器接入 `tablist`、`tab`、`tabpanel`、`aria-selected`、`aria-controls` 与 `aria-labelledby`。
+- 为两个标签页补充方向键、Home、End 键切换，并在切换时移动焦点。
+- 更新表填充面板测试，改用 `tab` 查询手动填表入口，并新增标签页关联与键盘切换断言。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because `tablist` and `tab` roles were missing.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local table fill tab static scan returned `table fill tab semantics verified`.
+- `make test-frontend` passed: 125 files / 900 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAO - 提升
+
+Direction:
+
+- 视觉上表现为标签页的切换器必须暴露标准标签页语义，不能只依赖按钮和颜色表达当前区域。
+- 面板级切换应同时保证鼠标、键盘和读屏器路径一致，尤其是配置/执行双面板工具。
+- 后续可继续检查记忆管理里其它“视觉分组像控件、语义只是 div/button”的细节。
+
+Non-claims:
+
+- This does not change active tab defaults, tab labels, visual classes,
+  auto-fill configuration state, manual fill generation/apply payloads,
+  table selection behavior, scheme selection behavior, localization keys,
+  toast behavior, storage semantics, or backend table-fill APIs.

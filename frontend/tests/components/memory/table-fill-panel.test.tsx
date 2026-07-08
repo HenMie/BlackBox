@@ -153,6 +153,10 @@ function buildMockFillScheme(): TableFillScheme {
   };
 }
 
+function switchToManualFillTab() {
+  fireEvent.click(screen.getByRole("tab", { name: "manualFill" }));
+}
+
 describe("TableFillPanel", () => {
   beforeEach(() => {
     mockConfig = buildMockConfig();
@@ -236,6 +240,35 @@ describe("TableFillPanel", () => {
 
     const globalSwitch = screen.getByRole("switch", { name: "autoFillEnabled" });
     expect(globalSwitch).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("exposes auto-fill configuration and manual fill as linked tabs", async () => {
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    const tablist = screen.getByRole("tablist", { name: "autoFillConfig / manualFill" });
+    const configTab = within(tablist).getByRole("tab", { name: "autoFillConfig" });
+    const manualTab = within(tablist).getByRole("tab", { name: "manualFill" });
+
+    expect(configTab).toHaveAttribute("aria-selected", "true");
+    expect(configTab).toHaveAttribute("aria-controls", "table-fill-config-panel");
+    expect(manualTab).toHaveAttribute("aria-selected", "false");
+    expect(manualTab).toHaveAttribute("aria-controls", "table-fill-manual-panel");
+    expect(screen.getByRole("tabpanel", { name: "autoFillConfig" })).toHaveAttribute(
+      "id",
+      "table-fill-config-panel",
+    );
+
+    fireEvent.keyDown(configTab, { key: "ArrowRight" });
+
+    expect(manualTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel", { name: "manualFill" })).toHaveAttribute(
+      "id",
+      "table-fill-manual-panel",
+    );
+
+    fireEvent.keyDown(manualTab, { key: "Home" });
+
+    expect(configTab).toHaveAttribute("aria-selected", "true");
   });
 
   it("locks chat_summaries toggle and shows required hint", async () => {
@@ -345,7 +378,7 @@ describe("TableFillPanel", () => {
   it("names manual fill context depth and sends it to generation", async () => {
     render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "manualFill" }));
+    switchToManualFillTab();
     fireEvent.change(screen.getByRole("spinbutton", { name: "fillContextDepth" }), {
       target: { value: "7" },
     });
@@ -363,7 +396,7 @@ describe("TableFillPanel", () => {
   it("names manual fill table selectors as checkboxes", async () => {
     render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "manualFill" }));
+    switchToManualFillTab();
 
     const tasksSelector = screen.getByRole("checkbox", { name: "Tasks" });
     expect(tasksSelector).toHaveAttribute("title", "Tasks");
@@ -382,7 +415,7 @@ describe("TableFillPanel", () => {
 
     render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "manualFill" }));
+    switchToManualFillTab();
 
     const alert = screen.getByRole("alert", { name: "schemeLoadFailed" });
     expect(alert).toHaveAccessibleDescription("manual fill schemes temporarily unavailable");
@@ -395,7 +428,7 @@ describe("TableFillPanel", () => {
 
     render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "manualFill" }));
+    switchToManualFillTab();
 
     const alert = screen.getByRole("alert", { name: "tsLoadFailed" });
     expect(alert).toHaveAccessibleDescription("manual table schemes temporarily unavailable");
@@ -420,7 +453,7 @@ describe("TableFillPanel", () => {
 
     render(<TableFillPanel characterId="char-1" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "manualFill" }));
+    switchToManualFillTab();
 
     const alert = await screen.findByRole("alert", { name: "tableFillError" });
     expect(alert).toHaveAccessibleDescription("apply transaction rejected");
@@ -445,7 +478,7 @@ describe("TableFillPanel", () => {
 
     const { rerender } = render(<TableFillPanel characterId="char-1" />);
 
-    fireEvent.click(screen.getByRole("button", { name: "manualFill" }));
+    switchToManualFillTab();
     fireEvent.click(screen.getByRole("button", { name: "fillApplySelected" }));
 
     expect(applyMock).toHaveBeenCalledWith([
