@@ -38170,3 +38170,57 @@ Non-claims:
   behavior, scheme selection, auto-fill draft state, save payloads, manual
   generation payloads, apply behavior, localization keys, toast behavior,
   storage semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RAM - 审视
+
+Questions:
+
+1. 手动填表整体失败时，用户是否先听到“填表失败”这一动作语义，而不是只听到底层错误？
+2. 单条建议应用失败时，是否能区分“单条建议应用失败”和整体流程失败？
+3. 替换错误提示后，已有建议、重试入口和重新生成入口是否保持可用？
+
+Findings:
+
+- 手动填表整体错误仍使用裸 `role="alert"`，只展示 `error` 文本，没有 accessible name。
+- 单条应用失败也使用裸 `role="alert"`，只能读到底层行错误，无法知道失败属于哪条操作结果。
+- 消息文件已有 `tableFillError` 和 `tableFillRowError`，但组件没有把这两个动作标题接入错误语义。
+
+## 2026-07-09 UI Cycle RAM - 执行
+
+Changes:
+
+- 为手动填表整体错误提示复用 `MemoryInlineError`，标题使用 `tableFillError`，详情保留真实 `error`。
+- 为单条建议应用失败提示复用 `MemoryInlineError`，标题使用 `tableFillRowError`，详情保留真实 `result.error`。
+- 单条行内错误使用无边框、透明背景的 inline 样式，避免在建议卡片内再形成重边框嵌套。
+- 更新测试验证整体错误和单条错误的 accessible name 与 accessible description。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because manual fill execution alerts had no
+  `tableFillError` or `tableFillRowError` accessible name.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 14 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local manual fill execution alert static scan returned `manual fill execution error semantics verified`.
+- `make test-frontend` passed: 125 files / 897 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAM - 提升
+
+Direction:
+
+- 表填充面板的错误提示应按来源命名：加载失败、执行失败、局部结果失败分别给用户不同恢复预期。
+- 行内错误要轻量展示，避免破坏建议列表的扫描节奏，但语义上仍需完整。
+- 后续可继续检查其它记忆子面板中剩余的裸 alert，优先处理有动作标题但未接入可访问名称的状态。
+
+Non-claims:
+
+- This does not change manual fill generation requests, apply requests, retry
+  behavior, result mapping, selected instruction state, response rendering,
+  localization keys, toast behavior, storage semantics, or backend table-fill
+  APIs.

@@ -394,7 +394,9 @@ describe("TableFillPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "manualFill" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("apply transaction rejected");
+    const alert = await screen.findByRole("alert", { name: "tableFillError" });
+    expect(alert).toHaveAccessibleDescription("apply transaction rejected");
+    expect(alert).toHaveTextContent("apply transaction rejected");
     expect(screen.getByText("Follow up")).toBeInTheDocument();
   });
 
@@ -436,6 +438,8 @@ describe("TableFillPanel", () => {
 
     rerender(<TableFillPanel characterId="char-1" />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("row locked");
+    const alert = screen.getByRole("alert", { name: "tableFillRowError" });
+    expect(alert).toHaveAccessibleDescription("row locked");
+    expect(alert).toHaveTextContent("row locked");
   });
 });

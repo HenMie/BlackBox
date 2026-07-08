@@ -947,9 +947,11 @@ function ManualFillTab({
 
       {/* Error state */}
       {error && !generating && (
-        <div role="alert" className="flex flex-col items-center py-6 gap-2">
-          <XCircle className="h-6 w-6 text-destructive" />
-          <p className="text-center text-sm text-destructive">{error}</p>
+        <div className="space-y-3">
+          <MemoryInlineError
+            title={t("tableFillError")}
+            detail={error}
+          />
           {!response ? (
             <Button variant="outline" size="sm" onClick={handleGenerate} className="cursor-pointer">
               {t("fillRetryFailed")}
@@ -1079,7 +1081,11 @@ function ManualFillTab({
                           </div>
                         )}
                       {result && !result.success && result.error && (
-                        <p role="alert" className="text-xs text-destructive ml-6">{result.error}</p>
+                        <MemoryInlineError
+                          title={t("tableFillRowError")}
+                          detail={result.error}
+                          className="ml-6 border-0 bg-transparent p-0 text-xs"
+                        />
                       )}
                     </div>
                   );
