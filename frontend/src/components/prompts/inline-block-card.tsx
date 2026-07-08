@@ -148,7 +148,7 @@ function InlineBlockCard({
                   : "cursor-grab active:cursor-grabbing hover:text-foreground opacity-0 group-hover:opacity-100"
               }`}
               disabled={structureLocked}
-              aria-busy={structureLocked}
+              aria-busy={reordering}
               aria-label={dragHandleLabel}
               title={dragHandleLabel}
               {...attributes}
@@ -242,7 +242,7 @@ function InlineBlockCard({
                   size="icon"
                   className="size-7 shrink-0"
                   disabled={structureLocked}
-                  aria-busy={structureLocked}
+                  aria-busy={false}
                   aria-label={blockActionsLabel}
                   title={blockActionsLabel}
                 >

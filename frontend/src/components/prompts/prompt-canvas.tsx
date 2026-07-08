@@ -985,8 +985,8 @@ const PromptCanvas = forwardRef<
                         <Button
                           variant="ghost"
                           size="sm"
-                          disabled={batchUpdating || structureSaving}
-                          aria-busy={batchUpdating || structureSaving}
+                          disabled={structureSaving}
+                          aria-busy={batchUpdating}
                           aria-label={batchActionsLabel}
                           title={batchActionsLabel}
                         >
@@ -1025,7 +1025,7 @@ const PromptCanvas = forwardRef<
                   size="sm"
                   onClick={handleAddBlock}
                   disabled={addingBlock || structureSaving}
-                  aria-busy={addingBlock || structureSaving}
+                  aria-busy={addingBlock}
                   aria-label={addBlockLabel}
                   title={addBlockLabel}
                 >

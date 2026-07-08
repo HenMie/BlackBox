@@ -1253,8 +1253,12 @@ describe("PromptCanvas", () => {
     await screen.findByRole("status", { name: "reorderingBlocksFor:Warm Chat" });
     expect(screen.getByRole("button", { name: "batchActions" }))
       .toBeDisabled();
+    expect(screen.getByRole("button", { name: "batchActions" }))
+      .toHaveAttribute("aria-busy", "false");
     expect(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }))
       .toBeDisabled();
+    expect(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }))
+      .toHaveAttribute("aria-busy", "false");
     expect(screen.getByRole("switch", { name: "blockInclusion:Opening" }))
       .toBeDisabled();
     expect(screen.getByRole("button", { name: "blockActionsFor:Opening" }))
@@ -1383,8 +1387,12 @@ describe("PromptCanvas", () => {
       .toBeDisabled();
     expect(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }))
       .toBeDisabled();
+    expect(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }))
+      .toHaveAttribute("aria-busy", "false");
     expect(screen.getByRole("button", { name: "dragBlockFor:Opening" }))
       .toBeDisabled();
+    expect(screen.getByRole("button", { name: "dragBlockFor:Opening" }))
+      .toHaveAttribute("aria-busy", "false");
     expect(screen.getByRole("switch", { name: "blockInclusion:Opening" }))
       .toBeDisabled();
     expect(screen.getByRole("button", { name: "blockActionsFor:Opening" }))

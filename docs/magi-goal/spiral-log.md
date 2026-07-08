@@ -34711,3 +34711,64 @@ Non-claims:
 - This does not change batch API semantics, batch payloads, per-block save
   status copy, add/delete/reorder request ownership, preview rendering, token
   estimation, or broader prompt-template CRUD behavior.
+
+## 2026-07-08 UI Cycle QK - 审视
+
+Questions:
+
+1. After batch saving became part of the shared structure-save lock, do disabled
+   toolbar controls still announce the correct reason?
+2. Can a disabled add or batch button be marked `aria-busy=true` even when that
+   button is not the operation currently running?
+3. Should a drag handle be busy only while reorder itself is saving, instead of
+   every time the card is structure-locked?
+
+Findings:
+
+- `aria-busy` for the batch menu and add-block button was derived from the
+  broad `structureSaving` lock, so reorder/delete/batch locks could make a
+  non-current button announce busy.
+- `InlineBlockCard` used the same broad lock for drag-handle busy state, so a
+  batch or delete lock could make the drag handle appear busy even when reorder
+  was not running.
+- The new regression assertions failed before implementation because
+  `batchActions` and `addBlockFor` were disabled by structure saving but still
+  exposed `aria-busy="true"`.
+
+## 2026-07-08 UI Cycle QK - 执行
+
+Changes:
+
+- Kept the shared structure-save lock for disabling conflicting actions.
+- Scoped `aria-busy` on the batch menu to `batchUpdating` only.
+- Scoped `aria-busy` on the add-block button to `addingBlock` only.
+- Scoped drag-handle busy state to actual reordering, while keeping it disabled
+  under the broader structure lock.
+- Added regression assertions proving disabled non-current actions do not
+  announce themselves as busy during reorder or batch saves.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "freezes block editing controls while a reorder save is in flight|freezes block editing controls while a batch update is in flight|marks batch updates busy and blocks duplicate batch actions|shows reordering feedback and blocks duplicate reorder requests"`
+  failed before implementation because non-current disabled actions exposed
+  `aria-busy="true"`.
+- The same focused command passed after implementation: 1 file / 4 selected
+  tests.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 35 tests.
+
+## 2026-07-08 UI Cycle QK - 提升
+
+Direction:
+
+- Prompt Canvas now distinguishes "this action is currently saving" from "this
+  action is temporarily unavailable because another structure save is running".
+- This keeps assistive technology output aligned with the visible UI: the
+  current save exposes busy state, while neighboring disabled controls remain
+  accurately named and paused.
+
+Non-claims:
+
+- This does not change any save payloads, backend request ownership, lock
+  timing, toolbar layout, status copy, preview rendering, token estimation, or
+  broader prompt-template CRUD behavior.
