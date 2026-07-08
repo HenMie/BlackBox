@@ -39580,3 +39580,57 @@ Non-claims:
   generated instructions, selected instruction state, apply payload mapping,
   apply result mapping, error alert behavior, storage semantics, or backend
   table-fill APIs.
+
+## 2026-07-09 UI Cycle RBM - 审视
+
+Questions:
+
+1. 自动填充配置保存中，保存按钮是否把 pending 状态暴露给辅助技术？
+2. 当前按钮是否只通过 disabled 和 spinner 表达保存中，而缺少 `aria-busy`？
+3. 给保存按钮补 busy 语义后，保存 payload、失败 toast 和其它配置控件是否保持不变？
+
+Findings:
+
+- `AutoFillConfigTab` 的保存按钮在 `saving` 时会 disabled，并显示 `Loader2`。
+- 保存按钮没有 `aria-busy`，spinner 也未显式标记为装饰性。
+- 现有测试覆盖了保存 payload 与保存失败 toast，没有覆盖保存中状态语义。
+
+## 2026-07-09 UI Cycle RBM - 执行
+
+Changes:
+
+- 为自动填充配置保存按钮增加 `aria-busy={saving ? "true" : undefined}`。
+- 将保存中 spinner 标记为 `aria-hidden="true"`。
+- 新增测试覆盖保存中按钮 disabled、busy，并确认 spinner 不进入可访问语义。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because the save button had no `aria-busy`.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 28 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `marks auto-fill config save as busy`,
+  `mockAutoFillConfigSaving`, `aria-busy={saving ? "true" : undefined}`,
+  `aria-hidden="true"`, and `saveAutoFillConfig`.
+- `make test-frontend` passed: 125 files / 918 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RBM - 提升
+
+Direction:
+
+- 长耗时保存按钮应和生成、应用按钮一致：disabled 之外也要暴露 busy 状态。
+- spinner 是视觉反馈，不应成为按钮名称的一部分；按钮文本继续承担可访问名称。
+- 后续检查设置型表单时，优先查找“disabled + spinner 但没有 `aria-busy`”的保存动作。
+
+Non-claims:
+
+- This does not change save payload construction, config draft state, config
+  control availability while saving, save request execution, save failure toast
+  behavior, table-fill generation, apply behavior, storage semantics, or
+  backend table-fill APIs.

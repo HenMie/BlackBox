@@ -14,6 +14,7 @@ const toastErrorMock = vi.fn();
 
 let mockConfig: AutoFillConfig | null = null;
 let mockAutoFillConfigError: string | null = null;
+let mockAutoFillConfigSaving = false;
 let mockTableFillSchemes: TableFillScheme[] = [];
 let mockTableFillSchemesError: string | null = null;
 let mockTableSchemes: TableScheme[] = [];
@@ -42,7 +43,7 @@ vi.mock("@/hooks/use-auto-fill-config", async (importOriginal) => {
     useAutoFillConfig: () => ({
       config: mockConfig,
       loading: false,
-      saving: false,
+      saving: mockAutoFillConfigSaving,
       error: mockAutoFillConfigError,
       refresh: refreshAutoFillConfigMock,
       save: saveMock,
@@ -182,6 +183,7 @@ describe("TableFillPanel", () => {
   beforeEach(() => {
     mockConfig = buildMockConfig();
     mockAutoFillConfigError = null;
+    mockAutoFillConfigSaving = false;
     mockTableSchemes = [buildMockTableScheme()];
     mockTableSchemesError = null;
     mockTableFillSchemes = [buildMockFillScheme()];
@@ -403,6 +405,20 @@ describe("TableFillPanel", () => {
     expect(payload.update_frequency).toBe(3);
     expect(payload.table_configs.tasks.context_depth).toBe(9);
     expect(payload.table_configs.tasks.update_frequency).toBe(6);
+  });
+
+  it("marks auto-fill config save as busy while saving", async () => {
+    mockAutoFillConfigSaving = true;
+
+    render(<TableFillPanel characterId="char-1" />);
+
+    await screen.findByText("Chat Summaries");
+    fireEvent.click(screen.getByRole("switch", { name: "autoFillEnabled" }));
+
+    const saveButton = await screen.findByRole("button", { name: "saveAutoFillConfig" });
+    expect(saveButton).toBeDisabled();
+    expect(saveButton).toHaveAttribute("aria-busy", "true");
+    expect(saveButton.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("shows the concrete save failure when auto-fill config save is rejected", async () => {
