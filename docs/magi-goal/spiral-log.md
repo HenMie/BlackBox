@@ -41031,3 +41031,63 @@ Non-claims:
 - This does not change timezone load behavior, timezone save payloads,
   validation semantics, success or failure copy, theme controls, locale
   controls, storage semantics, or backend auth profile APIs.
+
+## 2026-07-09 UI Cycle RCM - 审视
+
+Questions:
+
+1. 用户资料新增/编辑弹窗的保存按钮是否仍只暴露 `aria-busy`？
+2. 用户资料保存请求挂起时，视觉用户是否能看到明确的 spinner 反馈？
+3. 现有资料编辑测试是否覆盖保存中 live/atomic 与隐藏 spinner？
+
+Findings:
+
+- `UserProfileEditorDialog` 的保存按钮在 `saving` 时会禁用并显示
+  `common.saving`，但只设置了 `aria-busy`。
+- 该弹窗没有保存中 spinner；资料编辑和设置域内其他保存入口反馈不一致。
+- 现有测试覆盖保存按钮类型、`aria-busy`、`aria-label`、`title` 和关闭锁定，
+  但没有覆盖 `aria-live`、`aria-atomic` 与隐藏 spinner。
+
+## 2026-07-09 UI Cycle RCM - 执行
+
+Changes:
+
+- 用户资料新增/编辑保存按钮在 `saving` 时增加条件式
+  `aria-busy="true"`、`aria-live="polite"` 与 `aria-atomic="true"`。
+- 请求挂起时在按钮内显示 `Loader2` spinner，并保持图标 `aria-hidden`。
+- 扩展资料编辑弹窗测试，覆盖保存中按钮禁用、busy/live/atomic 和隐藏 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/user-profile-editor-dialog.test.tsx`
+  failed before implementation: 1 failed / 4 tests, `aria-live="polite"` was
+  missing from the `saving` button.
+- `cd frontend && npm test -- --run tests/components/settings/user-profile-editor-dialog.test.tsx`
+  passed after implementation: 1 file / 4 tests.
+- `cd frontend && npm run lint -- src/components/settings/user-profile-editor-dialog.tsx tests/components/settings/user-profile-editor-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/user-profile-editor-dialog.tsx frontend/tests/components/settings/user-profile-editor-dialog.test.tsx`
+  returned `[]`.
+- Local static scan found conditional `aria-busy`, conditional `aria-live`,
+  conditional `aria-atomic`, `Loader2`, `animate-spin`, and the focused test
+  assertion for the hidden spinner.
+- `make test-frontend` passed: 125 files / 945 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCM - 提升
+
+Direction:
+
+- 用户资料弹窗属于高频身份设置入口，保存中的反馈要和偏好设置、模型设置保持
+  同一套语义：按钮名称、disabled、busy/live/atomic 和 spinner。
+- 弹窗内保存动作的关闭锁定已经存在，下一步同类审视应优先看模型预设等仍只
+  使用 `aria-busy` 的保存入口。
+- 对新增与编辑共享按钮的表单，应保证同一 pending 状态覆盖两个路径，而不是只
+  在其中一个模式里补反馈。
+
+Non-claims:
+
+- This does not change profile payloads, avatar upload behavior, default
+  profile behavior, dialog open or close rules, username validation, success or
+  failure copy, storage semantics, or backend profile APIs.

@@ -105,8 +105,11 @@ describe("UserProfileEditorDialog", () => {
     const saveButton = screen.getByRole("button", { name: "saving" });
     expect(saveButton).toHaveAttribute("type", "button");
     expect(saveButton).toHaveAttribute("aria-busy", "true");
+    expect(saveButton).toHaveAttribute("aria-live", "polite");
+    expect(saveButton).toHaveAttribute("aria-atomic", "true");
     expect(saveButton).toHaveAttribute("aria-label", "saving");
     expect(saveButton).toHaveAttribute("title", "saving");
+    expect(saveButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("keeps profile editor close affordances disabled while saving", async () => {
