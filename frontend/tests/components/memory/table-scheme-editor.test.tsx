@@ -95,8 +95,9 @@ describe("TableSchemeEditor", () => {
 
     render(<TableSchemeEditor />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("table scheme store offline");
-    expect(screen.getByRole("alert")).toHaveTextContent("tsLoadFailed");
+    const alert = screen.getByRole("alert", { name: "tsLoadFailed" });
+    expect(alert).toHaveAccessibleDescription("table scheme store offline");
+    expect(alert).toHaveTextContent("table scheme store offline");
     expect(screen.queryByText("tsNoSchemes")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "retryLoad" }));
@@ -116,7 +117,9 @@ describe("TableSchemeEditor", () => {
     render(<TableSchemeEditor />);
 
     expect(screen.getByText("Default Table Scheme")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("table schemes temporarily unavailable");
+    const alert = screen.getByRole("alert", { name: "tsLoadFailed" });
+    expect(alert).toHaveAccessibleDescription("table schemes temporarily unavailable");
+    expect(alert).toHaveTextContent("table schemes temporarily unavailable");
   });
 
   it("shows the concrete duplicate failure message", async () => {

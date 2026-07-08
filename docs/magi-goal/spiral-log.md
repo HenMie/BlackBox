@@ -37954,3 +37954,57 @@ Non-claims:
   semantics, refresh timing, table/column/rule editing, save payloads,
   localization keys, toast behavior, storage semantics, or backend table-scheme
   APIs.
+
+## 2026-07-09 UI Cycle RAI - 审视
+
+Questions:
+
+1. 记忆表方案加载失败时，用户是否先听到“表方案加载失败”这一动作语义？
+2. 服务端真实错误是否作为详情保留，方便判断是存储离线、权限还是临时不可用？
+3. 刷新失败时，已有表方案是否继续可见，同时错误提示仍然具备可访问名称？
+
+Findings:
+
+- 表方案列表的空状态加载失败和有数据刷新失败仍使用裸 `role="alert"`。
+- 两处提示把底层错误放在标题位置，把 `tsLoadFailed` 放在次要说明位置，视觉和读屏语义都反了。
+- 测试只验证文本存在和重试按钮可用，没有证明错误提示有稳定名称和详情。
+
+## 2026-07-09 UI Cycle RAI - 执行
+
+Changes:
+
+- 为表方案空列表加载失败提示复用 `MemoryInlineError`。
+- 为已有表方案列表上的刷新失败提示复用 `MemoryInlineError`，并保留重试按钮。
+- 使用 `tsLoadFailed` 作为错误名称，把真实 `error` 暴露为 accessible description。
+- 更新测试分别覆盖空状态加载失败和保留已有数据的刷新失败。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx`
+  failed before implementation because the load failure alerts had no
+  `tsLoadFailed` accessible name.
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx`
+  passed after implementation: 1 file / 8 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-scheme-editor.tsx tests/components/memory/table-scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-scheme-editor.tsx frontend/tests/components/memory/table-scheme-editor.test.tsx`
+  returned `[]`.
+- Local table scheme load alert static scan returned `table scheme load error semantics verified`.
+- `make test-frontend` passed: 125 files / 893 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAI - 提升
+
+Direction:
+
+- 列表加载失败和破坏性动作失败都应使用同一 inline error 语义：动作标题先行，真实原因作为详情。
+- 有数据的刷新失败不应遮挡已有工作内容，但必须清楚标注当前数据可能不是最新。
+- 后续继续处理填充方案列表加载失败和表填充面板里的裸 alert，减少同类错误状态的语义分裂。
+
+Non-claims:
+
+- This does not change table scheme loading requests, refresh timing, retry
+  behavior, empty-state visibility, scheme duplication/deletion/editing,
+  localization keys, toast behavior, storage semantics, or backend table-scheme
+  APIs.
