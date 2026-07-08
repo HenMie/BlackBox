@@ -245,6 +245,8 @@ export function ChatImportSection({
           {conversationLoadError ? (
             <div
               role="alert"
+              aria-live="assertive"
+              aria-atomic="true"
               aria-labelledby={conversationLoadErrorTitleId}
               aria-describedby={conversationLoadErrorDetailId}
               className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
@@ -348,6 +350,7 @@ export function ChatImportSection({
           <div
             role="alert"
             aria-live="assertive"
+            aria-atomic="true"
             aria-labelledby={importErrorTitleId}
             aria-describedby={importErrorDetailId}
             className="text-sm text-destructive"

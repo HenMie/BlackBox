@@ -42192,3 +42192,62 @@ Non-claims:
 - This does not change chat import request semantics, imported/skipped counts,
   conversation refresh behavior, success/error copy, stale request handling,
   file format rules, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDF - 审视
+
+Questions:
+
+1. 导入面板的错误结果是否会作为完整错误被辅助技术公告？
+2. 加载目标对话失败和导入文件失败两个 alert 是否共享明确的 assertive/atomic
+   基线？
+3. 现有测试是否覆盖错误 alert 的 live/atomic 语义？
+
+Findings:
+
+- 目标对话加载失败 alert 已有 `role="alert"`、标题和具体错误描述，但只依赖隐式
+  alert live 语义。
+- 导入失败 alert 已有 `aria-live="assertive"`，但缺少 `aria-atomic`。
+- 现有测试覆盖了具体错误文案和可恢复入口，没有锁定错误公告的完整性。
+
+## 2026-07-09 UI Cycle RDF - 执行
+
+Changes:
+
+- 目标对话加载失败 alert 增加显式 `aria-live="assertive"` 和
+  `aria-atomic="true"`。
+- 导入失败 alert 增加 `aria-atomic="true"`。
+- 扩展加载失败和导入失败测试，覆盖错误 alert 的 assertive live 与 atomic 语义。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 2 failed / 9 tests, load failure alert lacked
+  explicit `aria-live` and import failure alert lacked `aria-atomic`.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- Local static scan found both `role="alert"` surfaces, explicit
+  `aria-live="assertive"`, and `aria-atomic="true"` assertions.
+- `make test-frontend` passed: 125 files / 953 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RDF - 提升
+
+Direction:
+
+- 导入面板现在对成功和失败结果都采用完整公告语义：成功用 polite/atomic，错误用
+  assertive/atomic。
+- 用户在导入失败或目标加载失败时能获得完整错误上下文，而不是只听到局部描述或
+  依赖隐式 alert 行为。
+- 本块只声明导入面板错误 alert 公告语义收敛，不扩大到错误文案、错误分类、
+  重试策略、导入协议或后端行为。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, imported or
+  skipped counts, file format rules, conversation creation, success/error copy,
+  media/storage semantics, or backend import handling.

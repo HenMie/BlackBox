@@ -103,6 +103,8 @@ describe("ChatImportSection", () => {
     const alert = await screen.findByRole("alert", { name: "importLoadConversationsFailed" });
     expect(alert).toHaveAccessibleDescription("conversation index offline");
     expect(alert).toHaveTextContent("conversation index offline");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+    expect(alert).toHaveAttribute("aria-atomic", "true");
 
     const retryButton = screen.getByRole("button", { name: "retryLoad" });
     expect(retryButton).toHaveAttribute("title", "retryLoad");
@@ -299,6 +301,7 @@ describe("ChatImportSection", () => {
     expect(alert).toHaveAccessibleDescription("importFailed: unsupported archive");
     expect(alert).toHaveTextContent("importFailed: unsupported archive");
     expect(alert).toHaveAttribute("aria-live", "assertive");
+    expect(alert).toHaveAttribute("aria-atomic", "true");
     const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
     expect(uploadButton).toHaveAttribute("title", "importSelectFile");
     expect(uploadButton).not.toBeDisabled();
