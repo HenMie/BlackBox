@@ -35113,3 +35113,62 @@ Non-claims:
 - This does not change backend APIs, saved prompt payloads, preview refresh,
   block add/delete/reorder semantics, batch enablement semantics, or read-only
   behavior.
+
+## 2026-07-08 UI Cycle QR - 审视
+
+Questions:
+
+1. After global layout controls are paused during structure saves, can an
+   individual block title row still change its expanded state?
+2. Does the structure-save boundary cover every local view control that changes
+   the block editing surface?
+3. Should a locked block title row expose the same paused explanation as the
+   global expand/collapse controls?
+
+Findings:
+
+- Block editing controls, drag handles, menus, switches, and global layout
+  controls were paused during structure saves.
+- The individual block expand/collapse trigger remained enabled and retained
+  its normal title while add/delete/reorder/batch work was in flight.
+- That left one local view mutation outside the otherwise consistent save
+  boundary.
+
+## 2026-07-08 UI Cycle QR - 执行
+
+Changes:
+
+- Disabled individual block expand/collapse triggers while the card is
+  structure-locked.
+- Guarded the controlled collapsible callback so it cannot toggle while the
+  structure lock is active.
+- Reused the existing block-layout locked title and extended the add-in-flight
+  regression test to assert disabled state, title, and unchanged expanded
+  content.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "freezes block editing controls while an add request is in flight"`
+  failed before implementation because the `collapseBlock:Opening` button was
+  still enabled with its normal title.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "freezes block editing controls while an add request is in flight"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed after implementation: 1 file / 37 tests.
+- `cd frontend && npm run lint -- src/components/prompts/inline-block-card.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed after implementation.
+
+## 2026-07-08 UI Cycle QR - 提升
+
+Direction:
+
+- Prompt Canvas now has a single structure-save interaction boundary for global
+  layout controls and each block's local expanded state.
+- Users no longer see editing controls frozen while the same block can still
+  visually open or close under an unresolved structure mutation.
+
+Non-claims:
+
+- This does not change saved prompt payloads, preview refresh, delete/add/order
+  API behavior, batch update semantics, read-only expansion behavior, or
+  individual field save timing.

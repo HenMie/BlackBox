@@ -783,6 +783,11 @@ describe("PromptCanvas", () => {
       .toBeDisabled();
     expect(screen.getByRole("button", { name: "collapseAllBlocks" }))
       .toHaveAttribute("title", "blockLayoutControlsLocked");
+    const toggleOpeningButton = screen.getByRole("button", {
+      name: "collapseBlock:Opening",
+    });
+    expect(toggleOpeningButton).toBeDisabled();
+    expect(toggleOpeningButton).toHaveAttribute("title", "blockLayoutControlsLocked");
     expect(screen.getByRole("button", { name: "batchActions" }))
       .toBeDisabled();
     expect(screen.getByRole("button", { name: "batchActions" }))
@@ -806,10 +811,13 @@ describe("PromptCanvas", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
       target: { value: "Ignored during add" },
     });
+    fireEvent.click(toggleOpeningButton);
     fireEvent.click(screen.getByTestId("test-reorder-blocks"));
 
     expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
     expect(promptApiMocks.reorderBlocks).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }))
+      .toBeInTheDocument();
 
     await act(async () => {
       createRequest.resolve(createdBlock);
@@ -822,6 +830,8 @@ describe("PromptCanvas", () => {
     expect(screen.getByRole("button", { name: "batchActions" }))
       .not.toBeDisabled();
     expect(screen.getByRole("button", { name: "dragBlockFor:Opening" }))
+      .not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "collapseBlock:Opening" }))
       .not.toBeDisabled();
   });
 

@@ -119,6 +119,9 @@ function InlineBlockCard({
   const toggleBlockLabel = t(expanded ? "collapseBlock" : "expandBlock", {
     title: block.title,
   });
+  const toggleBlockTitle = structureLocked
+    ? t("blockLayoutControlsLocked")
+    : toggleBlockLabel;
   const blockInclusionLabel = t("blockInclusion", { title: block.title });
   const blockInclusionStateLabel = t(
     block.enabled ? "blockIncludedFor" : "blockExcludedFor",
@@ -135,7 +138,13 @@ function InlineBlockCard({
 
   return (
     <Card ref={setNodeRef} style={style} className="mb-2 group">
-      <Collapsible open={expanded} onOpenChange={onToggleExpand}>
+      <Collapsible
+        open={expanded}
+        onOpenChange={() => {
+          if (structureLocked) return;
+          onToggleExpand();
+        }}
+      >
         {/* Collapsed header row */}
         <div className="flex items-center gap-2 py-2 px-3 h-12">
           {/* Drag handle */}
@@ -172,7 +181,9 @@ function InlineBlockCard({
             <button
               type="button"
               aria-label={toggleBlockLabel}
-              title={toggleBlockLabel}
+              aria-busy={false}
+              disabled={structureLocked}
+              title={toggleBlockTitle}
               className="flex items-center gap-2 flex-1 min-w-0 text-left"
             >
               <span className="truncate text-sm font-medium" title={block.title}>
