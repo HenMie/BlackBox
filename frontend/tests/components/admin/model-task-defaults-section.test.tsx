@@ -112,9 +112,13 @@ describe("ModelTaskDefaultsSection", () => {
     await user.click(within(row).getByRole("button", { name: "save" }));
 
     const savingButton = await within(row).findByRole("button", { name: "saving" });
+    expect(savingButton).toBeDisabled();
     expect(savingButton).toHaveAttribute("aria-busy", "true");
+    expect(savingButton).toHaveAttribute("aria-live", "polite");
+    expect(savingButton).toHaveAttribute("aria-atomic", "true");
     expect(savingButton).toHaveAttribute("aria-label", "saving");
     expect(savingButton).toHaveAttribute("title", "saving");
+    expect(savingButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
 
     saveRequest.resolve(undefined);
 

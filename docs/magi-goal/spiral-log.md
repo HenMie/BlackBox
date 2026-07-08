@@ -40784,3 +40784,65 @@ Non-claims:
 - This does not change memory form field validation, save payload construction,
   drawer/table open state, cancel behavior, save error copy, storage semantics,
   or backend memory APIs.
+
+## 2026-07-09 UI Cycle RCI - 审视
+
+Questions:
+
+1. 管理员默认模型分配保存中时，是否和近期保存入口一样暴露 busy/live/atomic？
+2. 保存请求挂起时，视觉用户是否能看到明确的 spinner 反馈？
+3. 默认模型分配的测试是否覆盖 pending 状态，而不只覆盖成功保存参数？
+
+Findings:
+
+- `AdminTaskDefaultRow` 的保存按钮在 `saving` 时会禁用并显示
+  `common.saving`，也会设置 `aria-busy`，但缺少 `aria-live` 与
+  `aria-atomic`。
+- 该入口没有保存中 spinner；视觉用户只能从按钮文字判断请求已接收。
+- 现有测试覆盖保存成功、刷新期间选择保持、加载失败和保存失败，但没有覆盖
+  pending 状态的完整可访问语义。
+
+## 2026-07-09 UI Cycle RCI - 执行
+
+Changes:
+
+- 管理员默认模型分配保存按钮在 `saving` 时增加条件式
+  `aria-busy="true"`、`aria-live="polite"` 与 `aria-atomic="true"`。
+- 请求挂起时在按钮内显示 `Loader2` spinner，并保持图标 `aria-hidden`。
+- 扩展 admin 默认模型分配测试，覆盖保存中按钮禁用、读作 `saving`、
+  暴露 busy/live/atomic，并显示隐藏于读屏的 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-task-defaults-section.test.tsx`
+  failed before implementation: 1 failed / 5 tests, `aria-live="polite"` was
+  missing from the `saving` button.
+- `cd frontend && npm test -- --run tests/components/admin/model-task-defaults-section.test.tsx`
+  passed after implementation: 1 file / 5 tests.
+- `cd frontend && npm run lint -- src/components/admin/model-task-defaults-section.tsx tests/components/admin/model-task-defaults-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/admin/model-task-defaults-section.tsx frontend/tests/components/admin/model-task-defaults-section.test.tsx`
+  returned `[]`.
+- Local static scan found conditional `aria-busy`, conditional `aria-live`,
+  conditional `aria-atomic`, `Loader2`, `animate-spin`, and the focused test
+  assertion for the hidden spinner.
+- `make test-frontend` passed: 125 files / 945 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCI - 提升
+
+Direction:
+
+- 管理员保存入口也应沿用同一套 pending 反馈：按钮名称、busy/live/atomic
+  和 spinner 一起出现。
+- `aria-busy` 只能表达忙碌状态，不能替代 live region 更新；保存按钮文字变化
+  需要可被礼貌播报。
+- 后续审视可继续处理设置域中仍只有 `aria-busy`、缺少 live/atomic 与 spinner
+  的保存入口。
+
+Non-claims:
+
+- This does not change admin default assignment payloads, task or preset
+  selection logic, refresh timing, save failure handling, storage semantics, or
+  backend admin model APIs.
