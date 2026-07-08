@@ -790,7 +790,7 @@ describe("TableFillPanel", () => {
     ).toHaveAttribute("aria-checked", "true");
   });
 
-  it("marks manual fill apply as busy while selected suggestions are applying", async () => {
+  it("announces manual fill apply while selected suggestions are applying", async () => {
     mockTableFillState = {
       ...mockTableFillState,
       applying: true,
@@ -809,9 +809,11 @@ describe("TableFillPanel", () => {
 
     switchToManualFillTab();
 
-    const applyButton = screen.getByRole("button", { name: "fillApplySelected" });
+    const applyButton = screen.getByRole("button", { name: "applying" });
     expect(applyButton).toBeDisabled();
     expect(applyButton).toHaveAttribute("aria-busy", "true");
+    expect(applyButton).toHaveAttribute("aria-live", "polite");
+    expect(applyButton).toHaveAttribute("aria-atomic", "true");
     expect(applyButton.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 

@@ -40564,3 +40564,59 @@ Non-claims:
   table-specific overrides, scheme selection, refresh timing, save failure
   handling, manual fill generation/apply behavior, storage semantics, or backend
   auto-fill APIs.
+
+## 2026-07-09 UI Cycle RCE - 审视
+
+Questions:
+
+1. 手动填表应用所选更改时，按钮是否明确表达“应用中”？
+2. 手动应用动作是否与同一面板内的保存动作共享一致的 pending feedback vocabulary？
+3. 应用请求挂起时，读屏用户是否能从按钮名称和 live/atomic 语义确认请求已被接收？
+
+Findings:
+
+- 手动填表应用按钮在 `applying` 时会禁用、设置 `aria-busy` 并显示 spinner，但仍固定显示 `fillApplySelected`。
+- 同一组件的配置保存已切换到 `common.saving` 并暴露 live/atomic，手动应用动作仍只依赖 busy/spinner。
+- 通用文案已有 `saving`、`creating`、`adding`、`deleting`、`downloading` 等动作状态，但缺少可复用的 `applying`。
+
+## 2026-07-09 UI Cycle RCE - 执行
+
+Changes:
+
+- 手动填表应用按钮在 `applying` 时从 `memory.fillApplySelected` 切换为 `common.applying`。
+- 同一按钮增加条件式 `aria-live="polite"` 与 `aria-atomic="true"`，保留既有 `aria-busy="true"` 和 spinner。
+- 在英文与中文通用文案中补齐 `common.applying`。
+- 升级现有 busy 测试，要求应用中按钮读作 `applying`、保持禁用、暴露 busy/live/atomic，并保持 spinner `aria-hidden`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation: 1 failed / 32 tests, unable to find button named
+  `applying`.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 32 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- Local static scan found `announces manual fill apply`, conditional
+  `aria-live`, conditional `aria-atomic`, `applying ?
+  tCommon("applying") : t("fillApplySelected", ...)`, and both locale
+  `common.applying` keys.
+- `make test-frontend` passed: 125 files / 942 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCE - 提升
+
+Direction:
+
+- 手动填表的生成、选择、应用是一个连续工作流；请求中的主按钮必须把当前动作状态写入按钮名称，而不是只靠禁用态表达。
+- `common.applying` 可作为跨组件通用动作状态，适合后续替换固定“应用/确认”文案的 pending 入口。
+- 后续审视可继续搜索 `aria-busy={applying}` 且按钮名称仍固定为业务动词的路径，优先处理用户会等待结果的提交入口。
+
+Non-claims:
+
+- This does not change manual fill apply request payloads, selected instruction
+  mapping, result rendering, reset behavior, generation behavior, auto-fill
+  config behavior, storage semantics, or backend table-fill APIs.

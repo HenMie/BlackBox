@@ -1355,13 +1355,15 @@ function ManualFillTab({
                   onClick={handleApply}
                   disabled={applying || noSelectedInstructions}
                   aria-busy={applying ? "true" : undefined}
+                  aria-live={applying ? "polite" : undefined}
+                  aria-atomic={applying ? "true" : undefined}
                   aria-describedby={
                     noSelectedInstructions ? instructionSelectionRequiredHintId : undefined
                   }
                   className="flex-1 gap-1.5 cursor-pointer"
                 >
                   {applying && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-                  {t("fillApplySelected", { count: selectedCount })}
+                  {applying ? tCommon("applying") : t("fillApplySelected", { count: selectedCount })}
                 </Button>
                 <Button
                   variant="outline"
