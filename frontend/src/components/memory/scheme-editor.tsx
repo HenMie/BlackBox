@@ -303,14 +303,16 @@ function SchemeList({
         className="w-full gap-1.5 cursor-pointer"
         onClick={handleCreate}
         disabled={creating}
-        aria-busy={creating}
+        aria-busy={creating ? "true" : undefined}
+        aria-live={creating ? "polite" : undefined}
+        aria-atomic={creating ? "true" : undefined}
       >
         {creating ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
         ) : (
           <Plus className="h-3.5 w-3.5" />
         )}
-        {t("createScheme")}
+        {creating ? tc("creating") : t("createScheme")}
       </Button>
 
       {/* Delete confirmation */}
@@ -694,14 +696,16 @@ function BlocksEditor({
           className="w-full gap-1.5 cursor-pointer"
           onClick={handleAddBlock}
           disabled={addingBlock}
-          aria-busy={addingBlock}
+          aria-busy={addingBlock ? "true" : undefined}
+          aria-live={addingBlock ? "polite" : undefined}
+          aria-atomic={addingBlock ? "true" : undefined}
         >
           {addingBlock ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
             <Plus className="h-3.5 w-3.5" />
           )}
-          {t("addBlock")}
+          {addingBlock ? tc("adding") : t("addBlock")}
         </Button>
       )}
 

@@ -204,6 +204,29 @@ describe("SchemeEditor", () => {
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeCreate);
   });
 
+  it("announces fill scheme creation while the request is running", async () => {
+    const user = userEvent.setup();
+    const refresh = mockSchemesState();
+    const pendingCreate = createDeferred<TableFillScheme>();
+    tableFillApiMocks.createTableFillScheme.mockReturnValueOnce(pendingCreate.promise);
+
+    render(<SchemeEditor />);
+
+    const refreshCallsBeforeCreate = refresh.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "createScheme" }));
+
+    const creatingButton = screen.getByRole("button", { name: "creating" });
+    expect(creatingButton).toBeDisabled();
+    expect(creatingButton).toHaveAttribute("aria-busy", "true");
+    expect(creatingButton).toHaveAttribute("aria-live", "polite");
+    expect(creatingButton).toHaveAttribute("aria-atomic", "true");
+    expect(tableFillApiMocks.createTableFillScheme).toHaveBeenCalledWith({
+      name: "schemeNamePlaceholder",
+    });
+    expect(tableFillApiMocks.createTableFillScheme).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeCreate);
+  });
+
   it("shows the concrete duplicate failure message", async () => {
     const user = userEvent.setup();
     const refresh = mockSchemesState({ schemes: [fillScheme] });
@@ -377,6 +400,34 @@ describe("SchemeEditor", () => {
     expect(screen.getByRole("textbox", { name: "blockContent" })).toHaveValue(
       "Keep responses warm."
     );
+  });
+
+  it("announces block creation while the request is running", async () => {
+    const user = userEvent.setup();
+    const refresh = mockSchemesState({ schemes: [fillScheme] });
+    const addDeferred = createDeferred<TableFillSchemeBlock>();
+    tableFillApiMocks.createSchemeBlock.mockReturnValueOnce(addDeferred.promise);
+
+    render(<SchemeEditor />);
+
+    await user.click(screen.getByRole("button", { name: "editSchemeFor:Editable Fill Scheme" }));
+    const refreshCallsBeforeAdd = refresh.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "addBlock" }));
+
+    const addingButton = screen.getByRole("button", { name: "adding" });
+    expect(addingButton).toBeDisabled();
+    expect(addingButton).toHaveAttribute("aria-busy", "true");
+    expect(addingButton).toHaveAttribute("aria-live", "polite");
+    expect(addingButton).toHaveAttribute("aria-atomic", "true");
+    expect(tableFillApiMocks.createSchemeBlock).toHaveBeenCalledWith(fillScheme.id, {
+      role: "system",
+      title: "blockTitlePlaceholder",
+      content: "",
+      enabled: true,
+      order_no: fillScheme.blocks.length,
+    });
+    expect(tableFillApiMocks.createSchemeBlock).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeAdd);
   });
 
   it("keeps the block delete confirmation open with the concrete failure", async () => {

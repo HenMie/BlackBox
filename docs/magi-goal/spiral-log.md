@@ -40344,3 +40344,58 @@ Non-claims:
 - This does not change block delete request execution, block editing, block save
   behavior, scheme delete behavior, duplicate/create behavior, refresh timing,
   delete failure handling, storage semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RCA - 审视
+
+Questions:
+
+1. 创建填表方案请求进行中时，按钮是否明确表达“创建中”？
+2. 新增区块请求进行中时，按钮是否明确表达“添加中”？
+3. 正向创建动作是否与最近收敛的删除动作一样，用按钮文案和可访问语义共同表达 pending 状态？
+
+Findings:
+
+- `SchemeEditor` 的创建方案按钮在 `creating` 时会禁用并设置 `aria-busy`，但仍固定显示 `createScheme`。
+- 同一组件的新增区块按钮在 `addingBlock` 时会禁用并设置 `aria-busy`，但仍固定显示 `addBlock`。
+- 两个按钮都缺少条件式 `aria-live` / `aria-atomic`，现有测试覆盖创建失败和区块编辑字段，但没有覆盖请求挂起时的按钮语义。
+
+## 2026-07-09 UI Cycle RCA - 执行
+
+Changes:
+
+- 创建填表方案按钮在 `creating` 时从 `createScheme` 切换为 `common.creating`。
+- 新增区块按钮在 `addingBlock` 时从 `addBlock` 切换为 `common.adding`。
+- 两个按钮都增加条件式 `aria-busy="true"`、`aria-live="polite"` 与 `aria-atomic="true"`。
+- 新增测试覆盖创建方案和新增区块请求挂起时按钮读作 `creating` / `adding`、保持禁用、API 只调用一次且未提前刷新。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  failed before implementation: 2 failed / 18 tests, unable to find buttons named
+  `creating` and `adding`.
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  passed after implementation: 1 file / 18 tests.
+- `cd frontend && npm run lint -- src/components/memory/scheme-editor.tsx tests/components/memory/scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/scheme-editor.tsx frontend/tests/components/memory/scheme-editor.test.tsx`
+  returned `[]`.
+- Local static scan found `announces fill scheme creation`,
+  `announces block creation`, conditional `aria-live`, conditional
+  `aria-atomic`, `tc("creating")`, and `tc("adding")`.
+- `make test-frontend` passed: 125 files / 939 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCA - 提升
+
+Direction:
+
+- 同一配置面板内的异步按钮应共享“普通命令 -> 进行中命令 -> 错误保留/成功进入下一状态”的词汇节奏。
+- 正向创建动作和 destructive action 一样需要明确 pending 文案；只显示 spinner 和 disabled 会让用户无法确认请求是否已经被接收。
+- 后续检查 `aria-busy={state}` 的按钮时，不只看是否禁用，还要看按钮名称是否随状态改变、是否具备 live/atomic 语义。
+
+Non-claims:
+
+- This does not change create scheme request payloads, add block request
+  payloads, edit navigation, block expansion, refresh timing, create failure
+  handling, delete behavior, storage semantics, or backend table-fill APIs.
