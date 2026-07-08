@@ -135,6 +135,23 @@ describe("MemoryVectorViewer", () => {
     ).toBeInTheDocument();
   });
 
+  it("announces vector pagination loading without hiding existing vectors", () => {
+    mockVectorState({
+      total: 2,
+      hasMore: true,
+      loadingMore: true,
+    });
+
+    render(<MemoryVectorViewer characterId="character-1" />);
+
+    expect(screen.getByText("Memory content preview")).toBeInTheDocument();
+    const loadMoreButton = screen.getByRole("button", { name: "vectorsLoadingMore" });
+    expect(loadMoreButton).toBeDisabled();
+    expect(loadMoreButton).toHaveAttribute("aria-busy", "true");
+    expect(loadMoreButton).toHaveAttribute("aria-live", "polite");
+    expect(loadMoreButton).toHaveAttribute("aria-atomic", "true");
+  });
+
   it("resets local viewer state after switching characters", async () => {
     const user = userEvent.setup();
     mockVectorState();

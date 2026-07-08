@@ -40023,3 +40023,55 @@ Non-claims:
 - This does not change vector fetching, filters, sorting, pagination, clear
   execution, clipboard copy behavior, detail sheet behavior, character switch
   reset behavior, storage semantics, or backend vector APIs.
+
+## 2026-07-09 UI Cycle RBU - 审视
+
+Questions:
+
+1. 向量列表已有内容时点击“加载更多”，分页加载状态是否明确可感知？
+2. 加载更多期间，已有向量记录是否继续保留，而不是切回初始 skeleton？
+3. 补齐分页加载语义后，`loadMore` 调用、禁用状态和按钮文案是否保持不变？
+
+Findings:
+
+- `MemoryVectorViewer` 的加载更多按钮在 `loadingMore` 时会禁用并显示 `vectorsLoadingMore`。
+- 该按钮没有 `aria-busy`、`aria-live` 或 `aria-atomic`，状态变化只依赖可见文本。
+- 现有测试覆盖初始 skeleton、清空失败、复制失败、控件命名和角色切换重置，但没有覆盖分页加载状态。
+
+## 2026-07-09 UI Cycle RBU - 执行
+
+Changes:
+
+- 为向量查看器的加载更多按钮在 `loadingMore` 时增加 `aria-busy="true"`。
+- 同一状态下增加 `aria-live="polite"` 与 `aria-atomic="true"`，让按钮文案变化可被完整播报。
+- 新增测试覆盖分页加载期间已有向量仍可见、按钮禁用、busy/live/atomic 语义齐全。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-vector-viewer.test.tsx`
+  failed before implementation: 1 failed / 6 tests, missing `aria-busy`.
+- `cd frontend && npm test -- --run tests/components/memory/memory-vector-viewer.test.tsx`
+  passed after implementation: 1 file / 6 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-vector-viewer.tsx tests/components/memory/memory-vector-viewer.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-vector-viewer.tsx frontend/tests/components/memory/memory-vector-viewer.test.tsx`
+  returned `[]`.
+- Local static scan found the pagination loading test plus conditional
+  `aria-busy`, `aria-live`, and `aria-atomic` on `loadingMore`.
+- `make test-frontend` passed: 125 files / 932 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RBU - 提升
+
+Direction:
+
+- 分页加载不同于初始加载：应保留已有内容，并只标记增量操作正在进行。
+- 按钮文字变化如果代表异步状态，也应配套 busy/live/atomic，而不是只靠 disabled。
+- 后续检查列表型 UI 时，优先搜索 `loadingMore` 或 `hasMore` 分支里只改文案、不标记 busy/live 的按钮。
+
+Non-claims:
+
+- This does not change vector fetching, `loadMore` request execution, page size,
+  pagination math, filters, sorting, clear execution, detail behavior, storage
+  semantics, or backend vector APIs.

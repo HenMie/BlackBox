@@ -495,6 +495,9 @@ function MemoryVectorViewerContent({ characterId }: MemoryVectorViewerProps) {
                 className="w-full h-9 text-sm"
                 onClick={() => void loadMore()}
                 disabled={loadingMore}
+                aria-busy={loadingMore ? "true" : undefined}
+                aria-live={loadingMore ? "polite" : undefined}
+                aria-atomic={loadingMore ? "true" : undefined}
               >
                 {loadingMore ? t("vectorsLoadingMore") : t("vectorsLoadMore")}
               </Button>
