@@ -304,6 +304,55 @@ describe("AdminUsersPage", () => {
     });
   });
 
+  it.each([
+    { kind: "role", menuItem: "promoteAdmin", payload: { role: "admin" } },
+    { kind: "status", menuItem: "disable", payload: { status: "disabled" } },
+  ])("announces admin user $kind updates while the request is running", async ({ menuItem, payload }) => {
+    const user = userEvent.setup();
+    const updateRequest = createDeferred<void>();
+    const adminUser = makeAdminUser();
+    adminUsersState.data = {
+      items: [adminUser],
+      total: 1,
+      page: 1,
+      per_page: 20,
+    };
+    mocks.updateUser.mockReturnValueOnce(updateRequest.promise);
+
+    render(<AdminUsersPage />);
+
+    const table = screen.getByRole("table");
+    const tableActions = within(table).getByRole("button", {
+      name: "actionsFor",
+    });
+    await user.click(tableActions);
+    await user.click(await screen.findByRole("menuitem", { name: menuItem }));
+
+    await waitFor(() => {
+      expect(mocks.updateUser).toHaveBeenCalledWith("user-1", payload);
+    });
+    const savingActions = await within(table).findByRole("button", {
+      name: "saving",
+    });
+    expect(savingActions).toBeDisabled();
+    expect(savingActions).toHaveAttribute("aria-busy", "true");
+    expect(savingActions).toHaveAttribute("aria-live", "polite");
+    expect(savingActions).toHaveAttribute("aria-atomic", "true");
+    expect(savingActions.querySelector(".animate-spin")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+
+    await act(async () => {
+      updateRequest.resolve();
+      await updateRequest.promise;
+    });
+
+    await waitFor(() => {
+      expect(mocks.refetchUsers).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("names pagination controls", () => {
     adminUsersState.data = {
       items: [

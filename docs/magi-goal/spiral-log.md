@@ -41345,3 +41345,69 @@ Non-claims:
   failure copy, dialog open or close rules, create user behavior, public
   registration behavior, role or status update behavior, storage semantics, or
   backend admin user APIs.
+
+## 2026-07-09 UI Cycle RCR - 审视
+
+Questions:
+
+1. 管理员用户的角色/状态菜单操作是否在请求挂起时给出明确反馈？
+2. 菜单关闭后，用户是否还能在对应行看到这条异步更新正在进行？
+3. 现有管理员用户页测试是否同时覆盖角色更新和状态更新的 pending 反馈？
+
+Findings:
+
+- 角色和状态更新会调用 `adminUpdateUser` 并刷新列表，但没有 per-user pending
+  状态。
+- 下拉菜单点击后会关闭；如果反馈只放在菜单项里，用户很容易看不到请求仍在进行。
+- 现有测试覆盖注册、创建和删除的 pending 反馈，但没有覆盖角色/状态更新中的
+  disabled、busy/live/atomic 与 spinner。
+
+## 2026-07-09 UI Cycle RCR - 执行
+
+Changes:
+
+- 增加不可变的 `pendingUserActions` 映射，按用户 id 记录正在进行的角色或状态
+  更新。
+- 角色和状态更新开始时写入对应 pending 状态，并在成功或失败后清除。
+- 桌面表格和移动列表共用的 `UserActions` 接收 `pendingAction`，让对应用户的
+  操作入口在保存中禁用、显示 `Loader2` spinner，并设置 `aria-busy`、
+  `aria-live`、`aria-atomic`、`aria-label` 和 `title`。
+- 增加参数化测试，分别覆盖角色更新和状态更新挂起时的 disabled、
+  busy/live/atomic 与隐藏 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  failed before implementation: 2 failed / 10 tests, role and status update
+  paths still showed the idle `actionsFor` button instead of `saving`.
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  passed after implementation: 1 file / 10 tests.
+- `cd frontend && npm run lint -- src/app/admin/users/page.tsx tests/components/admin/admin-users-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/users/page.tsx frontend/tests/components/admin/admin-users-page.test.tsx`
+  returned `[]`.
+- Local static scan found `PendingUserAction`, `pendingUserActions`,
+  `pendingAction`, conditional `aria-busy`, conditional `aria-live`,
+  conditional `aria-atomic`, `Loader2`, `animate-spin`, and the parameterized
+  role/status update pending test.
+- `make test-frontend` passed: 125 files / 950 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCR - 提升
+
+Direction:
+
+- 菜单型异步动作的反馈应落在菜单关闭后仍可见的入口或行级状态上，而不是依赖
+  瞬时菜单项。
+- 角色、状态、删除、创建这类管理动作应保持一致的 pending 语义：禁用、可见进度、
+  辅助技术公告和失败显式暴露。
+- 后续同类审视可继续检查其它模块的图标按钮型异步动作，优先补“菜单关闭后看不见
+  进度”的场景。
+
+Non-claims:
+
+- This does not change role or status payload semantics, update success
+  handling, update failure toast copy, dropdown menu structure, delete user
+  behavior, create user behavior, public registration behavior, storage
+  semantics, or backend admin user APIs.

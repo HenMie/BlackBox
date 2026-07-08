@@ -55,6 +55,17 @@ function resolveAdminUserActionError(error: unknown, fallback: string) {
   return fallback;
 }
 
+type PendingUserAction = "role" | "status";
+
+function removePendingUserAction(
+  current: Readonly<Record<string, PendingUserAction>>,
+  userId: string,
+) {
+  return Object.fromEntries(
+    Object.entries(current).filter(([id]) => id !== userId),
+  ) as Readonly<Record<string, PendingUserAction>>;
+}
+
 export default function AdminUsersPage() {
   const t = useTranslations("admin");
   const tUser = useTranslations("admin.userTable");
@@ -83,6 +94,9 @@ export default function AdminUsersPage() {
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [pendingUserActions, setPendingUserActions] = useState<
+    Readonly<Record<string, PendingUserAction>>
+  >({});
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 0;
   const createSubmitLabel = creating ? tCommon("creating") : tCommon("create");
   const deleteSubmitLabel = deleting ? tCommon("deleting") : tCommon("delete");
@@ -106,22 +120,28 @@ export default function AdminUsersPage() {
   }
 
   async function handleToggleRole(user: AdminUser) {
+    setPendingUserActions((current) => ({ ...current, [user.id]: "role" }));
     try {
       const newRole = user.role === "admin" ? "user" : "admin";
       await adminUpdateUser(user.id, { role: newRole });
       refetch();
     } catch (error: unknown) {
       toast.error(resolveAdminUserActionError(error, tCommon("saveFailed")));
+    } finally {
+      setPendingUserActions((current) => removePendingUserAction(current, user.id));
     }
   }
 
   async function handleToggleStatus(user: AdminUser) {
+    setPendingUserActions((current) => ({ ...current, [user.id]: "status" }));
     try {
       const newStatus = user.status === "active" ? "disabled" : "active";
       await adminUpdateUser(user.id, { status: newStatus });
       refetch();
     } catch (error: unknown) {
       toast.error(resolveAdminUserActionError(error, tCommon("saveFailed")));
+    } finally {
+      setPendingUserActions((current) => removePendingUserAction(current, user.id));
     }
   }
 
@@ -267,7 +287,15 @@ export default function AdminUsersPage() {
                         <td className="px-4 py-4"><Badge variant="outline" className={user.status === "active" ? "border-primary/20 bg-gold-soft/45 text-foreground" : "border-red-500/25 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"}>{user.status === "active" ? tUser("statusActive") : tUser("statusDisabled")}</Badge></td>
                         <td className="px-4 py-4 text-xs text-muted-foreground">{new Date(user.created_at).toLocaleDateString()}</td>
                         <td className="px-4 py-4 text-xs text-muted-foreground">{formatTimestamp(user.last_online_at)}</td>
-                        <td className="px-4 py-4 text-right"><UserActions user={user} onToggleRole={handleToggleRole} onToggleStatus={handleToggleStatus} onDelete={openDeleteDialog} /></td>
+                        <td className="px-4 py-4 text-right">
+                          <UserActions
+                            user={user}
+                            pendingAction={pendingUserActions[user.id]}
+                            onToggleRole={handleToggleRole}
+                            onToggleStatus={handleToggleStatus}
+                            onDelete={openDeleteDialog}
+                          />
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -282,7 +310,13 @@ export default function AdminUsersPage() {
                         <p className="text-sm font-medium">{user.email}</p>
                         <p className="text-xs text-muted-foreground">{user.username}</p>
                       </div>
-                      <UserActions user={user} onToggleRole={handleToggleRole} onToggleStatus={handleToggleStatus} onDelete={openDeleteDialog} />
+                      <UserActions
+                        user={user}
+                        pendingAction={pendingUserActions[user.id]}
+                        onToggleRole={handleToggleRole}
+                        onToggleStatus={handleToggleStatus}
+                        onDelete={openDeleteDialog}
+                      />
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <Badge variant={user.role === "admin" ? "default" : "secondary"} className="text-xs">{user.role === "admin" ? tUser("roleAdmin") : tUser("roleUser")}</Badge>
@@ -419,9 +453,24 @@ export default function AdminUsersPage() {
   );
 }
 
-function UserActions({ user, onToggleRole, onToggleStatus, onDelete }: { user: AdminUser; onToggleRole: (u: AdminUser) => void; onToggleStatus: (u: AdminUser) => void; onDelete: (u: AdminUser) => void; }) {
+function UserActions({
+  user,
+  pendingAction,
+  onToggleRole,
+  onToggleStatus,
+  onDelete,
+}: {
+  user: AdminUser;
+  pendingAction?: PendingUserAction;
+  onToggleRole: (u: AdminUser) => void;
+  onToggleStatus: (u: AdminUser) => void;
+  onDelete: (u: AdminUser) => void;
+}) {
   const tUser = useTranslations("admin.userTable");
+  const tCommon = useTranslations("common");
   const actionLabel = tUser("actionsFor", { email: user.email });
+  const updating = Boolean(pendingAction);
+  const triggerLabel = updating ? tCommon("saving") : actionLabel;
 
   return (
     <DropdownMenu>
@@ -430,10 +479,18 @@ function UserActions({ user, onToggleRole, onToggleStatus, onDelete }: { user: A
           variant="ghost"
           size="icon"
           className="h-8 w-8 rounded-full"
-          aria-label={actionLabel}
-          title={actionLabel}
+          disabled={updating}
+          aria-busy={updating ? "true" : undefined}
+          aria-live={updating ? "polite" : undefined}
+          aria-atomic={updating ? "true" : undefined}
+          aria-label={triggerLabel}
+          title={triggerLabel}
         >
-          <MoreHorizontal className="size-4" />
+          {updating ? (
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <MoreHorizontal className="size-4" aria-hidden="true" />
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
