@@ -529,6 +529,38 @@ describe("PromptManagementDialog", () => {
     confirmSpy.mockRestore();
   });
 
+  it("clears delete errors when the user selects another scheme", async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    deletePromptSchemeMock.mockRejectedValueOnce(new Error("delete service offline"));
+
+    await renderDialog();
+
+    await user.click(screen.getByRole("combobox", { name: "promptManagement.selectScheme" }));
+    await user.click(await screen.findByRole("option", { name: "Custom Chat" }));
+
+    await user.click(
+      await screen.findByRole("button", { name: "promptManagement.deleteSchemeFor" }),
+    );
+
+    expect(
+      await screen.findByRole("alert", {
+        name: "promptManagement.deleteSchemeFailed",
+      }),
+    ).toHaveAccessibleDescription("delete service offline");
+
+    await user.click(screen.getByRole("combobox", { name: "promptManagement.selectScheme" }));
+    await user.click(await screen.findByRole("option", { name: /Default Chat/ }));
+
+    expect(
+      screen.queryByRole("alert", {
+        name: "promptManagement.deleteSchemeFailed",
+      }),
+    ).not.toBeInTheDocument();
+
+    confirmSpy.mockRestore();
+  });
+
   it("shows a retryable scheme load failure without hiding existing schemes", async () => {
     const user = userEvent.setup();
     usePromptSchemesMock.mockReturnValue({

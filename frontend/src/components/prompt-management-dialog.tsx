@@ -259,6 +259,9 @@ function ScopeTabContent({
   }, [isCharacterMode, localSchemeId, schemes]);
 
   const handleSchemeChange = (id: string | null) => {
+    if (activeSchemeId !== id) {
+      setActionError(null);
+    }
     if (isCharacterMode && onSchemeChange) {
       onSchemeChange(id);
     } else {

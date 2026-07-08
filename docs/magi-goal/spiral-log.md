@@ -35429,3 +35429,65 @@ Non-claims:
 - This does not change prompt scheme API behavior, template creation payloads,
   successful create semantics, scheme deletion, template editing, or prompt
   canvas editing.
+
+## 2026-07-08 UI Cycle QW - 审视
+
+Questions:
+
+1. After a delete failure, does the visible error still describe the currently
+   selected scheme?
+2. If the user chooses another scheme in the same scope, should an old delete
+   recovery message keep occupying the panel?
+3. Does scheme selection behave as a local state boundary for stale action
+   feedback, the same way dialog close now does for creation feedback?
+
+Findings:
+
+- Delete failures were stored as scope-level action feedback.
+- Changing the selected scheme did not clear that feedback.
+- A user could recover from a failed delete by selecting another scheme while
+  still seeing an error for the previously selected scheme.
+
+## 2026-07-08 UI Cycle QW - 执行
+
+Changes:
+
+- Scheme selection now clears the scope action error when the selected scheme id
+  actually changes.
+- The existing controlled/global selection paths remain unchanged after the
+  stale feedback is cleared.
+- Added a regression test that creates a delete failure in global mode, switches
+  from the custom scheme back to the default scheme, and verifies the stale
+  delete alert disappears.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "clears delete errors"`
+  failed before implementation because the `delete service offline` alert
+  remained after selecting `Default Chat`.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "clears delete errors"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed after implementation.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed after implementation: 1 file / 23 tests.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/tests/components/prompt-management-dialog.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 865 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-08 UI Cycle QW - 提升
+
+Direction:
+
+- Prompt Management now treats scheme selection as a visible-context boundary
+  for action feedback.
+- Old delete failures no longer compete with the currently selected scheme's
+  state, keeping the management panel more trustworthy during recovery.
+
+Non-claims:
+
+- This does not change prompt scheme API behavior, delete confirmation wording,
+  deletion request semantics, create flow behavior, template loading, or prompt
+  canvas editing.
