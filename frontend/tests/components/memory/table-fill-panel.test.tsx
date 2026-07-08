@@ -13,6 +13,7 @@ const resetMock = vi.fn();
 const toastErrorMock = vi.fn();
 
 let mockConfig: AutoFillConfig | null = null;
+let mockAutoFillConfigLoading = false;
 let mockAutoFillConfigError: string | null = null;
 let mockAutoFillConfigSaving = false;
 let mockTableFillSchemes: TableFillScheme[] = [];
@@ -42,7 +43,7 @@ vi.mock("@/hooks/use-auto-fill-config", async (importOriginal) => {
     ...mod,
     useAutoFillConfig: () => ({
       config: mockConfig,
-      loading: false,
+      loading: mockAutoFillConfigLoading,
       saving: mockAutoFillConfigSaving,
       error: mockAutoFillConfigError,
       refresh: refreshAutoFillConfigMock,
@@ -182,6 +183,7 @@ function switchToManualFillTab() {
 describe("TableFillPanel", () => {
   beforeEach(() => {
     mockConfig = buildMockConfig();
+    mockAutoFillConfigLoading = false;
     mockAutoFillConfigError = null;
     mockAutoFillConfigSaving = false;
     mockTableSchemes = [buildMockTableScheme()];
@@ -221,6 +223,18 @@ describe("TableFillPanel", () => {
     const globalSwitch = screen.getByRole("switch", { name: "autoFillEnabled" });
     expect(globalSwitch).toHaveAttribute("aria-checked", "true");
     expect(globalSwitch).toHaveAccessibleDescription("autoFillEnabledDesc");
+  });
+
+  it("announces auto-fill config loading state", () => {
+    mockAutoFillConfigLoading = true;
+
+    render(<TableFillPanel characterId="char-1" />);
+
+    const loadingStatus = screen.getByRole("status");
+    expect(loadingStatus).toHaveAttribute("aria-live", "polite");
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+    expect(loadingStatus).toHaveTextContent("loading");
+    expect(loadingStatus.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("shows a retryable load failure instead of a blank auto-fill config", async () => {

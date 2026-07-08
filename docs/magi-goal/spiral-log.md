@@ -39689,3 +39689,58 @@ Non-claims:
   dirty-state derivation, save failure toast behavior, generated instructions,
   table-fill generation, apply behavior, storage semantics, or backend
   table-fill APIs.
+
+## 2026-07-09 UI Cycle RBO - 审视
+
+Questions:
+
+1. 自动填充配置初次加载时，用户是否能从语义层知道面板正在加载？
+2. 当前加载态是否只有视觉 spinner，而没有 `role=status`、`aria-busy` 和可读加载文本？
+3. 给加载态补语义后，配置成功态、错误态、保存态和手动填充流程是否保持不变？
+
+Findings:
+
+- `AutoFillConfigTab` 的初始 loading 分支只渲染居中 `Loader2`。
+- 手动填充生成态已经使用 `role="status"`、`aria-live` 和 `aria-busy`，但自动配置加载态没有同等语义。
+- 现有测试覆盖加载失败、刷新失败、保存和手动生成状态，没有覆盖自动填充配置加载态。
+
+## 2026-07-09 UI Cycle RBO - 执行
+
+Changes:
+
+- 为自动填充配置 loading 分支增加 `role="status"`、`aria-live="polite"`、`aria-busy="true"` 和 `aria-atomic="true"`。
+- 复用 `common.loading` 作为可读加载文本，避免新增 memory 文案。
+- 将 loading spinner 标记为 `aria-hidden="true"`。
+- 新增测试覆盖自动填充配置加载态的 status、busy、加载文本和装饰性 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because no accessible `status` existed in the loading branch.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 30 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `announces auto-fill config loading state`,
+  `mockAutoFillConfigLoading`, `role="status"`, `aria-busy="true"`,
+  `aria-atomic="true"`, `tCommon("loading")`, and `aria-hidden="true"`.
+- `make test-frontend` passed: 125 files / 920 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RBO - 提升
+
+Direction:
+
+- 加载态和执行态一样是用户状态，不应只依赖 spinner 传达。
+- 面板级 loading 可以复用通用加载文本；具体失败和恢复路径继续由当前错误态负责。
+- 后续检查设置面板时，优先查找“只有 spinner，没有 status/busy/文本”的等待状态。
+
+Non-claims:
+
+- This does not change config fetching, refresh behavior, save payload
+  construction, save request execution, save failure toast behavior, scheme
+  catalog loading, table-fill generation, apply behavior, storage semantics, or
+  backend table-fill APIs.

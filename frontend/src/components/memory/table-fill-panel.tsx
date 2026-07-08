@@ -267,6 +267,7 @@ export function TableFillPanel({ characterId, conversationId }: TableFillPanelPr
 
 function AutoFillConfigTab({ characterId }: { characterId: string }) {
   const t = useTranslations("memory");
+  const tCommon = useTranslations("common");
   const locale = useLocale();
   const {
     config,
@@ -393,8 +394,15 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+      <div
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+        aria-atomic="true"
+        className="flex flex-col items-center justify-center gap-2 py-12"
+      >
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-hidden="true" />
+        <p className="text-xs text-muted-foreground">{tCommon("loading")}</p>
       </div>
     );
   }
