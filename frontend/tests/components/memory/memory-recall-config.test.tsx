@@ -173,6 +173,35 @@ describe("MemoryRecallConfig", () => {
     expect(screen.getByRole("button", { name: "save" })).toBeDisabled();
   });
 
+  it("announces recall config save while saving", async () => {
+    const user = userEvent.setup();
+    const pendingSave = createDeferred<void>();
+
+    server.use(
+      http.get("/api/v1/characters/:characterId", () =>
+        HttpResponse.json({ memory_recall_config: recallConfig }),
+      ),
+      http.patch("/api/v1/characters/:characterId", () =>
+        pendingSave.promise.then(() => HttpResponse.json({})),
+      ),
+    );
+
+    render(<MemoryRecallConfig characterId="char-1" />);
+
+    await screen.findByText("recallSectionStructured");
+    fireEvent.change(screen.getByRole("spinbutton", {
+      name: "recallCharactersRecall",
+    }), { target: { value: "9" } });
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    const savingButton = await screen.findByRole("button", { name: "saving" });
+    expect(savingButton).toBeDisabled();
+    expect(savingButton).toHaveAttribute("aria-busy", "true");
+    expect(savingButton).toHaveAttribute("aria-live", "polite");
+    expect(savingButton).toHaveAttribute("aria-atomic", "true");
+    expect(savingButton.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("ignores stale save failures after switching characters", async () => {
     const user = userEvent.setup();
     const pendingSave = createDeferred<void>();

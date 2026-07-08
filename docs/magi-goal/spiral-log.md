@@ -40676,3 +40676,57 @@ Non-claims:
 - This does not change preview dialog grouping, apply request payloads, dialog
   open/close behavior, result summaries, row error rendering, manual fill
   generation behavior, storage semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RCG - 审视
+
+Questions:
+
+1. 记忆召回配置保存中时，按钮是否和其他记忆配置保存入口一样暴露 busy/live/atomic？
+2. 保存请求挂起时，视觉用户是否能看到同一套 spinner 反馈？
+3. 召回配置保存是否只靠按钮文字 `saving`，还是同时表达控件处于忙碌状态？
+
+Findings:
+
+- `MemoryRecallConfig` 的保存按钮在 `saving` 时会禁用并显示 `common.saving`，但缺少 `aria-busy`、`aria-live` 与 `aria-atomic`。
+- 同一记忆配置域里的方案保存、表方案保存和自动填表配置保存已经统一到 busy/live/atomic + spinner。
+- 现有召回配置测试覆盖加载、失败、校验和 stale save，但没有覆盖保存请求挂起时的按钮可访问语义和 spinner。
+
+## 2026-07-09 UI Cycle RCG - 执行
+
+Changes:
+
+- 记忆召回配置保存按钮在 `saving` 时增加条件式 `aria-busy="true"`、`aria-live="polite"` 与 `aria-atomic="true"`。
+- 请求挂起时在按钮内显示 `Loader2` spinner，并保持图标 `aria-hidden`。
+- 新增测试覆盖召回配置保存中按钮读作 `saving`、保持禁用、暴露 busy/live/atomic，并显示隐藏于读屏的 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-recall-config.test.tsx`
+  failed before implementation: 1 failed / 7 tests, `aria-busy="true"` was
+  missing from the `saving` button.
+- `cd frontend && npm test -- --run tests/components/memory/memory-recall-config.test.tsx`
+  passed after implementation: 1 file / 7 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-recall-config.tsx tests/components/memory/memory-recall-config.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-recall-config.tsx frontend/tests/components/memory/memory-recall-config.test.tsx`
+  returned `[]`.
+- Local static scan found `announces recall config save`, conditional
+  `aria-busy`, conditional `aria-live`, conditional `aria-atomic`, `Loader2`,
+  and `tc("saving")`.
+- `make test-frontend` passed: 125 files / 944 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCG - 提升
+
+Direction:
+
+- 记忆配置域的持久化入口应共享一套 pending 反馈：按钮名称、busy/live/atomic 和 spinner 必须一起出现。
+- 只有 `saving` 文案仍不够完整；忙碌语义和视觉动效能降低重复点击与状态误判。
+- 后续审视可继续搜索 `saving ? tc("saving")` 但缺少 `aria-busy` 或 spinner 的设置入口。
+
+Non-claims:
+
+- This does not change recall config validation, save request payloads,
+  reset-to-default behavior, stale request handling, load failure handling,
+  storage semantics, or backend character APIs.

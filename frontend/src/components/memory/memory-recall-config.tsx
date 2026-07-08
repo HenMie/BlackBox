@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { RotateCcw } from "lucide-react";
+import { Loader2, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -339,8 +339,12 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
           size="sm"
           onClick={handleSave}
           disabled={saving || !dirty || Boolean(error) || !hasLoadedConfig}
-          className="cursor-pointer"
+          aria-busy={saving ? "true" : undefined}
+          aria-live={saving ? "polite" : undefined}
+          aria-atomic={saving ? "true" : undefined}
+          className="cursor-pointer gap-1.5"
         >
+          {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
           {saving ? tc("saving") : tc("save")}
         </Button>
         <Button
