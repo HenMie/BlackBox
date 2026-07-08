@@ -229,6 +229,36 @@ describe("StickerGrid", () => {
     });
   });
 
+  it("announces sticker deletion while the request is running", async () => {
+    const user = userEvent.setup();
+    const deleteRequest = createDeferred<void>();
+    deleteStickerMock.mockReturnValueOnce(deleteRequest.promise);
+
+    render(<StickerGrid />);
+
+    await user.click(screen.getByRole("button", { name: "旅行贴纸" }));
+    await user.click(screen.getByRole("button", { name: "deleteStickerFor:wave" }));
+
+    await waitFor(() => {
+      expect(deleteStickerMock).toHaveBeenCalledWith("sticker-1");
+    });
+    const deletingButton = await screen.findByRole("button", { name: "deleting" });
+    expect(deletingButton).toBeDisabled();
+    expect(deletingButton).toHaveAttribute("aria-busy", "true");
+    expect(deletingButton).toHaveAttribute("aria-live", "polite");
+    expect(deletingButton).toHaveAttribute("aria-atomic", "true");
+    expect(deletingButton.querySelector(".animate-spin")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+
+    deleteRequest.resolve();
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "deleteStickerFor:wave" })).toBeInTheDocument();
+    });
+  });
+
   it("names sticker delete failures by action", async () => {
     const user = userEvent.setup();
     deleteStickerMock.mockRejectedValueOnce(new Error("sticker is still pinned"));

@@ -394,6 +394,8 @@ export function StickerGrid() {
                 {currentActivePack.stickers.map((sticker) => {
                   const stickerLabel = getStickerLabel(sticker.tags, t);
                   const deleteStickerLabel = t("deleteStickerFor", { name: stickerLabel });
+                  const stickerDeleting = deletingStickerId === sticker.id;
+                  const deleteStickerActionLabel = stickerDeleting ? tc("deleting") : deleteStickerLabel;
 
                   return (
                     <Card
@@ -415,12 +417,18 @@ export function StickerGrid() {
                         size="icon-xs"
                         className="absolute top-2 right-2 md:opacity-0 md:group-hover:opacity-100"
                         onClick={() => void handleDeleteSticker(sticker.id)}
-                        disabled={deletingStickerId === sticker.id}
-                        aria-busy={deletingStickerId === sticker.id}
-                        aria-label={deleteStickerLabel}
-                        title={deleteStickerLabel}
+                        disabled={stickerDeleting}
+                        aria-busy={stickerDeleting ? "true" : undefined}
+                        aria-live={stickerDeleting ? "polite" : undefined}
+                        aria-atomic={stickerDeleting ? "true" : undefined}
+                        aria-label={deleteStickerActionLabel}
+                        title={deleteStickerActionLabel}
                       >
-                        <Trash2 className="size-3" />
+                        {stickerDeleting ? (
+                          <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Trash2 className="size-3" aria-hidden="true" />
+                        )}
                       </Button>
                     </Card>
                   );

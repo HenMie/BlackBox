@@ -41411,3 +41411,68 @@ Non-claims:
   handling, update failure toast copy, dropdown menu structure, delete user
   behavior, create user behavior, public registration behavior, storage
   semantics, or backend admin user APIs.
+
+## 2026-07-09 UI Cycle RCS - 审视
+
+Questions:
+
+1. 贴纸卡片上的单个删除按钮在请求挂起时是否有可见进度反馈？
+2. 删除中的图标按钮是否会把可访问名称从具体删除动作切换为进行中状态？
+3. 现有贴纸管理测试是否覆盖单个贴纸删除的 pending 反馈？
+
+Findings:
+
+- 单个贴纸删除按钮在 `deletingStickerId` 命中时会禁用并设置 `aria-busy`，但名称
+  仍保持 `deleteStickerFor:{name}`。
+- 删除中仍显示垃圾桶图标，没有 spinner；视觉用户只能通过按钮禁用推断请求正在进行。
+- 现有测试覆盖贴纸删除调用和删除失败错误详情，但没有覆盖删除挂起时的
+  busy/live/atomic 与隐藏 spinner。
+
+## 2026-07-09 UI Cycle RCS - 执行
+
+Changes:
+
+- 为单个贴纸删除按钮增加 `stickerDeleting` 和 `deleteStickerActionLabel`。
+- 删除请求挂起时，按钮可见/可访问名称和 `title` 切换为 `common.deleting`。
+- 删除请求挂起时，按钮使用条件式 `aria-busy="true"`、`aria-live="polite"` 和
+  `aria-atomic="true"`。
+- 删除请求挂起时，按钮从 `Trash2` 切换为 `Loader2` spinner，并保持图标
+  `aria-hidden`。
+- 增加贴纸删除 pending 测试，覆盖 disabled、busy/live/atomic、隐藏 spinner 和
+  请求完成后恢复原删除按钮名称。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  failed before implementation: 1 failed / 13 tests, the pending sticker delete
+  button was not named `deleting`.
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  passed after implementation: 1 file / 13 tests.
+- `cd frontend && npm run lint -- src/components/sticker-grid.tsx tests/components/sticker-grid.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx frontend/tests/components/sticker-grid.test.tsx`
+  returned `[]`.
+- Local static scan found `stickerDeleting`, `deleteStickerActionLabel`,
+  conditional `aria-busy`, conditional `aria-live`, conditional `aria-atomic`,
+  `Loader2`, `animate-spin`, and the focused sticker deletion pending test.
+- `make test-frontend` passed: 125 files / 951 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCS - 提升
+
+Direction:
+
+- 图标型删除动作不应只靠 disabled 表达进度；挂起时要用明确名称、spinner 和
+  live announcement 避免用户重复点击或误判。
+- 删除类动作在管理后台和贴纸管理里应保持一致的 pending 质量基线，但每次只补一个
+  操作面，减少回归面。
+- 后续同类审视可继续检查贴纸分组创建和删除分组确认，它们仍有名称/公告层面的
+  pending 细节可以收敛。
+
+Non-claims:
+
+- This does not change sticker delete payload semantics, delete success
+  handling, delete failure copy, sticker card layout, pack creation behavior,
+  pack rename behavior, pack delete behavior, upload/autotag behavior, storage
+  semantics, or backend sticker APIs.
