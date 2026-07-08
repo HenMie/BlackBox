@@ -191,6 +191,7 @@ export function PromptSchemeSelector({
   };
 
   const handleCreateOpenChange = (open: boolean) => {
+    if (!open && activeCreateRequestRef.current?.scope === scope) return;
     if (!open) {
       activeCreateRequestRef.current = null;
       setCreatingState((current) =>
@@ -273,7 +274,7 @@ export function PromptSchemeSelector({
 
       {/* Create new scheme dialog */}
       <Dialog open={createOpen} onOpenChange={handleCreateOpenChange}>
-        <DialogContent>
+        <DialogContent showCloseButton={!creating}>
           <DialogHeader>
             <DialogTitle>{t("schemeCreateTitle")}</DialogTitle>
             <DialogDescription>{t("schemeCreateDesc")}</DialogDescription>
@@ -316,6 +317,7 @@ export function PromptSchemeSelector({
               type="button"
               variant="outline"
               onClick={() => handleCreateOpenChange(false)}
+              disabled={creating}
               aria-label={tCommon("cancel")}
               title={tCommon("cancel")}
             >

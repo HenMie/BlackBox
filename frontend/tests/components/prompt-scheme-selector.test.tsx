@@ -121,11 +121,13 @@ describe("PromptSchemeSelector", () => {
     expect(mocks.createPromptScheme).not.toHaveBeenCalled();
   });
 
-  it("offers cancel and drops stale create completions after the dialog closes", async () => {
+  it("offers cancel before submit and locks pending scheme creation", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
-    const createRequest = createDeferred<{ id: string }>();
-    mocks.createTemplate.mockReturnValueOnce(createRequest.promise);
+    const createTemplateRequest = createDeferred<{ id: string }>();
+    const createSchemeRequest = createDeferred<{ id: string }>();
+    mocks.createTemplate.mockReturnValueOnce(createTemplateRequest.promise);
+    mocks.createPromptScheme.mockReturnValueOnce(createSchemeRequest.promise);
 
     render(
       <PromptSchemeSelector
@@ -138,27 +140,49 @@ describe("PromptSchemeSelector", () => {
 
     await user.click(screen.getByRole("button", { name: "character.createScheme" }));
     const dialog = screen.getByRole("dialog");
-    await user.type(
-      within(dialog).getByRole("textbox", { name: "character.schemeName" }),
-      "Cancelable Chat",
-    );
-    await user.click(within(dialog).getByRole("button", { name: "character.createScheme" }));
-
-    expect(
-      await within(dialog).findByRole("button", { name: "character.creatingScheme" }),
-    ).toHaveAttribute("aria-busy", "true");
-
     await user.click(within(dialog).getByRole("button", { name: "common.cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    await act(async () => {
-      createRequest.resolve({ id: "tpl-stale" });
-      await createRequest.promise;
-    });
+    await user.click(screen.getByRole("button", { name: "character.createScheme" }));
+    const pendingDialog = screen.getByRole("dialog");
+    await user.type(
+      within(pendingDialog).getByRole("textbox", { name: "character.schemeName" }),
+      "Focused Chat",
+    );
+    await user.click(within(pendingDialog).getByRole("button", { name: "character.createScheme" }));
 
-    expect(mocks.createPromptScheme).not.toHaveBeenCalled();
-    expect(mocks.refresh).not.toHaveBeenCalled();
-    expect(onChange).not.toHaveBeenCalled();
+    const creatingButton = await within(pendingDialog).findByRole("button", {
+      name: "character.creatingScheme",
+    });
+    expect(creatingButton).toHaveAttribute("aria-busy", "true");
+    expect(within(pendingDialog).getByRole("button", { name: "common.cancel" })).toBeDisabled();
+    expect(
+      within(pendingDialog).queryByRole("button", { name: "common.close" }),
+    ).not.toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    await act(async () => {
+      createTemplateRequest.resolve({ id: "tpl-created" });
+      await createTemplateRequest.promise;
+    });
+    await waitFor(() => {
+      expect(mocks.createPromptScheme).toHaveBeenCalledWith({
+        name: "Focused Chat",
+        scope: "chat",
+        template_id: "tpl-created",
+      });
+    });
+    await act(async () => {
+      createSchemeRequest.resolve({ id: "scheme-created" });
+      await createSchemeRequest.promise;
+    });
+    await waitFor(() => {
+      expect(onChange).toHaveBeenCalledWith("scheme-created");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   });
 
   it("ignores stale create completions after the selector scope changes", async () => {

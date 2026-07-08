@@ -36422,3 +36422,77 @@ Non-claims:
 - This does not change character deletion API semantics, sidebar list refresh
   behavior, backend request cancellation, authorization, delete error wording,
   or non-character delete confirmations that do not use `ConfirmDeleteDialog`.
+
+## 2026-07-08 UI Cycle RK - 审视
+
+Questions:
+
+1. Does inline prompt-scheme creation follow the same submit-before/submit-after
+   dialog contract as recent trust-critical surfaces?
+2. Because scheme creation first creates a template and then creates a scheme,
+   can a local close request leave the frontend intentionally ignoring a
+   partially completed backend operation?
+3. Is pre-submit cancel still available without implying that an already-started
+   multi-step create request can be canceled locally?
+
+Findings:
+
+- `PromptSchemeSelector` already named the creating state, disabled the submit
+  button, and froze the scheme-name input while creating.
+- The footer cancel button and top-right close affordance stayed available
+  during the pending create request.
+- Closing the dialog while pending cleared the active request ref. If the
+  template creation later completed, the frontend intentionally ignored the
+  continuation, which could leave a template created without its intended
+  scheme.
+
+## 2026-07-08 UI Cycle RK - 执行
+
+Changes:
+
+- Guarded prompt-scheme create dialog close requests while a create request is
+  active for the current scope.
+- Hid the top-right close affordance during pending scheme creation.
+- Disabled footer cancel during pending scheme creation while preserving
+  pre-submit cancel.
+- Updated regression coverage to verify pre-submit cancel, pending cancel
+  disablement, hidden close affordance, Escape dismissal blocking, and continued
+  completion of the template-to-scheme creation sequence.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-scheme-selector.test.tsx -t "locks pending scheme creation"`
+  failed before implementation because the pending cancel button remained
+  enabled.
+- `cd frontend && npm test -- --run tests/components/prompt-scheme-selector.test.tsx -t "locks pending scheme creation"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/prompt-scheme-selector.test.tsx`
+  passed: 1 file / 4 tests.
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx`
+  passed: 1 file / 10 tests.
+- `cd frontend && npm run lint -- src/components/prompt-scheme-selector.tsx tests/components/prompt-scheme-selector.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-scheme-selector.tsx frontend/tests/components/prompt-scheme-selector.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 882 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RK - 提升
+
+Direction:
+
+- Multi-step create flows should not expose a local close path after submission
+  unless the backend operation is actually cancellable or compensating cleanup
+  is explicit.
+- Pre-submit escape remains useful; post-submit escape should become a clear
+  pending state, not a silent abandon of downstream work.
+- Prompt setup is part of relationship continuity, so creation affordances
+  should feel reliable rather than opportunistically dismissible.
+
+Non-claims:
+
+- This does not change prompt template API semantics, prompt scheme API
+  semantics, backend cancellation, scheme list refresh internals, default scheme
+  selection, prompt management modal behavior, or stale-request handling for
+  scope changes.
