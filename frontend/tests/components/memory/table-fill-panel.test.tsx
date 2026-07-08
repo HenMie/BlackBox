@@ -271,34 +271,31 @@ describe("TableFillPanel", () => {
 
     await screen.findByText("autoFillEnabled");
 
-    expect(screen.getByRole("button", { name: "Default Fill" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(screen.getByRole("button", { name: "Custom Fill" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-    expect(screen.getByRole("button", { name: "Default Table Scheme" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(screen.getByRole("button", { name: "Custom Table Scheme" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    const fillSchemeGroup = screen.getByRole("group", { name: "fillScheme" });
+    const tableSchemeGroup = screen.getByRole("group", { name: "tsEditor" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Custom Fill" }));
-    fireEvent.click(screen.getByRole("button", { name: "Custom Table Scheme" }));
+    expect(
+      within(fillSchemeGroup).getByRole("button", { name: "Default Fill" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(fillSchemeGroup).getByRole("button", { name: "Custom Fill" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(
+      within(tableSchemeGroup).getByRole("button", { name: "Default Table Scheme" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(tableSchemeGroup).getByRole("button", { name: "Custom Table Scheme" }),
+    ).toHaveAttribute("aria-pressed", "false");
 
-    expect(screen.getByRole("button", { name: "Custom Fill" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(screen.getByRole("button", { name: "Custom Table Scheme" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    fireEvent.click(within(fillSchemeGroup).getByRole("button", { name: "Custom Fill" }));
+    fireEvent.click(within(tableSchemeGroup).getByRole("button", { name: "Custom Table Scheme" }));
+
+    expect(
+      within(fillSchemeGroup).getByRole("button", { name: "Custom Fill" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(tableSchemeGroup).getByRole("button", { name: "Custom Table Scheme" }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
   it("exposes auto-fill configuration and manual fill as linked tabs", async () => {
@@ -473,34 +470,31 @@ describe("TableFillPanel", () => {
 
     switchToManualFillTab();
 
-    expect(screen.getByRole("button", { name: "Default Fill" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(screen.getByRole("button", { name: "Custom Fill" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-    expect(screen.getByRole("button", { name: "Default Table Scheme" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(screen.getByRole("button", { name: "Custom Table Scheme" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    const fillSchemeGroup = screen.getByRole("group", { name: "fillScheme" });
+    const tableSchemeGroup = screen.getByRole("group", { name: "tsEditor" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Custom Fill" }));
-    fireEvent.click(screen.getByRole("button", { name: "Custom Table Scheme" }));
+    expect(
+      within(fillSchemeGroup).getByRole("button", { name: "Default Fill" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(fillSchemeGroup).getByRole("button", { name: "Custom Fill" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(
+      within(tableSchemeGroup).getByRole("button", { name: "Default Table Scheme" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(tableSchemeGroup).getByRole("button", { name: "Custom Table Scheme" }),
+    ).toHaveAttribute("aria-pressed", "false");
 
-    expect(screen.getByRole("button", { name: "Custom Fill" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(screen.getByRole("button", { name: "Custom Table Scheme" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    fireEvent.click(within(fillSchemeGroup).getByRole("button", { name: "Custom Fill" }));
+    fireEvent.click(within(tableSchemeGroup).getByRole("button", { name: "Custom Table Scheme" }));
+
+    expect(
+      within(fillSchemeGroup).getByRole("button", { name: "Custom Fill" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(tableSchemeGroup).getByRole("button", { name: "Custom Table Scheme" }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
   it("names manual fill table selectors as checkboxes", async () => {

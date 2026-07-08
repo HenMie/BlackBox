@@ -447,7 +447,11 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
         {schemesLoading ? (
           <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
         ) : (
-          <div className="flex gap-2 overflow-x-auto pb-1">
+          <div
+            role="group"
+            aria-label={t("fillScheme")}
+            className="flex gap-2 overflow-x-auto pb-1"
+          >
             {schemes.map((scheme) => {
               const selected = activeSchemeId === scheme.id;
               return (
@@ -493,7 +497,11 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
         {tableSchemesLoading ? (
           <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
         ) : (
-          <div className="flex gap-2 overflow-x-auto pb-1">
+          <div
+            role="group"
+            aria-label={t("tsEditor")}
+            className="flex gap-2 overflow-x-auto pb-1"
+          >
             {tableSchemes.map((ts) => {
               const selected = activeTableSchemeId === ts.id;
               return (
@@ -953,7 +961,11 @@ function ManualFillTab({
         {schemesLoading ? (
           <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
         ) : (
-          <div className="flex gap-2 overflow-x-auto pb-1">
+          <div
+            role="group"
+            aria-label={t("fillScheme")}
+            className="flex gap-2 overflow-x-auto pb-1"
+          >
             {schemes.map((scheme) => {
               const selected = activeSchemeId === scheme.id;
               return (
@@ -993,7 +1005,11 @@ function ManualFillTab({
         {tableSchemesLoading ? (
           <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
         ) : (
-          <div className="flex gap-2 overflow-x-auto pb-1">
+          <div
+            role="group"
+            aria-label={t("tsEditor")}
+            className="flex gap-2 overflow-x-auto pb-1"
+          >
             {tableSchemes.map((ts) => {
               const selected = activeTableSchemeId === ts.id;
               return (

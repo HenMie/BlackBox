@@ -38828,3 +38828,57 @@ Non-claims:
   handlers, dirty-state handling, generation arguments, save payload shape,
   table scheme contents, table selectors, localization keys, toast behavior,
   storage semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RAY - 审视
+
+Questions:
+
+1. 方案按钮有 pressed 状态后，用户是否能知道这些按钮属于哪一组选择？
+2. 自动填充配置页和手动填充页的填表方案 / 表结构方案组是否有一致的可读名称？
+3. 增加组语义后，按钮选中态、切换行为和参数传递是否保持不变？
+
+Findings:
+
+- 四组方案按钮都有视觉标题，但按钮列表容器仍是无语义 `div`。
+- 用户可以听到按钮名称和 pressed 状态，却无法从选项组本身获得 `fillScheme` 或 `tsEditor` 的上下文。
+- 现有 pressed 状态测试没有要求按钮必须位于命名选项组内。
+
+## 2026-07-09 UI Cycle RAY - 执行
+
+Changes:
+
+- 为自动填充配置页的填表方案按钮列表增加 `role="group"` 和 `aria-label={t("fillScheme")}`。
+- 为自动填充配置页的表结构方案按钮列表增加 `role="group"` 和 `aria-label={t("tsEditor")}`。
+- 为手动填充页的两组方案按钮列表增加相同的命名 group 语义。
+- 调整表格填充面板测试，通过命名 group 内的按钮断言 pressed 状态，避免只验证孤立按钮。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because no `group` named `fillScheme` existed.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 19 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local scheme-group static scan found four `role="group"` entries, two
+  `fillScheme` labels, two `tsEditor` labels, and tests querying both groups.
+- `make test-frontend` passed: 125 files / 908 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAY - 提升
+
+Direction:
+
+- 对由多个 pressed buttons 构成的选择器，既要给按钮状态，也要给选项组名称。
+- 视觉标题不能替代语义 group；紧凑横向列表尤其容易丢失上下文。
+- 后续继续审查时，可以优先检查类似 `Label + button list` 的组合，确认列表容器是否承担了 group、radiogroup 或 listbox 这类合适语义。
+
+Non-claims:
+
+- This does not change scheme ordering, default scheme resolution, button
+  labels, pressed-state values, click handlers, dirty-state handling,
+  generation arguments, save payload shape, table selectors, localization keys,
+  toast behavior, storage semantics, or backend table-fill APIs.
