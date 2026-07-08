@@ -605,6 +605,31 @@ describe("TableFillPanel", () => {
     expect(applyMock).not.toHaveBeenCalled();
   });
 
+  it("marks manual fill apply as busy while selected suggestions are applying", async () => {
+    mockTableFillState = {
+      ...mockTableFillState,
+      applying: true,
+      response: {
+        instructions: [
+          {
+            op: "insert",
+            table: "tasks",
+            data: { title: "Follow up" },
+          },
+        ],
+      },
+    };
+
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    switchToManualFillTab();
+
+    const applyButton = screen.getByRole("button", { name: "fillApplySelected" });
+    expect(applyButton).toBeDisabled();
+    expect(applyButton).toHaveAttribute("aria-busy", "true");
+    expect(applyButton.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("describes manual fill scheme load failures without hiding generation controls", async () => {
     mockTableFillSchemesError = "manual fill schemes temporarily unavailable";
 

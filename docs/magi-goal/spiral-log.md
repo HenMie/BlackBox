@@ -39311,3 +39311,57 @@ Non-claims:
   tables, generation arguments, regenerate behavior, scheme selection,
   context-depth behavior, apply behavior, storage semantics, or backend
   table-fill APIs.
+
+## 2026-07-09 UI Cycle RBH - 审视
+
+Questions:
+
+1. 用户点击应用所选建议后，按钮是否明确暴露“正在处理”的状态？
+2. applying 状态是否只依赖 spinner，导致辅助技术无法感知忙碌状态？
+3. 增加 applying 状态语义后，选中建议、提交 payload 和禁用条件是否保持不变？
+
+Findings:
+
+- 应用按钮在 `applying` 时会禁用并显示 `Loader2`，但按钮本身没有 `aria-busy`。
+- loading 图标没有声明为装饰性，容易把视觉图标混入交互语义。
+- 现有测试覆盖了禁用空选择和应用结果，没有覆盖“应用中”的 busy 语义。
+
+## 2026-07-09 UI Cycle RBH - 执行
+
+Changes:
+
+- 为手动填充应用按钮在 `applying` 状态下增加 `aria-busy="true"`。
+- 将应用按钮中的 loading 图标标记为 `aria-hidden="true"`。
+- 新增测试覆盖应用中按钮处于禁用、busy，并确认 spinner 不进入可访问语义。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because the apply button had no `aria-busy`.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 24 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `marks manual fill apply as busy`,
+  `aria-busy={applying ? "true" : undefined}`, `aria-hidden="true"`, and
+  `fillApplySelected`.
+- `make test-frontend` passed: 125 files / 913 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RBH - 提升
+
+Direction:
+
+- 长耗时按钮动作不应只用 spinner 说明进度；控件自身也要暴露 busy 状态。
+- 手动填充链路现在覆盖生成 busy、空结果、应用 busy、应用结果和错误明细，反馈闭环更完整。
+- 后续检查类似按钮时，优先看“disabled + spinner”是否缺少可访问状态，而不是只看视觉是否足够明显。
+
+Non-claims:
+
+- This does not change generation execution, generated instructions, selected
+  instructions, selected tables, apply payload mapping, apply result mapping,
+  regenerate behavior, scheme selection, context-depth behavior, storage
+  semantics, or backend table-fill APIs.
