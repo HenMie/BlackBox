@@ -40846,3 +40846,68 @@ Non-claims:
 - This does not change admin default assignment payloads, task or preset
   selection logic, refresh timing, save failure handling, storage semantics, or
   backend admin model APIs.
+
+## 2026-07-09 UI Cycle RCJ - 审视
+
+Questions:
+
+1. 设置页模型任务分配的批量保存是否完整暴露 pending 状态？
+2. 移动端单行模型任务保存是否和桌面批量保存使用同一套保存中反馈？
+3. 现有测试是否只验证 `saving` 名称和 `aria-busy`，而遗漏 live/atomic 与视觉
+   spinner？
+
+Findings:
+
+- `ModelTaskAssignmentSectionV2` 的批量保存按钮在 `saving` 时会禁用并显示
+  `common.saving`，但只设置了 `aria-busy`。
+- 移动端单行保存按钮也只设置了 `aria-busy`，缺少 `aria-live`、
+  `aria-atomic` 和保存中 spinner。
+- 现有测试覆盖批量保存 pending 名称、移动端保存刷新期间选择保持、保存失败
+  alert，但没有覆盖完整 pending 反馈。
+
+## 2026-07-09 UI Cycle RCJ - 执行
+
+Changes:
+
+- 批量保存按钮在 `saving` 时增加条件式 `aria-busy="true"`、
+  `aria-live="polite"` 与 `aria-atomic="true"`。
+- 移动端单行保存按钮同步增加同一套 busy/live/atomic 语义。
+- 两个保存入口在请求挂起时显示 `Loader2` spinner，并保持图标
+  `aria-hidden`。
+- 扩展 V2 模型任务分配测试，覆盖批量保存和移动端单行保存的 disabled、
+  busy/live/atomic 与隐藏 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  failed before implementation: 2 failed / 11 tests, both missing
+  `aria-live="polite"` on the `saving` button.
+- `cd frontend && npm test -- --run tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed after implementation: 1 file / 11 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-task-assignment-section-v2.tsx tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-task-assignment-section-v2.tsx frontend/tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  returned `[]`.
+- Local static scan found two conditional `aria-busy`, two conditional
+  `aria-live`, two conditional `aria-atomic`, two `Loader2` spinner sites, and
+  focused test assertions for both hidden spinners.
+- `make test-frontend` passed: 125 files / 945 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCJ - 提升
+
+Direction:
+
+- 同一设置组件内的保存入口应保持桌面与移动端一致；用户换设备时不应重新学习
+  pending 反馈。
+- 保存中状态的最小完整单位继续收敛为按钮名称、disabled、busy/live/atomic 和
+  spinner。
+- 后续审视可继续处理设置域中剩余旧保存按钮，例如单版模型任务分配、
+  偏好设置和用户资料编辑入口。
+
+Non-claims:
+
+- This does not change model assignment payloads, preset filtering,
+  desktop/mobile selection preservation, refresh timing, save failure handling,
+  storage semantics, or backend model settings APIs.

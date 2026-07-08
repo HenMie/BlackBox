@@ -180,7 +180,11 @@ describe("ModelTaskAssignmentSectionV2", () => {
     await user.click(within(desktopRegion).getByRole("button", { name: "save (1)" }));
 
     const savingButton = await within(desktopRegion).findByRole("button", { name: "saving" });
+    expect(savingButton).toBeDisabled();
     expect(savingButton).toHaveAttribute("aria-busy", "true");
+    expect(savingButton).toHaveAttribute("aria-live", "polite");
+    expect(savingButton).toHaveAttribute("aria-atomic", "true");
+    expect(savingButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
 
     saveRequest.resolve(undefined);
 
@@ -289,10 +293,12 @@ describe("ModelTaskAssignmentSectionV2", () => {
     expect(saveButton).toBeDefined();
     await user.click(saveButton!);
 
-    expect(await within(mobileRegion).findByRole("button", { name: "saving" })).toHaveAttribute(
-      "aria-busy",
-      "true",
-    );
+    const savingButton = await within(mobileRegion).findByRole("button", { name: "saving" });
+    expect(savingButton).toBeDisabled();
+    expect(savingButton).toHaveAttribute("aria-busy", "true");
+    expect(savingButton).toHaveAttribute("aria-live", "polite");
+    expect(savingButton).toHaveAttribute("aria-atomic", "true");
+    expect(savingButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
 
     await user.click(
       within(mobileRegion).getByRole("combobox", {
