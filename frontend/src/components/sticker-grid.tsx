@@ -442,7 +442,10 @@ export function StickerGrid() {
                 if (!v) setRenamePackError("");
               }}
             >
-              <DialogContent className="border-paper-border/55 bg-[linear-gradient(180deg,oklch(1_0_0/0.4),transparent_20%),var(--paper)] p-6 shadow-none sm:max-w-md">
+              <DialogContent
+                showCloseButton={!renamingPack}
+                className="border-paper-border/55 bg-[linear-gradient(180deg,oklch(1_0_0/0.4),transparent_20%),var(--paper)] p-6 shadow-none sm:max-w-md"
+              >
                 <DialogHeader className="paper-divider border-b border-paper-border/45 pb-3">
                   <DialogTitle>{t("renamePackDialogTitle")}</DialogTitle>
                   <DialogDescription className="sr-only">
@@ -629,7 +632,10 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
         onOpenChange(v);
       }}
     >
-      <DialogContent className="border-paper-border/55 bg-[linear-gradient(180deg,oklch(1_0_0/0.4),transparent_20%),var(--paper)] p-6 shadow-none sm:max-w-md">
+      <DialogContent
+        showCloseButton={!saving}
+        className="border-paper-border/55 bg-[linear-gradient(180deg,oklch(1_0_0/0.4),transparent_20%),var(--paper)] p-6 shadow-none sm:max-w-md"
+      >
         <DialogHeader className="paper-divider border-b border-paper-border/45 pb-3">
           <DialogTitle>{t("addStickerDialogTitle")}</DialogTitle>
           <DialogDescription className="sr-only">

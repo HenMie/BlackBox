@@ -127,6 +127,16 @@ function resetState() {
   };
 }
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("StickerGrid", () => {
   beforeEach(() => {
     resetState();
@@ -312,7 +322,11 @@ describe("StickerGrid", () => {
       const savingButton = within(dialog).getByRole("button", { name: "saving" });
       expect(savingButton).toHaveAttribute("aria-busy", "true");
       expect(savingButton).toHaveAttribute("title", "saving");
+      expect(within(dialog).getByRole("button", { name: "cancel" })).toBeDisabled();
+      expect(within(dialog).queryByRole("button", { name: "close" })).not.toBeInTheDocument();
     });
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     rejectRename(new Error("pack name locked"));
 
@@ -414,5 +428,37 @@ describe("StickerGrid", () => {
     await waitFor(() => {
       expect(screen.getByRole("textbox", { name: "label" })).toHaveValue("happy, wave");
     });
+  });
+
+  it("locks the add sticker dialog while saving", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const pendingAdd = createDeferred<unknown>();
+    const onAdd = vi.fn().mockReturnValueOnce(pendingAdd.promise);
+
+    render(<AddStickerDialog open onOpenChange={onOpenChange} onAdd={onAdd} />);
+
+    await user.click(screen.getByRole("button", { name: "upload-file" }));
+    await waitFor(() => {
+      expect(screen.getByRole("textbox", { name: "label" })).toHaveValue("happy, wave");
+    });
+
+    await user.click(screen.getByRole("button", { name: "add" }));
+
+    await waitFor(() => {
+      const addingButton = screen.getByRole("button", { name: "adding" });
+      expect(addingButton).toHaveAttribute("aria-busy", "true");
+      expect(screen.getByRole("button", { name: "cancel" })).toBeDisabled();
+      expect(screen.queryByRole("button", { name: "close" })).not.toBeInTheDocument();
+    });
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+    pendingAdd.resolve({});
+
+    await waitFor(() => {
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+    expect(onAdd).toHaveBeenCalledWith("asset-1", "happy, wave");
   });
 });

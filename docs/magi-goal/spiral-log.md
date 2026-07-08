@@ -36571,3 +36571,80 @@ Non-claims:
   semantics, backend cancellation, global prompt-management outer-dialog
   behavior, tab switching behavior, delete scheme behavior, duplicate template
   behavior, or stale handling caused by parent unmounts.
+
+## 2026-07-08 UI Cycle RM - 审视
+
+Questions:
+
+1. Do sticker management dialogs follow the same post-submit locking rule as
+   calendar and prompt creation flows?
+2. While a sticker save or pack rename request is pending, can the user still
+   activate the top-right close affordance and make the UI feel cancelable?
+3. Can pre-submit close stay available while removing only the misleading
+   post-submit local close path?
+
+Findings:
+
+- `StickerGrid` already guarded rename `onOpenChange(false)` while renaming,
+  disabled the cancel action, and kept concrete rename failures in place.
+- `AddStickerDialog` already guarded close requests while saving and disabled
+  cancel during the save request.
+- Both dialogs still rendered the top-right default close button during their
+  pending request states.
+- The visible close affordance implied a local cancellation path even though the
+  underlying rename/add request was already in flight.
+
+## 2026-07-08 UI Cycle RM - 执行
+
+Changes:
+
+- Hid the rename pack dialog's top-right close affordance while `renamingPack`
+  is active.
+- Hid the add sticker dialog's top-right close affordance while `saving` is
+  active.
+- Extended rename regression coverage to assert pending cancel disablement,
+  hidden close affordance, and Escape dismissal blocking.
+- Added add-sticker regression coverage for pending save busy state, disabled
+  cancel, hidden close affordance, Escape dismissal blocking, and completion
+  through `onOpenChange(false)`.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx -t "locks the add sticker dialog while saving"`
+  failed before implementation because the pending save still rendered the
+  close button.
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx -t "keeps the rename dialog open and names rename failures"`
+  failed before implementation because the pending rename still rendered the
+  close button.
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx -t "locks the add sticker dialog while saving"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx -t "keeps the rename dialog open and names rename failures"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  passed: 1 file / 12 tests.
+- `cd frontend && npm run lint -- src/components/sticker-grid.tsx tests/components/sticker-grid.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx frontend/tests/components/sticker-grid.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 883 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RM - 提升
+
+Direction:
+
+- Sticker management now uses the same dialog contract as the adjacent pending
+  flows: pre-submit close is an editing action, post-submit close disappears
+  until the request completes or fails.
+- Pending states should remove affordances that communicate cancellation when
+  no actual cancellation or compensating cleanup exists.
+- Failure recovery stays in-place with the concrete backend error, preserving
+  the user's uploaded sticker or edited pack name.
+
+Non-claims:
+
+- This does not change sticker pack API semantics, sticker upload behavior,
+  auto-tagging behavior, backend cancellation, pack list refresh internals,
+  active pack selection, sticker deletion, pack deletion, or stale handling
+  caused by parent unmounts.
