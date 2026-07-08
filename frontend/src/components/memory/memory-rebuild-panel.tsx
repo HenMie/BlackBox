@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 import { RefreshCw, AlertTriangle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,30 @@ import { cn } from "@/lib/utils";
 import { useMemoryRebuild } from "@/hooks/use-memory-rebuild";
 
 /* ── Helpers ──────────────────────────────────────────────── */
+
+type RebuildMode = "vectors" | "table_fill" | "all";
+
+const REBUILD_MODE_ORDER: readonly RebuildMode[] = ["vectors", "table_fill", "all"];
+
+function resolveRebuildModeFromKey(currentMode: RebuildMode, key: string): RebuildMode | null {
+  const currentIndex = REBUILD_MODE_ORDER.indexOf(currentMode);
+  const lastIndex = REBUILD_MODE_ORDER.length - 1;
+
+  switch (key) {
+    case "ArrowRight":
+    case "ArrowDown":
+      return REBUILD_MODE_ORDER[(currentIndex + 1) % REBUILD_MODE_ORDER.length] ?? currentMode;
+    case "ArrowLeft":
+    case "ArrowUp":
+      return REBUILD_MODE_ORDER[(currentIndex - 1 + REBUILD_MODE_ORDER.length) % REBUILD_MODE_ORDER.length] ?? currentMode;
+    case "Home":
+      return REBUILD_MODE_ORDER[0] ?? currentMode;
+    case "End":
+      return REBUILD_MODE_ORDER[lastIndex] ?? currentMode;
+    default:
+      return null;
+  }
+}
 
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -76,10 +100,15 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
     error,
   } = useMemoryRebuild(characterId);
 
-  const [mode, setMode] = useState<"vectors" | "table_fill" | "all">("vectors");
+  const [mode, setMode] = useState<RebuildMode>("vectors");
   const [startFrom, setStartFrom] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const modeRefs = useRef<Record<RebuildMode, HTMLButtonElement | null>>({
+    vectors: null,
+    table_fill: null,
+    all: null,
+  });
 
   const isRunning =
     activeJob &&
@@ -102,6 +131,17 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
 
   function handleStartClick() {
     setConfirmOpen(true);
+  }
+
+  function handleModeKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    const nextMode = resolveRebuildModeFromKey(mode, event.key);
+    if (!nextMode) {
+      return;
+    }
+
+    event.preventDefault();
+    setMode(nextMode);
+    modeRefs.current[nextMode]?.focus();
   }
 
   async function handleConfirm() {
@@ -285,79 +325,50 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
         <Label className="text-xs text-muted-foreground">
           {t("rebuildMode")}
         </Label>
-        <div role="group" aria-label={t("rebuildMode")} className="space-y-1.5">
-          <button
-            type="button"
-            aria-pressed={mode === "vectors"}
-            onClick={() => setMode("vectors")}
-            className={cn(
-              "flex items-center gap-2.5 w-full rounded-md border px-3 py-2.5 text-sm transition-colors text-left cursor-pointer",
-              mode === "vectors"
-                ? "border-primary bg-primary/5 text-foreground"
-                : "border-border text-muted-foreground hover:border-muted-foreground/30",
-            )}
-          >
-            <div
-              aria-hidden="true"
-              className={cn(
-                "h-3.5 w-3.5 rounded-full border-2 shrink-0 flex items-center justify-center",
-                mode === "vectors" ? "border-primary" : "border-muted-foreground/40",
-              )}
-            >
-              {mode === "vectors" && (
-                <div className="h-1.5 w-1.5 rounded-full bg-primary" />
-              )}
-            </div>
-            {t("rebuildVectors")}
-          </button>
-          <button
-            type="button"
-            aria-pressed={mode === "table_fill"}
-            onClick={() => setMode("table_fill")}
-            className={cn(
-              "flex items-center gap-2.5 w-full rounded-md border px-3 py-2.5 text-sm transition-colors text-left cursor-pointer",
-              mode === "table_fill"
-                ? "border-primary bg-primary/5 text-foreground"
-                : "border-border text-muted-foreground hover:border-muted-foreground/30",
-            )}
-          >
-            <div
-              aria-hidden="true"
-              className={cn(
-                "h-3.5 w-3.5 rounded-full border-2 shrink-0 flex items-center justify-center",
-                mode === "table_fill" ? "border-primary" : "border-muted-foreground/40",
-              )}
-            >
-              {mode === "table_fill" && (
-                <div className="h-1.5 w-1.5 rounded-full bg-primary" />
-              )}
-            </div>
-            {t("rebuildTableFill")}
-          </button>
-          <button
-            type="button"
-            aria-pressed={mode === "all"}
-            onClick={() => setMode("all")}
-            className={cn(
-              "flex items-center gap-2.5 w-full rounded-md border px-3 py-2.5 text-sm transition-colors text-left cursor-pointer",
-              mode === "all"
-                ? "border-primary bg-primary/5 text-foreground"
-                : "border-border text-muted-foreground hover:border-muted-foreground/30",
-            )}
-          >
-            <div
-              aria-hidden="true"
-              className={cn(
-                "h-3.5 w-3.5 rounded-full border-2 shrink-0 flex items-center justify-center",
-                mode === "all" ? "border-primary" : "border-muted-foreground/40",
-              )}
-            >
-              {mode === "all" && (
-                <div className="h-1.5 w-1.5 rounded-full bg-primary" />
-              )}
-            </div>
-            {t("rebuildAll")}
-          </button>
+        <div role="radiogroup" aria-label={t("rebuildMode")} className="space-y-1.5">
+          {REBUILD_MODE_ORDER.map((modeKey) => {
+            const selected = mode === modeKey;
+            const label =
+              modeKey === "vectors"
+                ? t("rebuildVectors")
+                : modeKey === "table_fill"
+                  ? t("rebuildTableFill")
+                  : t("rebuildAll");
+
+            return (
+              <button
+                key={modeKey}
+                ref={(node) => {
+                  modeRefs.current[modeKey] = node;
+                }}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setMode(modeKey)}
+                onKeyDown={handleModeKeyDown}
+                className={cn(
+                  "flex items-center gap-2.5 w-full rounded-md border px-3 py-2.5 text-sm transition-colors text-left cursor-pointer",
+                  selected
+                    ? "border-primary bg-primary/5 text-foreground"
+                    : "border-border text-muted-foreground hover:border-muted-foreground/30",
+                )}
+              >
+                <div
+                  aria-hidden="true"
+                  className={cn(
+                    "h-3.5 w-3.5 rounded-full border-2 shrink-0 flex items-center justify-center",
+                    selected ? "border-primary" : "border-muted-foreground/40",
+                  )}
+                >
+                  {selected && (
+                    <div className="h-1.5 w-1.5 rounded-full bg-primary" />
+                  )}
+                </div>
+                {label}
+              </button>
+            );
+          })}
         </div>
       </div>
 

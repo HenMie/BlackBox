@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRebuildPanel } from "@/components/memory/memory-rebuild-panel";
 import type { RebuildEstimate, RebuildJob } from "@/hooks/use-memory-rebuild";
@@ -60,22 +60,47 @@ describe("MemoryRebuildPanel", () => {
     setActiveJobMock.mockReset();
   });
 
-  it("names mode choices and start position controls", () => {
+  it("names mode choices as a single radio group and preserves start position controls", () => {
     render(<MemoryRebuildPanel characterId="char-1" />);
 
-    const vectorsMode = screen.getByRole("button", { name: "rebuildVectors" });
-    const tableFillMode = screen.getByRole("button", { name: "rebuildTableFill" });
-    const allMode = screen.getByRole("button", { name: "rebuildAll" });
+    const modeGroup = screen.getByRole("radiogroup", { name: "rebuildMode" });
+    const vectorsMode = within(modeGroup).getByRole("radio", { name: "rebuildVectors" });
+    const tableFillMode = within(modeGroup).getByRole("radio", { name: "rebuildTableFill" });
+    const allMode = within(modeGroup).getByRole("radio", { name: "rebuildAll" });
 
-    expect(vectorsMode).toHaveAttribute("aria-pressed", "true");
-    expect(tableFillMode).toHaveAttribute("aria-pressed", "false");
-    expect(allMode).toHaveAttribute("aria-pressed", "false");
+    expect(vectorsMode).toHaveAttribute("aria-checked", "true");
+    expect(vectorsMode).toHaveAttribute("tabindex", "0");
+    expect(tableFillMode).toHaveAttribute("aria-checked", "false");
+    expect(tableFillMode).toHaveAttribute("tabindex", "-1");
+    expect(allMode).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("spinbutton", { name: "rebuildStartFromLabel" })).toHaveValue(1);
 
     fireEvent.click(tableFillMode);
 
-    expect(vectorsMode).toHaveAttribute("aria-pressed", "false");
-    expect(tableFillMode).toHaveAttribute("aria-pressed", "true");
+    expect(vectorsMode).toHaveAttribute("aria-checked", "false");
+    expect(tableFillMode).toHaveAttribute("aria-checked", "true");
+    expect(tableFillMode).toHaveAttribute("tabindex", "0");
+  });
+
+  it("supports keyboard navigation across rebuild mode radios", () => {
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    const modeGroup = screen.getByRole("radiogroup", { name: "rebuildMode" });
+    const vectorsMode = within(modeGroup).getByRole("radio", { name: "rebuildVectors" });
+    const tableFillMode = within(modeGroup).getByRole("radio", { name: "rebuildTableFill" });
+    const allMode = within(modeGroup).getByRole("radio", { name: "rebuildAll" });
+
+    fireEvent.keyDown(vectorsMode, { key: "ArrowDown" });
+
+    expect(tableFillMode).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.keyDown(tableFillMode, { key: "End" });
+
+    expect(allMode).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.keyDown(allMode, { key: "Home" });
+
+    expect(vectorsMode).toHaveAttribute("aria-checked", "true");
   });
 
   it("exposes running rebuild progress as status and progressbar", () => {

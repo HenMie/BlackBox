@@ -38329,3 +38329,56 @@ Non-claims:
   auto-fill configuration state, manual fill generation/apply payloads,
   table selection behavior, scheme selection behavior, localization keys,
   toast behavior, storage semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RAP - 审视
+
+Questions:
+
+1. 记忆重建模式选择是否表达了“三选一”的关系，而不是三个互不相关的开关按钮？
+2. 用户用键盘在重建模式间切换时，是否能按单选组预期使用方向键、Home 和 End？
+3. 改成单选组后，开始位置、确认弹窗和重建请求参数是否保持原行为？
+
+Findings:
+
+- 重建面板的模式选择视觉上使用圆形单选指示，但 DOM 里是 `role="group"` 加三个 `aria-pressed` 按钮。
+- 三个模式互斥，但辅助技术只能听到三个 pressed button，不能直接获得 radio group 语义。
+- 现有测试只断言 `aria-pressed`，没有覆盖方向键、Home、End 键的模式切换路径。
+
+## 2026-07-09 UI Cycle RAP - 执行
+
+Changes:
+
+- 将重建模式容器从 `group` 改为 `radiogroup`，三个模式按钮改为 `radio` 并使用 `aria-checked`。
+- 为重建模式增加 roving `tabIndex`，只有当前选中模式进入 Tab 顺序。
+- 为重建模式补充 ArrowUp / ArrowDown / ArrowLeft / ArrowRight / Home / End 键切换，并在切换后移动焦点。
+- 更新测试覆盖 radio group 语义、选中态、tab 顺序和键盘切换。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-rebuild-panel.test.tsx`
+  failed before implementation because `radiogroup` and `radio` roles were missing.
+- `cd frontend && npm test -- --run tests/components/memory/memory-rebuild-panel.test.tsx`
+  passed after implementation: 1 file / 5 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-rebuild-panel.tsx tests/components/memory/memory-rebuild-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-rebuild-panel.tsx frontend/tests/components/memory/memory-rebuild-panel.test.tsx`
+  returned `[]`.
+- Local rebuild mode static scan returned `memory rebuild mode radio semantics verified`.
+- `make test-frontend` passed: 125 files / 901 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAP - 提升
+
+Direction:
+
+- 视觉上像单选项的互斥选择，应该用单选组语义而不是 pressed buttons。
+- 重建这类高影响操作的前置选择要让鼠标、键盘和读屏器路径表达同一个决策模型。
+- 后续可继续检查记忆界面里其它互斥选择和分段控件，统一 radio / tab / checkbox 的真实语义边界。
+
+Non-claims:
+
+- This does not change rebuild mode labels, default mode, start offset parsing,
+  estimate rendering, confirmation dialogs, start/cancel payloads, rebuild job
+  polling, localization keys, toast behavior, storage semantics, or backend
+  rebuild APIs.
