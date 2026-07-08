@@ -520,12 +520,11 @@ function MemoryVectorViewerContent({ characterId }: MemoryVectorViewerProps) {
             <AlertDialogDescription>{t("vectorsClearConfirm")}</AlertDialogDescription>
           </AlertDialogHeader>
           {clearError ? (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-            >
-              {clearError}
-            </p>
+            <MemoryInlineError
+              title={t("vectorsClearFailed")}
+              detail={clearError}
+              className="bg-destructive/10"
+            />
           ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={clearing}>{tc("cancel")}</AlertDialogCancel>

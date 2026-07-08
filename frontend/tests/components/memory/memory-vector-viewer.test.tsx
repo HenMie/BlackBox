@@ -71,7 +71,11 @@ describe("MemoryVectorViewer", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("vector index locked");
+    const alert = await within(dialog).findByRole("alert", {
+      name: "vectorsClearFailed",
+    });
+    expect(alert).toHaveAccessibleDescription("vector index locked");
+    expect(alert).toHaveTextContent("vector index locked");
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(clearAll).toHaveBeenCalled();
     expect(toastMocks.success).not.toHaveBeenCalled();

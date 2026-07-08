@@ -37738,3 +37738,57 @@ Non-claims:
 - This does not change display preference persistence, autosave debounce timing,
   local preview state, retry behavior, provider state shape, settings payloads,
   translations, storage semantics, or backend appearance preference APIs.
+
+## 2026-07-08 UI Cycle RAE - 审视
+
+Questions:
+
+1. 清空向量记忆失败时，用户是否能先知道是“清空向量失败”这类破坏性动作失败？
+2. 具体失败原因是否保留为详情，方便判断是锁定、权限还是后端状态问题？
+3. 失败后确认弹窗是否继续保持打开，让用户能直接取消或重试同一动作？
+
+Findings:
+
+- 向量清空确认弹窗里的失败提示是裸 `role="alert"`，只有错误文本，没有动作标题。
+- 现有测试验证了弹窗不关闭和真实错误可见，但没有证明错误提示具备可访问名称与详情绑定。
+- 这条错误位于不可撤销操作的确认上下文中；只读到 `vector index locked` 会丢失“正在清空向量”的恢复语境。
+
+## 2026-07-08 UI Cycle RAE - 执行
+
+Changes:
+
+- 将清空向量失败提示替换为已有 `MemoryInlineError` 结构。
+- 使用 `vectorsClearFailed` 命名失败动作，并把真实错误作为 accessible description。
+- 更新 `memory-vector-viewer` 测试，要求弹窗内错误 alert 可通过 `vectorsClearFailed` 定位。
+- 保留弹窗开启、清空请求、toast 成功路径、角色切换重置和复制失败 toast 行为不变。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-vector-viewer.test.tsx`
+  failed before implementation because the clear error alert had no
+  `vectorsClearFailed` accessible name.
+- `cd frontend && npm test -- --run tests/components/memory/memory-vector-viewer.test.tsx`
+  passed after implementation: 1 file / 4 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-vector-viewer.tsx tests/components/memory/memory-vector-viewer.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-vector-viewer.tsx frontend/tests/components/memory/memory-vector-viewer.test.tsx`
+  returned `[]`.
+- Local vector clear alert static scan returned `vector clear error semantics ok`.
+- `make test-frontend` passed: 125 files / 893 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RAE - 提升
+
+Direction:
+
+- 破坏性操作失败要始终保留动作标题，避免只把底层错误抛给用户。
+- 记忆管理表面应优先复用同一套 inline error 结构，让加载、保存、删除和清空失败具备一致恢复语义。
+- 后续继续处理记忆编辑与表格填充里的裸 alert，优先覆盖确认弹窗和批量操作失败。
+
+Non-claims:
+
+- This does not change vector loading, search/filter/sort behavior, pagination,
+  vector clear request semantics, embedding model lock reset behavior, detail
+  sheet behavior, clipboard copy behavior, toast behavior, character switching,
+  storage semantics, or backend vector APIs.
