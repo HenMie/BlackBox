@@ -916,7 +916,11 @@ function ManualFillTab({
               : t("fillSelectAll")}
           </Button>
         </div>
-        <div className="grid grid-cols-2 gap-1.5">
+        <div
+          role="group"
+          aria-label={t("fillStepTables")}
+          className="grid grid-cols-2 gap-1.5"
+        >
           {fillTables.map((table) => {
             const Icon = KNOWN_TABLE_ICONS[table.key] ?? FileText;
             const checked = selectedTables.includes(table.key);

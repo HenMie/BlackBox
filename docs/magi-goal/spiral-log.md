@@ -38882,3 +38882,56 @@ Non-claims:
   labels, pressed-state values, click handlers, dirty-state handling,
   generation arguments, save payload shape, table selectors, localization keys,
   toast behavior, storage semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RAZ - 审视
+
+Questions:
+
+1. 手动填充页的表格选择 checkbox 是否有可读的整体组名？
+2. 用户是否能区分“选择表格”这一组选项和同页的填表方案 / 表结构方案组？
+3. 增加组语义后，表格勾选、全选 / 取消全选、生成和应用流程是否保持不变？
+
+Findings:
+
+- 手动表格按钮已经有 `role="checkbox"`、`aria-checked` 和表名标签。
+- `fillStepTables` 仍然只是视觉标签，网格容器没有 `group` 角色或可访问名称。
+- 现有测试只在全页面查找 `Tasks` checkbox，没有要求它位于命名的表格选择组内。
+
+## 2026-07-09 UI Cycle RAZ - 执行
+
+Changes:
+
+- 为手动填充页表格选择网格增加 `role="group"`。
+- 使用 `aria-label={t("fillStepTables")}` 给表格选择组命名。
+- 调整表格填充面板测试，先查询 `fillStepTables` group，再在组内断言 `Tasks` checkbox 的标题和 checked 状态。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because no `group` named `fillStepTables` existed.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 19 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `role="group"`, `aria-label={t("fillStepTables")}`,
+  and the test query for `getByRole("group", { name: "fillStepTables" })`.
+- `make test-frontend` passed: 125 files / 908 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAZ - 提升
+
+Direction:
+
+- 多个 checkbox button 组成的紧凑网格需要组名，否则单个按钮可读但上下文断裂。
+- `Label + control grid` 的视觉结构应有等价语义结构，特别是同页存在多个选择器组时。
+- 后续审查同类区域时，优先确认每个选择器组是否既有可见标题，也有可访问组名。
+
+Non-claims:
+
+- This does not change table ordering, default selected tables, checkbox labels,
+  checkbox checked-state values, select-all behavior, table toggle handlers,
+  generation arguments, apply payload shape, scheme selection, localization
+  keys, toast behavior, storage semantics, or backend table-fill APIs.

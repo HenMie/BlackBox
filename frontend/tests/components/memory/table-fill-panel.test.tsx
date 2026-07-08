@@ -502,13 +502,14 @@ describe("TableFillPanel", () => {
 
     switchToManualFillTab();
 
-    const tasksSelector = screen.getByRole("checkbox", { name: "Tasks" });
+    const tableGroup = screen.getByRole("group", { name: "fillStepTables" });
+    const tasksSelector = within(tableGroup).getByRole("checkbox", { name: "Tasks" });
     expect(tasksSelector).toHaveAttribute("title", "Tasks");
     expect(tasksSelector).toHaveAttribute("aria-checked", "true");
 
     fireEvent.click(tasksSelector);
 
-    expect(screen.getByRole("checkbox", { name: "Tasks" })).toHaveAttribute(
+    expect(within(tableGroup).getByRole("checkbox", { name: "Tasks" })).toHaveAttribute(
       "aria-checked",
       "false",
     );
