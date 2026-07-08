@@ -34939,3 +34939,60 @@ Non-claims:
 - This does not change preview render requests, backend APIs, token estimation,
   variable resolution, saved template payloads, clipboard error handling, or
   Prompt Canvas structure-save boundaries.
+
+## 2026-07-08 UI Cycle QO - 审视
+
+Questions:
+
+1. After copy actions pause during preview refresh or refresh failure, do
+   unresolved-variable warnings still describe the real available action?
+2. Should warnings about unresolved placeholders distinguish current copyable
+   output from retained output that cannot be copied yet?
+3. Can the preview panel keep its diagnostic value without implying stale or
+   refreshing content is ready for export?
+
+Findings:
+
+- Prompt Preview disabled copy actions while refreshing or stale, but the
+  unresolved-variable warning still said copied content would keep placeholders.
+- In refresh and stale states, that wording conflicted with the copy boundary:
+  the user can inspect the retained output, but cannot copy it yet.
+- The warning needed the same state model as copy controls: normal, refreshing,
+  and stale after a failed refresh.
+
+## 2026-07-08 UI Cycle QO - 执行
+
+Changes:
+
+- Made unresolved-variable warnings state-aware for normal copyable previews,
+  refreshing retained previews, and stale retained previews after errors.
+- Added English and Chinese messages that name when copying resumes instead of
+  implying a paused preview is immediately copyable.
+- Added a regression test that fails when refreshing or stale unresolved-variable
+  warnings fall back to the normal copy wording.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx -t "matches unresolved variable warnings to preview copy availability"`
+  failed before implementation because the refreshing state still used the
+  normal copy warning.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed after implementation: 1 file / 24 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-preview.tsx tests/components/prompts/prompt-preview.test.tsx`
+  passed after implementation.
+
+## 2026-07-08 UI Cycle QO - 提升
+
+Direction:
+
+- Prompt Preview now speaks consistently about what the user can do with
+  unresolved placeholders: copy now, wait for the active refresh, or wait for a
+  successful recovery render.
+- This keeps retained preview content useful for diagnosis without presenting it
+  as export-ready text.
+
+Non-claims:
+
+- This does not change variable resolution, render payloads, preview retention,
+  copy payloads, clipboard error handling, token estimates, or backend prompt
+  behavior.

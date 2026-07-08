@@ -1615,6 +1615,8 @@
       "unresolvedVariableLabel": "Unresolved variable {key}: {value}",
       "unresolvedVariableStatus": "Unresolved",
       "unresolvedVariablesWarningFor": "Preview for {name} still has {count} unresolved variables. Copied content will keep those placeholders.",
+      "unresolvedVariablesRefreshingWarningFor": "Last rendered preview for {name} has {count} unresolved variables. Copy will be available after rendering finishes.",
+      "unresolvedVariablesStaleWarningFor": "Last rendered preview for {name} has {count} unresolved variables. Copy will be available after the preview updates.",
       "deleteBlockConfirm": "Delete this block?",
       "newBlockTitle": "New Block",
       "blocksTitle": "Blocks ({count})",

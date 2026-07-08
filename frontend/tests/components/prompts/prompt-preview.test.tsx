@@ -152,6 +152,64 @@ describe("PromptPreview", () => {
     );
   });
 
+  it("matches unresolved variable warnings to preview copy availability", () => {
+    const previewResult: RenderPreviewResult = {
+      total_chars: 31,
+      total_token_estimate: 7,
+      rendered_blocks: [
+        {
+          block_id: "block-unresolved-copy-state",
+          role: "system",
+          title: "Unresolved copy state",
+          content: "Waiting on {{chat.current_input}}",
+          segments: [
+            { kind: "text", text: "Waiting on ", full_key: null },
+            {
+              kind: "unresolved_variable",
+              text: "{{chat.current_input}}",
+              full_key: "chat.current_input",
+            },
+          ],
+        },
+      ],
+    };
+
+    const { rerender } = render(
+      <PromptPreview previewResult={previewResult} loading={false} templateName="Warm Chat" />,
+    );
+
+    const warning = screen.getByTestId("prompt-preview-unresolved-warning");
+    expect(warning).toHaveTextContent("unresolvedVariablesWarningFor:Warm Chat:1");
+    expect(warning).toHaveAttribute("title", "unresolvedVariablesWarningFor:Warm Chat:1");
+
+    rerender(
+      <PromptPreview previewResult={previewResult} loading templateName="Warm Chat" />,
+    );
+
+    expect(screen.getByTestId("prompt-preview-unresolved-warning"))
+      .toHaveTextContent("unresolvedVariablesRefreshingWarningFor:Warm Chat:1");
+    expect(screen.getByTestId("prompt-preview-unresolved-warning")).toHaveAttribute(
+      "title",
+      "unresolvedVariablesRefreshingWarningFor:Warm Chat:1",
+    );
+
+    rerender(
+      <PromptPreview
+        previewResult={previewResult}
+        loading={false}
+        error="Render failed"
+        templateName="Warm Chat"
+      />,
+    );
+
+    expect(screen.getByTestId("prompt-preview-unresolved-warning"))
+      .toHaveTextContent("unresolvedVariablesStaleWarningFor:Warm Chat:1");
+    expect(screen.getByTestId("prompt-preview-unresolved-warning")).toHaveAttribute(
+      "title",
+      "unresolvedVariablesStaleWarningFor:Warm Chat:1",
+    );
+  });
+
   it("announces loading while rendering an empty preview", () => {
     render(<PromptPreview previewResult={null} loading={true} templateName="Warm Chat" />);
 

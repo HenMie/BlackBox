@@ -191,6 +191,7 @@ function PromptPreview({
   const unresolvedVariableCount = countPreviewVariables(previewResult, "unresolved_variable");
   const formattedResolvedVariableCount = resolvedVariableCount.toLocaleString();
   const formattedUnresolvedVariableCount = unresolvedVariableCount.toLocaleString();
+  const hasPreviewError = Boolean(error);
   const totalCharsLabel = t("stats.totalCharsFor", {
     name: templateName,
     count: formattedTotalChars,
@@ -215,10 +216,20 @@ function PromptPreview({
     ? "border-amber-500/40 bg-amber-500/10 text-xs text-foreground"
     : "text-xs";
   const unresolvedVariablesWarning = unresolvedVariableCount > 0
-    ? t("unresolvedVariablesWarningFor", {
-      name: templateName,
-      count: formattedUnresolvedVariableCount,
-    })
+    ? loading
+      ? t("unresolvedVariablesRefreshingWarningFor", {
+        name: templateName,
+        count: formattedUnresolvedVariableCount,
+      })
+      : hasPreviewError
+        ? t("unresolvedVariablesStaleWarningFor", {
+          name: templateName,
+          count: formattedUnresolvedVariableCount,
+        })
+        : t("unresolvedVariablesWarningFor", {
+          name: templateName,
+          count: formattedUnresolvedVariableCount,
+        })
     : null;
   const previewError = error ? (
     <div
@@ -315,7 +326,6 @@ function PromptPreview({
   const formattedSkippedEmptyBlockCount = skippedEmptyBlockCount.toLocaleString();
   const hasSkippedEmptyBlocks = skippedEmptyBlockCount > 0;
   const hasCopyablePreviewContent = renderedPreviewText.length > 0;
-  const hasPreviewError = Boolean(error);
   const isAllCopyPending = copyAllStatus?.kind === "pending";
   const isAllCopied = copyAllStatus?.kind === "copied";
   const showAllCopyPending = !loading && !hasPreviewError && isAllCopyPending;

@@ -1615,6 +1615,8 @@
       "unresolvedVariableLabel": "未解析变量 {key}：{value}",
       "unresolvedVariableStatus": "未解析",
       "unresolvedVariablesWarningFor": "模板「{name}」的预览仍有 {count} 个未解析变量，复制内容会保留这些占位符。",
+      "unresolvedVariablesRefreshingWarningFor": "模板「{name}」上一次渲染的预览仍有 {count} 个未解析变量，渲染完成后才能复制。",
+      "unresolvedVariablesStaleWarningFor": "模板「{name}」上一次渲染的预览仍有 {count} 个未解析变量，预览更新后才能复制。",
       "deleteBlockConfirm": "删除这个块？",
       "newBlockTitle": "新块",
       "blocksTitle": "块（{count}）",
