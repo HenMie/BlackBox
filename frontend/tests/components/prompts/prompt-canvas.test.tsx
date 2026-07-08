@@ -738,6 +738,85 @@ describe("PromptCanvas", () => {
     expect(await screen.findByText("Opening")).toBeInTheDocument();
   });
 
+  it("freezes block editing controls while an add request is in flight", async () => {
+    const user = userEvent.setup();
+    const secondBlock: PromptBlock = {
+      ...promptBlock,
+      id: "block-2",
+      title: "Style",
+      content: "Keep replies concise.",
+      order_no: 1,
+    };
+    const createdBlock: PromptBlock = {
+      ...promptBlock,
+      id: "block-3",
+      title: "newBlockTitle",
+      content: " ",
+      order_no: 2,
+    };
+    const createRequest = createDeferred<PromptBlock>();
+    promptApiMocks.createBlock.mockReturnValueOnce(createRequest.promise);
+
+    render(<PromptCanvas template={makeTemplate([promptBlock, secondBlock])} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    await user.click(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }));
+
+    await waitFor(() => {
+      expect(promptApiMocks.createBlock).toHaveBeenCalledWith("template-1", {
+        title: "newBlockTitle",
+        content: " ",
+        order_no: 2,
+      });
+    });
+
+    const addButton = screen.getByRole("button", {
+      name: "addingBlockFor:Warm Chat",
+    });
+    expect(addButton).toBeDisabled();
+    expect(addButton).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "batchActions" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "batchActions" }))
+      .toHaveAttribute("aria-busy", "false");
+    expect(screen.getByRole("button", { name: "dragBlockFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "dragBlockFor:Opening" }))
+      .toHaveAttribute("aria-busy", "false");
+    expect(screen.getByRole("switch", { name: "blockInclusion:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "blockActionsFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "fields.roleFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "fields.contentFor:Opening" }))
+      .toBeDisabled();
+
+    fireEvent.click(screen.getByRole("switch", { name: "blockInclusion:Opening" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
+      target: { value: "Ignored during add" },
+    });
+    fireEvent.click(screen.getByTestId("test-reorder-blocks"));
+
+    expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
+    expect(promptApiMocks.reorderBlocks).not.toHaveBeenCalled();
+
+    await act(async () => {
+      createRequest.resolve(createdBlock);
+      await createRequest.promise;
+    });
+
+    expect(await screen.findByText("newBlockTitle")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }))
+      .not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "batchActions" }))
+      .not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "dragBlockFor:Opening" }))
+      .not.toBeDisabled();
+  });
+
   it("flushes pending block edits before creating a new block", async () => {
     const user = userEvent.setup();
     const savedBlock: PromptBlock = {

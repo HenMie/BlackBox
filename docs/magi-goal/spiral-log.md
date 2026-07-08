@@ -34828,3 +34828,58 @@ Non-claims:
 - This does not change delete payloads, delete confirmation copy, backend API
   behavior, pending-edit error semantics, add/reorder/batch payloads, preview
   rendering, token estimation, or broader prompt-template CRUD behavior.
+
+## 2026-07-08 UI Cycle QM - 审视
+
+Questions:
+
+1. Is adding a block treated as a structure save, or only as a busy state on the
+   add button itself?
+2. While `createBlock` is pending, can users still reorder, batch-toggle, delete,
+   or edit existing blocks against a list whose next `order_no` is already in
+   flight?
+3. Should add, delete, reorder, and batch all share the same interaction
+   boundary while keeping each action's `aria-busy` scoped to the current action?
+
+Findings:
+
+- Add-block requests set `addingBlock` and disabled the add button, but
+  `structureSaving` did not include `addingBlock`.
+- Existing block controls, batch actions, and reorder gestures could remain
+  interactive while a new block was being created.
+- The new regression test failed before implementation because `batchActions`
+  stayed enabled during an in-flight add request.
+
+## 2026-07-08 UI Cycle QM - 执行
+
+Changes:
+
+- Included `addingBlock` in the shared `structureSaving` boundary.
+- Kept add-button `aria-busy` scoped to `addingBlock`, so neighboring disabled
+  controls stay paused without announcing themselves as busy.
+- Added a regression test proving add requests freeze batch, drag, inclusion,
+  block-action, role, title, and content controls, and block reorder/edit saves
+  until the new block request settles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "freezes block editing controls while an add request is in flight"`
+  failed before implementation because `batchActions` remained enabled.
+- Focused add chain passed after implementation: 1 file / 5 selected tests.
+
+## 2026-07-08 UI Cycle QM - 提升
+
+Direction:
+
+- Prompt Canvas now treats every structure-changing operation as one coherent
+  save boundary: add, delete, reorder, and batch inclusion changes all pause
+  conflicting edits until backend truth settles.
+- The interaction model becomes easier to predict: the current action shows its
+  own busy state, while adjacent controls are temporarily unavailable without
+  misleading busy announcements.
+
+Non-claims:
+
+- This does not change create-block payloads, default block content, order
+  assignment rules, add error copy, delete/reorder/batch payloads, preview
+  rendering, token estimation, or broader prompt-template CRUD behavior.
