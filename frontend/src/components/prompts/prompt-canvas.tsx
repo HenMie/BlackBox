@@ -170,6 +170,8 @@ const PromptCanvas = forwardRef<
   const previousTemplateIdRef = useRef(template.id);
   const batchRequestSeqRef = useRef(0);
   const activeBatchRequestRef = useRef<number | null>(null);
+  const addBlockRequestSeqRef = useRef(0);
+  const activeAddBlockRequestRef = useRef<number | null>(null);
   const reorderRequestSeqRef = useRef(0);
   const activeReorderRequestRef = useRef<number | null>(null);
   const previewRequestSeqRef = useRef(0);
@@ -364,6 +366,8 @@ const PromptCanvas = forwardRef<
     setEditorError(null);
     activeBatchRequestRef.current = null;
     setBatchUpdating(false);
+    activeAddBlockRequestRef.current = null;
+    setAddingBlock(false);
     activeReorderRequestRef.current = null;
     setReordering(false);
     setDeletingBlockId(null);
@@ -723,34 +727,51 @@ const PromptCanvas = forwardRef<
   }
 
   async function handleAddBlock() {
-    if (addingBlock || structureSaving) return;
+    if (activeAddBlockRequestRef.current !== null || structureSaving) return;
 
+    const requestTemplateId = template.id;
+    const requestSeq = addBlockRequestSeqRef.current + 1;
+    addBlockRequestSeqRef.current = requestSeq;
+    activeAddBlockRequestRef.current = requestSeq;
     setAddingBlock(true);
     setAddBlockError(null);
     setEditorError(null);
+
+    const isCurrentAddBlockRequest = () =>
+      activeAddBlockRequestRef.current === requestSeq &&
+      templateIdRef.current === requestTemplateId;
+
     try {
       try {
         await flushAllPending();
       } catch {
         return;
       }
+      if (!isCurrentAddBlockRequest()) return;
 
-      const newBlock = await createBlock(template.id, {
+      const newBlock = await createBlock(requestTemplateId, {
         title: t("newBlockTitle"),
         content: " ",
         order_no: committedBlocksRef.current.length,
       });
+      if (!isCurrentAddBlockRequest()) return;
+
       committedBlocksRef.current = [...committedBlocksRef.current, newBlock];
       setBlocks((prev) => [...prev, newBlock]);
       setExpandedIds((prev) => new Set(prev).add(newBlock.id));
       schedulePreviewRefresh();
     } catch (error) {
+      if (!isCurrentAddBlockRequest()) return;
+
       setAddBlockError({
         title: t("addBlockFailed"),
         detail: resolvePromptCanvasErrorMessage(error, t("addBlockFailed")),
       });
     } finally {
-      setAddingBlock(false);
+      if (activeAddBlockRequestRef.current === requestSeq) {
+        activeAddBlockRequestRef.current = null;
+        setAddingBlock(false);
+      }
     }
   }
 

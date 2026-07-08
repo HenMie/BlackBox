@@ -803,6 +803,72 @@ describe("PromptCanvas", () => {
       .not.toBeInTheDocument();
   });
 
+  it("ignores stale add-block responses after switching templates", async () => {
+    const user = userEvent.setup();
+    const firstCreateRequest = createDeferred<PromptBlock>();
+    const secondCreateRequest = createDeferred<PromptBlock>();
+    const staleCreatedBlock: PromptBlock = {
+      ...promptBlock,
+      id: "stale-block",
+      title: "Stale block",
+      order_no: 1,
+    };
+    const secondTemplateBlock: PromptBlock = {
+      ...promptBlock,
+      id: "block-2",
+      template_id: "template-2",
+      title: "Second opening",
+    };
+    const currentCreatedBlock: PromptBlock = {
+      ...secondTemplateBlock,
+      id: "block-3",
+      title: "Current block",
+      content: " ",
+      order_no: 1,
+    };
+    promptApiMocks.createBlock
+      .mockReturnValueOnce(firstCreateRequest.promise)
+      .mockReturnValueOnce(secondCreateRequest.promise);
+
+    const { rerender } = render(
+      <PromptCanvas template={makeTemplate([promptBlock], "template-1")} />
+    );
+
+    await user.click(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }));
+    expect(screen.getByRole("button", { name: "addingBlockFor:Warm Chat" }))
+      .toBeDisabled();
+
+    rerender(<PromptCanvas template={makeTemplate([secondTemplateBlock], "template-2")} />);
+
+    expect(screen.getByText("Second opening")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }))
+      .not.toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }));
+    expect(promptApiMocks.createBlock).toHaveBeenNthCalledWith(2, "template-2", {
+      title: "newBlockTitle",
+      content: " ",
+      order_no: 1,
+    });
+
+    await act(async () => {
+      firstCreateRequest.resolve(staleCreatedBlock);
+      await firstCreateRequest.promise;
+    });
+
+    expect(screen.queryByText("Stale block")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "addingBlockFor:Warm Chat" }))
+      .toBeDisabled();
+
+    await act(async () => {
+      secondCreateRequest.resolve(currentCreatedBlock);
+      await secondCreateRequest.promise;
+    });
+
+    expect(await screen.findByText("Current block")).toBeInTheDocument();
+    expect(screen.queryByText("Stale block")).not.toBeInTheDocument();
+  });
+
   it("rolls back deletion and shows the concrete delete failure", async () => {
     const user = userEvent.setup();
     const confirmSpy = vi.spyOn(window, "confirm");

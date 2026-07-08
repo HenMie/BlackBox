@@ -34533,3 +34533,65 @@ Non-claims:
 - This does not change delete API semantics, target-block pending-edit
   cancellation, add/reorder/batch payloads, preview rendering, token
   estimation, template switching, or broader prompt-template CRUD behavior.
+
+## 2026-07-08 UI Cycle QH - 审视
+
+Questions:
+
+1. If a user starts adding a block and immediately switches templates, does the
+   old request still own the new template's add-button busy state?
+2. Can an old create response append a block from the previous template into
+   the current Prompt Canvas?
+3. If the user starts a second add request on the new template, can the stale
+   first request clear the newer request's loading state?
+
+Findings:
+
+- `handleAddBlock` used the current render's `template.id` when sending the
+  create request, but the response path did not prove that the template was
+  still current before writing state.
+- Template synchronization reset batch, reorder, delete, pending edit, and
+  preview state, but did not invalidate in-flight add-block requests.
+- The new regression test failed before implementation because the switched
+  template still exposed `addingBlockFor`, so the old request kept the new
+  template's add control disabled.
+
+## 2026-07-08 UI Cycle QH - 执行
+
+Changes:
+
+- Added add-block request sequencing and captured the template id at request
+  start.
+- Invalidated any active add-block request when external template state is
+  synchronized, releasing the add button for the newly selected template.
+- Guarded add-block flush continuation, successful responses, error display,
+  and `finally` cleanup so only the current request can mutate current canvas
+  state.
+- Added a regression test where an old template's create response resolves
+  after the user has already switched templates and started a second add.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "ignores stale add-block responses after switching templates"`
+  failed before implementation because the new template's add button stayed
+  disabled as `addingBlockFor`.
+- The same focused test passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 33 tests.
+
+## 2026-07-08 UI Cycle QH - 提升
+
+Direction:
+
+- Prompt Canvas now treats block creation as a template-owned async operation,
+  matching the currentness model already used by preview, reorder, and batch
+  saves.
+- Fast navigation between templates no longer leaves the new template blocked
+  by an old add request, and stale create responses cannot insert old-template
+  blocks into the current editor.
+
+Non-claims:
+
+- This does not change create-block API semantics, add-block payload shape,
+  pending edit validation, delete/reorder/batch behavior, preview rendering,
+  token estimation, or broader prompt-template CRUD behavior.
