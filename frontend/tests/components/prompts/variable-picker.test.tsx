@@ -596,6 +596,101 @@ describe("VariablePicker", () => {
     ).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("clears parameter configuration when the variable scope changes", async () => {
+    const user = userEvent.setup();
+    const onInsert = vi.fn();
+    server.use(
+      http.get("/api/v1/prompts/variables", ({ request }) => {
+        const scope = new URL(request.url).searchParams.get("scope");
+
+        if (scope === "social") {
+          return HttpResponse.json({
+            namespaces: [
+              {
+                namespace: "system",
+                description_key: "variables.ns.system",
+                variables: [
+                  {
+                    key: "date",
+                    full_key: "system.date",
+                    description_key: "variables.system.date",
+                    scopes: ["social"],
+                    parameters: null,
+                  },
+                ],
+              },
+            ],
+          });
+        }
+
+        return HttpResponse.json({
+          namespaces: [
+            {
+              namespace: "chat",
+              description_key: "variables.ns.chat",
+              variables: [
+                {
+                  key: "recent",
+                  full_key: "chat.recent",
+                  description_key: "variables.chat.recent",
+                  scopes: ["chat"],
+                  parameters: [
+                    {
+                      name: "turns",
+                      type: "int",
+                      default: "3",
+                      min_value: 1,
+                      max_value: 20,
+                      description_key: "variables.chat.recent.turns",
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        });
+      }),
+    );
+
+    const { rerender } = render(<VariablePicker scope="chat" onInsert={onInsert} />);
+
+    await user.click(screen.getByRole("button", { name: "variables.insert" }));
+    const namespaceButton = await screen.findByRole("button", {
+      name: "variables.expandNamespace:variables.ns.chat:1",
+    });
+    await user.click(namespaceButton);
+    await user.click(
+      screen.getByRole("button", {
+        name: "variables.configureVariableFor:chat.recent",
+      }),
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: "variables.insertConfiguredVariableFor:chat.recent",
+      }),
+    ).toBeInTheDocument();
+
+    rerender(<VariablePicker scope="social" onInsert={onInsert} />);
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", {
+          name: "variables.insertConfiguredVariableFor:chat.recent",
+        }),
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: "variables.insert" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await user.click(screen.getByRole("button", { name: "variables.insert" }));
+
+    expect(await screen.findByText("variables.ns.system")).toBeInTheDocument();
+    expect(screen.queryByText("{{chat.recent}}")).not.toBeInTheDocument();
+    expect(onInsert).not.toHaveBeenCalled();
+  });
+
   it("keeps long block-target trigger labels compact without losing the full action", () => {
     const longTitle = "Opening instructions for a very long relationship continuity prompt";
     const visibleLabel = `variables.insertIntoBlockShort:${longTitle}`;

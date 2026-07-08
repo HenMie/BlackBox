@@ -35232,3 +35232,68 @@ Non-claims:
 - This does not change rendered preview payloads, variable diagnostics, stale
   preview refresh rules, clipboard error exposure, block rendering, or preview
   statistics.
+
+## 2026-07-08 UI Cycle QT - 审视
+
+Questions:
+
+1. If a user opens a parameterized variable panel and the variable scope changes,
+   can the old variable still be inserted into the new scope?
+2. Does the picker reset local search, expansion, and parameter draft state at
+   the same boundary as the variable catalog changes?
+3. Can the configured insert action trust that the currently configured variable
+   is still present in the visible catalog?
+
+Findings:
+
+- The variable picker stored a selected `Variable` object in local component
+  state.
+- Scope changes refreshed the catalog, but the open parameter panel could still
+  hold and submit the previous variable object.
+- That made the catalog state visible in the UI less authoritative than the
+  insert action.
+
+## 2026-07-08 UI Cycle QT - 执行
+
+Changes:
+
+- Split the variable picker into an outer catalog loader and a keyed inner
+  picker so scope changes remount local picker state.
+- Derived the active parameter configuration from the visible catalog keys.
+- Guarded configured insertion so a variable that is no longer present in the
+  catalog cannot be submitted.
+- Added a regression test for changing from a parameterized chat variable scope
+  to a different scope before insertion.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx -t "clears parameter configuration"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  first caught a synchronous `setState`-in-effect implementation; the component
+  was then refactored to a keyed inner picker.
+- `cd frontend && npm test -- --run tests/components/prompts/variable-picker.test.tsx`
+  passed after implementation: 1 file / 13 tests.
+- `cd frontend && npm run lint -- src/components/prompts/variable-picker.tsx tests/components/prompts/variable-picker.test.tsx`
+  passed after refactor.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/variable-picker.tsx frontend/tests/components/prompts/variable-picker.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 862 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3126/healthz` returned `{"status":"ok"}` from a
+  temporary dev server, and port 3126 was clear after shutdown.
+
+## 2026-07-08 UI Cycle QT - 提升
+
+Direction:
+
+- Variable insertion now follows the currently loaded scope instead of a stale
+  parameter panel object.
+- The picker treats scope changes as a hard local-state boundary while keeping
+  catalog loading and retry behavior unchanged.
+
+Non-claims:
+
+- This does not change prompt variable API responses, template rendering,
+  variable parsing, prompt preview diagnostics, or backend variable resolution.

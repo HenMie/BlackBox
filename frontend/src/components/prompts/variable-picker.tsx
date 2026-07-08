@@ -20,11 +20,40 @@ interface VariablePickerProps {
   onInsert: (variable: string) => void;
 }
 
+interface VariablePickerContentProps extends Omit<VariablePickerProps, "scope"> {
+  namespaces: VariableNamespace[];
+  loading: boolean;
+  error: string | null;
+  refresh: () => void;
+}
+
 const PICKER_MAX_HEIGHT_CSS = "min(var(--radix-popover-content-available-height, 400px), 320px)";
 
 function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
-  const t = useTranslations();
   const { namespaces, loading, error, refresh } = usePromptVariables(scope);
+
+  return (
+    <VariablePickerContent
+      key={scope}
+      targetTitle={targetTitle}
+      onInsert={onInsert}
+      namespaces={namespaces}
+      loading={loading}
+      error={error}
+      refresh={refresh}
+    />
+  );
+}
+
+function VariablePickerContent({
+  targetTitle,
+  onInsert,
+  namespaces,
+  loading,
+  error,
+  refresh,
+}: VariablePickerContentProps) {
+  const t = useTranslations();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [expandedNs, setExpandedNs] = useState<Set<string>>(new Set());
@@ -65,12 +94,25 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
         })
       : t("variables.clearSearchForQuery", { query: trimmedSearch })
     : t("variables.clearSearch");
+  const visibleVariableKeys = useMemo(
+    () =>
+      new Set(
+        namespaces.flatMap((namespace) =>
+          namespace.variables.map((variable) => variable.full_key),
+        ),
+      ),
+    [namespaces],
+  );
+  const activeConfiguring =
+    configuring && visibleVariableKeys.has(configuring.full_key)
+      ? configuring
+      : null;
 
   useEffect(() => {
-    if (configuring || !focusSearchAfterBackRef.current) return;
+    if (activeConfiguring || !focusSearchAfterBackRef.current) return;
     focusSearchAfterBackRef.current = false;
     searchInputRef.current?.focus();
-  }, [configuring]);
+  }, [activeConfiguring]);
 
   const filteredNamespaces = useMemo(() => {
     if (!trimmedSearch) return namespaces;
@@ -114,15 +156,16 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
   };
 
   const handleParamInsert = () => {
-    if (!configuring) return;
-    const params = configuring.parameters!;
+    if (!activeConfiguring) return;
+
+    const params = activeConfiguring.parameters!;
     // Always include parameters so the intent is explicit
     const parts = params.map((p) => {
       const val = paramValues[p.name] ?? p.default;
       return `${p.name}=${val}`;
     });
     const suffix = `(${parts.join(",")})`;
-    onInsert(`${configuring.full_key}${suffix}`);
+    onInsert(`${activeConfiguring.full_key}${suffix}`);
     setConfiguring(null);
     setParamValues({});
     setOpen(false);
@@ -166,9 +209,9 @@ function VariablePicker({ scope, targetTitle, onInsert }: VariablePickerProps) {
         }}
         style={{ maxHeight: PICKER_MAX_HEIGHT_CSS }}
       >
-        {configuring ? (
+        {activeConfiguring ? (
           <ParamConfigPanel
-            variable={configuring}
+            variable={activeConfiguring}
             paramValues={paramValues}
             onParamChange={(name, value) => setParamValues((prev) => ({ ...prev, [name]: value }))}
             onInsert={handleParamInsert}
