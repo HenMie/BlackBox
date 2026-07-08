@@ -708,16 +708,22 @@ const PromptCanvas = forwardRef<
   }
 
   async function handleAddBlock() {
-    if (addingBlock) return;
+    if (addingBlock || reordering) return;
 
     setAddingBlock(true);
     setAddBlockError(null);
     setEditorError(null);
     try {
+      try {
+        await flushAllPending();
+      } catch {
+        return;
+      }
+
       const newBlock = await createBlock(template.id, {
         title: t("newBlockTitle"),
         content: " ",
-        order_no: blocks.length,
+        order_no: committedBlocksRef.current.length,
       });
       committedBlocksRef.current = [...committedBlocksRef.current, newBlock];
       setBlocks((prev) => [...prev, newBlock]);

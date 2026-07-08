@@ -738,6 +738,71 @@ describe("PromptCanvas", () => {
     expect(await screen.findByText("Opening")).toBeInTheDocument();
   });
 
+  it("flushes pending block edits before creating a new block", async () => {
+    const user = userEvent.setup();
+    const savedBlock: PromptBlock = {
+      ...promptBlock,
+      title: "Edited before add",
+    };
+    const newBlock: PromptBlock = {
+      ...promptBlock,
+      id: "block-2",
+      title: "newBlockTitle",
+      content: " ",
+      order_no: 1,
+    };
+    promptApiMocks.updateBlock.mockResolvedValueOnce(savedBlock);
+    promptApiMocks.createBlock.mockResolvedValueOnce(newBlock);
+
+    render(<PromptCanvas template={makeTemplate([promptBlock])} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
+      target: { value: "Edited before add" },
+    });
+
+    expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }));
+
+    await waitFor(() => {
+      expect(promptApiMocks.createBlock).toHaveBeenCalledTimes(1);
+    });
+    expect(promptApiMocks.updateBlock).toHaveBeenCalledWith(promptBlock.id, {
+      title: "Edited before add",
+    });
+    expect(promptApiMocks.updateBlock.mock.invocationCallOrder[0])
+      .toBeLessThan(promptApiMocks.createBlock.mock.invocationCallOrder[0]);
+    expect(promptApiMocks.createBlock).toHaveBeenCalledWith("template-1", {
+      title: "newBlockTitle",
+      content: " ",
+      order_no: 1,
+    });
+    expect(await screen.findByDisplayValue("Edited before add")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "fields.titleFor:newBlockTitle" }))
+      .toBeInTheDocument();
+  });
+
+  it("does not create a block when pending edits fail before add", async () => {
+    const user = userEvent.setup();
+    promptApiMocks.updateBlock.mockRejectedValueOnce(new Error("title rejected"));
+
+    render(<PromptCanvas template={makeTemplate([promptBlock])} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
+      target: { value: "Rejected before add" },
+    });
+
+    await user.click(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }));
+
+    const alert = await screen.findByRole("alert", { name: "saveFailed" });
+    expect(alert).toHaveAccessibleDescription("title rejected");
+    expect(promptApiMocks.createBlock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert", { name: "addBlockFailed" }))
+      .not.toBeInTheDocument();
+  });
+
   it("rolls back deletion and shows the concrete delete failure", async () => {
     const user = userEvent.setup();
     const confirmSpy = vi.spyOn(window, "confirm");

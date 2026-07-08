@@ -34346,3 +34346,68 @@ Non-claims:
 - This does not change reorder API semantics, delete confirmation behavior,
   batch payloads, variable insertion behavior outside reorder saving, preview
   rendering, token estimation, or template switching behavior.
+
+## 2026-07-08 UI Cycle QE - 审视
+
+Questions:
+
+1. If a user edits a prompt block title/content and immediately clicks "Add
+   block", does the editor preserve the pending edit before mutating the block
+   list?
+2. Is adding a block treated consistently with reorder and batch actions, which
+   already merge or flush pending block edits before committing a broader
+   structure change?
+3. If the pending edit fails to save, should the editor keep the failure on the
+   original edit instead of continuing with a new block request?
+
+Findings:
+
+- `handleAddBlock` created the new block directly from the current rendered
+  block count and did not flush pending debounce saves first.
+- The reorder flow had already been tightened to flush pending edits and then
+  recompute from `committedBlocksRef`, so add-block was the remaining
+  inconsistent structure mutation in the canvas toolbar.
+- A save failure before add needed to remain an explicit save failure; surfacing
+  it as an add-block failure would make the user debug the wrong action.
+
+## 2026-07-08 UI Cycle QE - 执行
+
+Changes:
+
+- Updated `handleAddBlock` to ignore add requests while reorder saving is in
+  flight, matching the disabled toolbar state.
+- Added a pending-edit flush before the create-block request. If the flush
+  fails, add-block stops and preserves the concrete save error already shown by
+  the save path.
+- Switched the new block `order_no` source from optimistic rendered state to
+  `committedBlocksRef.current.length` after the flush succeeds.
+- Added regression tests for both paths: pending edits save before block
+  creation, and failed pending edits prevent block creation without showing an
+  add-block error.
+
+Verification:
+
+- The new focused regression tests failed before implementation: `updateBlock`
+  was not called before `createBlock`, and the save-failure path still attempted
+  a create.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "creating a new block|pending edits fail before add"`
+  passed after implementation: 1 file / 2 selected tests.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 29 tests.
+
+## 2026-07-08 UI Cycle QE - 提升
+
+Direction:
+
+- Prompt Canvas structure actions should form a consistent transaction rhythm:
+  save pending local edits first, then mutate the block list, then refresh the
+  preview from server-confirmed state.
+- Users can now move quickly from editing to adding without needing to wait for
+  debounce timing or mentally track whether the previous block has been saved.
+
+Non-claims:
+
+- This does not change create-block API payload shape beyond deriving
+  `order_no` from committed block truth, nor does it change delete, reorder,
+  batch update, preview rendering, token estimation, or template switching
+  behavior.
