@@ -81,6 +81,7 @@ export function ChatImportSection({
   const [result, setResult] = useState<ChatImportResultState | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const characterIdRef = useRef(characterId);
+  const targetStateRef = useRef(targetState);
   const conversationsRequestSeqRef = useRef(0);
   const importRequestSeqRef = useRef(0);
   const conversationLoadErrorTitleId = useId();
@@ -92,6 +93,7 @@ export function ChatImportSection({
   const uploadRequirementId = useId();
   const uploadBlockedReasonId = useId();
   characterIdRef.current = characterId;
+  targetStateRef.current = targetState;
   const targetId = targetState.characterId === characterId ? targetState.targetId : NEW_CONVERSATION;
   const uploadLabel = importing ? t("importUploading") : t("importSelectFile");
   const selectedFormatLabel = format === "sillytavern" ? "SillyTavern (.jsonl)" : "LobeHub (.json)";
@@ -160,6 +162,15 @@ export function ChatImportSection({
       if (!isCurrentConversationsRequest()) return;
       setConversations(data);
       setConversationLoadError(null);
+      const currentTargetState = targetStateRef.current;
+      if (
+        currentTargetState.characterId === requestCharacterId &&
+        currentTargetState.targetId !== NEW_CONVERSATION &&
+        !data.some((conversation) => conversation.id === currentTargetState.targetId)
+      ) {
+        setTargetState({ characterId: requestCharacterId, targetId: NEW_CONVERSATION });
+        setResult(null);
+      }
     } catch (error) {
       if (!isCurrentConversationsRequest()) return;
       setConversations([]);

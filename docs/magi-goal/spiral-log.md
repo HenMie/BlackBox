@@ -42789,3 +42789,64 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDP - 审视
+
+Questions:
+
+1. 会话列表刷新后，已选择的目标会话如果消失，上传是否仍会使用旧 ID？
+2. 目标选择器是否可能显示空值，让用户看不到真实上传目标？
+3. 能否只在权威列表返回时校验目标，避免误判刚创建的新会话中间态？
+
+Findings:
+
+- 目标选择状态独立于会话列表，旧 `targetId` 可以在刷新后继续存在。
+- 如果刷新后的列表不包含旧目标，Select 触发器会变空，但上传仍可继续。
+- 初版 effect 校验会在新会话刚创建、列表刷新尚未返回时误清成功/失败结果。
+
+## 2026-07-09 UI Cycle RDP - 执行
+
+Changes:
+
+- 新增 `targetStateRef`，让会话列表请求返回时读取当前目标状态。
+- 在 `fetchConversations` 成功返回后校验目标：如果当前目标属于本角色、不是新建、
+  且不在返回列表中，则重置为 `NEW_CONVERSATION` 并清理旧导入结果。
+- 新增测试覆盖：选中 `Thread One` 导入后，刷新列表只剩 `Thread Two`，目标应回到
+  `importNewConversation`，再次上传应 POST `/v1/conversations`，且不会再次导入到
+  `conv-1`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 16 tests, target trigger stayed blank
+  instead of `importNewConversation`.
+- First implementation attempt failed 2 existing tests because a render-time
+  effect reset newly created conversations before refresh returned; final
+  implementation moved validation into the conversation-list response path.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 16 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- Local static scan found `targetStateRef`, `currentTargetState`, the new stale
+  target reset test, `Thread Two`, and `importNewConversation`.
+- `make test-frontend` passed: 125 files / 960 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RDP - 提升
+
+Direction:
+
+- 导入目标现在由最新会话列表收敛，避免用户在看不到目标的情况下继续上传。
+- 目标消失后的默认动作是回到“创建新对话”，保留可恢复路径且不猜测替代会话。
+- 本块只声明前端目标选择有效性收敛，不扩大到后端会话删除、并发协作、导入幂等、
+  会话归档或服务端权限校验。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.

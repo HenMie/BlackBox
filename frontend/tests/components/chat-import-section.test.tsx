@@ -560,6 +560,63 @@ describe("ChatImportSection", () => {
     expect(screen.queryByText("importSuccess")).not.toBeInTheDocument();
   });
 
+  it("resets to new conversation when the selected target disappears after refresh", async () => {
+    const user = userEvent.setup();
+    let conversationListRequests = 0;
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path.startsWith("/v1/conversations?")) {
+        conversationListRequests += 1;
+        return Promise.resolve(
+          conversationListRequests === 1
+            ? [{ id: "conv-1", title: "Thread One" }]
+            : [{ id: "conv-2", title: "Thread Two" }],
+        );
+      }
+      if (path === "/v1/conversations/conv-1/import?format=sillytavern" && options?.method === "POST") {
+        return Promise.resolve({ imported_count: 1, skipped_count: 0 });
+      }
+      if (path === "/v1/conversations" && options?.method === "POST") {
+        return Promise.resolve({ id: "conv-new" });
+      }
+      if (path === "/v1/conversations/conv-new/import?format=sillytavern" && options?.method === "POST") {
+        return Promise.resolve({ imported_count: 1, skipped_count: 0 });
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    const { container } = renderSection();
+
+    await user.click(await screen.findByRole("combobox", { name: "importTarget" }));
+    await user.click(await screen.findByText("Thread One"));
+
+    uploadChatFile(container);
+
+    await waitFor(() => {
+      expect(
+        apiMock.mock.calls.filter(([path]) => String(path).startsWith("/v1/conversations?")),
+      ).toHaveLength(2);
+    });
+    expect(await screen.findByRole("combobox", { name: "importTarget" }))
+      .toHaveTextContent("importNewConversation");
+
+    uploadChatFile(container);
+
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith("/v1/conversations", {
+        method: "POST",
+        body: JSON.stringify({
+          character_id: "char-1",
+          user_profile_id: "profile-1",
+        }),
+      });
+    });
+    expect(
+      apiMock.mock.calls.filter(([path]) =>
+        path === "/v1/conversations/conv-1/import?format=sillytavern",
+      ),
+    ).toHaveLength(1);
+  });
+
   it("locks format, target, and file selection while an import is pending", async () => {
     const user = userEvent.setup();
     const pendingImport = createDeferred<{ imported_count: number; skipped_count: number }>();
