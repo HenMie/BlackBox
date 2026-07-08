@@ -444,9 +444,15 @@ describe("ChatImportSection", () => {
   });
 
   it("announces successful import and refreshes the conversation list", async () => {
+    let conversationListRequests = 0;
     apiMock.mockImplementation((path: string, options?: RequestInit) => {
       if (path.startsWith("/v1/conversations?")) {
-        return Promise.resolve([]);
+        conversationListRequests += 1;
+        return Promise.resolve(
+          conversationListRequests === 1
+            ? []
+            : [{ id: "conv-new", title: "Imported Thread" }],
+        );
       }
       if (path === "/v1/conversations" && options?.method === "POST") {
         return Promise.resolve({ id: "conv-new" });
@@ -475,5 +481,7 @@ describe("ChatImportSection", () => {
         ),
       ).toHaveLength(2);
     });
+    expect(await screen.findByRole("combobox", { name: "importTarget" }))
+      .toHaveTextContent("Imported Thread");
   });
 });

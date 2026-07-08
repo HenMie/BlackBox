@@ -42430,3 +42430,61 @@ Non-claims:
 - This does not change chat import request semantics, retry policy, upload
   cancellation, server-side validation, parser behavior, conversation creation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDJ - 审视
+
+Questions:
+
+1. 导入到新建对话成功后，目标选择器是否会跟随刚创建的对话？
+2. 下一次导入是否会因为目标仍停在“新建对话”而意外再创建一个新对话？
+3. 当前测试是否覆盖了刷新会话列表之后的目标选择状态？
+
+Findings:
+
+- 新建对话导入成功后会刷新会话列表，但目标状态仍保持 `importNewConversation`。
+- 用户连续导入时容易误以为后续文件会进入刚创建的对话，实际会再次新建对话。
+- 成功导入测试只断言刷新列表，没有断言刷新后的选中目标。
+
+## 2026-07-09 UI Cycle RDJ - 执行
+
+Changes:
+
+- 在新建对话导入路径记录本轮创建的 conversation id。
+- 成功导入并刷新会话列表后，将目标状态切换到刚创建的对话。
+- 扩展成功导入测试，让第二次会话列表请求返回新对话，并断言目标选择器显示
+  `Imported Thread`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 11 tests, expected target selector
+  to show `Imported Thread` but it still showed `importNewConversation`.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 11 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- Local static scan found `createdConversationId`,
+  `setTargetState({ characterId: requestCharacterId, targetId: createdConversationId })`,
+  `Imported Thread`, and `conversationListRequests`.
+- `make test-frontend` passed: 125 files / 955 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RDJ - 提升
+
+Direction:
+
+- 新建对话导入成功后，后续导入默认锚定到刚创建的对话，减少连续导入时意外产生
+  多个新对话的风险。
+- 导入反馈、列表刷新和目标选择现在形成同一条用户可理解的状态链。
+- 本块只声明新建导入成功后的目标选择状态收敛，不扩大到后端导入协议、文件解析、
+  请求取消、服务端幂等或会话命名策略。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, conversation title
+  generation, imported/skipped counts, media/storage semantics, or backend
+  import handling.

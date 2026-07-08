@@ -185,6 +185,7 @@ export function ChatImportSection({
 
     try {
       let convId = targetId;
+      let createdConversationId: string | null = null;
 
       // Create a new conversation if needed
       if (convId === NEW_CONVERSATION) {
@@ -207,6 +208,7 @@ export function ChatImportSection({
         });
         if (!isCurrentImportRequest()) return;
         convId = created.id;
+        createdConversationId = created.id;
       }
 
       if (!isCurrentImportRequest()) return;
@@ -223,6 +225,9 @@ export function ChatImportSection({
         type: "success",
         text: t("importSuccess", { count: res.imported_count, skipped: res.skipped_count }),
       });
+      if (createdConversationId) {
+        setTargetState({ characterId: requestCharacterId, targetId: createdConversationId });
+      }
       void fetchConversations();
     } catch (err) {
       if (!isCurrentImportRequest()) return;
