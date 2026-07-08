@@ -891,10 +891,12 @@ describe("PromptManagementDialog", () => {
     expect(createPromptSchemeMock).not.toHaveBeenCalled();
   });
 
-  it("offers an explicit cancel action for scheme creation and drops stale completions", async () => {
+  it("offers cancel before submit and locks pending scheme creation", async () => {
     const user = userEvent.setup();
-    const createRequest = createDeferred<{ id: string }>();
-    createTemplateMock.mockReturnValueOnce(createRequest.promise);
+    const createTemplateRequest = createDeferred<{ id: string }>();
+    const createSchemeRequest = createDeferred<{ id: string }>();
+    createTemplateMock.mockReturnValueOnce(createTemplateRequest.promise);
+    createPromptSchemeMock.mockReturnValueOnce(createSchemeRequest.promise);
 
     await renderDialog({
       chatSchemeId: "scheme-1",
@@ -903,139 +905,121 @@ describe("PromptManagementDialog", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "promptManagement.createScheme" }));
-    await user.type(
-      screen.getByRole("textbox", { name: "character.schemeName" }),
-      "Cancelable Chat",
-    );
-    await user.click(screen.getByRole("button", { name: "character.createScheme" }));
-
-    expect(
-      await screen.findByRole("button", { name: "promptManagement.creatingScheme" }),
-    ).toHaveAttribute("aria-busy", "true");
-
-    await user.click(screen.getByRole("button", { name: "common.cancel" }));
-    await waitFor(() => {
-      expect(
-        screen.queryByRole("textbox", { name: "character.schemeName" }),
-      ).not.toBeInTheDocument();
-    });
-
-    await act(async () => {
-      createRequest.resolve({ id: "tpl-stale" });
-      await createRequest.promise;
-    });
-
-    expect(createPromptSchemeMock).not.toHaveBeenCalled();
-    expect(mockRefresh).not.toHaveBeenCalled();
-    expect(onChatSchemeChange).not.toHaveBeenCalled();
-  });
-
-  it("ignores stale create completions after the create dialog closes", async () => {
-    const user = userEvent.setup();
-    const createRequest = createDeferred<{ id: string }>();
-    createTemplateMock.mockReturnValueOnce(createRequest.promise);
-
-    await renderDialog({
-      chatSchemeId: "scheme-1",
-      onChatSchemeChange,
-      characterId: "char-1",
-    });
+    let createDialog = screen.getByRole("dialog", { name: "character.schemeCreateTitle" });
+    await user.click(within(createDialog).getByRole("button", { name: "common.cancel" }));
+    expect(screen.queryByRole("dialog", { name: "character.schemeCreateTitle" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "promptManagement.createScheme" }));
+    createDialog = screen.getByRole("dialog", { name: "character.schemeCreateTitle" });
     await user.type(
-      screen.getByRole("textbox", { name: "character.schemeName" }),
+      within(createDialog).getByRole("textbox", { name: "character.schemeName" }),
       "Focused Chat",
     );
-    await user.click(screen.getByRole("button", { name: "character.createScheme" }));
+    await user.click(within(createDialog).getByRole("button", { name: "character.createScheme" }));
 
-    expect(
-      await screen.findByRole("button", { name: "promptManagement.creatingScheme" }),
-    ).toHaveAttribute("title", "promptManagement.creatingScheme");
-
-    await user.click(screen.getByRole("button", { name: "common.close" }));
-    await waitFor(() => {
-      expect(
-        screen.queryByRole("textbox", { name: "character.schemeName" }),
-      ).not.toBeInTheDocument();
+    const creatingButton = await within(createDialog).findByRole("button", {
+      name: "promptManagement.creatingScheme",
     });
+    expect(creatingButton).toHaveAttribute("aria-busy", "true");
+    expect(within(createDialog).getByRole("button", { name: "common.cancel" })).toBeDisabled();
+    expect(within(createDialog).queryByRole("button", { name: "common.close" })).not.toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "character.schemeCreateTitle" })).toBeInTheDocument();
 
     await act(async () => {
-      createRequest.resolve({ id: "tpl-stale" });
-      await createRequest.promise;
-    });
-
-    expect(createTemplateMock).toHaveBeenCalledTimes(1);
-    expect(createPromptSchemeMock).not.toHaveBeenCalled();
-    expect(mockRefresh).not.toHaveBeenCalled();
-    expect(onChatSchemeChange).not.toHaveBeenCalled();
-  });
-
-  it("resets create busy state when the create dialog closes before the request settles", async () => {
-    const user = userEvent.setup();
-    const staleCreateRequest = createDeferred<{ id: string }>();
-    createTemplateMock
-      .mockReturnValueOnce(staleCreateRequest.promise)
-      .mockResolvedValueOnce({ id: "tpl-retry", name: "Retry Chat" });
-
-    await renderDialog({
-      chatSchemeId: "scheme-1",
-      onChatSchemeChange,
-      characterId: "char-1",
-    });
-
-    await user.click(screen.getByRole("button", { name: "promptManagement.createScheme" }));
-    await user.type(
-      screen.getByRole("textbox", { name: "character.schemeName" }),
-      "Stale Chat",
-    );
-    await user.click(screen.getByRole("button", { name: "character.createScheme" }));
-
-    expect(
-      await screen.findByRole("button", { name: "promptManagement.creatingScheme" }),
-    ).toHaveAttribute("aria-busy", "true");
-
-    await user.click(screen.getByRole("button", { name: "common.close" }));
-    await waitFor(() => {
-      expect(
-        screen.queryByRole("textbox", { name: "character.schemeName" }),
-      ).not.toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: "promptManagement.createScheme" }));
-    const reopenedNameInput = screen.getByRole("textbox", {
-      name: "character.schemeName",
-    });
-    expect(reopenedNameInput).toBeEnabled();
-    expect(reopenedNameInput).toHaveValue("");
-
-    await user.type(reopenedNameInput, "Retry Chat");
-    await user.click(screen.getByRole("button", { name: "character.createScheme" }));
-
-    await waitFor(() => {
-      expect(createTemplateMock).toHaveBeenCalledTimes(2);
-    });
-    expect(createTemplateMock).toHaveBeenLastCalledWith({
-      name: "Retry Chat",
-      scope: "chat",
+      createTemplateRequest.resolve({ id: "tpl-created" });
+      await createTemplateRequest.promise;
     });
     await waitFor(() => {
       expect(createPromptSchemeMock).toHaveBeenCalledWith({
-        name: "Retry Chat",
+        name: "Focused Chat",
         scope: "chat",
-        template_id: "tpl-retry",
+        template_id: "tpl-created",
       });
     });
+    await act(async () => {
+      createSchemeRequest.resolve({ id: "scheme-created" });
+      await createSchemeRequest.promise;
+    });
+    await waitFor(() => {
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      expect(onChatSchemeChange).toHaveBeenCalledWith("scheme-created");
+      expect(screen.queryByRole("dialog", { name: "character.schemeCreateTitle" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("clears scheme creation drafts when the dialog closes before submit", async () => {
+    const user = userEvent.setup();
+
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    await user.click(screen.getByRole("button", { name: "promptManagement.createScheme" }));
+    let createDialog = screen.getByRole("dialog", { name: "character.schemeCreateTitle" });
+    await user.type(
+      within(createDialog).getByRole("textbox", { name: "character.schemeName" }),
+      "Draft Chat",
+    );
+    await user.click(within(createDialog).getByRole("button", { name: "common.close" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "character.schemeCreateTitle" })).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "promptManagement.createScheme" }));
+    createDialog = screen.getByRole("dialog", { name: "character.schemeCreateTitle" });
+
+    expect(within(createDialog).getByRole("textbox", { name: "character.schemeName" })).toHaveValue("");
+    expect(createTemplateMock).not.toHaveBeenCalled();
+    expect(createPromptSchemeMock).not.toHaveBeenCalled();
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(onChatSchemeChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps scheme creation pending after Escape and shows concrete failures", async () => {
+    const user = userEvent.setup();
+    const createRequest = createDeferred<{ id: string }>();
+    createTemplateMock.mockReturnValueOnce(createRequest.promise);
+
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    await user.click(screen.getByRole("button", { name: "promptManagement.createScheme" }));
+    const createDialog = screen.getByRole("dialog", { name: "character.schemeCreateTitle" });
+    await user.type(
+      within(createDialog).getByRole("textbox", { name: "character.schemeName" }),
+      "Retry Chat",
+    );
+    await user.click(within(createDialog).getByRole("button", { name: "character.createScheme" }));
+
+    expect(
+      await within(createDialog).findByRole("button", { name: "promptManagement.creatingScheme" }),
+    ).toHaveAttribute("aria-busy", "true");
+
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "character.schemeCreateTitle" })).toBeInTheDocument();
 
     await act(async () => {
-      staleCreateRequest.resolve({ id: "tpl-stale" });
-      await staleCreateRequest.promise;
+      createRequest.reject(new Error("template service offline"));
+      await expect(createRequest.promise).rejects.toThrow("template service offline");
     });
 
-    expect(createPromptSchemeMock).toHaveBeenCalledTimes(1);
-    expect(createPromptSchemeMock).not.toHaveBeenCalledWith({
-      name: "Stale Chat",
-      scope: "chat",
-      template_id: "tpl-stale",
+    const alert = await within(createDialog).findByRole("alert", {
+      name: "promptManagement.createSchemeFailed",
     });
+    expect(alert).toHaveAccessibleDescription("template service offline");
+    expect(within(createDialog).getByRole("textbox", { name: "character.schemeName" })).toBeEnabled();
+    expect(within(createDialog).getByRole("button", { name: "character.createScheme" })).toBeEnabled();
+    expect(createTemplateMock).toHaveBeenCalledWith({
+      name: "Retry Chat",
+      scope: "chat",
+    });
+    expect(createPromptSchemeMock).not.toHaveBeenCalled();
   });
 });

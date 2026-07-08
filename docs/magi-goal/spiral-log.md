@@ -36496,3 +36496,78 @@ Non-claims:
   semantics, backend cancellation, scheme list refresh internals, default scheme
   selection, prompt management modal behavior, or stale-request handling for
   scope changes.
+
+## 2026-07-08 UI Cycle RL - 审视
+
+Questions:
+
+1. Does the full prompt-management modal follow the same multi-step create
+   contract as the inline prompt-scheme selector?
+2. While a management-modal scheme create request is pending, can the user still
+   close the inner create dialog and cause the frontend to abandon a
+   template-to-scheme sequence?
+3. Can pre-submit close remain available without preserving a post-submit local
+   cancellation affordance that the backend does not actually support?
+
+Findings:
+
+- `PromptManagementDialog` used the same template-then-scheme creation sequence
+  as the inline selector.
+- Its create dialog already named the creating state, disabled the submit
+  button, and froze the name input.
+- The footer cancel action and top-right close affordance stayed available
+  during creation.
+- Closing the dialog while pending cleared `activeCreateRequestRef`, so a
+  later template response was intentionally ignored instead of continuing to the
+  scheme creation step.
+
+## 2026-07-08 UI Cycle RL - 执行
+
+Changes:
+
+- Guarded prompt-management create-dialog close requests while a create request
+  is active.
+- Hid the inner create dialog's top-right close affordance during pending
+  creation.
+- Disabled footer cancel during pending creation while preserving pre-submit
+  cancel and draft clearing.
+- Updated regression coverage for pre-submit cancel, pending cancel disablement,
+  hidden close affordance, Escape dismissal blocking, successful continuation
+  through template-to-scheme creation, and failure recovery after an attempted
+  Escape close.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "locks pending scheme creation|keeps scheme creation pending"`
+  failed before implementation because pending cancel remained enabled and
+  Escape closed the inner create dialog.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "locks pending scheme creation|keeps scheme creation pending|clears scheme creation drafts"`
+  passed after implementation: 1 file / 3 tests.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed: 1 file / 26 tests.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/tests/components/prompt-management-dialog.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 882 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RL - 提升
+
+Direction:
+
+- Prompt configuration now has a consistent multi-step create rule in both
+  inline and full-management contexts: submission starts a committed local
+  workflow, not a dismissible draft.
+- Pre-submit close remains an explicit editing escape; post-submit close
+  disappears until the request completes or fails.
+- Failure recovery should happen in-place with the concrete backend error, so
+  users can correct or retry without losing context.
+
+Non-claims:
+
+- This does not change prompt template API semantics, prompt scheme API
+  semantics, backend cancellation, global prompt-management outer-dialog
+  behavior, tab switching behavior, delete scheme behavior, duplicate template
+  behavior, or stale handling caused by parent unmounts.

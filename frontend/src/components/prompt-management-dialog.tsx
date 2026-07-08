@@ -301,6 +301,7 @@ function ScopeTabContent({
   createOpenRef.current = createOpen;
 
   const handleCreateOpenChange = (open: boolean) => {
+    if (!open && activeCreateRequestRef.current !== null) return;
     createDialogSessionSeqRef.current += 1;
     if (!open) {
       activeCreateRequestRef.current = null;
@@ -632,7 +633,7 @@ function ScopeTabContent({
       {/* Create scheme dialog */}
       {createOpen && (
         <Dialog open={createOpen} onOpenChange={handleCreateOpenChange}>
-          <DialogContent>
+          <DialogContent showCloseButton={!creating}>
             <DialogHeader>
               <DialogTitle>{tc("schemeCreateTitle")}</DialogTitle>
               <DialogDescription>{t("schemeCreateDesc")}</DialogDescription>
@@ -663,6 +664,7 @@ function ScopeTabContent({
                 type="button"
                 variant="outline"
                 onClick={() => handleCreateOpenChange(false)}
+                disabled={creating}
                 aria-label={common("cancel")}
                 title={common("cancel")}
               >
