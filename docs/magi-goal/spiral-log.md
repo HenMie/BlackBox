@@ -41835,3 +41835,65 @@ Non-claims:
 - This does not change avatar upload request semantics, media URL generation,
   file validation rules, avatar preview rendering, upload error copy, storage
   semantics, generic FileUploader behavior, or backend media handling.
+
+## 2026-07-09 UI Cycle RCZ - 审视
+
+Questions:
+
+1. 聊天输入附件上传中状态是否和通用/头像上传器使用同一公告基线？
+2. 上传按钮和发送按钮是否都能被 status 解释“为什么暂时不可用”？
+3. 附件上传 spinner 是否只承担视觉反馈，不暴露给辅助技术？
+
+Findings:
+
+- 聊天输入已有上传中文案、禁用态和发送按钮到 status 的 `aria-describedby`
+  关联。
+- 附件上传 status 只有 `role="status"` 和 `aria-live="polite"`，缺少显式
+  `aria-busy` 和 `aria-atomic`。
+- 上传按钮没有关联同一个 status，上传 spinner 也没有显式 `aria-hidden`。
+
+## 2026-07-09 UI Cycle RCZ - 执行
+
+Changes:
+
+- 聊天输入附件上传按钮在 pending 时关联 `uploadStatusId`，让上传按钮和发送按钮
+  共享同一状态说明。
+- 附件上传 status 增加显式 `aria-busy="true"` 和 `aria-atomic="true"`。
+- 上传按钮 pending spinner 增加 `aria-hidden="true"`。
+- 扩展 ChatInput 测试，覆盖 status busy/live/atomic、上传按钮描述关联和隐藏
+  spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/chat-input.test.tsx`
+  failed before implementation: 1 failed / 16 tests, the attachment upload
+  status lacked `aria-busy`.
+- `cd frontend && npm test -- --run tests/components/chat/chat-input.test.tsx`
+  passed after implementation: 1 file / 16 tests.
+- `cd frontend && npm run lint -- src/components/chat/chat-input.tsx tests/components/chat/chat-input.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/chat-input.tsx frontend/tests/components/chat/chat-input.test.tsx`
+  returned `[]`.
+- Local static scan found `uploadingAttachmentsStatus`, pending
+  `aria-describedby`, explicit status `aria-busy`, `aria-live`,
+  `aria-atomic`, and hidden pending `Loader2`.
+- `make test-frontend` passed: 125 files / 952 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCZ - 提升
+
+Direction:
+
+- 聊天主路径的附件上传现在与通用上传器、头像上传器共享 pending 公告基线：
+  状态负责解释，按钮负责当前动作，spinner 只做视觉反馈。
+- 同一个上传 status 被发送按钮和上传按钮复用，减少用户在上传期间遇到禁用控件时
+  的语义断点。
+- 本块只声明聊天输入附件上传中的公告和控件关联收敛，不扩大到上传队列、
+  粘贴策略、附件预览或媒体 API。
+
+Non-claims:
+
+- This does not change attachment upload queue semantics, paste handling,
+  attachment preview rendering, send eligibility rules, upload error copy,
+  media APIs, storage semantics, or backend media handling.

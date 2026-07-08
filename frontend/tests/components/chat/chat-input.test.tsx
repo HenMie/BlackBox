@@ -217,10 +217,15 @@ describe("ChatInput", () => {
 
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("uploadingAttachmentsStatus");
+    expect(status).toHaveAttribute("aria-busy", "true");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveAttribute("aria-atomic", "true");
 
     const attachButton = screen.getByRole("button", { name: "uploadingAttachments" });
     expect(attachButton).toBeDisabled();
     expect(attachButton).toHaveAttribute("aria-busy", "true");
+    expect(attachButton).toHaveAttribute("aria-describedby", status.id);
+    expect(attachButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
 
     const sendButton = screen.getByRole("button", { name: "send" });
     expect(sendButton).toBeDisabled();

@@ -471,11 +471,12 @@ export function ChatInput({
                     disabled={disabled || isUploadingFiles}
                     aria-label={isUploadingFiles ? t("uploadingAttachments") : t("uploadFile")}
                     aria-busy={isUploadingFiles}
+                    aria-describedby={isUploadingFiles ? uploadStatusId : undefined}
                     title={isUploadingFiles ? t("uploadingAttachments") : t("uploadFile")}
                     className="flex size-9 items-center justify-center rounded-full bg-background/58 text-muted-foreground transition-[background-color,color,transform,opacity] duration-200 hover:bg-background/78 hover:text-foreground active:scale-95 disabled:opacity-50"
                   >
                     {isUploadingFiles ? (
-                      <Loader2 className="size-4 animate-spin" />
+                      <Loader2 aria-hidden="true" className="size-4 animate-spin" />
                     ) : (
                       <Plus className={cn("size-4 transition-transform duration-200", showAttachMenu && "rotate-45")} />
                     )}
@@ -551,7 +552,9 @@ export function ChatInput({
                 <p
                   id={uploadStatusId}
                   role="status"
+                  aria-busy="true"
                   aria-live="polite"
+                  aria-atomic="true"
                   className="truncate text-xs text-muted-foreground"
                 >
                   {t("uploadingAttachmentsStatus")}
