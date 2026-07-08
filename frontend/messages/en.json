@@ -1655,6 +1655,7 @@
       "collapseAll": "Collapse All",
       "collapseAllBlocks": "Collapse all prompt blocks",
       "allBlocksAlreadyCollapsed": "All prompt blocks are already collapsed",
+      "blockLayoutControlsLocked": "Block layout controls are paused while changes save",
       "expandBlock": "Expand block: {title}",
       "collapseBlock": "Collapse block: {title}",
       "dragBlock": "Drag block",

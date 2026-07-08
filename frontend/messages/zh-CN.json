@@ -1655,6 +1655,7 @@
       "collapseAll": "全部折叠",
       "collapseAllBlocks": "折叠全部提示词块",
       "allBlocksAlreadyCollapsed": "所有提示词块都已折叠",
+      "blockLayoutControlsLocked": "正在保存修改，暂时无法调整块布局",
       "expandBlock": "展开块：{title}",
       "collapseBlock": "收起块：{title}",
       "dragBlock": "拖拽块",

@@ -775,6 +775,14 @@ describe("PromptCanvas", () => {
     });
     expect(addButton).toBeDisabled();
     expect(addButton).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "expandAllBlocks" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "expandAllBlocks" }))
+      .toHaveAttribute("title", "blockLayoutControlsLocked");
+    expect(screen.getByRole("button", { name: "collapseAllBlocks" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "collapseAllBlocks" }))
+      .toHaveAttribute("title", "blockLayoutControlsLocked");
     expect(screen.getByRole("button", { name: "batchActions" }))
       .toBeDisabled();
     expect(screen.getByRole("button", { name: "batchActions" }))

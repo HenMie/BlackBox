@@ -35052,3 +35052,64 @@ Non-claims:
 - This does not change delete API payloads, pending-save flushing, rollback
   behavior, block ordering, preview refresh behavior, or broader prompt-template
   CRUD semantics.
+
+## 2026-07-08 UI Cycle QQ - 审视
+
+Questions:
+
+1. While a structure save is in flight, can the global expand/collapse controls
+   still change the canvas layout?
+2. Does the prompt canvas lock boundary cover all structure-adjacent controls,
+   or only add/delete/reorder/batch operations?
+3. Should global layout controls expose the same paused state as other controls
+   when the backend truth is still settling?
+
+Findings:
+
+- Prompt Canvas already paused block editing, add/delete/reorder, and batch
+  operations during structure saves.
+- The global expand-all and collapse-all controls remained enabled, so users
+  could still change every block's visible layout while the canvas was otherwise
+  locked.
+- That made the save boundary feel inconsistent even though no persistence
+  payload changed.
+
+## 2026-07-08 UI Cycle QQ - 执行
+
+Changes:
+
+- Disabled the global expand-all and collapse-all controls while
+  `structureSaving` is active.
+- Added handler guards so these layout actions do not run during the locked
+  save boundary.
+- Added a shared locked tooltip in English and Chinese, and extended the
+  structure-save regression test to assert both disabled buttons and their
+  paused title.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "freezes block editing controls while an add request is in flight"`
+  failed before implementation because the expand-all button remained enabled
+  with the normal title.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "freezes block editing controls while an add request is in flight"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed after implementation: 1 file / 37 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed after implementation.
+
+## 2026-07-08 UI Cycle QQ - 提升
+
+Direction:
+
+- Prompt Canvas now treats global block layout controls as part of the same
+  structure-save boundary as add/delete/reorder/batch actions.
+- This keeps the user from changing the entire canvas presentation while a
+  structural mutation is still unresolved, without adding persistence fallback
+  behavior.
+
+Non-claims:
+
+- This does not change backend APIs, saved prompt payloads, preview refresh,
+  block add/delete/reorder semantics, batch enablement semantics, or read-only
+  behavior.

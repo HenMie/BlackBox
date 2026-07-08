@@ -142,6 +142,7 @@ const PromptCanvas = forwardRef<
     : t("deletingBlock");
   const expandAllBlocksLabel = t("expandAllBlocks");
   const collapseAllBlocksLabel = t("collapseAllBlocks");
+  const blockLayoutControlsLockedTitle = t("blockLayoutControlsLocked");
   const enableAllBlocksLabel = t("enableAllBlocks");
   const disableAllBlocksLabel = t("disableAllBlocks");
   const expandedBlockCount = blocks.filter((block) => expandedIds.has(block.id)).length;
@@ -149,12 +150,16 @@ const PromptCanvas = forwardRef<
   const allBlocksCollapsed = expandedBlockCount === 0;
   const allBlocksEnabled = blocks.length > 0 && blocks.every((block) => block.enabled);
   const allBlocksDisabled = blocks.length > 0 && blocks.every((block) => !block.enabled);
-  const expandAllBlocksTitle = allBlocksExpanded
-    ? t("allBlocksAlreadyExpanded")
-    : expandAllBlocksLabel;
-  const collapseAllBlocksTitle = allBlocksCollapsed
-    ? t("allBlocksAlreadyCollapsed")
-    : collapseAllBlocksLabel;
+  const expandAllBlocksTitle = structureSaving
+    ? blockLayoutControlsLockedTitle
+    : allBlocksExpanded
+      ? t("allBlocksAlreadyExpanded")
+      : expandAllBlocksLabel;
+  const collapseAllBlocksTitle = structureSaving
+    ? blockLayoutControlsLockedTitle
+    : allBlocksCollapsed
+      ? t("allBlocksAlreadyCollapsed")
+      : collapseAllBlocksLabel;
   const enableAllBlocksTitle = allBlocksEnabled
     ? t("allBlocksAlreadyEnabled")
     : enableAllBlocksLabel;
@@ -800,10 +805,14 @@ const PromptCanvas = forwardRef<
 
   // --- Expand/Collapse all ---
   function handleExpandAll() {
+    if (structureSaving) return;
+
     setExpandedIds(new Set(blocks.map((b) => b.id)));
   }
 
   function handleCollapseAll() {
+    if (structureSaving) return;
+
     setExpandedIds(new Set());
   }
 
@@ -966,7 +975,8 @@ const PromptCanvas = forwardRef<
                     variant="ghost"
                     size="sm"
                     onClick={handleExpandAll}
-                    disabled={allBlocksExpanded}
+                    disabled={structureSaving || allBlocksExpanded}
+                    aria-busy={false}
                     aria-label={expandAllBlocksLabel}
                     title={expandAllBlocksTitle}
                   >
@@ -976,7 +986,8 @@ const PromptCanvas = forwardRef<
                     variant="ghost"
                     size="sm"
                     onClick={handleCollapseAll}
-                    disabled={allBlocksCollapsed}
+                    disabled={structureSaving || allBlocksCollapsed}
+                    aria-busy={false}
                     aria-label={collapseAllBlocksLabel}
                     title={collapseAllBlocksTitle}
                   >
