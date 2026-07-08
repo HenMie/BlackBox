@@ -140,6 +140,19 @@ export function ChatImportSection({
     setResult(null);
   }, [characterId]);
 
+  const handleFormatChange = (value: string) => {
+    const nextFormat = value as "sillytavern" | "lobehub";
+    if (nextFormat === format) return;
+    setFormat(nextFormat);
+    setResult(null);
+  };
+
+  const handleTargetChange = (value: string) => {
+    if (value === targetId) return;
+    setTargetState({ characterId, targetId: value });
+    setResult(null);
+  };
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget;
     const file = input.files?.[0];
@@ -229,7 +242,7 @@ export function ChatImportSection({
           <Label>{t("importFormat")}</Label>
           <Select
             value={format}
-            onValueChange={(v) => setFormat(v as "sillytavern" | "lobehub")}
+            onValueChange={handleFormatChange}
             disabled={importing}
           >
             <SelectTrigger aria-label={t("importFormat")}>
@@ -294,7 +307,7 @@ export function ChatImportSection({
           ) : (
             <Select
               value={targetId}
-              onValueChange={(value) => setTargetState({ characterId, targetId: value })}
+              onValueChange={handleTargetChange}
               disabled={importing}
             >
               <SelectTrigger aria-label={t("importTarget")}>

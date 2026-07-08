@@ -42314,3 +42314,60 @@ Non-claims:
   validation, parser behavior, automatic format detection, conversation
   creation, imported/skipped counts, media/storage semantics, or backend import
   handling.
+
+## 2026-07-09 UI Cycle RDH - 审视
+
+Questions:
+
+1. 导入失败或成功结果是否仍然准确对应当前导入设置？
+2. 用户切换导入格式或目标对话后，旧结果是否会造成误导？
+3. 现有测试是否覆盖设置变化后的结果清理？
+
+Findings:
+
+- 导入失败后切换格式，旧错误仍会保留在结果区域。
+- 导入成功后切换目标对话，旧成功结果也没有被清理。
+- 现有测试覆盖了格式切换的文件要求、pending 锁定和结果公告，但没有覆盖导入设置
+  变化后旧结果失效的状态语义。
+
+## 2026-07-09 UI Cycle RDH - 执行
+
+Changes:
+
+- 增加 `handleFormatChange`，仅在格式实际变化时更新格式并清理旧导入结果。
+- 增加 `handleTargetChange`，仅在目标对话实际变化时更新目标并清理旧导入结果。
+- 扩展导入失败测试，覆盖失败后切换格式会移除旧错误。
+- 新增目标对话变化测试，覆盖成功后切换目标会移除旧成功结果。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 10 tests, old import failure stayed
+  visible after changing the import format.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 11 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- Local static scan found `handleFormatChange`, `handleTargetChange`,
+  `setResult(null)` on setup changes, and the result-clearing assertions.
+- `make test-frontend` passed: 125 files / 955 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RDH - 提升
+
+Direction:
+
+- 导入结果现在绑定当前设置上下文：格式和目标对话变化会让上一轮结果失效并离开
+  结果区域。
+- 用户不会在修改导入意图后继续看到旧格式或旧目标产生的成功/失败反馈。
+- 本块只声明导入设置变化后的结果清理收敛，不扩大到请求取消、服务端幂等、
+  文件解析、格式自动识别或后端导入行为。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  request cancellation, server-side idempotency, parser behavior, imported or
+  skipped counts, media/storage semantics, or backend import handling.

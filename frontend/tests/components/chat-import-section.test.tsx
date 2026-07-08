@@ -279,6 +279,7 @@ describe("ChatImportSection", () => {
   });
 
   it("surfaces the concrete import failure and keeps the upload action available", async () => {
+    const user = userEvent.setup();
     apiMock.mockImplementation((path: string, options?: RequestInit) => {
       if (path.startsWith("/v1/conversations?")) {
         return Promise.resolve([]);
@@ -305,6 +306,11 @@ describe("ChatImportSection", () => {
     const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
     expect(uploadButton).toHaveAttribute("title", "importSelectFile - SillyTavern (.jsonl)");
     expect(uploadButton).not.toBeDisabled();
+
+    await user.click(screen.getByRole("combobox", { name: "importFormat" }));
+    await user.click(await screen.findByText("LobeHub (.json)"));
+
+    expect(screen.queryByRole("alert", { name: "importFailed" })).not.toBeInTheDocument();
   });
 
   it("keeps file picker requirements tied to the selected import format", async () => {
@@ -329,6 +335,38 @@ describe("ChatImportSection", () => {
     expect(uploadButton).toHaveAttribute("title", "importSelectFile - LobeHub (.json)");
     expect(fileInput).toHaveAttribute("accept", ".json");
     expect(fileInput).toHaveAttribute("aria-label", "importSelectFile - LobeHub (.json)");
+  });
+
+  it("clears the previous import result when the target conversation changes", async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path.startsWith("/v1/conversations?")) {
+        return Promise.resolve([
+          { id: "conv-1", title: "Thread One" },
+          { id: "conv-2", title: "Thread Two" },
+        ]);
+      }
+      if (path === "/v1/conversations/conv-1/import?format=sillytavern" && options?.method === "POST") {
+        return Promise.resolve({ imported_count: 1, skipped_count: 0 });
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    const { container } = renderSection();
+
+    await user.click(await screen.findByRole("combobox", { name: "importTarget" }));
+    await user.click(await screen.findByText("Thread One"));
+
+    uploadChatFile(container);
+
+    await waitFor(() => {
+      expect(screen.getByText("importSuccess")).toHaveAttribute("role", "status");
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "importTarget" }));
+    await user.click(await screen.findByText("Thread Two"));
+
+    expect(screen.queryByText("importSuccess")).not.toBeInTheDocument();
   });
 
   it("locks format, target, and file selection while an import is pending", async () => {
