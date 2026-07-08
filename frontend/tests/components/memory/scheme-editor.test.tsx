@@ -346,6 +346,35 @@ describe("SchemeEditor", () => {
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeSave);
   });
 
+  it("announces fill scheme save while the request is running", async () => {
+    const user = userEvent.setup();
+    const refresh = mockSchemesState({ schemes: [fillScheme] });
+    const pendingSave = createDeferred<TableFillScheme>();
+    tableFillApiMocks.updateTableFillScheme.mockReturnValueOnce(pendingSave.promise);
+
+    render(<SchemeEditor />);
+
+    await user.click(screen.getByRole("button", { name: "editSchemeFor:Editable Fill Scheme" }));
+    const nameInput = screen.getByRole("textbox", { name: "schemeName" });
+    const refreshCallsBeforeSave = refresh.mock.calls.length;
+    await user.clear(nameInput);
+    await user.type(nameInput, "Edited Fill Scheme");
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    const savingButton = screen.getByRole("button", { name: "saving" });
+    expect(savingButton).toBeDisabled();
+    expect(savingButton).toHaveAttribute("aria-busy", "true");
+    expect(savingButton).toHaveAttribute("aria-live", "polite");
+    expect(savingButton).toHaveAttribute("aria-atomic", "true");
+    expect(tableFillApiMocks.updateTableFillScheme).toHaveBeenCalledWith(fillScheme.id, {
+      name: "Edited Fill Scheme",
+      prompt_text: fillScheme.prompt_text,
+      temperature: fillScheme.temperature,
+    });
+    expect(tableFillApiMocks.updateTableFillScheme).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeSave);
+  });
+
   it("names the scheme detail back control", async () => {
     const user = userEvent.setup();
     mockSchemesState({ schemes: [fillScheme] });
@@ -511,6 +540,37 @@ describe("SchemeEditor", () => {
       content: fillBlock.content,
       enabled: fillBlock.enabled,
     });
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeSave);
+  });
+
+  it("announces block save while the request is running", async () => {
+    const user = userEvent.setup();
+    const refresh = mockSchemesState({ schemes: [fillScheme] });
+    const pendingSave = createDeferred<TableFillSchemeBlock>();
+    tableFillApiMocks.updateSchemeBlock.mockReturnValueOnce(pendingSave.promise);
+
+    render(<SchemeEditor />);
+
+    await user.click(screen.getByRole("button", { name: "editSchemeFor:Editable Fill Scheme" }));
+    await user.click(screen.getByRole("button", { name: "expandBlock:Greeting Block" }));
+    const titleInput = screen.getByRole("textbox", { name: "blockTitle" });
+    const refreshCallsBeforeSave = refresh.mock.calls.length;
+    await user.clear(titleInput);
+    await user.type(titleInput, "Updated Greeting Block");
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    const savingButton = screen.getByRole("button", { name: "saving" });
+    expect(savingButton).toBeDisabled();
+    expect(savingButton).toHaveAttribute("aria-busy", "true");
+    expect(savingButton).toHaveAttribute("aria-live", "polite");
+    expect(savingButton).toHaveAttribute("aria-atomic", "true");
+    expect(tableFillApiMocks.updateSchemeBlock).toHaveBeenCalledWith(fillBlock.id, {
+      role: fillBlock.role,
+      title: "Updated Greeting Block",
+      content: fillBlock.content,
+      enabled: fillBlock.enabled,
+    });
+    expect(tableFillApiMocks.updateSchemeBlock).toHaveBeenCalledTimes(1);
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeSave);
   });
 });

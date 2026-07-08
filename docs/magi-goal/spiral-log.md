@@ -40399,3 +40399,59 @@ Non-claims:
 - This does not change create scheme request payloads, add block request
   payloads, edit navigation, block expansion, refresh timing, create failure
   handling, delete behavior, storage semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RCB - 审视
+
+Questions:
+
+1. 编辑填表方案详情并保存时，请求进行中按钮是否明确表达“保存中”？
+2. 编辑填表方案区块并保存时，请求进行中按钮是否明确表达“保存中”？
+3. 同一配置面板内的保存、创建、添加和删除是否共享一致的 pending feedback vocabulary？
+
+Findings:
+
+- `SchemeEditor` 的方案详情保存按钮在 `saving` 时会禁用并显示 spinner，但仍固定显示 `save`。
+- 同一组件的区块保存按钮在 `saving` 时同样禁用并显示 spinner，但仍固定显示 `save`。
+- 两个保存按钮都缺少条件式 `aria-live` / `aria-atomic`，现有测试覆盖保存失败，但没有覆盖请求挂起时的按钮语义。
+
+## 2026-07-09 UI Cycle RCB - 执行
+
+Changes:
+
+- 方案详情保存按钮在 `saving` 时从 `common.save` 切换为 `common.saving`。
+- 区块保存按钮在 `saving` 时从 `common.save` 切换为 `common.saving`。
+- 两个保存按钮都增加条件式 `aria-busy="true"`、`aria-live="polite"` 与 `aria-atomic="true"`。
+- 新增测试覆盖方案详情保存和区块保存请求挂起时按钮读作 `saving`、保持禁用、API 只调用一次且未提前刷新。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  failed before implementation: 2 failed / 20 tests, unable to find buttons named
+  `saving`.
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  passed after implementation: 1 file / 20 tests.
+- `cd frontend && npm run lint -- src/components/memory/scheme-editor.tsx tests/components/memory/scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/scheme-editor.tsx frontend/tests/components/memory/scheme-editor.test.tsx`
+  returned `[]`.
+- Local static scan found `announces fill scheme save`, `announces block
+  save`, conditional `aria-live`, conditional `aria-atomic`, and `saving ?
+  tc("saving") : tc("save")`.
+- `make test-frontend` passed: 125 files / 941 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCB - 提升
+
+Direction:
+
+- 填表方案编辑面板内的保存动作应和创建、添加、删除动作一样，用按钮名称和 live/atomic 语义共同表达请求已发出。
+- spinner 只能表达视觉等待，不能替代按钮名称；保存类动作尤其需要在 disabled 状态下保留明确的“保存中”反馈。
+- 后续检查记忆配置面板时，继续搜索固定 `{tc("save")}` 且只设置 `aria-busy` / spinner 的按钮路径。
+
+Non-claims:
+
+- This does not change scheme save request payloads, block save request
+  payloads, validation, edit navigation, block expansion, refresh timing, save
+  failure handling, create/delete behavior, storage semantics, or backend
+  table-fill APIs.
