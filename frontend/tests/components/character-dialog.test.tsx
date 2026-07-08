@@ -85,15 +85,37 @@ describe("CharacterDialog", () => {
     apiMock.mockReset();
   });
 
-  it("blocks duplicate creates and surfaces the concrete create failure", async () => {
+  it("offers an explicit cancel action for character creation", async () => {
     const user = userEvent.setup();
-    const createRequest = createDeferred<Character>();
-    apiMock.mockReturnValueOnce(createRequest.promise);
+    const onOpenChange = vi.fn();
 
     render(
       <CharacterDialog
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={onOpenChange}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    const cancelButton = screen.getByRole("button", { name: "cancel" });
+    expect(cancelButton).toHaveAttribute("title", "cancel");
+
+    await user.click(cancelButton);
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(apiMock).not.toHaveBeenCalled();
+  });
+
+  it("blocks duplicate creates and surfaces the concrete create failure", async () => {
+    const user = userEvent.setup();
+    const createRequest = createDeferred<Character>();
+    apiMock.mockReturnValueOnce(createRequest.promise);
+    const onOpenChange = vi.fn();
+
+    render(
+      <CharacterDialog
+        open
+        onOpenChange={onOpenChange}
         onSaved={vi.fn()}
       />,
     );
@@ -103,8 +125,11 @@ describe("CharacterDialog", () => {
 
     const savingButton = screen.getByRole("button", { name: "saving" });
     expect(savingButton).toBeDisabled();
+    expect(screen.getByRole("button", { name: "cancel" })).toBeDisabled();
     await user.click(savingButton);
     expect(apiMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "close" })).not.toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
 
     createRequest.reject(new Error("name already exists"));
 

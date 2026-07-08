@@ -36078,3 +36078,71 @@ Non-claims:
 - This does not change memory table API semantics, backend authorization,
   record filtering, pagination, drawer navigation, AI fill, vector views, or
   memory rebuild behavior.
+
+## 2026-07-08 UI Cycle RF - 审视
+
+Questions:
+
+1. Does the core character create/edit dialog expose an explicit cancel action
+   in the same footer rhythm as other product dialogs?
+2. While character creation or saving is in flight, can the UI imply the
+   request was canceled even though the request has already been sent?
+3. Does this main relationship-entry dialog feel as trustworthy as the more
+   advanced settings dialogs?
+
+Findings:
+
+- `CharacterDialog` only rendered the primary submit action in its form footer;
+  dismissing depended on the top-right close icon.
+- Once a create/save request started, the primary action entered a busy state,
+  but there was no visible disabled cancel state to explain that the request was
+  already in progress.
+- Because character creation is a primary relationship-start path, this dialog
+  needs the same named escape and pending semantics as the settings surfaces.
+
+## 2026-07-08 UI Cycle RF - 执行
+
+Changes:
+
+- Added a shared `common.cancel` footer action to the character create/edit
+  form.
+- Routed cancel through the dialog open-change path and disabled it while a
+  create/save request is pending.
+- Prevented the top-right close button from appearing while the request is
+  pending, so the UI does not advertise a cancel path after submission.
+- Added regression coverage for explicit cancel and pending close-state
+  behavior.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-dialog.test.tsx -t "cancel|duplicate"`
+  failed before implementation because no button named `cancel` existed.
+- `cd frontend && npm test -- --run tests/components/character-dialog.test.tsx -t "cancel|duplicate"`
+  passed after implementation: 1 file / 2 tests.
+- `cd frontend && npm test -- --run tests/components/character-dialog.test.tsx`
+  passed: 1 file / 4 tests.
+- `cd frontend && npm run lint -- src/components/character-dialog.tsx tests/components/character-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-dialog.tsx frontend/tests/components/character-dialog.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 877 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RF - 提升
+
+Direction:
+
+- Starting or editing a relationship now follows the product's standard dialog
+  contract: secondary cancel first, primary create/save second.
+- Pending character saves are clearer: the visible cancel affordance becomes
+  disabled and the chrome close affordance disappears while the request is
+  already underway.
+- This brings the most important entry dialog closer to the trust vocabulary
+  already used in prompt and memory management.
+
+Non-claims:
+
+- This does not change character API semantics, backend request cancellation,
+  avatar upload behavior, character settings, memory defaults, conversation
+  creation, or post-create success actions.

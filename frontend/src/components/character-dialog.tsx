@@ -72,6 +72,12 @@ export function CharacterDialog({
     setCreatedId(null);
   };
 
+  const handleDialogOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && loading) return;
+    if (nextOpen) resetForm();
+    onOpenChange(nextOpen);
+  };
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (loading) return;
@@ -116,12 +122,9 @@ export function CharacterDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={(v) => {
-        if (v) resetForm();
-        onOpenChange(v);
-      }}
+      onOpenChange={handleDialogOpenChange}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md" showCloseButton={!loading}>
         <DialogHeader>
           <DialogTitle>{isEdit ? t("editCharacter") : t("newCharacter")}</DialogTitle>
           <DialogDescription className="sr-only">
@@ -196,6 +199,16 @@ export function CharacterDialog({
             />
           </div>
           <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => handleDialogOpenChange(false)}
+              disabled={loading}
+              aria-label={tc("cancel")}
+              title={tc("cancel")}
+            >
+              {tc("cancel")}
+            </Button>
             <Button type="submit" disabled={loading} aria-busy={loading}>
               {loading ? tc("saving") : isEdit ? t("saveChanges") : tc("create")}
             </Button>
