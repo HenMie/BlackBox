@@ -120,7 +120,9 @@ describe("ModelPresetDialog", () => {
     await user.click(screen.getByRole("button", { name: "save" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("duplicate preset name");
+      expect(screen.getByRole("alert", { name: "updateFailed" })).toHaveAccessibleDescription(
+        "duplicate preset name",
+      );
     });
     expect(onSaved).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
@@ -171,7 +173,9 @@ describe("ModelPresetDialog", () => {
 
     await waitFor(() => {
       expect(mocks.decrypt).toHaveBeenCalledWith("preset-1");
-      expect(screen.getByRole("alert")).toHaveTextContent("key vault unavailable");
+      expect(screen.getByRole("alert", { name: "decryptFailed" })).toHaveAccessibleDescription(
+        "key vault unavailable",
+      );
     });
   });
 

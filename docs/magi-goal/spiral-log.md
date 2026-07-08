@@ -37347,3 +37347,71 @@ Non-claims:
 - This does not change provider validation, credential storage, API success
   semantics, pricing parsing, model preset page loading, preset deletion, or
   backend credential probing behavior.
+
+## 2026-07-08 UI Cycle RX - 审视
+
+Questions:
+
+1. Are model preset dialog errors named by the operation that failed?
+2. Can assistive technology distinguish decrypt failures from update failures
+   without relying on the raw backend message alone?
+3. Can the visible error stay compact while the alert still exposes title and
+   detail semantics?
+
+Findings:
+
+- Model preset dialog failures were rendered as a plain `role="alert"` text
+  node.
+- The raw backend message stayed visible, but the alert had no accessible name
+  for `updateFailed`, `createFailed`, `decryptFailed`, or `invalidPrice`.
+- Nearby settings and profile dialogs already use title/detail alert patterns,
+  so this surface was weaker than the surrounding product vocabulary.
+
+## 2026-07-08 UI Cycle RX - 执行
+
+Changes:
+
+- Converted the model preset dialog error state from a string to a structured
+  `{ title, detail }` object.
+- Added a reusable inline alert that binds `aria-labelledby` to the operation
+  title and `aria-describedby` to the concrete detail.
+- Kept the visual presentation compact by making the title screen-reader-only
+  and displaying the concrete message as before.
+- Tightened update and decrypt failure tests to assert accessible names and
+  descriptions.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx -t "concrete .* failure"`
+  failed before implementation because the alert had no accessible
+  `updateFailed` or `decryptFailed` name.
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx -t "concrete .* failure"`
+  passed after implementation: 1 file / 2 tests.
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx`
+  passed: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-preset-dialog.tsx tests/components/admin/model-preset-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-dialog.tsx frontend/tests/components/admin/model-preset-dialog.test.tsx`
+  returned `[]`.
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx tests/components/admin/model-presets-page.test.tsx`
+  passed: 2 files / 14 tests.
+- `make test-frontend` passed: 125 files / 892 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RX - 提升
+
+Direction:
+
+- Admin dialogs should expose both the failing operation and the concrete
+  server message, especially when credentials or provider routing are involved.
+- Compact visual copy does not need to mean vague accessibility semantics; a
+  screen-reader-only title can preserve hierarchy without adding visual noise.
+- Error state should be structured at the component boundary instead of
+  deriving meaning later from a raw string.
+
+Non-claims:
+
+- This does not change provider validation, credential storage, API response
+  parsing, pricing input rules, model preset page loading, preset deletion,
+  save/decrypt request sequencing, or backend credential probing behavior.

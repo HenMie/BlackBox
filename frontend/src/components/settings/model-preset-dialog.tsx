@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Eye, EyeOff } from "lucide-react";
 import {
@@ -83,6 +83,11 @@ interface ModelPresetDialogProps {
   onSaved: () => void;
 }
 
+type ModelPresetDialogError = Readonly<{
+  title: string;
+  detail: string;
+}>;
+
 export function ModelPresetDialog({
   open,
   onOpenChange,
@@ -106,7 +111,7 @@ export function ModelPresetDialog({
   const [showKey, setShowKey] = useState(false);
   const [saving, setSaving] = useState(false);
   const [decrypting, setDecrypting] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ModelPresetDialogError | null>(null);
   const [decrypted, setDecrypted] = useState(false);
   const operationSeqRef = useRef(0);
 
@@ -115,7 +120,7 @@ export function ModelPresetDialog({
     setSaving(false);
     setDecrypting(false);
     if (!open) {
-      setError("");
+      setError(null);
       return;
     }
 
@@ -141,7 +146,7 @@ export function ModelPresetDialog({
     );
     setOutputPrice(normalizePriceInput(preset?.output_price_per_million));
     setShowKey(false);
-    setError("");
+    setError(null);
     setDecrypted(false);
   }, [open, preset]);
 
@@ -225,7 +230,7 @@ export function ModelPresetDialog({
 
     const operationSeq = operationSeqRef.current + 1;
     operationSeqRef.current = operationSeq;
-    setError("");
+    setError(null);
     setDecrypting(true);
     try {
       const result = await decryptAdminPresetKey(preset.id);
@@ -237,7 +242,11 @@ export function ModelPresetDialog({
     } catch (error) {
       if (operationSeqRef.current !== operationSeq) return;
 
-      setError(resolveModelPresetDialogError(error, t("decryptFailed")));
+      const title = t("decryptFailed");
+      setError({
+        title,
+        detail: resolveModelPresetDialogError(error, title),
+      });
     } finally {
       if (operationSeqRef.current !== operationSeq) return;
 
@@ -264,13 +273,14 @@ export function ModelPresetDialog({
       || nextCacheReadInputPrice === null
       || nextOutputPrice === null
     ) {
-      setError(t("invalidPrice"));
+      const title = t("invalidPrice");
+      setError({ title, detail: title });
       return;
     }
 
     const operationSeq = operationSeqRef.current + 1;
     operationSeqRef.current = operationSeq;
-    setError("");
+    setError(null);
     setSaving(true);
 
     try {
@@ -325,7 +335,11 @@ export function ModelPresetDialog({
     } catch (error) {
       if (operationSeqRef.current !== operationSeq) return;
 
-      setError(resolveModelPresetDialogError(error, preset ? t("updateFailed") : t("createFailed")));
+      const title = preset ? t("updateFailed") : t("createFailed");
+      setError({
+        title,
+        detail: resolveModelPresetDialogError(error, title),
+      });
     } finally {
       if (operationSeqRef.current !== operationSeq) return;
 
@@ -483,7 +497,9 @@ export function ModelPresetDialog({
             previewPreset={pricingPreviewPreset}
           />
 
-          {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
+          {error ? (
+            <ModelPresetDialogInlineAlert title={error.title} detail={error.detail} />
+          ) : null}
         </div>
 
         <DialogFooter>
@@ -510,6 +526,29 @@ export function ModelPresetDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ModelPresetDialogInlineAlert({
+  title,
+  detail,
+}: {
+  title: string;
+  detail: string;
+}) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+    >
+      <p id={titleId} className="sr-only">{title}</p>
+      <p id={detailId}>{detail}</p>
+    </div>
   );
 }
 
