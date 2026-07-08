@@ -596,6 +596,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
             const tableInputIdPrefix = `auto-fill-${table.key.replace(/[^A-Za-z0-9_-]/g, "-")}`;
             const contextDepthUnitId = `${tableInputIdPrefix}-context-depth-unit`;
             const updateFrequencyUnitId = `${tableInputIdPrefix}-update-frequency-unit`;
+            const requiredHintId = `${tableInputIdPrefix}-required-hint`;
             return (
               <div key={table.key} className="rounded-md border px-3 py-2 space-y-2">
                 <div className="flex items-center justify-between">
@@ -606,6 +607,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                   </div>
                   <Switch
                     aria-label={`${table.displayName} - ${t("autoFillEnabled")}`}
+                    aria-describedby={isRequiredTable ? requiredHintId : undefined}
                     checked={tEnabled}
                     disabled={isRequiredTable}
                     onCheckedChange={() => toggleTableEnabled(table.key)}
@@ -616,7 +618,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                   />
                 </div>
                 {isRequiredTable && (
-                  <p className="pl-6.5 text-[10px] text-muted-foreground">
+                  <p id={requiredHintId} className="pl-6.5 text-[10px] text-muted-foreground">
                     {t("chatSummariesRequiredHint")}
                   </p>
                 )}

@@ -284,6 +284,7 @@ describe("TableFillPanel", () => {
     });
     expect(switchEl).toBeDisabled();
     expect(switchEl).toHaveAttribute("aria-checked", "true");
+    expect(switchEl).toHaveAccessibleDescription("chatSummariesRequiredHint");
     expect(screen.getByText("chatSummariesRequiredHint")).toBeInTheDocument();
   });
 

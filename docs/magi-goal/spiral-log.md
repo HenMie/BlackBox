@@ -38659,3 +38659,59 @@ Non-claims:
   scheme selection, required table behavior, manual fill behavior,
   localization keys, toast behavior, storage semantics, or backend table-fill
   APIs.
+
+## 2026-07-09 UI Cycle RAV - 审视
+
+Questions:
+
+1. `chat_summaries` 作为必选自动填充表时，禁用开关是否能直接说明不可关闭的原因？
+2. 视觉提示 `chatSummariesRequiredHint` 是否也被键盘和读屏器路径获得？
+3. 给禁用原因增加语义绑定后，必选表的启用状态和保存 payload 是否保持不变？
+
+Findings:
+
+- `chat_summaries` 行已经禁用 switch 并显示锁定原因，但原因文本没有绑定到 switch。
+- 用户聚焦到 `Chat Summaries - autoFillEnabled` 时，只能获知它是禁用且开启的状态，无法直接获得禁用原因。
+- 现有测试覆盖了禁用状态和必选保存 payload，但没有覆盖禁用原因的 accessible description。
+
+## 2026-07-09 UI Cycle RAV - 执行
+
+Changes:
+
+- 为必选表说明文本按 table key 派生稳定的 `requiredHintId`。
+- 仅在必选表 switch 上通过 `aria-describedby` 关联 `chatSummariesRequiredHint`。
+- 为提示文本补充对应 `id`，保持视觉布局、禁用逻辑和保存行为不变。
+- 扩展表格填充面板测试，断言必选表禁用 switch 具有 `chatSummariesRequiredHint` 的 accessible description。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because the disabled required switch had no
+  accessible description.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local required-switch static scan found `requiredHintId`, the conditional
+  `aria-describedby`, the hint `id`, and the
+  `toHaveAccessibleDescription("chatSummariesRequiredHint")` assertion.
+- `make test-frontend` passed: 125 files / 906 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAV - 提升
+
+Direction:
+
+- 禁用控件如果旁边已有解释，解释应成为控件语义的一部分，而不是只停留在视觉文本。
+- 对不可关闭、不可编辑、系统必需这类状态，优先让用户在控件本身听到原因，减少来回查找。
+- 后续继续审查时，可优先检查 disabled switch、disabled button 和只读输入旁边的说明文本是否已语义绑定。
+
+Non-claims:
+
+- This does not change required table semantics, auto-fill enablement rules,
+  save payload shape, table-specific overrides, numeric bounds, scheme
+  selection, manual fill behavior, localization keys, toast behavior, storage
+  semantics, or backend table-fill APIs.
