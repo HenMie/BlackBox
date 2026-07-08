@@ -181,6 +181,38 @@ describe("AdminUsersPage", () => {
     expect(mocks.refetchUsers).not.toHaveBeenCalled();
   });
 
+  it("announces admin user creation while the request is running", async () => {
+    const user = userEvent.setup();
+    const createRequest = createDeferred<void>();
+    mocks.createUser.mockReturnValueOnce(createRequest.promise);
+
+    render(<AdminUsersPage />);
+
+    await user.click(screen.getByRole("button", { name: "createUser" }));
+    const dialog = await screen.findByRole("dialog");
+
+    await user.type(within(dialog).getByLabelText("email"), "new@example.test");
+    await user.type(within(dialog).getByLabelText("username"), "new-user");
+    await user.type(within(dialog).getByLabelText("password"), "secret123");
+    await user.click(within(dialog).getByRole("button", { name: "create" }));
+
+    const creatingButton = await within(dialog).findByRole("button", { name: "creating" });
+    expect(creatingButton).toBeDisabled();
+    expect(creatingButton).toHaveAttribute("aria-busy", "true");
+    expect(creatingButton).toHaveAttribute("aria-live", "polite");
+    expect(creatingButton).toHaveAttribute("aria-atomic", "true");
+    expect(creatingButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
+
+    await act(async () => {
+      createRequest.resolve();
+      await createRequest.promise;
+    });
+
+    await waitFor(() => {
+      expect(mocks.refetchUsers).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("keeps the delete confirmation open and shows the concrete delete failure", async () => {
     const user = userEvent.setup();
     const adminUser: AdminUser = {

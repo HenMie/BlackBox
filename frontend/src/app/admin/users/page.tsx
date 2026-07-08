@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Plus, Search, MoreHorizontal, ChevronLeft, ChevronRight } from "lucide-react";
+import { Plus, Search, MoreHorizontal, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { PublicRegistrationCard } from "@/components/admin/public-registration-card";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -84,6 +84,7 @@ export default function AdminUsersPage() {
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 0;
+  const createSubmitLabel = creating ? tCommon("creating") : tCommon("create");
 
   async function handleCreate() {
     setCreating(true);
@@ -355,7 +356,19 @@ export default function AdminUsersPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowCreate(false)} disabled={creating}>{tCommon("cancel")}</Button>
-            <Button onClick={handleCreate} disabled={creating || !createForm.email || !createForm.password || !createForm.username} aria-busy={creating}>{creating ? tCommon("creating") : tCommon("create")}</Button>
+            <Button
+              onClick={handleCreate}
+              disabled={creating || !createForm.email || !createForm.password || !createForm.username}
+              aria-busy={creating ? "true" : undefined}
+              aria-live={creating ? "polite" : undefined}
+              aria-atomic={creating ? "true" : undefined}
+              aria-label={createSubmitLabel}
+              title={createSubmitLabel}
+              className="gap-1.5"
+            >
+              {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+              {createSubmitLabel}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

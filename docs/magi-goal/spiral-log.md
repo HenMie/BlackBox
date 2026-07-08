@@ -41217,3 +41217,66 @@ Non-claims:
   toast copy, settings load error rendering, user creation behavior, user
   deletion behavior, role or status update behavior, storage semantics, or
   backend admin settings APIs.
+
+## 2026-07-09 UI Cycle RCP - 审视
+
+Questions:
+
+1. 管理员创建用户弹窗的提交按钮是否完整表达创建中状态？
+2. 创建请求挂起时，视觉用户是否能看到明确的 spinner 反馈？
+3. 现有管理员用户页测试是否覆盖创建中 live/atomic 与隐藏 spinner？
+
+Findings:
+
+- 管理员创建用户弹窗在 `creating` 时会禁用提交按钮并显示 `common.creating`，
+  但只设置了 `aria-busy`。
+- 创建按钮没有 spinner；用户只能通过文字变化和禁用状态判断请求正在进行。
+- 现有测试覆盖创建失败保持弹窗和错误详情，但没有覆盖创建请求挂起时的
+  busy/live/atomic 与视觉反馈。
+
+## 2026-07-09 UI Cycle RCP - 执行
+
+Changes:
+
+- 创建用户提交按钮在 `creating` 时增加条件式 `aria-busy="true"`、
+  `aria-live="polite"` 与 `aria-atomic="true"`。
+- 请求挂起时在按钮内显示 `Loader2` spinner，并保持图标 `aria-hidden`。
+- 增加创建按钮的 pending `aria-label` 和 `title`，与按钮可见文本保持一致。
+- 扩展管理员用户页测试，覆盖创建请求挂起时的 disabled、busy/live/atomic 和
+  隐藏 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  failed before implementation: 1 failed / 7 tests, `aria-live="polite"` was
+  missing from the `creating` button.
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  passed after implementation: 1 file / 7 tests.
+- `cd frontend && npm run lint -- src/app/admin/users/page.tsx tests/components/admin/admin-users-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/users/page.tsx frontend/tests/components/admin/admin-users-page.test.tsx`
+  returned `[]`.
+- Local static scan found `createSubmitLabel`, conditional `aria-busy`,
+  conditional `aria-live`, conditional `aria-atomic`, `Loader2`, `animate-spin`,
+  and the focused test assertion for the hidden spinner.
+- `make test-frontend` passed: 125 files / 947 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCP - 提升
+
+Direction:
+
+- 管理后台创建类动作应和保存类动作一样明确：创建中不仅要禁用，还要能被宣布并
+  有可见进度符号。
+- 表单提交按钮的 pending label、`aria-label` 与 `title` 应同步，避免视觉文本
+  和辅助技术名称不一致。
+- 后续同类审视可继续看删除确认和角色/状态菜单操作，但应保持每次提交只覆盖
+  一种操作语义。
+
+Non-claims:
+
+- This does not change create user payloads, field validation, create success
+  handling, create failure copy, dialog open or close rules, public
+  registration behavior, user deletion behavior, role or status update
+  behavior, storage semantics, or backend admin user APIs.
