@@ -258,7 +258,13 @@ export function ChatImportSection({
               </Button>
             </div>
           ) : loadingConversations ? (
-            <p role="status" aria-busy="true" className="text-xs text-muted-foreground">
+            <p
+              role="status"
+              aria-busy="true"
+              aria-live="polite"
+              aria-atomic="true"
+              className="text-xs text-muted-foreground"
+            >
               {t("importLoadingConversations")}
             </p>
           ) : conversations.length === 0 ? (

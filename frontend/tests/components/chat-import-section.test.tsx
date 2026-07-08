@@ -72,6 +72,24 @@ describe("ChatImportSection", () => {
     ];
   });
 
+  it("announces target conversation loading while the request is pending", async () => {
+    const pendingLoad = createDeferred<Array<{ id: string; title: string }>>();
+    apiMock.mockReturnValueOnce(pendingLoad.promise);
+
+    renderSection();
+
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent("importLoadingConversations");
+    expect(status).toHaveAttribute("aria-busy", "true");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveAttribute("aria-atomic", "true");
+
+    await act(async () => {
+      pendingLoad.resolve([{ id: "conv-1", title: "Thread One" }]);
+      await pendingLoad.promise;
+    });
+  });
+
   it("shows a concrete conversation load failure and lets the user retry", async () => {
     const user = userEvent.setup();
     apiMock
