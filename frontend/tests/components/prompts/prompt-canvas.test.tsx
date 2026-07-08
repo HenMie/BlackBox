@@ -1063,6 +1063,87 @@ describe("PromptCanvas", () => {
       .not.toBeInTheDocument();
   });
 
+  it("freezes structure controls as soon as delete confirmation starts flushing edits", async () => {
+    const user = userEvent.setup();
+    const secondBlock: PromptBlock = {
+      ...promptBlock,
+      id: "block-2",
+      title: "Style",
+      content: "Keep replies concise.",
+      order_no: 1,
+    };
+    const updateRequest = createDeferred<PromptBlock>();
+    const deleteRequest = createDeferred<void>();
+    promptApiMocks.updateBlock.mockReturnValueOnce(updateRequest.promise);
+    promptApiMocks.deleteBlock.mockReturnValueOnce(deleteRequest.promise);
+
+    render(<PromptCanvas template={makeTemplate([promptBlock, secondBlock])} />);
+
+    await user.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
+      target: { value: "Edited before delete" },
+    });
+
+    await user.click(screen.getByRole("button", { name: "blockActionsFor:Style" }));
+    await user.click(await screen.findByRole("menuitem", {
+      name: "deleteBlockFor:Style",
+    }));
+    await user.click(await screen.findByRole("button", { name: "delete" }));
+
+    await waitFor(() => {
+      expect(promptApiMocks.updateBlock).toHaveBeenCalledWith(promptBlock.id, {
+        title: "Edited before delete",
+      });
+    });
+    expect(promptApiMocks.deleteBlock).not.toHaveBeenCalled();
+
+    const deleteStatus = await screen.findByRole("status", {
+      name: "deletingBlockFor:Warm Chat",
+    });
+    expect(deleteStatus).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "batchActions" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "dragBlockFor:Edited before delete" }))
+      .toBeDisabled();
+    expect(screen.getByRole("switch", { name: "blockInclusion:Edited before delete" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "blockActionsFor:Edited before delete" }))
+      .toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("test-reorder-blocks"));
+    expect(promptApiMocks.reorderBlocks).not.toHaveBeenCalled();
+
+    await act(async () => {
+      updateRequest.resolve({
+        ...promptBlock,
+        title: "Edited before delete",
+      });
+      await updateRequest.promise;
+    });
+
+    await waitFor(() => {
+      expect(promptApiMocks.deleteBlock).toHaveBeenCalledWith(secondBlock.id);
+    });
+
+    await act(async () => {
+      deleteRequest.resolve();
+      await deleteRequest.promise;
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("status", { name: "deletingBlockFor:Warm Chat" }))
+        .not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: "batchActions" }))
+      .not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }))
+      .not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "dragBlockFor:Edited before delete" }))
+      .not.toBeDisabled();
+  });
+
   it("freezes block editing controls while a delete request is in flight", async () => {
     const secondBlock: PromptBlock = {
       ...promptBlock,

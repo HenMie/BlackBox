@@ -701,6 +701,7 @@ const PromptCanvas = forwardRef<
     setDeleteTarget(null);
     cancelPendingBlockSave(id);
     setEditorError(null);
+    setDeletingBlockId(id);
 
     const isCurrentDeleteRequest = () =>
       activeDeleteRequestRef.current === requestSeq &&
@@ -714,7 +715,6 @@ const PromptCanvas = forwardRef<
       }
       if (!isCurrentDeleteRequest()) return;
 
-      setDeletingBlockId(id);
       setBlocks((prev) => prev.filter((b) => b.id !== id));
       setExpandedIds((prev) => {
         const next = new Set(prev);

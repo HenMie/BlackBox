@@ -34772,3 +34772,59 @@ Non-claims:
 - This does not change any save payloads, backend request ownership, lock
   timing, toolbar layout, status copy, preview rendering, token estimation, or
   broader prompt-template CRUD behavior.
+
+## 2026-07-08 UI Cycle QL - 审视
+
+Questions:
+
+1. After the user confirms deleting a block, is the editor locked immediately
+   while other pending block edits are flushed first?
+2. Can another add/reorder/batch action slip into the gap between delete
+   confirmation and the actual delete API call?
+3. Should the delete status cover both the preparation phase and the destructive
+   request phase so users understand that the confirmed action is in progress?
+
+Findings:
+
+- `confirmDeleteBlock` set the active delete request before flushing other
+  pending edits, but `structureSaving` did not include that ref-backed state.
+- `deletingBlockId` was only set after `flushAllPending` completed, leaving a
+  visible gap where toolbar and inline structure controls could remain enabled.
+- The new regression test failed before implementation because the delete
+  status was absent while a pending edit flush was still unresolved.
+
+## 2026-07-08 UI Cycle QL - 执行
+
+Changes:
+
+- Moved `setDeletingBlockId(id)` to the point immediately after delete
+  confirmation starts and the delete dialog closes.
+- Kept the existing `finally` cleanup, so successful delete, delete failure,
+  template switch invalidation, and pending-edit save failure all release the
+  structure lock through the existing request ownership path.
+- Added a regression test proving that delete confirmation locks batch, add,
+  reorder, inclusion, and block-action controls before the delete API call is
+  reached, while preserving the rule that pending edits flush first.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "freezes structure controls as soon as delete confirmation starts flushing edits"`
+  failed before implementation because no `deletingBlockFor` status existed
+  during the pending-edit flush window.
+- Focused delete chain passed after implementation: 1 file / 5 selected tests.
+
+## 2026-07-08 UI Cycle QL - 提升
+
+Direction:
+
+- Prompt Canvas delete now has one continuous interaction boundary from
+  confirmation through prerequisite saves and final deletion.
+- This makes destructive-action progress easier to trust: once a user confirms
+  delete, conflicting structure edits pause immediately until the confirmed
+  workflow settles or exposes a concrete error.
+
+Non-claims:
+
+- This does not change delete payloads, delete confirmation copy, backend API
+  behavior, pending-edit error semantics, add/reorder/batch payloads, preview
+  rendering, token estimation, or broader prompt-template CRUD behavior.
