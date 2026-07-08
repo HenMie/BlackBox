@@ -891,6 +891,34 @@ describe("PromptManagementDialog", () => {
     expect(createPromptSchemeMock).not.toHaveBeenCalled();
   });
 
+  it("hides top-level close affordances while template duplication is pending", async () => {
+    const user = userEvent.setup();
+    const duplicateRequest = createDeferred<typeof mockTemplate>();
+    duplicateTemplateMock.mockReturnValueOnce(duplicateRequest.promise);
+
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    await user.click(screen.getByRole("button", { name: "duplicate-template" }));
+
+    expect(await screen.findByRole("button", { name: "duplicating-template" }))
+      .toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByRole("button", { name: "common.close" })).not.toBeInTheDocument();
+
+    await act(async () => {
+      duplicateRequest.reject(new Error("duplicate quota reached"));
+      await expect(duplicateRequest.promise).rejects.toThrow("duplicate quota reached");
+    });
+    expect(
+      await screen.findByRole("alert", {
+        name: "promptManagement.duplicateTemplateFailed",
+      }),
+    ).toHaveAccessibleDescription("duplicate quota reached");
+  });
+
   it("offers cancel before submit and locks pending scheme creation", async () => {
     const user = userEvent.setup();
     const createTemplateRequest = createDeferred<{ id: string }>();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useId, useRef, type ReactNode } from "react";
+import { useState, useEffect, useId, useRef, useCallback, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion } from "framer-motion";
 import { FileText, Loader2, Plus, Trash2 } from "lucide-react";
@@ -56,6 +56,10 @@ import { ApiError } from "@/lib/api";
 
 const NONE_VALUE = "__none__";
 type Scope = "chat" | "diary" | "moment";
+
+function createScopeBusyState(): Record<Scope, boolean> {
+  return { chat: false, diary: false, moment: false };
+}
 
 function resolvePromptManagementError(error: unknown, fallback: string) {
   if (error instanceof ApiError && error.message.trim()) {
@@ -166,13 +170,34 @@ export function PromptManagementDialog({
   const t = useTranslations("promptManagement");
 
   const [activeScope, setActiveScope] = useState<Scope>("chat");
+  const [scopeBusyState, setScopeBusyState] = useState<Record<Scope, boolean>>(
+    createScopeBusyState,
+  );
 
   // Determine if we are in character-bound mode (with scheme callbacks)
   const isCharacterMode = !!(onChatSchemeChange || onDiarySchemeChange || onMomentSchemeChange);
+  const dialogBusy = Object.values(scopeBusyState).some(Boolean);
+
+  const handleScopeBusyChange = useCallback((scope: Scope, busy: boolean) => {
+    setScopeBusyState((prev) => (
+      prev[scope] === busy ? prev : { ...prev, [scope]: busy }
+    ));
+  }, []);
+
+  const handleDialogOpenChange = useCallback((nextOpen: boolean) => {
+    if (!nextOpen && dialogBusy) return;
+    onOpenChange(nextOpen);
+    if (!nextOpen) {
+      setScopeBusyState(createScopeBusyState());
+    }
+  }, [dialogBusy, onOpenChange]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-5xl max-h-[88vh] flex flex-col p-0 gap-0">
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
+      <DialogContent
+        className="sm:max-w-5xl max-h-[88vh] flex flex-col p-0 gap-0"
+        showCloseButton={!dialogBusy}
+      >
         <DialogHeader className="px-6 pt-6 pb-0 shrink-0">
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription className="sr-only">{t("title")}</DialogDescription>
@@ -208,6 +233,7 @@ export function PromptManagementDialog({
                   }
                   characterId={characterId}
                   isCharacterMode={isCharacterMode}
+                  onBusyChange={handleScopeBusyChange}
                 />
               </TabsContent>
             ))}
@@ -226,12 +252,14 @@ function ScopeTabContent({
   onSchemeChange,
   characterId,
   isCharacterMode,
+  onBusyChange,
 }: {
   scope: Scope;
   selectedSchemeId: string | null;
   onSchemeChange?: (id: string | null) => void;
   characterId?: string;
   isCharacterMode: boolean;
+  onBusyChange?: (scope: Scope, busy: boolean) => void;
 }) {
   const t = useTranslations("promptManagement");
   const tc = useTranslations("character");
@@ -292,6 +320,7 @@ function ScopeTabContent({
   const [creating, setCreating] = useState(false);
   const [deletingSchemeId, setDeletingSchemeId] = useState<string | null>(null);
   const [deleteConfirmSchemeId, setDeleteConfirmSchemeId] = useState<string | null>(null);
+  const [templateBusy, setTemplateBusy] = useState(false);
   const createOpenRef = useRef(createOpen);
   const createDialogSessionSeqRef = useRef(0);
   const createRequestSeqRef = useRef(0);
@@ -424,6 +453,18 @@ function ScopeTabContent({
     : common("deleting");
   const createSchemeLabel = t("createScheme");
   const createSchemeSubmitLabel = creating ? t("creatingScheme") : tc("createScheme");
+  const scopeBusy = creating || deletingSchemeId !== null || templateBusy;
+
+  useEffect(() => {
+    onBusyChange?.(scope, scopeBusy);
+    return () => {
+      onBusyChange?.(scope, false);
+    };
+  }, [onBusyChange, scope, scopeBusy]);
+
+  useEffect(() => {
+    setTemplateBusy(false);
+  }, [templateId]);
 
   return (
     <div className="space-y-4">
@@ -617,6 +658,7 @@ function ScopeTabContent({
             await refreshSchemes();
             handleSchemeChange(scheme.id);
           }}
+          onBusyChange={setTemplateBusy}
         />
       ) : activeSchemeId && !templateId ? (
         <PromptManagementInlineStatus
@@ -694,10 +736,12 @@ function TemplateEditor({
   templateId,
   characterId,
   onDuplicateTemplate,
+  onBusyChange,
 }: {
   templateId: string;
   characterId?: string;
   onDuplicateTemplate: (templateId: string) => Promise<void>;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const tCommon = useTranslations("common");
   const t = useTranslations("promptManagement");
@@ -717,6 +761,14 @@ function TemplateEditor({
   const [duplicating, setDuplicating] = useState(false);
   const duplicateRequestActiveRef = useRef(false);
   const canvasRef = useRef<PromptCanvasRef>(null);
+
+  useEffect(() => {
+    onBusyChange?.(duplicating);
+  }, [duplicating, onBusyChange]);
+
+  useEffect(() => () => {
+    onBusyChange?.(false);
+  }, [onBusyChange]);
 
   const loadBoundCharacters = async () => {
     if (!templateId) return;

@@ -37127,3 +37127,76 @@ Non-claims:
   router navigation behavior, toast behavior, profile selection, stale
   character-change handling, delete/switch confirmation internals, or the
   underlying conversation list refresh strategy.
+
+## 2026-07-08 UI Cycle RU - 审视
+
+Questions:
+
+1. Does the prompt-management top-level dialog stay aligned with long-running
+   operations inside its template editor?
+2. Are pending states that do not open a child modal still protected by the
+   surrounding dialog shell?
+3. Can the shell consume a generic busy signal instead of knowing each prompt
+   action in detail?
+
+Findings:
+
+- Scheme creation and deletion already had their own pending locks, and nested
+  modal layers hid their local close affordances while pending.
+- Template duplication happens inside the top-level prompt-management content,
+  so the top-level close affordance remained visible while the duplicate
+  request was unresolved.
+- `PromptManagementDialog` did not receive busy state from `ScopeTabContent` or
+  `TemplateEditor`, so it could not apply the same close-lock contract used by
+  nearby data-moving dialogs.
+
+## 2026-07-08 UI Cycle RU - 执行
+
+Changes:
+
+- Added a per-scope busy aggregation layer inside `PromptManagementDialog`.
+- Derived scope busy state from scheme creation, scheme deletion, and template
+  editor activity.
+- Added `TemplateEditor` busy reporting for duplicate-template requests.
+- Hid the top-level prompt-management close affordance and rejected close
+  requests while any scope reports busy.
+- Added regression coverage proving the top-level close affordance disappears
+  during a pending template duplication request and returns through the
+  existing failure recovery path.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "hides top-level close affordances"`
+  failed before implementation because the top-level close button remained
+  visible during template duplication.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "hides top-level close affordances"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx tests/components/character-settings-panel.test.tsx`
+  passed: 2 files / 39 tests.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx src/components/character-settings-panel.tsx tests/components/character-settings-panel.test.tsx`
+  passed after replacing effect-based reset with child cleanup reporting.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/tests/components/prompt-management-dialog.test.tsx frontend/src/components/character-settings-panel.tsx frontend/tests/components/character-settings-panel.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 890 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RU - 提升
+
+Direction:
+
+- Prompt management now treats template duplication as a visible, committed
+  operation rather than a button-local spinner that can be hidden by closing
+  the parent shell.
+- Complex tabbed dialogs should aggregate child busy state at the tab/scope
+  boundary, preserving separation of concerns while giving the shell enough
+  information to protect dismissal.
+- Pending locks should cover top-level shells whenever the operation's recovery
+  path lives inside that shell, even when no nested confirmation dialog exists.
+
+Non-claims:
+
+- This does not change prompt API semantics, template update busy handling,
+  backend cancellation, prompt canvas save behavior, scheme selection rules,
+  character binding refresh, or stale handling caused by an explicit parent
+  unmount.
