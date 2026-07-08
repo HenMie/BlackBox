@@ -129,7 +129,7 @@ const PromptCanvas = forwardRef<
   const [batchUpdating, setBatchUpdating] = useState(false);
   const [reordering, setReordering] = useState(false);
   const [deletingBlockId, setDeletingBlockId] = useState<string | null>(null);
-  const structureSaving = reordering || deletingBlockId !== null;
+  const structureSaving = batchUpdating || reordering || deletingBlockId !== null;
   const addBlockText = addingBlock ? t("addingBlock") : t("addBlock");
   const addBlockLabel = addingBlock
     ? t("addingBlockFor", { name: template.name })
@@ -1091,7 +1091,7 @@ const PromptCanvas = forwardRef<
                 onUpdate={handleUpdateBlock}
                 onDelete={handleDeleteBlock}
                 reordering={reordering}
-                interactionLocked={deletingBlockId !== null}
+                interactionLocked={structureSaving}
                 saveStatus={saveStatuses.get(block.id) ?? "idle"}
               />
             ))
@@ -1115,7 +1115,7 @@ const PromptCanvas = forwardRef<
                     onUpdate={handleUpdateBlock}
                     onDelete={handleDeleteBlock}
                     reordering={reordering}
-                    interactionLocked={deletingBlockId !== null}
+                    interactionLocked={structureSaving}
                     saveStatus={saveStatuses.get(block.id) ?? "idle"}
                   />
                 ))}

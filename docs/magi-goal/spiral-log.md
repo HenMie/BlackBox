@@ -34654,3 +34654,60 @@ Non-claims:
 - This does not change delete API semantics, delete payloads, confirmation
   dialog copy, pending edit validation, add/reorder/batch behavior, preview
   rendering, token estimation, or broader prompt-template CRUD behavior.
+
+## 2026-07-08 UI Cycle QJ - 审视
+
+Questions:
+
+1. During a batch enable/disable save, can the user still edit, drag, delete, or
+   add blocks before backend truth settles?
+2. If a batch save later fails and rolls back to the committed snapshot, could
+   edits made during that in-flight window be lost?
+3. Should batch saving use the same structure-save interaction boundary as
+   reorder and delete?
+
+Findings:
+
+- Batch actions already set the batch menu busy and block duplicate batch
+  requests, but `structureSaving` only covered reorder and delete.
+- Remaining block controls and the add-block button stayed interactive during
+  a batch update even though batch failure can call `rollbackToCommitted`.
+- The new regression test failed before implementation because `addBlockFor`
+  remained enabled while a batch update was in flight.
+
+## 2026-07-08 UI Cycle QJ - 执行
+
+Changes:
+
+- Included `batchUpdating` in the shared `structureSaving` boundary.
+- Reused the same structure-save lock for inline block cards, freezing drag
+  handles, inclusion switches, block actions, role selection, title/content
+  editing, and variable insertion while batch save is in flight.
+- Added a regression test proving batch saving freezes block and toolbar
+  controls, ignores edit attempts, and restores controls after the batch save
+  completes.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "freezes block editing controls while a batch update is in flight"`
+  failed before implementation because the add-block button remained enabled.
+- The same focused test passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 35 tests.
+
+## 2026-07-08 UI Cycle QJ - 提升
+
+Direction:
+
+- Prompt Canvas now treats batch inclusion changes as a full structure-save
+  interval: users see saving state and conflicting edits pause until backend
+  truth settles.
+- Add, delete, reorder, and batch changes now share a clearer interaction
+  rhythm: resolve local edits, start the structure save, freeze conflicting
+  controls, then resume from confirmed state.
+
+Non-claims:
+
+- This does not change batch API semantics, batch payloads, per-block save
+  status copy, add/delete/reorder request ownership, preview rendering, token
+  estimation, or broader prompt-template CRUD behavior.

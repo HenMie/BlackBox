@@ -1366,6 +1366,58 @@ describe("PromptCanvas", () => {
     expect(batchActionsButton).toHaveAttribute("title", "batchActions");
   });
 
+  it("freezes block editing controls while a batch update is in flight", async () => {
+    const user = userEvent.setup();
+    const updateRequest = createDeferred<PromptBlock>();
+    promptApiMocks.updateBlock.mockReturnValueOnce(updateRequest.promise);
+
+    render(<PromptCanvas template={makeTemplate([promptBlock])} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    await user.click(screen.getByRole("button", { name: "batchActions" }));
+    await user.click(await screen.findByRole("menuitem", {
+      name: "enableAllBlocks",
+    }));
+
+    expect(screen.getByRole("button", { name: "updatingBlocks" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "dragBlockFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("switch", { name: "blockInclusion:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "blockActionsFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "fields.roleFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "fields.contentFor:Opening" }))
+      .toBeDisabled();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
+      target: { value: "Ignored during batch" },
+    });
+
+    expect(promptApiMocks.updateBlock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      updateRequest.resolve({
+        ...promptBlock,
+        enabled: true,
+      });
+      await updateRequest.promise;
+    });
+
+    expect(screen.getByRole("button", { name: "batchActions" }))
+      .not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }))
+      .not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "dragBlockFor:Opening" }))
+      .not.toBeDisabled();
+  });
+
   it("shows per-block save feedback during batch updates", async () => {
     const user = userEvent.setup();
     const secondBlock: PromptBlock = {
