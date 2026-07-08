@@ -172,6 +172,8 @@ const PromptCanvas = forwardRef<
   const activeBatchRequestRef = useRef<number | null>(null);
   const addBlockRequestSeqRef = useRef(0);
   const activeAddBlockRequestRef = useRef<number | null>(null);
+  const deleteRequestSeqRef = useRef(0);
+  const activeDeleteRequestRef = useRef<number | null>(null);
   const reorderRequestSeqRef = useRef(0);
   const activeReorderRequestRef = useRef<number | null>(null);
   const previewRequestSeqRef = useRef(0);
@@ -370,6 +372,7 @@ const PromptCanvas = forwardRef<
     setAddingBlock(false);
     activeReorderRequestRef.current = null;
     setReordering(false);
+    activeDeleteRequestRef.current = null;
     setDeletingBlockId(null);
     if (templateChanged) {
       cancelAllPendingBlockSaves();
@@ -688,18 +691,28 @@ const PromptCanvas = forwardRef<
   }
 
   async function confirmDeleteBlock() {
-    if (!deleteTarget || deletingBlockId !== null) return;
+    if (!deleteTarget || activeDeleteRequestRef.current !== null) return;
 
     const { id } = deleteTarget;
+    const requestTemplateId = template.id;
+    const requestSeq = deleteRequestSeqRef.current + 1;
+    deleteRequestSeqRef.current = requestSeq;
+    activeDeleteRequestRef.current = requestSeq;
     setDeleteTarget(null);
     cancelPendingBlockSave(id);
     setEditorError(null);
+
+    const isCurrentDeleteRequest = () =>
+      activeDeleteRequestRef.current === requestSeq &&
+      templateIdRef.current === requestTemplateId;
+
     try {
       try {
         await flushAllPending();
       } catch {
         return;
       }
+      if (!isCurrentDeleteRequest()) return;
 
       setDeletingBlockId(id);
       setBlocks((prev) => prev.filter((b) => b.id !== id));
@@ -709,6 +722,8 @@ const PromptCanvas = forwardRef<
         return next;
       });
       await deleteBlock(id);
+      if (!isCurrentDeleteRequest()) return;
+
       committedBlocksRef.current = committedBlocksRef.current.filter(
         (block) => block.id !== id
       );
@@ -716,13 +731,18 @@ const PromptCanvas = forwardRef<
       clearSaveStatus(id);
       schedulePreviewRefresh();
     } catch (error) {
+      if (!isCurrentDeleteRequest()) return;
+
       setEditorError({
         title: t("deleteBlockFailed"),
         detail: resolvePromptCanvasErrorMessage(error, t("deleteBlockFailed")),
       });
       rollbackToCommitted();
     } finally {
-      setDeletingBlockId(null);
+      if (activeDeleteRequestRef.current === requestSeq) {
+        activeDeleteRequestRef.current = null;
+        setDeletingBlockId(null);
+      }
     }
   }
 

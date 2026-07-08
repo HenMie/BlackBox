@@ -34595,3 +34595,62 @@ Non-claims:
 - This does not change create-block API semantics, add-block payload shape,
   pending edit validation, delete/reorder/batch behavior, preview rendering,
   token estimation, or broader prompt-template CRUD behavior.
+
+## 2026-07-08 UI Cycle QI - 审视
+
+Questions:
+
+1. If a delete request is still in flight when the user switches templates, can
+   its later failure appear on the new template?
+2. Does delete completion prove it still belongs to the active Prompt Canvas
+   before mutating committed block state or refreshing preview?
+3. Should delete use the same template-owned request currentness model as add,
+   reorder, batch, and preview?
+
+Findings:
+
+- `confirmDeleteBlock` captured the target block id but did not capture the
+  template id or request sequence for the delete operation.
+- Template synchronization cleared the visible delete busy state, but did not
+  invalidate the async delete continuation.
+- The new regression test failed before implementation because an old template
+  delete rejection rendered `deleteBlockFailed` on the newly selected template.
+
+## 2026-07-08 UI Cycle QI - 执行
+
+Changes:
+
+- Added delete request sequencing and captured the template id at delete
+  confirmation time.
+- Invalidated any active delete request when external template state is
+  synchronized.
+- Guarded delete flush continuation, success handling, error display, rollback,
+  and `finally` cleanup so stale delete requests cannot mutate the current
+  Prompt Canvas.
+- Added a regression test where a template switch happens before the old
+  delete request rejects.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "ignores stale delete failures after switching templates"`
+  failed before implementation because the old rejection displayed
+  `deleteBlockFailed` on the new template.
+- The same focused test passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 34 tests.
+
+## 2026-07-08 UI Cycle QI - 提升
+
+Direction:
+
+- Prompt Canvas delete now follows the same async ownership rule as creation:
+  the request that started on one template cannot report errors or complete
+  state writes after the user has moved to another template.
+- This keeps trust state local to the visible editor and prevents old
+  destructive-action failures from interrupting the current template workflow.
+
+Non-claims:
+
+- This does not change delete API semantics, delete payloads, confirmation
+  dialog copy, pending edit validation, add/reorder/batch behavior, preview
+  rendering, token estimation, or broader prompt-template CRUD behavior.

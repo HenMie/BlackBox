@@ -910,6 +910,49 @@ describe("PromptCanvas", () => {
     expect(promptApiMocks.deleteBlock).toHaveBeenCalledWith(promptBlock.id);
   });
 
+  it("ignores stale delete failures after switching templates", async () => {
+    const user = userEvent.setup();
+    const deleteRequest = createDeferred<void>();
+    const secondTemplateBlock: PromptBlock = {
+      ...promptBlock,
+      id: "block-2",
+      template_id: "template-2",
+      title: "Second opening",
+    };
+    promptApiMocks.deleteBlock.mockReturnValueOnce(deleteRequest.promise);
+
+    const { rerender } = render(
+      <PromptCanvas template={makeTemplate([promptBlock], "template-1")} />
+    );
+
+    await user.click(screen.getByRole("button", { name: "blockActionsFor:Opening" }));
+    await user.click(await screen.findByRole("menuitem", {
+      name: "deleteBlockFor:Opening",
+    }));
+    await user.click(await screen.findByRole("button", { name: "delete" }));
+
+    await waitFor(() => {
+      expect(promptApiMocks.deleteBlock).toHaveBeenCalledWith(promptBlock.id);
+    });
+    expect(screen.getByRole("status", { name: "deletingBlockFor:Warm Chat" }))
+      .toBeInTheDocument();
+
+    rerender(<PromptCanvas template={makeTemplate([secondTemplateBlock], "template-2")} />);
+
+    expect(screen.getByText("Second opening")).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "deletingBlockFor:Warm Chat" }))
+      .not.toBeInTheDocument();
+
+    await act(async () => {
+      deleteRequest.reject(new Error("old template delete failed"));
+      await deleteRequest.promise.catch(() => undefined);
+    });
+
+    expect(screen.getByText("Second opening")).toBeInTheDocument();
+    expect(screen.queryByRole("alert", { name: "deleteBlockFailed" }))
+      .not.toBeInTheDocument();
+  });
+
   it("cancels pending block edits when the block is deleted", async () => {
     const user = userEvent.setup();
     const confirmSpy = vi.spyOn(window, "confirm");
