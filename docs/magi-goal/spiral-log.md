@@ -35932,3 +35932,74 @@ Non-claims:
 - This does not change delete API semantics, backend authorization, default
   scheme protections, prompt template deletion behavior, prompt canvas editing,
   or provider/model validation.
+
+## 2026-07-08 UI Cycle RD - 审视
+
+Questions:
+
+1. Does the inline prompt scheme selector expose the same explicit cancel
+   action as the fuller prompt-management create dialog?
+2. If a user starts creating a scheme from the selector and closes the dialog in
+   the same scope, can a late async completion still create or select a scheme?
+3. Does the smaller selector dialog follow the same secondary/primary footer
+   rhythm as the rest of the settings surface?
+
+Findings:
+
+- `PromptSchemeSelector` only rendered the primary create action in the footer;
+  the top-right close icon existed, but the dialog did not provide the standard
+  visible cancel action.
+- Closing the selector create dialog in the same scope did not invalidate the
+  active create request. The existing stale guard covered scope changes, but a
+  late completion after same-scope close could still proceed into scheme
+  creation, refresh, and selection.
+- This made the selector less trustworthy than the prompt-management dialog:
+  both create schemes, but only one exposed a visible cancel path with stale
+  completion coverage.
+
+## 2026-07-08 UI Cycle RD - 执行
+
+Changes:
+
+- Added the shared `common.cancel` action to the selector create dialog footer
+  before the primary create button.
+- Routed cancel/close through the existing open-change path while also clearing
+  the draft, busy state, error state, and active request marker for the current
+  scope.
+- Added regression coverage that starts an in-flight selector create, cancels
+  via the footer button, resolves the delayed template call, and verifies no
+  prompt scheme is created, no refresh runs, and no selection callback fires.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-scheme-selector.test.tsx -t "offers cancel"`
+  failed before implementation because no button named `common.cancel` existed.
+- `cd frontend && npm test -- --run tests/components/prompt-scheme-selector.test.tsx -t "offers cancel"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/prompt-scheme-selector.test.tsx`
+  passed: 1 file / 4 tests.
+- `cd frontend && npm run lint -- src/components/prompt-scheme-selector.tsx tests/components/prompt-scheme-selector.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-scheme-selector.tsx frontend/tests/components/prompt-scheme-selector.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 874 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RD - 提升
+
+Direction:
+
+- Prompt scheme creation now has the same visible escape path whether it starts
+  from the full management dialog or the compact selector.
+- Canceling selector creation behaves as a real product state transition:
+  visible UI closes, local draft state resets, and late async work is ignored
+  instead of being allowed to mutate selection after the user has left.
+- The prompt settings surface is more consistent for repeated setup work,
+  especially when users create, inspect, and discard schemes quickly.
+
+Non-claims:
+
+- This does not add backend request cancellation, change prompt scheme creation
+  API semantics, alter prompt-management dialog behavior, touch prompt canvas
+  editing, or modify provider/model validation.

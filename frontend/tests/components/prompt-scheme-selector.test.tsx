@@ -121,6 +121,46 @@ describe("PromptSchemeSelector", () => {
     expect(mocks.createPromptScheme).not.toHaveBeenCalled();
   });
 
+  it("offers cancel and drops stale create completions after the dialog closes", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const createRequest = createDeferred<{ id: string }>();
+    mocks.createTemplate.mockReturnValueOnce(createRequest.promise);
+
+    render(
+      <PromptSchemeSelector
+        scope="chat"
+        value={null}
+        onChange={onChange}
+        label="Prompt scheme"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "character.createScheme" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "character.schemeName" }),
+      "Cancelable Chat",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "character.createScheme" }));
+
+    expect(
+      await within(dialog).findByRole("button", { name: "character.creatingScheme" }),
+    ).toHaveAttribute("aria-busy", "true");
+
+    await user.click(within(dialog).getByRole("button", { name: "common.cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await act(async () => {
+      createRequest.resolve({ id: "tpl-stale" });
+      await createRequest.promise;
+    });
+
+    expect(mocks.createPromptScheme).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("ignores stale create completions after the selector scope changes", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

@@ -76,6 +76,7 @@ export function PromptSchemeSelector({
   required = false,
 }: PromptSchemeSelectorProps) {
   const t = useTranslations("character");
+  const tCommon = useTranslations("common");
   const selectLabelId = useId();
   const createSchemeNameId = useId();
   const loadErrorTitleId = useId();
@@ -190,6 +191,15 @@ export function PromptSchemeSelector({
   };
 
   const handleCreateOpenChange = (open: boolean) => {
+    if (!open) {
+      activeCreateRequestRef.current = null;
+      setCreatingState((current) =>
+        current?.scope === scope ? null : current,
+      );
+      setNewNameState((current) =>
+        current.scope === scope ? { scope, value: "" } : current,
+      );
+    }
     setCreateErrorState((current) =>
       current?.scope === scope ? null : current,
     );
@@ -303,6 +313,16 @@ export function PromptSchemeSelector({
           </div>
           <DialogFooter>
             <Button
+              type="button"
+              variant="outline"
+              onClick={() => handleCreateOpenChange(false)}
+              aria-label={tCommon("cancel")}
+              title={tCommon("cancel")}
+            >
+              {tCommon("cancel")}
+            </Button>
+            <Button
+              type="button"
               onClick={handleCreate}
               disabled={creating || !newName.trim()}
               aria-busy={creating}
