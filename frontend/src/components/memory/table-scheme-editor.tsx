@@ -336,10 +336,12 @@ function TableSchemeList({
                 void handleConfirmDelete();
               }}
               disabled={deleting}
-              aria-busy={deleting}
+              aria-busy={deleting ? "true" : undefined}
+              aria-live={deleting ? "polite" : undefined}
+              aria-atomic={deleting ? "true" : undefined}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90 cursor-pointer"
             >
-              {tc("delete")}
+              {deleting ? tc("deleting") : tc("delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

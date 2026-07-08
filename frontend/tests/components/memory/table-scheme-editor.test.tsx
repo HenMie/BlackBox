@@ -73,6 +73,16 @@ const editableTableScheme: TableScheme = {
   is_system: false,
 };
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe("TableSchemeEditor", () => {
   beforeEach(() => {
     useTableSchemesMock.mockReset();
@@ -237,6 +247,39 @@ describe("TableSchemeEditor", () => {
     expect(alert).toHaveTextContent("scheme locked by active fill");
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(tableSchemeApiMocks.deleteTableScheme).toHaveBeenCalledWith(editableTableScheme.id);
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDelete);
+  });
+
+  it("announces table scheme deletion while the confirmation request is running", async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    const deleteDeferred = createDeferred<void>();
+    tableSchemeApiMocks.deleteTableScheme.mockReturnValueOnce(deleteDeferred.promise);
+    useTableSchemesMock.mockReturnValue({
+      schemes: [editableTableScheme],
+      loading: false,
+      error: null,
+      refresh,
+    });
+
+    render(<TableSchemeEditor />);
+
+    await user.click(
+      screen.getByRole("button", { name: "deleteSchemeFor:Editable Table Scheme" })
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    const refreshCallsBeforeDelete = refresh.mock.calls.length;
+
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    const deletingButton = within(dialog).getByRole("button", { name: "deleting" });
+    expect(deletingButton).toBeDisabled();
+    expect(deletingButton).toHaveAttribute("aria-busy", "true");
+    expect(deletingButton).toHaveAttribute("aria-live", "polite");
+    expect(deletingButton).toHaveAttribute("aria-atomic", "true");
+    expect(within(dialog).getByRole("button", { name: "cancel" })).toBeDisabled();
+    expect(tableSchemeApiMocks.deleteTableScheme).toHaveBeenCalledWith(editableTableScheme.id);
+    expect(tableSchemeApiMocks.deleteTableScheme).toHaveBeenCalledTimes(1);
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDelete);
   });
 
