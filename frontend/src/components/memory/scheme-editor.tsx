@@ -52,6 +52,7 @@ import {
   type TableFillScheme,
   type TableFillSchemeBlock,
 } from "@/hooks/use-table-fill";
+import { MemoryInlineError } from "./memory-inline-error";
 
 function resolveSchemeEditorErrorMessage(error: unknown, fallback: string) {
   if (error instanceof Error && error.message.trim()) {
@@ -313,12 +314,11 @@ function SchemeList({
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError ? (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-            >
-              {deleteError}
-            </p>
+            <MemoryInlineError
+              title={tc("saveFailed")}
+              detail={deleteError}
+              className="bg-destructive/10"
+            />
           ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel className="cursor-pointer" disabled={deleting}>

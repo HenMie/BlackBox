@@ -37792,3 +37792,57 @@ Non-claims:
   vector clear request semantics, embedding model lock reset behavior, detail
   sheet behavior, clipboard copy behavior, toast behavior, character switching,
   storage semantics, or backend vector APIs.
+
+## 2026-07-08 UI Cycle RAF - 审视
+
+Questions:
+
+1. 删除填充方案失败时，用户是否能先知道是删除/保存动作失败，而不是只听到底层错误？
+2. 方案仍被分配、权限拒绝等真实原因是否作为详情保留，便于恢复？
+3. 删除失败后确认弹窗是否继续保持打开，不丢失当前方案上下文？
+
+Findings:
+
+- 填充方案删除确认弹窗里的失败提示是裸 `role="alert"`，只有错误文本，没有可访问名称。
+- 现有测试覆盖了弹窗保持打开和真实错误可见，但没有验证“失败动作标题 + 具体详情”的语义。
+- 方案删除属于破坏性操作；如果只读到 `fill scheme is still assigned`，用户需要自行推断是哪一步失败。
+
+## 2026-07-08 UI Cycle RAF - 执行
+
+Changes:
+
+- 为填充方案删除失败提示复用 `MemoryInlineError`。
+- 使用 `saveFailed` 命名失败动作，并把真实删除失败原因作为 accessible description。
+- 更新 `scheme-editor` 测试，要求确认弹窗内错误 alert 可通过 `saveFailed` 定位。
+- 保留方案删除请求、确认弹窗开关、刷新调用、toast 行为和块删除逻辑不变。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  failed before implementation because the scheme delete alert had no
+  `saveFailed` accessible name.
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  passed after implementation: 1 file / 11 tests.
+- `cd frontend && npm run lint -- src/components/memory/scheme-editor.tsx tests/components/memory/scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/scheme-editor.tsx frontend/tests/components/memory/scheme-editor.test.tsx`
+  returned `[]`.
+- Local scheme delete alert static scan returned `scheme delete error semantics ok`.
+- `make test-frontend` passed: 125 files / 893 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RAF - 提升
+
+Direction:
+
+- 记忆方案编辑里的破坏性确认失败应和向量清空失败使用同一错误结构。
+- 弹窗内的失败反馈要同时保留动作标题和底层原因，避免用户在确认上下文中丢失恢复线索。
+- 后续继续收敛同文件中的加载失败和块删除失败提示，让方案编辑器错误语义完全一致。
+
+Non-claims:
+
+- This does not change table-fill scheme loading, creation, duplication,
+  update payloads, deletion request semantics, refresh timing, block editing,
+  block deletion, localization keys, toast behavior, storage semantics, or
+  backend table-fill APIs.

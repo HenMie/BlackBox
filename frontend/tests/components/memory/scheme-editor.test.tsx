@@ -199,9 +199,9 @@ describe("SchemeEditor", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "fill scheme is still assigned"
-    );
+    const alert = await within(dialog).findByRole("alert", { name: "saveFailed" });
+    expect(alert).toHaveAccessibleDescription("fill scheme is still assigned");
+    expect(alert).toHaveTextContent("fill scheme is still assigned");
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(tableFillApiMocks.deleteTableFillScheme).toHaveBeenCalledWith(fillScheme.id);
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDelete);
