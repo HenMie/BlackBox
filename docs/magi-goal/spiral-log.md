@@ -37274,3 +37274,76 @@ Non-claims:
   canvas save behavior, duplicate-template behavior, scheme create/delete
   flows, scheme selection rules, bound character refresh, or stale handling
   caused by an explicit parent unmount.
+
+## 2026-07-08 UI Cycle RW - 审视
+
+Questions:
+
+1. Does the admin model preset dialog protect sensitive asynchronous actions,
+   not just save writes?
+2. Can a user dismiss the dialog while an API key decrypt request is still
+   resolving?
+3. Should decrypting reuse the same dialog-level busy contract as saving when
+   the feedback and key reveal happen inside the same dialog?
+
+Findings:
+
+- Model preset saves already hid the close affordance, disabled cancel, and
+  ignored Escape while the save request was pending.
+- API key decryption exposed `aria-busy` on the key action button, but the
+  parent dialog still treated the operation as dismissible.
+- Closing during decrypt could hide the visible recovery path for decrypt
+  failures or make the key reveal feel disconnected from the action that
+  requested it.
+
+## 2026-07-08 UI Cycle RW - 执行
+
+Changes:
+
+- Added a dialog-level busy state derived from `saving || decrypting` in
+  `ModelPresetDialog`.
+- Reused that busy state for the parent close affordance, cancel action, key
+  action, and save action.
+- Kept the save label and save `aria-busy` specific to actual saves while
+  letting decrypting lock only the surrounding action surface.
+- Added regression coverage proving the dialog cannot be dismissed with cancel,
+  the close button, or Escape while a decrypt request is pending.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx -t "keeps the dialog open and disables close affordances while decrypting"`
+  failed before implementation because the cancel button remained enabled
+  during a pending decrypt request.
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx -t "keeps the dialog open and disables close affordances while decrypting"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx`
+  passed: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-preset-dialog.tsx tests/components/admin/model-preset-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-dialog.tsx frontend/tests/components/admin/model-preset-dialog.test.tsx`
+  returned `[]`.
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx tests/components/admin/model-presets-page.test.tsx`
+  passed: 2 files / 14 tests.
+- `make test-frontend` passed: 125 files / 892 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RW - 提升
+
+Direction:
+
+- Sensitive admin flows should lock their visible recovery surface whenever an
+  operation is resolving inside that surface, even if the operation is a read
+  rather than a write.
+- Button-level busy state is not enough when the result changes sensitive
+  fields or exposes credentials; the containing dialog must communicate that
+  the current context is still committed.
+- Keep busy labels semantically precise: decrypting should not relabel the
+  save button as saving, but it should still block conflicting surface-level
+  actions.
+
+Non-claims:
+
+- This does not change provider validation, credential storage, API success
+  semantics, pricing parsing, model preset page loading, preset deletion, or
+  backend credential probing behavior.

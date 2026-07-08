@@ -175,6 +175,41 @@ describe("ModelPresetDialog", () => {
     });
   });
 
+  it("keeps the dialog open and disables close affordances while decrypting", async () => {
+    const user = userEvent.setup();
+    const decryptRequest = createDeferred<{ id: string; api_key: string }>();
+    const onOpenChange = vi.fn();
+    mocks.decrypt.mockReturnValueOnce(decryptRequest.promise);
+
+    render(
+      <ModelPresetDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        preset={preset}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "decryptKey" }));
+
+    expect(screen.getByRole("button", { name: "decryptKey" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "cancel" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "close" })).not.toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+    await act(async () => {
+      decryptRequest.resolve({ id: "preset-1", api_key: "sk-visible-after-decrypt" });
+      await decryptRequest.promise;
+      await Promise.resolve();
+    });
+  });
+
   it("ignores a delayed decrypt result after switching presets", async () => {
     const user = userEvent.setup();
     const decryptRequest = createDeferred<{ id: string; api_key: string }>();

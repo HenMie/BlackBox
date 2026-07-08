@@ -161,6 +161,7 @@ export function ModelPresetDialog({
       outputPrice,
     ],
   );
+  const dialogBusy = saving || decrypting;
 
   function handlePricingChange(
     key: "inputPrice" | "cacheWriteInputPrice" | "cacheReadInputPrice" | "outputPrice",
@@ -183,7 +184,7 @@ export function ModelPresetDialog({
   }
 
   function handleOpenChange(nextOpen: boolean) {
-    if (!nextOpen && saving) return;
+    if (!nextOpen && dialogBusy) return;
     onOpenChange(nextOpen);
   }
 
@@ -353,7 +354,7 @@ export function ModelPresetDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent showCloseButton={!saving}>
+      <DialogContent showCloseButton={!dialogBusy}>
         <DialogHeader>
           <DialogTitle>{isEdit ? t("edit") : t("add")}</DialogTitle>
           <DialogDescription>{t("pricingDescription")}</DialogDescription>
@@ -410,7 +411,7 @@ export function ModelPresetDialog({
                 type="button"
                 variant="ghost"
                 size="icon"
-                disabled={saving || decrypting}
+                disabled={dialogBusy}
                 aria-busy={decrypting}
                 onClick={
                   isEdit && !decrypted
@@ -490,7 +491,7 @@ export function ModelPresetDialog({
             type="button"
             variant="outline"
             onClick={() => handleOpenChange(false)}
-            disabled={saving}
+            disabled={dialogBusy}
             aria-label={cancelLabel}
             title={cancelLabel}
           >
@@ -499,7 +500,7 @@ export function ModelPresetDialog({
           <Button
             type="button"
             onClick={handleSave}
-            disabled={saving || !canSave}
+            disabled={dialogBusy || !canSave}
             aria-busy={saving}
             aria-label={saveLabel}
             title={saveLabel}
