@@ -36282,3 +36282,76 @@ Non-claims:
 - This does not change profile API semantics, avatar upload behavior, profile
   list refresh behavior, default-profile selection, profile deletion,
   conversation binding counts, backend request cancellation, or authorization.
+
+## 2026-07-08 UI Cycle RI - 审视
+
+Questions:
+
+1. While an anniversary save is pending, does the dialog still offer close
+   affordances that suggest the submitted request can be canceled?
+2. While an anniversary deletion is pending, does the destructive action expose
+   a distinct deleting state instead of looking like a generic disabled delete?
+3. Does the relationship calendar follow the same trust contract as other
+   identity-related dialogs: explicit escape before submission, locked pending
+   state after submission?
+
+Findings:
+
+- `AnniversaryCalendar` used one shared `saving` flag for both save and delete,
+  so deletion had no distinct pending label for assistive technology.
+- The footer cancel action stayed available during pending requests, and the
+  top-right close affordance remained visible.
+- The dialog open-change handler accepted Escape and chrome dismissal while a
+  save or delete request was already in flight.
+- The save pending button changed copy to `common.saving`, but did not expose
+  `aria-busy`, `aria-label`, or a stable title.
+
+## 2026-07-08 UI Cycle RI - 执行
+
+Changes:
+
+- Replaced the shared save flag with an explicit pending action state for
+  anniversary save versus delete.
+- Guarded dialog close requests while either action is pending.
+- Hid the top-right close affordance and disabled footer cancel while pending.
+- Added explicit busy, label, and title semantics for save and delete pending
+  buttons.
+- Added regression coverage for save-pending and delete-pending dialog locking,
+  hidden close affordance, disabled cancel, Escape dismissal blocking, and
+  distinct deleting naming.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/anniversary-calendar.test.tsx -t "pending"`
+  failed before implementation because pending save lacked `aria-busy="true"`
+  and pending delete still exposed `deleteAnniversary` instead of `deleting`.
+- `cd frontend && npm test -- --run tests/components/anniversary-calendar.test.tsx -t "pending"`
+  passed after implementation: 1 file / 3 tests.
+- `cd frontend && npm test -- --run tests/components/anniversary-calendar.test.tsx`
+  passed: 1 file / 6 tests.
+- `cd frontend && npm run lint -- src/components/anniversary-calendar.tsx tests/components/anniversary-calendar.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/anniversary-calendar.tsx frontend/tests/components/anniversary-calendar.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 881 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RI - 提升
+
+Direction:
+
+- Anniversary editing now follows the same pending-action contract as other
+  relationship identity surfaces: once a request starts, visible cancel is
+  disabled, chrome close disappears, and Escape dismissal is ignored.
+- Destructive calendar actions should name their in-flight state directly, so
+  users and assistive technology can distinguish deletion from saving.
+- Trust-critical social surfaces should avoid presenting UI that implies an
+  already-submitted request can be canceled locally.
+
+Non-claims:
+
+- This does not change calendar API semantics, festival toggling, month refresh
+  algorithms, character switching behavior beyond existing stale-request
+  invalidation, backend request cancellation, date calculations, or
+  authorization.

@@ -152,6 +152,34 @@ describe("AnniversaryCalendar", () => {
     expect(alert).toHaveAttribute("aria-describedby", detail.id);
   });
 
+  it("locks the anniversary dialog while a save is pending", async () => {
+    const user = userEvent.setup();
+    const pendingCreate = createDeferred<void>();
+    const createAnniversary = vi.fn().mockReturnValueOnce(pendingCreate.promise);
+    renderCalendar({
+      items: [],
+      anniversaries: [],
+      createAnniversary,
+    });
+
+    await user.click(screen.getByRole("button", { name: "addAnniversary" }));
+    await user.type(screen.getByRole("textbox", { name: "anniversaryTitle" }), "相识纪念");
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    const dialog = screen.getByRole("dialog");
+    const savingButton = within(dialog).getByRole("button", { name: "saving" });
+    expect(savingButton).toBeDisabled();
+    expect(savingButton).toHaveAttribute("aria-busy", "true");
+    expect(savingButton).toHaveAttribute("title", "saving");
+    expect(within(dialog).getByRole("button", { name: "cancel" })).toBeDisabled();
+    expect(within(dialog).queryByRole("button", { name: "close" })).not.toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(createAnniversary).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the anniversary dialog open and names concrete delete failures", async () => {
     const user = userEvent.setup();
     const deleteAnniversary = vi.fn().mockRejectedValueOnce(new Error("delete is locked"));
@@ -171,6 +199,29 @@ describe("AnniversaryCalendar", () => {
     const detail = within(dialog).getByText("delete is locked");
 
     expect(alert).toHaveAttribute("aria-describedby", detail.id);
+    expect(deleteAnniversary).toHaveBeenCalledWith("evt-1");
+  });
+
+  it("names and locks the anniversary dialog while deletion is pending", async () => {
+    const user = userEvent.setup();
+    const pendingDelete = createDeferred<void>();
+    const deleteAnniversary = vi.fn().mockReturnValueOnce(pendingDelete.promise);
+    renderCalendar({ deleteAnniversary });
+
+    await user.click(screen.getByRole("button", { name: /相识纪念/ }));
+    await user.click(screen.getByRole("button", { name: "deleteAnniversary" }));
+
+    const dialog = screen.getByRole("dialog");
+    const deletingButton = within(dialog).getByRole("button", { name: "deleting" });
+    expect(deletingButton).toBeDisabled();
+    expect(deletingButton).toHaveAttribute("aria-busy", "true");
+    expect(deletingButton).toHaveAttribute("title", "deleting");
+    expect(within(dialog).getByRole("button", { name: "cancel" })).toBeDisabled();
+    expect(within(dialog).queryByRole("button", { name: "close" })).not.toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(deleteAnniversary).toHaveBeenCalledWith("evt-1");
   });
 

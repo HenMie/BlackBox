@@ -71,7 +71,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
     toDateString(today.getFullYear(), today.getMonth() + 1, today.getDate()),
   );
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [pendingAction, setPendingAction] = useState<"save" | "delete" | null>(null);
   const [form, setForm] = useState<AnniversaryFormState>({
     title: "",
     date: toDateString(today.getFullYear(), today.getMonth() + 1, today.getDate()),
@@ -86,7 +86,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
     characterIdRef.current = characterId;
     saveRequestSeqRef.current += 1;
     deleteRequestSeqRef.current += 1;
-    setSaving(false);
+    setPendingAction(null);
     setDialogOpen(false);
     setActionError(null);
   }, [characterId]);
@@ -145,7 +145,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
     const requestMonth = month;
     const requestForm = form;
     saveRequestSeqRef.current = requestSeq;
-    setSaving(true);
+    setPendingAction("save");
     setActionError(null);
     try {
       if (requestForm.id) {
@@ -174,7 +174,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
       });
     } finally {
       if (isCurrentCalendarRequest(requestSeq, requestCharacterId, saveRequestSeqRef)) {
-        setSaving(false);
+        setPendingAction(null);
       }
     }
   }, [characterId, createAnniversary, form, isCurrentCalendarRequest, month, refreshMonth, tc, updateAnniversary, year]);
@@ -187,7 +187,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
     const requestMonth = month;
     const requestAnniversaryId = form.id;
     deleteRequestSeqRef.current = requestSeq;
-    setSaving(true);
+    setPendingAction("delete");
     setActionError(null);
     try {
       await deleteAnniversary(requestAnniversaryId);
@@ -204,17 +204,25 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
       });
     } finally {
       if (isCurrentCalendarRequest(requestSeq, requestCharacterId, deleteRequestSeqRef)) {
-        setSaving(false);
+        setPendingAction(null);
       }
     }
   }, [characterId, deleteAnniversary, form.id, isCurrentCalendarRequest, month, refreshMonth, tc, year]);
 
   const handleDialogOpenChange = useCallback((open: boolean) => {
+    if (!open && pendingAction) return;
     if (!open) {
       setActionError(null);
     }
     setDialogOpen(open);
-  }, []);
+  }, [pendingAction]);
+
+  const isPending = pendingAction !== null;
+  const isSavePending = pendingAction === "save";
+  const isDeletePending = pendingAction === "delete";
+  const cancelLabel = tc("cancel");
+  const saveLabel = isSavePending ? tc("saving") : tc("save");
+  const deleteLabel = isDeletePending ? tc("deleting") : t("deleteAnniversary");
 
   const prevMonth = useCallback(() => {
     if (month === 1) {
@@ -411,7 +419,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={handleDialogOpenChange}>
-        <DialogContent>
+        <DialogContent showCloseButton={!isPending}>
           <DialogHeader>
             <DialogTitle>{form.id ? t("editAnniversary") : t("addAnniversary")}</DialogTitle>
             <DialogDescription>
@@ -460,19 +468,42 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
 
           <DialogFooter className="gap-2 sm:justify-between">
             {form.id ? (
-              <Button variant="destructive" onClick={() => void handleDelete()} disabled={saving} className="gap-1">
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => void handleDelete()}
+                disabled={isPending}
+                aria-busy={isDeletePending}
+                aria-label={deleteLabel}
+                title={deleteLabel}
+                className="gap-1"
+              >
                 <Trash2 className="size-3.5" />
-                {t("deleteAnniversary")}
+                {deleteLabel}
               </Button>
             ) : (
               <div />
             )}
             <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setDialogOpen(false)}>
-                {tc("cancel")}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleDialogOpenChange(false)}
+                disabled={isPending}
+                aria-label={cancelLabel}
+                title={cancelLabel}
+              >
+                {cancelLabel}
               </Button>
-              <Button onClick={() => void handleSave()} disabled={saving || !form.title.trim()}>
-                {saving ? tc("saving") : tc("save")}
+              <Button
+                type="button"
+                onClick={() => void handleSave()}
+                disabled={isPending || !form.title.trim()}
+                aria-busy={isSavePending}
+                aria-label={saveLabel}
+                title={saveLabel}
+              >
+                {saveLabel}
               </Button>
             </div>
           </DialogFooter>
