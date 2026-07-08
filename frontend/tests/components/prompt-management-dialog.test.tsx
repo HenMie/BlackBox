@@ -701,7 +701,7 @@ describe("PromptManagementDialog", () => {
 
   it("marks duplicate template requests busy and blocks duplicate submissions", async () => {
     const user = userEvent.setup();
-    const duplicateRequest = createDeferred<unknown>();
+    const duplicateRequest = createDeferred<typeof mockTemplate>();
     duplicateTemplateMock.mockReturnValueOnce(duplicateRequest.promise);
 
     await renderDialog({
@@ -722,13 +722,82 @@ describe("PromptManagementDialog", () => {
     expect(duplicateTemplateMock).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      duplicateRequest.resolve(undefined);
+      duplicateRequest.resolve({
+        ...mockTemplate,
+        id: "tpl-copy",
+        name: "Default Template (副本)",
+        is_default: false,
+      });
       await duplicateRequest.promise;
     });
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "duplicate-template" })).not.toBeDisabled();
     });
+    expect(createPromptSchemeMock).toHaveBeenCalledWith({
+      name: "Default Template (副本)",
+      scope: "chat",
+      template_id: "tpl-copy",
+      model_preset_id: null,
+      temperature: 0.7,
+      top_p: 1,
+      max_tokens: 4096,
+      reasoning_effort: null,
+      enable_thinking: false,
+    });
+  });
+
+  it("creates and selects a scheme for duplicated templates", async () => {
+    const user = userEvent.setup();
+    duplicateTemplateMock.mockResolvedValueOnce({
+      ...mockTemplate,
+      id: "tpl-copy",
+      name: "Default Template (副本)",
+      is_default: false,
+      temperature: 0.8,
+      top_p: 0.95,
+      max_tokens: 2048,
+      reasoning_effort: "medium",
+      enable_thinking: true,
+      blocks: [],
+    });
+    createPromptSchemeMock.mockResolvedValueOnce({
+      ...mockSchemes[1],
+      id: "scheme-copy",
+      name: "Default Template (副本)",
+      template_id: "tpl-copy",
+      temperature: 0.8,
+      top_p: 0.95,
+      max_tokens: 2048,
+      reasoning_effort: "medium",
+      enable_thinking: true,
+    });
+
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    await user.click(screen.getByRole("button", { name: "duplicate-template" }));
+
+    await waitFor(() => {
+      expect(createPromptSchemeMock).toHaveBeenCalledWith({
+        name: "Default Template (副本)",
+        scope: "chat",
+        template_id: "tpl-copy",
+        model_preset_id: null,
+        temperature: 0.8,
+        top_p: 0.95,
+        max_tokens: 2048,
+        reasoning_effort: "medium",
+        enable_thinking: true,
+      });
+    });
+    await waitFor(() => {
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+    });
+    expect(onChatSchemeChange).toHaveBeenCalledWith("scheme-copy");
   });
 
   it("keeps the create dialog open and shows concrete create failures", async () => {

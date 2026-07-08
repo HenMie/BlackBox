@@ -35713,3 +35713,79 @@ Non-claims:
 
 - This does not change backend/API validation, prompt preview token counting,
   model preset loading, block canvas editing, or template save transport.
+
+## 2026-07-08 UI Cycle RA - 审视
+
+Questions:
+
+1. In scheme-based prompt management, does duplicating a template create a
+   visible editable result?
+2. Can the "copy default to customize" path end on the newly copied scheme
+   rather than leaving the user on the original default scheme?
+3. Are model settings preserved when the copied template becomes an editable
+   scheme?
+
+Findings:
+
+- The duplicate action copied the template but did not create a prompt scheme
+  for it, refresh the scheme list, or select the copied result.
+- Because the dialog edits prompt schemes, a template-only duplicate was an
+  incomplete interaction: the user could click the action and still appear to
+  be on the old scheme/template.
+- The behavior was especially confusing for default templates, where copying
+  is the natural first step before customization.
+
+## 2026-07-08 UI Cycle RA - 执行
+
+Changes:
+
+- Changed template duplication in `PromptManagementDialog` into a full
+  scheme-creation flow: duplicate the template, create a prompt scheme bound to
+  the copied template, refresh schemes, then select the new scheme.
+- Copied the duplicated template's model settings into the newly created scheme,
+  including model preset, temperature, top-p, max tokens, reasoning effort, and
+  thinking mode.
+- Kept duplicate orchestration in `ScopeTabContent`, where scheme ownership
+  already lives, and injected it into `TemplateEditor` so the editor still owns
+  only the button busy/error state.
+- Expanded duplicate tests so both the normal flow and the busy-state flow cover
+  the complete template-to-scheme chain.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "creates and selects a scheme for duplicated templates"`
+  failed before implementation because `createPromptSchemeMock` had zero calls.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "creates and selects a scheme for duplicated templates"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed before the busy-state test was tightened: 1 file / 24 tests.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "marks duplicate template requests busy|creates and selects a scheme"`
+  passed after tightening the busy-state mock: 1 file / 2 tests.
+- `cd frontend && npm run build` initially failed on the
+  `reasoning_effort` type boundary; the implementation now preserves the
+  runtime value while typing it as `PromptSchemeCreate["reasoning_effort"]`.
+- `cd frontend && npm run build` passed after the type fix.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `make test-frontend` passed: 125 files / 871 tests.
+- `cd frontend && npm run lint` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/tests/components/prompt-management-dialog.test.tsx`
+  returned `[]`.
+
+## 2026-07-08 UI Cycle RA - 提升
+
+Direction:
+
+- Template duplication now behaves like a product action with a visible result:
+  the user lands on the copied scheme and can immediately edit it.
+- The prompt-management dialog is more internally consistent: scheme-level UI
+  actions now produce scheme-level state changes instead of hidden template-only
+  side effects.
+- Settings preservation makes duplication useful as a refinement workflow, not
+  just a content copy operation.
+
+Non-claims:
+
+- This does not change backend duplicate endpoints, prompt scheme API semantics,
+  character persistence beyond the existing `onSchemeChange` callback, prompt
+  canvas editing, provider/model validation, or model preset loading.

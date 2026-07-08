@@ -39,6 +39,7 @@ import {
   usePromptSchemes,
   createPromptScheme,
   deletePromptScheme,
+  type PromptSchemeCreate,
 } from "@/hooks/use-prompt-schemes";
 import { createTemplate } from "@/hooks/use-prompts";
 import { ApiError } from "@/lib/api";
@@ -513,6 +514,23 @@ function ScopeTabContent({
           key={templateId}
           templateId={templateId}
           characterId={characterId}
+          onDuplicateTemplate={async (sourceTemplateId) => {
+            const duplicatedTemplate = await duplicateTemplate(sourceTemplateId);
+            const scheme = await createPromptScheme({
+              name: duplicatedTemplate.name,
+              scope,
+              template_id: duplicatedTemplate.id,
+              model_preset_id: duplicatedTemplate.model_preset_id,
+              temperature: duplicatedTemplate.temperature,
+              top_p: duplicatedTemplate.top_p,
+              max_tokens: duplicatedTemplate.max_tokens,
+              reasoning_effort:
+                duplicatedTemplate.reasoning_effort as PromptSchemeCreate["reasoning_effort"],
+              enable_thinking: duplicatedTemplate.enable_thinking,
+            });
+            await refreshSchemes();
+            handleSchemeChange(scheme.id);
+          }}
         />
       ) : activeSchemeId && !templateId ? (
         <PromptManagementInlineStatus
@@ -578,9 +596,11 @@ function ScopeTabContent({
 function TemplateEditor({
   templateId,
   characterId,
+  onDuplicateTemplate,
 }: {
   templateId: string;
   characterId?: string;
+  onDuplicateTemplate: (templateId: string) => Promise<void>;
 }) {
   const tCommon = useTranslations("common");
   const t = useTranslations("promptManagement");
@@ -672,7 +692,7 @@ function TemplateEditor({
     setDuplicating(true);
     setActionError(null);
     try {
-      await duplicateTemplate(templateId);
+      await onDuplicateTemplate(templateId);
     } catch (error) {
       setActionError({
         title: t("duplicateTemplateFailed"),
