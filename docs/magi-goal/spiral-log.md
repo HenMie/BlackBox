@@ -38490,3 +38490,59 @@ Non-claims:
   offset parsing, estimate rendering, confirmation dialogs, start/cancel
   payloads, rebuild job polling, localization keys, toast behavior, storage
   semantics, or backend rebuild APIs.
+
+## 2026-07-09 UI Cycle RAS - 审视
+
+Questions:
+
+1. 用户把起始位置改成部分重建时，输入框本身是否能解释这个值会跳过和处理哪些消息？
+2. 视觉上的蓝色部分重建提示，是否和触发它的数字输入形成明确的可访问关系？
+3. 当起始位置恢复到 1 时，提示和输入框描述是否都会同步移除？
+
+Findings:
+
+- 部分重建提示只作为普通段落出现，没有通过 `aria-describedby` 关联到起始位置输入框。
+- 键盘或读屏器用户停留在数字输入时，只能听到 “Start from”，听不到跳过/处理范围的上下文。
+- 现有测试覆盖了部分重建时隐藏高影响警告，但没有覆盖部分重建提示与输入控件的关系。
+
+## 2026-07-09 UI Cycle RAS - 执行
+
+Changes:
+
+- 为起始位置输入框生成稳定的 `partialHintId`。
+- 将部分重建提示文案复用为 `partialHintText`，并在部分重建时通过 `aria-describedby` 关联到输入框。
+- 保留原有蓝色提示视觉，起始位置恢复到 1 时同步移除提示和输入框描述。
+- 补充测试覆盖描述关联的创建和移除。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-rebuild-panel.test.tsx`
+  failed before implementation because the start position spinbutton had no
+  accessible description for the partial rebuild hint.
+- `cd frontend && npm test -- --run tests/components/memory/memory-rebuild-panel.test.tsx`
+  passed after implementation: 1 file / 10 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-rebuild-panel.tsx tests/components/memory/memory-rebuild-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-rebuild-panel.tsx frontend/tests/components/memory/memory-rebuild-panel.test.tsx`
+  returned `[]`.
+- Local partial hint static scan found `partialHintId`, `partialHintText`,
+  `aria-describedby={partialHintText ? partialHintId : undefined}`, and
+  `toHaveAccessibleDescription("rebuildPartialHint")`.
+- `make test-frontend` passed: 125 files / 906 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAS - 提升
+
+Direction:
+
+- 动态 hint 不能只作为附近文本出现；当它解释某个输入值时，应直接绑定到该输入控件。
+- 数值输入尤其需要即时上下文，避免用户只知道正在输入数字，却不知道数字对后续操作的影响。
+- 后续继续检查设置和记忆面板里的 helper text，优先把“解释当前控件”的文本接到对应控件上。
+
+Non-claims:
+
+- This does not change partial rebuild copy, start offset parsing, number input
+  bounds, warning visibility rules, rebuild modes, confirmation dialogs,
+  start/cancel payloads, polling, localization keys, toast behavior, storage
+  semantics, or backend rebuild APIs.

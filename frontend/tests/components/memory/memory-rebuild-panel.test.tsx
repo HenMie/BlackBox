@@ -128,6 +128,24 @@ describe("MemoryRebuildPanel", () => {
     expect(screen.queryByRole("note", { name: "rebuildWarningClear" })).not.toBeInTheDocument();
   });
 
+  it("attaches the partial rebuild hint to the start position input", () => {
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    const startInput = screen.getByRole("spinbutton", { name: "rebuildStartFromLabel" });
+    expect(startInput).not.toHaveAccessibleDescription("rebuildPartialHint");
+
+    fireEvent.change(startInput, { target: { value: "4" } });
+
+    const updatedStartInput = screen.getByRole("spinbutton", { name: "rebuildStartFromLabel" });
+    expect(updatedStartInput).toHaveAccessibleDescription("rebuildPartialHint");
+
+    fireEvent.change(updatedStartInput, { target: { value: "1" } });
+
+    expect(screen.getByRole("spinbutton", { name: "rebuildStartFromLabel" })).not.toHaveAccessibleDescription(
+      "rebuildPartialHint",
+    );
+  });
+
   it("exposes running rebuild progress as status and progressbar", () => {
     mockActiveJob = buildJob({
       status: "running",

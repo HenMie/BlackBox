@@ -133,6 +133,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
   const [startFrom, setStartFrom] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const partialHintId = useId();
   const modeRefs = useRef<Record<RebuildMode, HTMLButtonElement | null>>({
     vectors: null,
     table_fill: null,
@@ -157,6 +158,13 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
         },
       )
     : t("rebuildStarting");
+  const partialHintText =
+    estimate && startFrom > 0
+      ? t("rebuildPartialHint", {
+          skip: startFrom,
+          process: estimate.message_count - startFrom,
+        })
+      : null;
 
   function handleStartClick() {
     setConfirmOpen(true);
@@ -426,6 +434,7 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
               min={1}
               max={estimate.message_count}
               value={startFrom === 0 ? 1 : startFrom + 1}
+              aria-describedby={partialHintText ? partialHintId : undefined}
               onChange={(e) => {
                 const val = parseInt(e.target.value, 10);
                 if (isNaN(val) || val <= 1) {
@@ -440,12 +449,9 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
               / {estimate.message_count} {t("rebuildMessageUnit")}
             </span>
           </div>
-          {startFrom > 0 && (
-            <p className="text-xs text-blue-600 dark:text-blue-400">
-              {t("rebuildPartialHint", {
-                skip: startFrom,
-                process: estimate.message_count - startFrom,
-              })}
+          {partialHintText && (
+            <p id={partialHintId} className="text-xs text-blue-600 dark:text-blue-400">
+              {partialHintText}
             </p>
           )}
         </div>
