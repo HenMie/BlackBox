@@ -318,6 +318,43 @@ describe("TableSchemeEditor", () => {
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeSave);
   });
 
+  it("announces table scheme save while the request is running", async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    const pendingSave = createDeferred<TableScheme>();
+    tableSchemeApiMocks.updateTableScheme.mockReturnValueOnce(pendingSave.promise);
+    useTableSchemesMock.mockReturnValue({
+      schemes: [editableTableScheme],
+      loading: false,
+      error: null,
+      refresh,
+    });
+
+    render(<TableSchemeEditor />);
+
+    await user.click(screen.getByRole("button", { name: "tsEditSchemeFor:Editable Table Scheme" }));
+    const nameInput = screen.getByRole("textbox", {
+      name: "tsEditScheme - schemeName",
+    });
+    const refreshCallsBeforeSave = refresh.mock.calls.length;
+    await user.clear(nameInput);
+    await user.type(nameInput, "Edited Table Scheme");
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    const savingButton = screen.getByRole("button", { name: "saving" });
+    expect(savingButton).toBeDisabled();
+    expect(savingButton).toHaveAttribute("aria-busy", "true");
+    expect(savingButton).toHaveAttribute("aria-live", "polite");
+    expect(savingButton).toHaveAttribute("aria-atomic", "true");
+    expect(tableSchemeApiMocks.updateTableScheme).toHaveBeenCalledWith(editableTableScheme.id, {
+      name: "Edited Table Scheme",
+      description: "",
+      tables: editableTableScheme.tables,
+    });
+    expect(tableSchemeApiMocks.updateTableScheme).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeSave);
+  });
+
   it("names table-scheme detail icon controls", async () => {
     const user = userEvent.setup();
     useTableSchemesMock.mockReturnValue({

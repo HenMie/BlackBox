@@ -40455,3 +40455,57 @@ Non-claims:
   payloads, validation, edit navigation, block expansion, refresh timing, save
   failure handling, create/delete behavior, storage semantics, or backend
   table-fill APIs.
+
+## 2026-07-09 UI Cycle RCC - 审视
+
+Questions:
+
+1. 编辑记忆表方案并保存时，请求进行中按钮是否明确表达“保存中”？
+2. 表方案保存动作是否与填表方案保存、创建、添加和删除使用一致的 pending vocabulary？
+3. 保存请求挂起时，是否能通过按钮名称和 live/atomic 语义共同确认请求已被接收？
+
+Findings:
+
+- `TableSchemeEditor` 的保存按钮在 `saving` 时会禁用并显示 spinner，但仍固定显示 `save`。
+- 同一组件的删除确认已经使用 `deleting`、`aria-live` 与 `aria-atomic`，但保存动作仍落后于相邻异步按钮。
+- 现有测试覆盖表方案保存失败和删除 pending 状态，但没有覆盖表方案保存请求挂起时的按钮语义。
+
+## 2026-07-09 UI Cycle RCC - 执行
+
+Changes:
+
+- 表方案保存按钮在 `saving` 时从 `common.save` 切换为 `common.saving`。
+- 同一按钮增加条件式 `aria-busy="true"`、`aria-live="polite"` 与 `aria-atomic="true"`。
+- 新增测试覆盖表方案保存请求挂起时按钮读作 `saving`、保持禁用、保存 API 只调用一次且未提前刷新。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx`
+  failed before implementation: 1 failed / 12 tests, unable to find button named
+  `saving`.
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx`
+  passed after implementation: 1 file / 12 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-scheme-editor.tsx tests/components/memory/table-scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-scheme-editor.tsx frontend/tests/components/memory/table-scheme-editor.test.tsx`
+  returned `[]`.
+- Local static scan found `announces table scheme save`, conditional
+  `aria-live`, conditional `aria-atomic`, and `saving ? tc("saving") :
+  tc("save")`.
+- `make test-frontend` passed: 125 files / 942 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCC - 提升
+
+Direction:
+
+- 记忆表方案与填表方案是同一配置域，保存动作的 pending feedback 应使用同一套词汇和可访问语义。
+- 保存按钮不能只靠禁用态和 spinner 表达进度；按钮名称本身必须承载当前动作状态。
+- 后续检查可继续聚焦 `aria-busy={saving}` 附近固定 `{tc("save")}` 的路径，优先处理用户会重复点击的持久化入口。
+
+Non-claims:
+
+- This does not change table scheme save request payloads, table schema editing,
+  add/remove table behavior, duplicate/delete behavior, refresh timing, save
+  failure handling, storage semantics, or backend table-scheme APIs.
