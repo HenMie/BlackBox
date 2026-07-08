@@ -142,16 +142,18 @@ describe("ModelTaskAssignmentSectionV2", () => {
     expect(screen.getByRole("region", { name: "bulkReviewTitle" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "modelAssignmentGroupsLabel" })).toBeInTheDocument();
 
-    expect(
-      screen.getByRole("alert", {
-        name: "modelAssignmentPartialLoadErrorTitle: modelAssignmentProfilesLoadErrorLabel",
-      }),
-    ).toHaveTextContent("profile refresh failed");
-    expect(
-      screen.getByRole("alert", {
-        name: "modelAssignmentPartialLoadErrorTitle: modelAssignmentPresetsLoadErrorLabel",
-      }),
-    ).toHaveTextContent("preset refresh failed");
+    const profilesAlert = screen.getByRole("alert", {
+      name: "modelAssignmentPartialLoadErrorTitle: modelAssignmentProfilesLoadErrorLabel",
+    });
+    expect(profilesAlert).toHaveAccessibleDescription(
+      "modelAssignmentPartialLoadErrorDesc profile refresh failed",
+    );
+    const presetsAlert = screen.getByRole("alert", {
+      name: "modelAssignmentPartialLoadErrorTitle: modelAssignmentPresetsLoadErrorLabel",
+    });
+    expect(presetsAlert).toHaveAccessibleDescription(
+      "modelAssignmentPartialLoadErrorDesc preset refresh failed",
+    );
 
     const retryButtons = screen.getAllByRole("button", { name: "retryLoad" });
     await user.click(retryButtons[0]);
@@ -252,9 +254,8 @@ describe("ModelTaskAssignmentSectionV2", () => {
     const alert = await within(desktopRegion).findByRole("alert", {
       name: "modelAssignmentSaveErrorTitle",
     });
-    expect(alert).toHaveTextContent("modelAssignmentSaveErrorDesc");
-    expect(alert).toHaveTextContent(
-      "assignment route denied",
+    expect(alert).toHaveAccessibleDescription(
+      "modelAssignmentSaveErrorDesc assignment route denied",
     );
   });
 
@@ -357,9 +358,8 @@ describe("ModelTaskAssignmentSectionV2", () => {
     const alert = await within(mobileRegion).findByRole("alert", {
       name: "modelAssignmentMobileSaveErrorTitle",
     });
-    expect(alert).toHaveTextContent("modelAssignmentSaveErrorDesc");
-    expect(alert).toHaveTextContent(
-      "mobile assignment rejected",
+    expect(alert).toHaveAccessibleDescription(
+      "modelAssignmentSaveErrorDesc mobile assignment rejected",
     );
   });
 
@@ -371,8 +371,9 @@ describe("ModelTaskAssignmentSectionV2", () => {
     render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
 
     const alert = screen.getByRole("alert", { name: "modelAssignmentLoadErrorTitle" });
-    expect(alert).toHaveTextContent("modelAssignmentLoadErrorDesc");
-    expect(alert).toHaveTextContent("model routes unavailable");
+    expect(alert).toHaveAccessibleDescription(
+      "modelAssignmentLoadErrorDesc model routes unavailable",
+    );
     expect(screen.queryByText("bulkReviewTitle")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "retryLoad" }));
@@ -387,8 +388,9 @@ describe("ModelTaskAssignmentSectionV2", () => {
     render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
 
     const alert = screen.getByRole("alert", { name: "modelAssignmentLoadErrorTitle" });
-    expect(alert).toHaveTextContent("modelAssignmentLoadErrorDesc");
-    expect(alert).toHaveTextContent("preset registry unavailable");
+    expect(alert).toHaveAccessibleDescription(
+      "modelAssignmentLoadErrorDesc preset registry unavailable",
+    );
     expect(screen.queryByText("addPresetFirst")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "retryLoad" }));

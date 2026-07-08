@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   AnimatePresence,
@@ -104,10 +104,18 @@ function ModelAssignmentAlert({
   onAction?: () => void;
   className?: string;
 }) {
+  const titleId = useId();
+  const descriptionId = useId();
+  const messageId = useId();
+  const describedBy = description
+    ? `${descriptionId} ${messageId}`
+    : messageId;
+
   return (
     <div
       role="alert"
-      aria-label={title}
+      aria-labelledby={titleId}
+      aria-describedby={describedBy}
       aria-live="assertive"
       className={cn(
         "rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3",
@@ -118,11 +126,11 @@ function ModelAssignmentAlert({
         <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
         <div className="min-w-0 flex-1 space-y-2">
           <div className="space-y-1">
-            <p className="text-sm font-medium text-destructive">{title}</p>
+            <p id={titleId} className="text-sm font-medium text-destructive">{title}</p>
             {description ? (
-              <p className="text-sm leading-5 text-destructive/90">{description}</p>
+              <p id={descriptionId} className="text-sm leading-5 text-destructive/90">{description}</p>
             ) : null}
-            <p className="break-words text-sm leading-5 text-destructive/90">{message}</p>
+            <p id={messageId} className="break-words text-sm leading-5 text-destructive/90">{message}</p>
           </div>
           {actionLabel && onAction ? (
             <Button variant="outline" size="sm" onClick={onAction}>

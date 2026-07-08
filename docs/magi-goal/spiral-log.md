@@ -37415,3 +37415,57 @@ Non-claims:
 - This does not change provider validation, credential storage, API response
   parsing, pricing input rules, model preset page loading, preset deletion,
   save/decrypt request sequencing, or backend credential probing behavior.
+
+## 2026-07-08 UI Cycle RY - 审视
+
+Questions:
+
+1. 任务分配失败时，alert 的名称是否能说明失败的操作？
+2. 同一个错误反馈能否同时暴露用户指引和真实失败原因？
+3. 桌面批量保存、移动端单项保存、加载失败是否使用一致的反馈语义？
+
+Findings:
+
+- `ModelAssignmentAlert` 已经把失败操作放在可见标题里，但 alert 只用
+  `aria-label` 命名。
+- 用户指引和真实错误原因作为普通文本显示，读屏器无法通过 accessible
+  description 直接获得完整上下文。
+- 该组件被桌面批量保存、移动端单项保存、完整加载失败和部分刷新失败共用，
+  因此一次语义修复能覆盖任务路由设置区的主要恢复路径。
+
+## 2026-07-08 UI Cycle RY - 执行
+
+Changes:
+
+- 将 `ModelAssignmentAlert` 从 `aria-label` 改为 `aria-labelledby`，用可见标题作为 alert 名称。
+- 用 `aria-describedby` 绑定说明文案和真实错误详情，确保恢复指引与后端错误一起暴露。
+- 保持视觉层级和按钮操作不变，只收紧共享错误反馈的语义。
+- 更新任务分配测试，覆盖部分刷新失败、批量保存失败、移动端保存失败和阻塞式加载失败的 accessible description。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  failed before implementation because the assignment alerts had empty accessible descriptions.
+- `cd frontend && npm test -- --run tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed after implementation: 1 file / 11 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-task-assignment-section-v2.tsx tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-task-assignment-section-v2.tsx frontend/tests/components/settings/model-task-assignment-section-v2.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 892 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RY - 提升
+
+Direction:
+
+- 共享错误反馈组件应同时提供稳定名称和可读详情；标题回答“哪里失败”，描述回答“为什么失败、怎么恢复”。
+- 设置区的恢复路径需要把真实错误保留给用户，而不是只给出泛化失败文案。
+- 后续同类 alert 优先采用标题/描述绑定，而不是把所有语义压进单一 `aria-label`。
+
+Non-claims:
+
+- This does not change task routing save payloads, model preset filtering,
+  profile refresh logic, retry behavior, mobile group state, backend model
+  assignment APIs, or provider validation semantics.
