@@ -38935,3 +38935,57 @@ Non-claims:
   checkbox checked-state values, select-all behavior, table toggle handlers,
   generation arguments, apply payload shape, scheme selection, localization
   keys, toast behavior, storage semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RBA - 审视
+
+Questions:
+
+1. 自动填充表设置中的每张表卡片是否有稳定的语义边界？
+2. 测试是否仍依赖 `closest("div.rounded-md")` 这类易碎的视觉结构？
+3. 给每张表设置组命名后，必选表锁定、表级数值覆盖和保存 payload 是否保持不变？
+
+Findings:
+
+- 每张表卡片都有可见表名、开关和表级数值输入，但卡片容器没有 `group` 角色。
+- `Chat Summaries` 的锁定测试通过 CSS class 向上查找卡片，不能证明用户可按表名理解这一组设置。
+- `Tasks` 的表级输入虽然各自有名称，但缺少包住这些输入和开关的表级语义边界。
+
+## 2026-07-09 UI Cycle RBA - 执行
+
+Changes:
+
+- 为自动填充配置页每张表设置卡片增加 `role="group"`。
+- 使用 `aria-labelledby` 将 group 名称绑定到现有可见表名文本。
+- 更新表格填充面板测试，通过 `Chat Summaries` group 查找必选表开关，通过 `Tasks` group 查找表级上下文深度和更新频率输入。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because no `group` named `Chat Summaries` or `Tasks` existed.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 19 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `aria-labelledby={tableTitleId}` and tests querying
+  `Chat Summaries` and `Tasks` groups; no remaining `closest("div.rounded-md")`
+  match in the table-fill-panel tests.
+- `make test-frontend` passed: 125 files / 908 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RBA - 提升
+
+Direction:
+
+- 表级设置卡片承载多个控件时，应暴露成以表名命名的设置组，而不是只让单个控件各自可读。
+- 测试应优先使用用户可感知的语义边界，少依赖 class 或 DOM 形状。
+- 后续审查同类密集设置面板时，可以寻找“标题 + 多控件卡片”的结构，确认卡片本身是否有可访问名称。
+
+Non-claims:
+
+- This does not change table ordering, required-table logic, switch checked
+  values, toggle handlers, numeric clamp rules, default override placeholders,
+  save payload shape, scheme selection, generation arguments, localization
+  keys, toast behavior, storage semantics, or backend table-fill APIs.

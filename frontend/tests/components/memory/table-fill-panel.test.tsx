@@ -332,10 +332,9 @@ describe("TableFillPanel", () => {
 
     await screen.findByText("Chat Summaries");
 
-    const row = screen.getByText("Chat Summaries").closest("div.rounded-md");
-    expect(row).not.toBeNull();
+    const chatSummariesGroup = screen.getByRole("group", { name: "Chat Summaries" });
 
-    const switchEl = within(row as HTMLElement).getByRole("switch", {
+    const switchEl = within(chatSummariesGroup).getByRole("switch", {
       name: "Chat Summaries - autoFillEnabled",
     });
     expect(switchEl).toBeDisabled();
@@ -380,16 +379,17 @@ describe("TableFillPanel", () => {
     fireEvent.change(screen.getByRole("spinbutton", { name: "updateFrequency" }), {
       target: { value: "3" },
     });
-    expect(screen.getByRole("spinbutton", { name: "Tasks - fillContextDepth" })).toHaveAccessibleDescription(
+    const tasksGroup = screen.getByRole("group", { name: "Tasks" });
+    expect(within(tasksGroup).getByRole("spinbutton", { name: "Tasks - fillContextDepth" })).toHaveAccessibleDescription(
       "roundUnit",
     );
-    expect(screen.getByRole("spinbutton", { name: "Tasks - updateFrequency" })).toHaveAccessibleDescription(
+    expect(within(tasksGroup).getByRole("spinbutton", { name: "Tasks - updateFrequency" })).toHaveAccessibleDescription(
       "roundUnit",
     );
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Tasks - fillContextDepth" }), {
+    fireEvent.change(within(tasksGroup).getByRole("spinbutton", { name: "Tasks - fillContextDepth" }), {
       target: { value: "9" },
     });
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Tasks - updateFrequency" }), {
+    fireEvent.change(within(tasksGroup).getByRole("spinbutton", { name: "Tasks - updateFrequency" }), {
       target: { value: "6" },
     });
     fireEvent.click(await screen.findByRole("button", { name: "saveAutoFillConfig" }));

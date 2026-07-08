@@ -609,12 +609,18 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
             const contextDepthUnitId = `${tableInputIdPrefix}-context-depth-unit`;
             const updateFrequencyUnitId = `${tableInputIdPrefix}-update-frequency-unit`;
             const requiredHintId = `${tableInputIdPrefix}-required-hint`;
+            const tableTitleId = `${tableInputIdPrefix}-title`;
             return (
-              <div key={table.key} className="rounded-md border px-3 py-2 space-y-2">
+              <div
+                key={table.key}
+                role="group"
+                aria-labelledby={tableTitleId}
+                className="rounded-md border px-3 py-2 space-y-2"
+              >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <Icon className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm">{table.displayName}</span>
+                    <span id={tableTitleId} className="text-sm">{table.displayName}</span>
                     {isRequiredTable && <Lock className="h-3.5 w-3.5 text-muted-foreground" />}
                   </div>
                   <Switch
