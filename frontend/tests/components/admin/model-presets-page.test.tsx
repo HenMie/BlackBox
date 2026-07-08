@@ -120,7 +120,9 @@ describe("AdminModelPresetsPage", () => {
         "Preset is referenced by one or more admin task defaults",
       );
     });
-    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+    expect(within(screen.getByRole("alertdialog")).getByRole("alert", {
+      name: "deleteFailed",
+    })).toHaveAccessibleDescription(
       "Preset is referenced by one or more admin task defaults",
     );
     expect(mocks.refresh).not.toHaveBeenCalled();
@@ -210,7 +212,9 @@ describe("AdminModelPresetsPage", () => {
 
     render(<AdminModelPresetsPage />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("admin preset registry unavailable");
+    expect(screen.getByRole("alert", { name: "loadFailed" })).toHaveAccessibleDescription(
+      "admin preset registry unavailable",
+    );
     expect(screen.queryByText("noPresets")).not.toBeInTheDocument();
     expect(screen.queryByTestId("task-defaults")).not.toBeInTheDocument();
 
@@ -223,7 +227,9 @@ describe("AdminModelPresetsPage", () => {
 
     render(<AdminModelPresetsPage />);
 
-    expect(screen.getByRole("alert")).toHaveTextContent("admin preset refresh failed");
+    expect(screen.getByRole("alert", { name: "loadFailed" })).toHaveAccessibleDescription(
+      "admin preset refresh failed",
+    );
     expect(screen.getByText("Primary")).toBeInTheDocument();
     expect(screen.getByTestId("task-defaults")).toBeInTheDocument();
   });

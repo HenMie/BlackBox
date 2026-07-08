@@ -37522,3 +37522,57 @@ Non-claims:
 - This does not change admin user API contracts, create/delete request payloads,
   role or status toggles, pagination, public registration behavior, toast
   delivery, or backend authorization semantics.
+
+## 2026-07-08 UI Cycle RAA - 审视
+
+Questions:
+
+1. 模型方案列表加载失败时，错误反馈是否说明是“模型方案加载”失败？
+2. 刷新失败但旧数据仍保留时，管理员能否同时感知数据未被清空和刷新动作失败？
+3. 删除模型方案失败时，真实服务端错误是否作为详情保留，而不是混在无名 alert 中？
+
+Findings:
+
+- 管理员模型方案页的空列表加载失败、局部刷新失败和删除失败都能显示文本，但缺少稳定的可访问名称。
+- 模型方案文案集中没有 `loadFailed` 键，加载和刷新失败只能复用裸错误详情。
+- 删除失败对话框中的 `role="alert"` 只暴露错误文本，无法让辅助技术先听到失败动作再听到具体原因。
+
+## 2026-07-08 UI Cycle RAA - 执行
+
+Changes:
+
+- 增加 `admin.modelPresets.loadFailed` 中英文文案，专门命名模型方案加载或刷新失败。
+- 增加 `ModelPresetInlineAlert`，用隐藏标题提供 alert 名称，用可见详情绑定真实错误内容。
+- 空列表加载失败、局部刷新失败和删除失败现在都暴露“失败动作 + 具体错误”的语义结构。
+- 更新模型方案页测试，覆盖删除失败、初次加载失败和局部刷新失败的 accessible name 与 accessible description。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-presets-page.test.tsx`
+  failed before implementation because the target alerts had no `loadFailed`
+  or `deleteFailed` accessible names.
+- `cd frontend && npm test -- --run tests/components/admin/model-presets-page.test.tsx`
+  passed after implementation: 1 file / 5 tests.
+- `cd frontend && npm run lint -- src/app/admin/model-presets/page.tsx tests/components/admin/model-presets-page.test.tsx`
+  passed.
+- `cd frontend && npm test -- --run tests/lib/model-preset-translations.test.ts tests/components/admin/model-presets-page.test.tsx`
+  passed: 2 files / 9 tests.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/model-presets/page.tsx frontend/tests/components/admin/model-presets-page.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 892 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RAA - 提升
+
+Direction:
+
+- 管理员模型路由界面的错误反馈应优先用动作命名，再用真实错误作为详情，减少恢复判断成本。
+- 局部刷新失败不应清空旧数据，但必须明确宣布刷新动作失败，避免把陈旧数据误读为最新状态。
+- 模型方案、用户管理和设置任务分配的错误反馈继续收敛到同一语义模式：操作标题、真实详情、显式恢复入口。
+
+Non-claims:
+
+- This does not change model preset API contracts, validation or delete request
+  payloads, pricing summaries, dialog save or decrypt behavior, task default
+  assignment, provider validation semantics, or backend credential probing.

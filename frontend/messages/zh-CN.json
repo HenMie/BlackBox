@@ -198,6 +198,7 @@
       "deleteConfirm": "确定删除方案 {name} 吗？",
       "noPresets": "暂无模型方案，请先添加。",
       "loading": "加载模型方案中...",
+      "loadFailed": "模型方案加载失败",
       "retryLoad": "重新加载",
       "showKey": "显示密钥",
       "hideKey": "隐藏密钥",

@@ -198,6 +198,7 @@
       "deleteConfirm": "Delete preset {name}?",
       "noPresets": "No model presets yet. Add one first.",
       "loading": "Loading model presets...",
+      "loadFailed": "Model presets failed to load",
       "retryLoad": "Reload",
       "showKey": "Show key",
       "hideKey": "Hide key",

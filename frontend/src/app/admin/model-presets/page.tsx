@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { CheckCircle, Pencil, Plus, Trash2, XCircle } from "lucide-react";
@@ -23,6 +23,7 @@ import { ModelPresetDialog } from "@/components/settings/model-preset-dialog";
 import { deleteAdminModelPreset, useAdminModelPresets, validateAdminPreset } from "@/hooks/use-admin-model-presets";
 import { type ModelPreset } from "@/hooks/use-model-presets";
 import { ApiError } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { ModelPresetPricingSummary } from "@/components/model-preset-pricing-summary";
 
 const PRESET_TYPE_LABEL_KEYS: Record<string, string> = {
@@ -31,6 +32,41 @@ const PRESET_TYPE_LABEL_KEYS: Record<string, string> = {
   image_generation: "typeImageGeneration",
   rerank: "typeRerank",
 };
+
+function ModelPresetInlineAlert({
+  title,
+  detail,
+  action,
+  className,
+}: {
+  title: string;
+  detail: string;
+  action?: ReactNode;
+  className?: string;
+}) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="alert"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className={cn(
+        "rounded-[1.25rem] border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm",
+        className,
+      )}
+    >
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <p id={titleId} className="sr-only">{title}</p>
+          <p id={detailId} className="break-words text-destructive">{detail}</p>
+        </div>
+        {action ? <div className="shrink-0">{action}</div> : null}
+      </div>
+    </div>
+  );
+}
 
 export default function AdminModelPresetsPage() {
   const t = useTranslations("admin.modelPresets");
@@ -143,14 +179,16 @@ export default function AdminModelPresetsPage() {
       {loading && presets.length === 0 ? (
         <div className="space-y-3">{Array.from({ length: 3 }).map((_, index) => <Card key={index} className="rounded-[1.75rem] border-paper-border/25 bg-paper/80 shadow-none"><CardContent className="px-4 py-4"><Skeleton className="mb-2 h-5 w-56" /><Skeleton className="mb-3 h-4 w-72" /><Skeleton className="h-20 w-full" /></CardContent></Card>)}</div>
       ) : emptyLoadError ? (
-        <Card role="alert" className="rounded-[1.75rem] border-destructive/30 bg-destructive/5 shadow-none">
-          <CardContent className="space-y-3 py-6">
-            <p className="text-sm text-destructive">{error}</p>
+        <ModelPresetInlineAlert
+          title={t("loadFailed")}
+          detail={error}
+          className="rounded-[1.75rem] px-6 py-6"
+          action={
             <Button variant="outline" size="sm" onClick={refresh}>
               {t("retryLoad")}
             </Button>
-          </CardContent>
-        </Card>
+          }
+        />
       ) : presets.length === 0 ? (
         <Card className="rounded-[1.75rem] border-dashed border-paper-border/30 bg-paper/74 shadow-none">
           <CardContent className="py-10 text-center">
@@ -163,12 +201,15 @@ export default function AdminModelPresetsPage() {
       ) : (
         <div className="space-y-3" role="list" aria-label={t("presetList")}>
           {error ? (
-            <div role="alert" className="flex flex-col gap-2 rounded-[1.25rem] border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-destructive">{error}</p>
-              <Button variant="outline" size="sm" onClick={refresh}>
-                {t("retryLoad")}
-              </Button>
-            </div>
+            <ModelPresetInlineAlert
+              title={t("loadFailed")}
+              detail={error}
+              action={
+                <Button variant="outline" size="sm" onClick={refresh}>
+                  {t("retryLoad")}
+                </Button>
+              }
+            />
           ) : null}
           {loading ? (
             <p role="status" className="text-xs text-muted-foreground">{t("loading")}</p>
@@ -231,9 +272,11 @@ export default function AdminModelPresetsPage() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError ? (
-            <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-              {deleteError}
-            </p>
+            <ModelPresetInlineAlert
+              title={t("deleteFailed")}
+              detail={deleteError}
+              className="rounded-xl px-3 py-2"
+            />
           ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deletingId !== null}>{tc("cancel")}</AlertDialogCancel>
