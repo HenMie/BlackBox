@@ -98,7 +98,7 @@ export function ConversationProfileSelector({
   };
 
   const handleEditProfile = () => {
-    if (!currentProfileId) return;
+    if (!currentProfileId || saving) return;
     setOpen(false);
     onEditProfile?.(currentProfileId);
   };
@@ -107,6 +107,7 @@ export function ConversationProfileSelector({
     <Popover
       open={open}
       onOpenChange={(nextOpen) => {
+        if (!nextOpen && saving) return;
         setOpen(nextOpen);
         if (!nextOpen) {
           setErrorMessage("");
@@ -205,9 +206,11 @@ export function ConversationProfileSelector({
             <button
               type="button"
               onClick={handleEditProfile}
+              disabled={saving}
+              aria-busy={saving}
               aria-label={t("editCurrentProfile")}
               title={t("editCurrentProfile")}
-              className="flex w-full items-center gap-2 rounded-[0.95rem] px-2.5 py-2 text-sm font-medium text-foreground/86 transition-colors hover:bg-background/42"
+              className="flex w-full items-center gap-2 rounded-[0.95rem] px-2.5 py-2 text-sm font-medium text-foreground/86 transition-colors hover:bg-background/42 disabled:cursor-wait disabled:opacity-55"
             >
               <Pencil aria-hidden="true" className="size-3.5" />
               {t("editCurrentProfile")}
@@ -215,10 +218,21 @@ export function ConversationProfileSelector({
           ) : null}
           <Link
             href="/settings?panel=profile"
-            onClick={() => setOpen(false)}
+            onClick={(event) => {
+              if (saving) {
+                event.preventDefault();
+                return;
+              }
+              setOpen(false);
+            }}
+            aria-disabled={saving ? true : undefined}
             aria-label={t("createProfile")}
             title={t("createProfile")}
-            className="flex items-center gap-2 rounded-[0.95rem] px-2.5 py-2 text-sm font-medium text-primary transition-colors hover:bg-background/42"
+            tabIndex={saving ? -1 : undefined}
+            className={cn(
+              "flex items-center gap-2 rounded-[0.95rem] px-2.5 py-2 text-sm font-medium text-primary transition-colors hover:bg-background/42",
+              saving && "cursor-wait opacity-55",
+            )}
           >
             <Plus aria-hidden="true" className="size-3.5" />
             {t("createProfile")}

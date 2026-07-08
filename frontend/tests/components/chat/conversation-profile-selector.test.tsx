@@ -116,6 +116,7 @@ describe("ConversationProfileSelector", () => {
   it("marks profile switching busy and blocks duplicate submissions", async () => {
     const user = userEvent.setup();
     const updateRequest = createDeferred<void>();
+    const onEditProfile = vi.fn();
     mockUpdateConversation.mockReturnValueOnce(updateRequest.promise);
 
     render(
@@ -123,6 +124,7 @@ describe("ConversationProfileSelector", () => {
         conversationId="conv-1"
         currentProfileId="profile-1"
         currentProfileName="工作模式"
+        onEditProfile={onEditProfile}
       />,
     );
 
@@ -140,9 +142,20 @@ describe("ConversationProfileSelector", () => {
         "changingProfile",
       );
       expect(option).toBeDisabled();
+      expect(within(dialog).getByRole("button", { name: "editCurrentProfile" })).toBeDisabled();
+      expect(within(dialog).getByRole("link", { name: "createProfile" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
     });
     await user.click(option);
     expect(mockUpdateConversation).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "editCurrentProfile" }));
+    expect(onEditProfile).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("link", { name: "createProfile" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     updateRequest.resolve(undefined);
 

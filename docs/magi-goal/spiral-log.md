@@ -36783,3 +36783,71 @@ Non-claims:
   creation, profile selection, conversation list loading, archived conversation
   filtering, current conversation highlighting, backend cancellation, or stale
   handling caused by parent unmounts.
+
+## 2026-07-08 UI Cycle RP - 审视
+
+Questions:
+
+1. Does the conversation profile selector follow the same pending-lock rule as
+   the newer chat switch and delete confirmations?
+2. After a profile switch request starts, can the user still close the selector,
+   edit the current profile, or jump to profile creation?
+3. Can a switch failure remain visible in the same selector instead of being
+   hidden by a local dismiss path?
+
+Findings:
+
+- `ConversationProfileSelector` already disabled profile option buttons and
+  named the pending option as `changingProfile`.
+- `Popover` close requests still dismissed the selector and cleared local
+  errors while the profile update promise was unresolved.
+- The current-profile edit action remained enabled during the same save.
+- The create-profile settings link remained active and could navigate away
+  while the in-flight profile switch had not resolved.
+
+## 2026-07-08 UI Cycle RP - 执行
+
+Changes:
+
+- Guarded profile selector close requests while `saving` is active.
+- Disabled the current-profile edit action and kept its handler inert while a
+  profile switch is pending.
+- Marked the create-profile link as disabled during the save, removed it from
+  tab order, and prevented navigation until the pending switch resolves.
+- Expanded regression coverage for duplicate-submit blocking, Escape dismissal
+  blocking, disabled edit, blocked create navigation, and normal completion.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-profile-selector.test.tsx -t "marks profile switching busy"`
+  failed before implementation because the edit action stayed enabled.
+- `cd frontend && npm test -- --run tests/components/chat/conversation-profile-selector.test.tsx -t "marks profile switching busy"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/chat/conversation-profile-selector.test.tsx`
+  passed: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-profile-selector.tsx tests/components/chat/conversation-profile-selector.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-profile-selector.tsx frontend/tests/components/chat/conversation-profile-selector.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 884 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RP - 提升
+
+Direction:
+
+- Conversation profile switching now follows the same visible pending contract
+  as adjacent chat operations: once a save starts, local exits do not imply the
+  request was canceled.
+- Profile-related failures should stay recoverable at the point of action, with
+  the attempted profile choice still available for retry.
+- Pending-lock behavior should be applied consistently to every escape hatch in
+  a surface, including secondary edit and navigation actions.
+
+Non-claims:
+
+- This does not change profile update API semantics, profile creation routing,
+  profile editing behavior after the save completes, conversation list loading,
+  current profile rendering, backend cancellation, or stale handling caused by
+  parent unmounts.
