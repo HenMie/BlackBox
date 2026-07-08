@@ -13,6 +13,7 @@ let mockProfiles: Array<{
   is_default?: boolean;
 }> = [];
 let mockProfilesLoading = false;
+let mockProfilesError: string | null = null;
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
@@ -26,6 +27,7 @@ vi.mock("@/hooks/use-user-profiles", () => ({
   useUserProfiles: () => ({
     profiles: mockProfiles,
     loading: mockProfilesLoading,
+    error: mockProfilesError,
     refresh: vi.fn(),
   }),
 }));
@@ -72,6 +74,7 @@ describe("ChatImportSection", () => {
       },
     ];
     mockProfilesLoading = false;
+    mockProfilesError = null;
   });
 
   it("announces target conversation loading while the request is pending", async () => {
@@ -324,6 +327,34 @@ describe("ChatImportSection", () => {
     expect(getFileInput(container)).toHaveAttribute(
       "aria-label",
       "importSelectFile - SillyTavern (.jsonl) - importLoadingProfiles",
+    );
+
+    uploadChatFile(container);
+
+    expect(apiMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("surfaces user profile load failure before new-conversation import", async () => {
+    mockProfiles = [];
+    mockProfilesError = "profile service offline";
+    apiMock.mockResolvedValueOnce([]);
+    const { container } = renderSection();
+
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("importNoConversations");
+    });
+
+    const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
+    expect(uploadButton).toBeDisabled();
+    expect(uploadButton).toHaveAccessibleDescription("SillyTavern (.jsonl) profile service offline");
+    expect(uploadButton).toHaveAttribute(
+      "title",
+      "importSelectFile - SillyTavern (.jsonl) - profile service offline",
+    );
+    expect(getFileInput(container)).toBeDisabled();
+    expect(getFileInput(container)).toHaveAttribute(
+      "aria-label",
+      "importSelectFile - SillyTavern (.jsonl) - profile service offline",
     );
 
     uploadChatFile(container);

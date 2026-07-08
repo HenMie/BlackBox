@@ -42550,3 +42550,62 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile creation,
   conversation title generation, imported/skipped counts, media/storage
   semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDL - 审视
+
+Questions:
+
+1. 用户画像加载失败时，新建对话导入入口是否显示真实失败原因？
+2. 画像服务失败且无可用画像时，是否会被误说成“暂无人设”？
+3. 测试是否覆盖了 `useUserProfiles().error` 对导入入口的影响？
+
+Findings:
+
+- `useUserProfiles` 已经返回 `error`，但导入面板只读取 `profiles` 和 `loading`。
+- 当画像加载失败且没有画像时，上传入口会使用 `noProfiles`，隐藏了真实服务故障。
+- 既有测试覆盖了无画像和画像加载中，但没有覆盖画像加载失败。
+
+## 2026-07-09 UI Cycle RDL - 执行
+
+Changes:
+
+- 从 `useUserProfiles` 读取 `error`。
+- 在新建对话且无可用画像时，优先使用画像加载错误作为 `profileBlockedReason`，
+  没有错误时才显示 `noProfiles`。
+- 扩展导入面板测试 mock，加入 `mockProfilesError`。
+- 增加画像加载失败测试，断言上传按钮和 hidden file input 都显示
+  `profile service offline`，并且不会发起创建/导入请求。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 14 tests, expected
+  `profile service offline` but received `noProfiles`.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 14 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- Local static scan found `profilesError`, `mockProfilesError`,
+  `profile service offline`, and the user-profile-load-failure assertion.
+- `make test-frontend` passed: 125 files / 958 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RDL - 提升
+
+Direction:
+
+- 新建对话导入入口现在区分“没有创建所需画像”和“画像服务加载失败”，用户看到的是
+  当前真实阻塞原因。
+- 失败不会被安静地降级成空状态，符合导入面板当前的显式信任状态设计。
+- 本块只声明用户画像加载错误对新建导入入口的原因透传，不扩大到画像重试入口、
+  画像创建流程、后端 conversation 创建协议、文件解析或导入幂等。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.

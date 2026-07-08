@@ -63,7 +63,7 @@ export function ChatImportSection({
   const t = useTranslations("character");
   const tProfile = useTranslations("userProfile");
   const loadConversationsFailedText = t("importLoadConversationsFailed");
-  const { profiles, loading: profilesLoading } = useUserProfiles();
+  const { profiles, loading: profilesLoading, error: profilesError } = useUserProfiles();
   const [format, setFormat] = useState<"sillytavern" | "lobehub">("sillytavern");
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [loadingConversations, setLoadingConversations] = useState(false);
@@ -93,7 +93,7 @@ export function ChatImportSection({
     ? profilesLoading
       ? t("importLoadingProfiles")
       : profiles.length === 0
-        ? tProfile("noProfiles")
+        ? profilesError ?? tProfile("noProfiles")
         : null
     : null;
   const uploadBlockedReason = !importing
