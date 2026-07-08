@@ -239,9 +239,20 @@ function ScopeTabContent({
   const [localSchemeId, setLocalSchemeId] = useState<string | null>(null);
   const activeSchemeId = isCharacterMode ? selectedSchemeId : localSchemeId;
 
-  // Auto-select first scheme if none selected in global mode
+  // Keep global-mode local selection bound to the currently visible schemes.
   useEffect(() => {
-    if (!isCharacterMode && !localSchemeId && schemes.length > 0) {
+    if (isCharacterMode) return;
+    if (schemes.length === 0) {
+      if (localSchemeId) {
+        setLocalSchemeId(null);
+      }
+      return;
+    }
+
+    const localSchemeExists = localSchemeId
+      ? schemes.some((scheme) => scheme.id === localSchemeId)
+      : false;
+    if (!localSchemeExists) {
       const defaultScheme = schemes.find((s) => s.is_default);
       setLocalSchemeId(defaultScheme?.id ?? schemes[0].id);
     }

@@ -383,6 +383,38 @@ describe("PromptManagementDialog", () => {
     expect(screen.queryByTestId("prompt-canvas")).not.toBeInTheDocument();
   });
 
+  it("recovers global selection when the locally selected scheme disappears", async () => {
+    usePromptSchemesMock.mockReturnValue({
+      schemes: mockSchemes,
+      loading: false,
+      error: null,
+      refresh: mockRefresh,
+    });
+
+    const { rerender } = await renderDialog();
+
+    await waitFor(() => {
+      expect(useTemplateMock).toHaveBeenCalledWith("tpl-1");
+    });
+
+    usePromptSchemesMock.mockReturnValue({
+      schemes: [mockSchemes[1]],
+      loading: false,
+      error: null,
+      refresh: mockRefresh,
+    });
+
+    rerender(<PromptManagementDialog open={true} onOpenChange={onOpenChange} />);
+
+    await waitFor(() => {
+      expect(useTemplateMock).toHaveBeenCalledWith("tpl-2");
+    });
+    expect(
+      screen.queryByRole("status", { name: "promptManagement.noTemplate" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("prompt-canvas")).toBeInTheDocument();
+  });
+
   it("names delete scheme action and blocks duplicate deletes while pending", async () => {
     const user = userEvent.setup();
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);

@@ -35297,3 +35297,68 @@ Non-claims:
 
 - This does not change prompt variable API responses, template rendering,
   variable parsing, prompt preview diagnostics, or backend variable resolution.
+
+## 2026-07-08 UI Cycle QU - 审视
+
+Questions:
+
+1. In global prompt-management mode, what happens if the locally selected scheme
+   disappears after the scheme list refreshes?
+2. Does the editor stay bound to the currently visible scheme list, or can it
+   keep an id that is no longer selectable?
+3. Should a stale local selection show "no linked template" when another valid
+   scheme is available?
+
+Findings:
+
+- Global mode keeps scheme selection locally instead of receiving it from a
+  character settings owner.
+- The auto-select effect only handled the initial no-selection case.
+- When the selected local id disappeared from the refreshed list, the editor
+  could keep that stale id and fall through to the no-template state.
+
+## 2026-07-08 UI Cycle QU - 执行
+
+Changes:
+
+- Made global-mode local selection authoritative to the currently visible scheme
+  list.
+- Cleared local selection when a scope has no schemes.
+- Re-selected the default scheme, or first visible scheme, when the current
+  local id is no longer present.
+- Added a regression test that first selects the default global scheme and then
+  refreshes the list to only the remaining custom scheme.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "recovers global selection"`
+  failed before implementation because `useTemplate` kept receiving `tpl-1`
+  after the visible scheme list only contained `tpl-2`.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "recovers global selection"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed after implementation.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed after implementation: 1 file / 21 tests.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/tests/components/prompt-management-dialog.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 863 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+- `curl -fsS http://127.0.0.1:3126/healthz` returned `{"status":"ok"}` from a
+  temporary dev server, and port 3126 was clear after shutdown.
+
+## 2026-07-08 UI Cycle QU - 提升
+
+Direction:
+
+- Prompt Management global mode now follows the current scheme list instead of
+  preserving a stale local id.
+- A refreshed scheme list with a valid replacement keeps the editor usable
+  instead of showing a misleading no-template state.
+
+Non-claims:
+
+- This does not change prompt scheme API behavior, character-bound scheme
+  selection, template loading, template duplication, scheme deletion, or prompt
+  canvas editing semantics.
