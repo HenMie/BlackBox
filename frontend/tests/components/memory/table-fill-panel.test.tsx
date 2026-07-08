@@ -310,6 +310,13 @@ describe("TableFillPanel", () => {
 
     await screen.findByText("Chat Summaries");
 
+    expect(screen.getByRole("spinbutton", { name: "fillContextDepth" })).toHaveAccessibleDescription(
+      "roundUnitHint",
+    );
+    expect(screen.getByRole("spinbutton", { name: "updateFrequency" })).toHaveAccessibleDescription(
+      "updateFrequencyDesc",
+    );
+
     fireEvent.change(screen.getByRole("spinbutton", { name: "fillContextDepth" }), {
       target: { value: "5" },
     });

@@ -38546,3 +38546,59 @@ Non-claims:
   bounds, warning visibility rules, rebuild modes, confirmation dialogs,
   start/cancel payloads, polling, localization keys, toast behavior, storage
   semantics, or backend rebuild APIs.
+
+## 2026-07-09 UI Cycle RAT - 审视
+
+Questions:
+
+1. 自动填充配置里的全局上下文深度输入，是否能直接说明“轮”的单位含义？
+2. 更新频率输入是否能直接读到它附近的说明，而不是只靠视觉位置推断？
+3. 关联 helper 文本后，保存 payload 和表级覆盖输入是否保持原行为？
+
+Findings:
+
+- `roundUnitHint` 和 `updateFrequencyDesc` 只是普通小字，未通过 `aria-describedby` 绑定到对应数值输入。
+- 使用键盘或读屏器停留在两个全局数字输入时，只能听到控件名，听不到单位或频率含义。
+- 现有测试覆盖了数值输入名称与保存 payload，但没有覆盖 helper text 与输入控件的关系。
+
+## 2026-07-09 UI Cycle RAT - 执行
+
+Changes:
+
+- 在 `AutoFillConfigTab` 中为上下文深度说明和更新频率说明生成稳定 id。
+- 将全局上下文深度输入通过 `aria-describedby` 关联到 `roundUnitHint`。
+- 将全局更新频率输入通过 `aria-describedby` 关联到 `updateFrequencyDesc`。
+- 扩展现有保存测试，覆盖两个全局数值输入的可访问描述，同时保留表级覆盖 payload 断言。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because the global auto-fill spinbuttons had no
+  accessible descriptions.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local auto-fill numeric hint static scan found `contextDepthHintId`,
+  `updateFrequencyHintId`, both `aria-describedby` links, and the new
+  `toHaveAccessibleDescription` assertions.
+- `make test-frontend` passed: 125 files / 906 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAT - 提升
+
+Direction:
+
+- 配置型数字输入的单位、频率、范围解释应绑定到控件本身，而不是只放在视觉附近。
+- 可以继续沿着 helper text 审查路径，优先处理会影响成本、批次、频率和范围理解的输入。
+- 表级覆盖输入目前保持原行为；后续若要增强，应单独处理继承默认值和表级覆盖说明。
+
+Non-claims:
+
+- This does not change auto-fill copy, default config values, numeric bounds,
+  table-specific overrides, save payload shape, scheme selection, required table
+  behavior, manual fill behavior, localization keys, toast behavior, storage
+  semantics, or backend table-fill APIs.

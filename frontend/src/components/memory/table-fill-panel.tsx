@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { useState, useEffect, useId, useMemo, useRef, type KeyboardEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
 import {
@@ -285,6 +285,8 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
     refresh: refreshTableSchemes,
   } = useTableSchemes();
   const [draft, setDraft] = useState<AutoFillConfigDraft | null>(null);
+  const contextDepthHintId = useId();
+  const updateFrequencyHintId = useId();
   const configSourceKey = config?.updated_at ?? `empty:${characterId}`;
   const currentDraft = useMemo(
     () => resolveAutoFillConfigDraft(draft, configSourceKey, config),
@@ -530,6 +532,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
         <div className="flex items-center gap-2">
           <Input
             aria-label={t("fillContextDepth")}
+            aria-describedby={contextDepthHintId}
             type="number"
             min={1}
             max={200}
@@ -548,7 +551,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
           />
           <span className="text-xs text-muted-foreground">{t("fillContextMessages", { count: currentDraft.contextDepth })}</span>
         </div>
-        <p className="text-[10px] text-muted-foreground">{t("roundUnitHint")}</p>
+        <p id={contextDepthHintId} className="text-[10px] text-muted-foreground">{t("roundUnitHint")}</p>
       </div>
 
       {/* Update frequency */}
@@ -557,6 +560,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
         <div className="flex items-center gap-2">
           <Input
             aria-label={t("updateFrequency")}
+            aria-describedby={updateFrequencyHintId}
             type="number"
             min={1}
             max={100}
@@ -575,7 +579,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
           />
           <span className="text-xs text-muted-foreground">{t("updateFrequencyMessages", { count: currentDraft.updateFrequency })}</span>
         </div>
-        <p className="text-[10px] text-muted-foreground">{t("updateFrequencyDesc")}</p>
+        <p id={updateFrequencyHintId} className="text-[10px] text-muted-foreground">{t("updateFrequencyDesc")}</p>
       </div>
 
       <Separator />
