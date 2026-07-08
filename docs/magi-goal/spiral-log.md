@@ -38382,3 +38382,56 @@ Non-claims:
   estimate rendering, confirmation dialogs, start/cancel payloads, rebuild job
   polling, localization keys, toast behavior, storage semantics, or backend
   rebuild APIs.
+
+## 2026-07-09 UI Cycle RAQ - 审视
+
+Questions:
+
+1. 记忆重建完成后，用户是否能通过状态语义确认任务已经结束？
+2. 取消和丢弃取消是否能被区分为不同终态，而不是只靠普通段落文本？
+3. 加入终态状态语义后，重新开始入口和已有终态视觉是否保持不变？
+
+Findings:
+
+- 运行中重建已有 `role="status"` 和进度条，但完成、取消、丢弃取消三种终态只是普通段落。
+- 终态文本没有 accessible name，读屏器无法按状态区域快速定位任务结果。
+- 现有测试只覆盖运行中状态和失败 alert，没有覆盖成功/取消终态的可访问状态语义。
+
+## 2026-07-09 UI Cycle RAQ - 执行
+
+Changes:
+
+- 为完成状态文本添加 `role="status"`、`aria-live="polite"` 和 `aria-label`。
+- 为取消/丢弃取消状态文本添加同样的状态语义，并保留二者不同文案。
+- 补充测试覆盖完成、取消、丢弃取消三种终态状态和重新开始入口。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-rebuild-panel.test.tsx`
+  failed before implementation because terminal rebuild states were plain
+  paragraphs, not `status` regions.
+- `cd frontend && npm test -- --run tests/components/memory/memory-rebuild-panel.test.tsx`
+  passed after implementation: 1 file / 8 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-rebuild-panel.tsx tests/components/memory/memory-rebuild-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-rebuild-panel.tsx frontend/tests/components/memory/memory-rebuild-panel.test.tsx`
+  returned `[]`.
+- Local terminal status static scan returned `memory rebuild terminal status semantics verified`.
+- `make test-frontend` passed: 125 files / 904 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAQ - 提升
+
+Direction:
+
+- 异步任务面板的运行、完成、取消和失败都要暴露清晰语义：运行/成功/取消走 status，失败走 alert。
+- 终态消息应保留恢复入口，避免用户确认结果后找不到重新开始路径。
+- 后续可继续检查记忆管理其它异步状态，统一 status、alert、progressbar 的使用边界。
+
+Non-claims:
+
+- This does not change rebuild job status mapping, completed/cancelled visual
+  classes, restart action behavior, active job clearing, start/cancel payloads,
+  confirmation dialogs, polling, localization keys, toast behavior, storage
+  semantics, or backend rebuild APIs.

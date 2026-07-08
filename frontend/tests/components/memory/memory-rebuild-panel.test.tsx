@@ -118,6 +118,39 @@ describe("MemoryRebuildPanel", () => {
     );
   });
 
+  it("announces completed rebuild as a terminal status", () => {
+    mockActiveJob = buildJob({ status: "completed" });
+
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    const status = screen.getByRole("status", { name: "rebuildCompleted" });
+    expect(status).toHaveTextContent("rebuildCompleted");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByRole("button", { name: "rebuildStart" })).toBeInTheDocument();
+  });
+
+  it("announces cancelled rebuild state without hiding the restart action", () => {
+    mockActiveJob = buildJob({ status: "cancelled", result: { discarded: false } });
+
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    const status = screen.getByRole("status", { name: "rebuildCancelled" });
+    expect(status).toHaveTextContent("rebuildCancelled");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByRole("button", { name: "rebuildStart" })).toBeInTheDocument();
+  });
+
+  it("announces discarded rebuild state as a distinct terminal status", () => {
+    mockActiveJob = buildJob({ status: "cancelled", result: { discarded: true } });
+
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    const status = screen.getByRole("status", { name: "rebuildDiscarded" });
+    expect(status).toHaveTextContent("rebuildDiscarded");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByRole("button", { name: "rebuildStart" })).toBeInTheDocument();
+  });
+
   it("announces failed rebuild details with the failure summary", () => {
     mockActiveJob = buildJob({
       status: "failed",

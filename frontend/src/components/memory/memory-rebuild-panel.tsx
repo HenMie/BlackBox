@@ -223,14 +223,20 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
 
   /* ── Completed state ─── */
   if (activeJob?.status === "completed") {
+    const completedText = t("rebuildCompleted");
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-2">
           <RefreshCw className="h-4 w-4 text-green-600 dark:text-green-400" aria-hidden="true" />
           <Label className="text-sm font-medium">{t("rebuildTitle")}</Label>
         </div>
-        <p className="text-sm text-green-600 dark:text-green-400">
-          {t("rebuildCompleted")}
+        <p
+          role="status"
+          aria-live="polite"
+          aria-label={completedText}
+          className="text-sm text-green-600 dark:text-green-400"
+        >
+          {completedText}
         </p>
         <Button
           variant="outline"
@@ -271,14 +277,20 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
   /* ── Cancelled state ─── */
   if (activeJob?.status === "cancelled") {
     const wasDiscarded = !!activeJob.result?.discarded;
+    const cancelledText = wasDiscarded ? t("rebuildDiscarded") : t("rebuildCancelled");
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-2">
           <RefreshCw className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           <Label className="text-sm font-medium">{t("rebuildTitle")}</Label>
         </div>
-        <p className="text-sm text-muted-foreground">
-          {wasDiscarded ? t("rebuildDiscarded") : t("rebuildCancelled")}
+        <p
+          role="status"
+          aria-live="polite"
+          aria-label={cancelledText}
+          className="text-sm text-muted-foreground"
+        >
+          {cancelledText}
         </p>
         <Button
           variant="outline"
