@@ -5,6 +5,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
+import { useId } from "react";
 import {
   SettingsPanelCard,
   SettingsPanelIntro,
@@ -63,6 +64,8 @@ function withThemePreset(
 export function AppearancePanel() {
   const locale = useLocale();
   const t = useTranslations("settings");
+  const saveErrorTitleId = useId();
+  const saveErrorDetailId = useId();
   const {
     displaySettings,
     status,
@@ -291,10 +294,16 @@ export function AppearancePanel() {
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 <div
                   role="alert"
+                  aria-live="assertive"
+                  aria-labelledby={saveErrorTitleId}
+                  aria-describedby={saveErrorDetailId}
                   className="inline-flex items-center gap-2 rounded-full border border-border/60 bg-background px-3 py-1.5 text-foreground"
                 >
                   <AlertTriangle className="size-4" aria-hidden="true" />
-                  <span>{lastError}</span>
+                  <span id={saveErrorTitleId} className="sr-only">
+                    {t("appearanceSaveErrorTitle")}
+                  </span>
+                  <span id={saveErrorDetailId}>{lastError}</span>
                 </div>
                 <Button
                   type="button"

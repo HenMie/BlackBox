@@ -37685,3 +37685,56 @@ Non-claims:
 - This does not change calendar data loading, anniversary CRUD, festival
   filtering, character selection rules, character PATCH payloads, refresh
   timing, auth guard behavior, navigation, or backend calendar semantics.
+
+## 2026-07-08 UI Cycle RAD - 审视
+
+Questions:
+
+1. 外观设置自动保存失败时，用户是否能先听到“保存失败”的动作标题？
+2. 后端或网络返回的真实错误是否仍作为详情保留，方便判断恢复路径？
+3. 重试按钮是否继续只在未同步状态下可用，避免误触已经不适用的恢复动作？
+
+Findings:
+
+- 外观设置保存失败提示只有裸 `role="alert"` 文本，没有可访问名称。
+- 现有测试只验证错误文本和重试动作，没有证明 alert 具备“标题 + 详情”的语义。
+- 这类设置会先本地预览、再异步同步；失败提示必须明确说明是同步保存失败，而不是普通说明文本。
+
+## 2026-07-08 UI Cycle RAD - 执行
+
+Changes:
+
+- 为外观设置保存失败 alert 增加 `aria-labelledby`、`aria-describedby` 和显式 `aria-live="assertive"`。
+- 使用隐藏标题 `appearanceSaveErrorTitle` 命名失败动作，继续把真实错误作为可见详情。
+- 更新 `appearance-panel` 测试，要求保存失败 alert 可通过标题定位，并把具体错误暴露为 accessible description。
+- 保留现有重试按钮状态逻辑，不改变同步、预览或保存流程。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/appearance-panel.test.tsx`
+  failed before implementation because the save error alert had no
+  `appearanceSaveErrorTitle` accessible name.
+- `cd frontend && npm test -- --run tests/components/settings/appearance-panel.test.tsx`
+  passed after implementation: 1 file / 6 tests.
+- `cd frontend && npm run lint -- src/components/settings/appearance-panel.tsx tests/components/settings/appearance-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/appearance-panel.tsx frontend/tests/components/settings/appearance-panel.test.tsx`
+  returned `[]`.
+- Local appearance alert static scan returned `appearance alert semantics ok`.
+- `make test-frontend` passed: 125 files / 893 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RAD - 提升
+
+Direction:
+
+- 设置面板里的异步保存失败应统一使用“失败动作标题 + 真实错误详情”的结构。
+- 本地预览已生效但账号同步失败的场景，要把“未同步”说清楚，并保留可重试入口。
+- 后续继续优先处理已有裸 alert，让信任状态、错误恢复和可访问语义保持同一标准。
+
+Non-claims:
+
+- This does not change display preference persistence, autosave debounce timing,
+  local preview state, retry behavior, provider state shape, settings payloads,
+  translations, storage semantics, or backend appearance preference APIs.

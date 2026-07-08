@@ -137,11 +137,12 @@ describe("AppearancePanel", () => {
 
     render(<AppearancePanel />);
 
-    expect(screen.getByText("appearanceSaveErrorTitle")).toBeInTheDocument();
+    const alert = screen.getByRole("alert", { name: "appearanceSaveErrorTitle" });
+    expect(alert).toHaveAccessibleDescription("Backend refused display settings");
+    expect(alert).toHaveAttribute("aria-live", "assertive");
+    expect(alert).toHaveTextContent("Backend refused display settings");
+
     await user.click(screen.getByRole("button", { name: /retryAppearanceSave/i }));
     expect(mocks.retrySave).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Backend refused display settings",
-    );
   });
 });
