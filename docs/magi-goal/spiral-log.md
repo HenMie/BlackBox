@@ -37900,3 +37900,57 @@ Non-claims:
   update payloads, deletion request semantics, refresh timing, block editing,
   block deletion request semantics, localization keys, toast behavior, storage
   semantics, or backend table-fill APIs.
+
+## 2026-07-08 UI Cycle RAH - 审视
+
+Questions:
+
+1. 删除记忆表方案失败时，用户是否能先知道是删除/保存动作失败？
+2. 表方案被填充流程占用、权限拒绝或服务异常时，真实原因是否作为详情保留？
+3. 删除失败后确认弹窗是否继续停留在当前方案上下文，避免用户丢失恢复路径？
+
+Findings:
+
+- 表方案删除确认弹窗里的失败提示仍是裸 `role="alert"`，只有底层错误文本。
+- 现有测试验证了弹窗保持打开和真实错误可见，但没有证明错误提示有动作标题和可访问详情。
+- 记忆填充方案和向量清空已经复用 `MemoryInlineError`，表方案删除还不一致。
+
+## 2026-07-08 UI Cycle RAH - 执行
+
+Changes:
+
+- 为记忆表方案删除失败提示复用 `MemoryInlineError`。
+- 使用 `saveFailed` 命名失败动作，把 `deleteError` 暴露为 accessible description。
+- 更新测试要求删除确认弹窗内错误 alert 可通过 `saveFailed` 定位，并保留具体失败原因。
+- 保留表方案删除请求、确认弹窗开关、刷新调用、重复方案、编辑保存和详情编辑行为不变。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx`
+  failed before implementation because the table scheme delete alert had no
+  `saveFailed` accessible name.
+- `cd frontend && npm test -- --run tests/components/memory/table-scheme-editor.test.tsx`
+  passed after implementation: 1 file / 8 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-scheme-editor.tsx tests/components/memory/table-scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-scheme-editor.tsx frontend/tests/components/memory/table-scheme-editor.test.tsx`
+  returned `[]`.
+- Local table scheme delete alert static scan returned `table scheme delete error semantics verified`.
+- `make test-frontend` passed: 125 files / 893 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RAH - 提升
+
+Direction:
+
+- 记忆管理里的破坏性删除失败应统一使用“动作标题 + 真实原因”的 inline error 结构。
+- 表方案与填充方案的确认弹窗应保持同一恢复语义，避免同类操作出现不同读屏体验。
+- 后续继续收敛列表加载失败和表填充面板里的残余裸 alert，让错误状态语义逐步一致。
+
+Non-claims:
+
+- This does not change table scheme loading, duplication, deletion request
+  semantics, refresh timing, table/column/rule editing, save payloads,
+  localization keys, toast behavior, storage semantics, or backend table-scheme
+  APIs.

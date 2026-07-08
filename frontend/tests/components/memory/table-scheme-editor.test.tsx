@@ -193,9 +193,9 @@ describe("TableSchemeEditor", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "delete" }));
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "scheme locked by active fill"
-    );
+    const alert = await within(dialog).findByRole("alert", { name: "saveFailed" });
+    expect(alert).toHaveAccessibleDescription("scheme locked by active fill");
+    expect(alert).toHaveTextContent("scheme locked by active fill");
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(tableSchemeApiMocks.deleteTableScheme).toHaveBeenCalledWith(editableTableScheme.id);
     expect(refresh).toHaveBeenCalledTimes(refreshCallsBeforeDelete);

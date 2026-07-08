@@ -47,6 +47,7 @@ import {
   type TableSchemeColumnUIType,
   type TableSchemeRuleDef,
 } from "@/hooks/use-table-scheme";
+import { MemoryInlineError } from "./memory-inline-error";
 
 const UI_TYPE_OPTIONS: Array<{ value: TableSchemeColumnUIType; labelKey: string }> = [
   { value: "text", labelKey: "tsUiTypeText" },
@@ -302,12 +303,11 @@ function TableSchemeList({
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError ? (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-            >
-              {deleteError}
-            </p>
+            <MemoryInlineError
+              title={tc("saveFailed")}
+              detail={deleteError}
+              className="bg-destructive/10"
+            />
           ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel className="cursor-pointer" disabled={deleting}>
