@@ -130,6 +130,7 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
   const isSingleRow = singleRow;
   const FormComponent = getFormComponent(tableName);
   const isInitialLoading = loading && records.length === 0;
+  const isDeletingRecord = deletingRecordId !== null;
   const pendingDeleteRecordLabel = pendingDeleteRecord
     ? getRecordLabel(pendingDeleteRecord, tableName) || t("empty")
     : t("empty");
@@ -376,7 +377,7 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
                     className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive shrink-0"
                     aria-label={deleteRecordLabel}
                     title={deleteRecordLabel}
-                    disabled={deletingRecordId !== null}
+                    disabled={isDeletingRecord}
                     onClick={() => handleDelete(record)}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -436,7 +437,7 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
             />
           ) : null}
           <AlertDialogFooter>
-            <AlertDialogCancel type="button" disabled={deletingRecordId !== null}>
+            <AlertDialogCancel type="button" disabled={isDeletingRecord}>
               {tc("cancel")}
             </AlertDialogCancel>
             <AlertDialogAction
@@ -445,10 +446,12 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
                 void handleConfirmDelete();
               }}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={deletingRecordId !== null}
-              aria-busy={deletingRecordId !== null}
+              disabled={isDeletingRecord}
+              aria-busy={isDeletingRecord ? "true" : undefined}
+              aria-live={isDeletingRecord ? "polite" : undefined}
+              aria-atomic={isDeletingRecord ? "true" : undefined}
             >
-              {tc("delete")}
+              {isDeletingRecord ? tc("deleting") : tc("delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

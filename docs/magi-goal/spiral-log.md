@@ -40128,3 +40128,59 @@ Non-claims:
 - This does not change vector clear request execution, confirmation open/close
   rules, clear failure handling, toast behavior, vector fetching, pagination,
   filters, sorting, detail behavior, storage semantics, or backend vector APIs.
+
+## 2026-07-09 UI Cycle RBW - 审视
+
+Questions:
+
+1. 记忆表行删除确认后，请求进行中时确认按钮是否明确表达“删除中”？
+2. 删除中对话框是否继续阻止取消和重复确认，避免用户误以为操作尚未发出？
+3. 记忆表删除和向量清空是否使用一致的 destructive action busy 语义？
+
+Findings:
+
+- `MemoryTableView` 的删除确认按钮在 `deletingRecordId !== null` 时会禁用并设置 `aria-busy`。
+- 同一按钮仍显示 `delete`，没有 `aria-live` / `aria-atomic`，与最近补齐的向量清空反馈不一致。
+- 现有测试覆盖删除确认、取消、失败保留对话框，但没有覆盖删除请求挂起时的按钮语义。
+
+## 2026-07-09 UI Cycle RBW - 执行
+
+Changes:
+
+- 提取 `isDeletingRecord`，统一驱动行删除按钮、对话框取消按钮和确认按钮的锁定状态。
+- 对话框确认按钮在删除中从 `delete` 切换为 `common.deleting`。
+- 删除中确认按钮增加条件式 `aria-busy="true"`、`aria-live="polite"` 与 `aria-atomic="true"`。
+- 新增测试覆盖删除请求挂起时对话框仍打开、确认按钮读作 `deleting`、取消按钮禁用、remove 只按目标记录执行。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  failed before implementation: 1 failed / 22 tests, unable to find button named
+  `deleting`.
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed after implementation: 1 file / 22 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-table-view.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-table-view.tsx frontend/tests/components/memory/memory-management-surfaces.test.tsx`
+  returned `[]`.
+- Local static scan found `announces memory table deletion`,
+  `isDeletingRecord`, conditional `aria-busy`, `aria-live`, `aria-atomic`, and
+  `tc("deleting")`.
+- `make test-frontend` passed: 125 files / 934 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RBW - 提升
+
+Direction:
+
+- 同一产品区域内的 destructive action 应共享相同的 pending vocabulary：普通命令、执行中命令和错误保留都要可区分。
+- `aria-busy` 不应独自承担状态变化；按钮文案和 live/atomic 语义要一起表达异步进展。
+- 后续检查 scheme/table editors 时，优先搜索删除确认按钮里固定 `{tc("delete")}` 的 pending 分支。
+
+Non-claims:
+
+- This does not change memory table delete request execution, pending record
+  selection, confirmation open/close rules, delete failure handling, list
+  filtering, status updates, save behavior, drawer behavior, storage semantics,
+  or backend memory APIs.

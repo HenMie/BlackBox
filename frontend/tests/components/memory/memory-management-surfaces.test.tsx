@@ -320,6 +320,29 @@ describe("memory management surfaces", () => {
     });
   });
 
+  it("announces memory table deletion while the confirmation request is running", async () => {
+    const user = userEvent.setup();
+    const removeDeferred = createDeferred<void>();
+    removeMock.mockReturnValueOnce(removeDeferred.promise);
+
+    render(<MemoryTableView tableName="tasks" characterId="char-1" />);
+
+    await user.click(
+      screen.getByRole("button", { name: "deleteMemoryRecordFor:Existing Task" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    const deletingButton = within(dialog).getByRole("button", { name: "deleting" });
+    expect(deletingButton).toBeDisabled();
+    expect(deletingButton).toHaveAttribute("aria-busy", "true");
+    expect(deletingButton).toHaveAttribute("aria-live", "polite");
+    expect(deletingButton).toHaveAttribute("aria-atomic", "true");
+    expect(within(dialog).getByRole("button", { name: "cancel" })).toBeDisabled();
+    expect(removeMock).toHaveBeenCalledWith("task-1");
+  });
+
   it("keeps the memory table delete dialog open with the concrete remove failure", async () => {
     const user = userEvent.setup();
     removeMock.mockRejectedValueOnce(new Error("memory table delete locked"));
