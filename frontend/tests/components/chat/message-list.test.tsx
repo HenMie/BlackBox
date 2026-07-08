@@ -386,9 +386,12 @@ describe("MessageList", () => {
     await waitFor(() => {
       expect(deleteButton).toHaveTextContent("deletingMessages");
       expect(deleteButton).toBeDisabled();
+      expect(screen.getByRole("button", { name: "cancel" })).toBeDisabled();
     });
     await user.click(deleteButton);
     expect(mockDeleteMessage).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
 
     deleteRequest.resolve(undefined);
 

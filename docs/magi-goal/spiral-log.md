@@ -36648,3 +36648,70 @@ Non-claims:
   auto-tagging behavior, backend cancellation, pack list refresh internals,
   active pack selection, sticker deletion, pack deletion, or stale handling
   caused by parent unmounts.
+
+## 2026-07-08 UI Cycle RN - 审视
+
+Questions:
+
+1. Does the chat message delete confirmation follow the same pending-lock rule
+   as adjacent save/create/delete dialogs?
+2. After a message delete request starts, can the user still cancel or dismiss
+   the confirmation even though the deletion is already in flight?
+3. Can the confirmation still recover in place with the concrete backend error
+   without adding a fake cancellation path?
+
+Findings:
+
+- `MessageList` already kept delete failures visible in the same confirmation
+  and blocked duplicate delete submissions with a busy action button.
+- The confirmation's cancel action stayed enabled while `deletingMessages` was
+  true.
+- `AlertDialog` close requests still cleared the pending delete while the
+  deletion promise was unresolved.
+- The UI therefore implied that the in-flight chat deletion could be locally
+  cancelled after the destructive request had already started.
+
+## 2026-07-08 UI Cycle RN - 执行
+
+Changes:
+
+- Guarded chat delete confirmation close requests while `deletingMessages` is
+  active.
+- Disabled the delete confirmation cancel action during the in-flight delete.
+- Extended the existing single-delete pending test to cover cancel disablement
+  and Escape dismissal blocking.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/message-list.test.tsx -t "marks single delete busy"`
+  failed before implementation because the pending delete cancel button stayed
+  enabled.
+- `cd frontend && npm test -- --run tests/components/chat/message-list.test.tsx -t "marks single delete busy"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/chat/message-list.test.tsx`
+  passed: 1 file / 19 tests.
+- `cd frontend && npm run lint -- src/components/chat/message-list.tsx tests/components/chat/message-list.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/message-list.tsx frontend/tests/components/chat/message-list.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 883 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RN - 提升
+
+Direction:
+
+- Chat destructive confirmations now treat post-submit close as unavailable
+  unless the operation has actually failed or completed.
+- The main chat surface should make destructive work feel committed once
+  confirmed, while still keeping concrete backend failures recoverable in place.
+- The pending-lock contract now covers another high-frequency relationship
+  surface rather than only settings and management panels.
+
+Non-claims:
+
+- This does not change message deletion API semantics, range-delete selection
+  semantics, backend cancellation, memory health refresh behavior, virtualized
+  message rendering, message action menus, or stale handling caused by parent
+  unmounts.

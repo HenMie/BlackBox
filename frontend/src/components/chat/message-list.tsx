@@ -581,6 +581,7 @@ export function MessageList({
       <AlertDialog
         open={pendingDelete !== null}
         onOpenChange={(open) => {
+          if (!open && deletingMessages) return;
           if (!open) clearPendingDelete();
         }}
       >
@@ -605,7 +606,9 @@ export function MessageList({
             ) : null}
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel disabled={deletingMessages}>
+              {tc("cancel")}
+            </AlertDialogCancel>
             <AlertDialogAction
               className="border border-destructive/40 bg-destructive text-destructive-foreground hover:bg-destructive/90"
               disabled={deletingMessages}
