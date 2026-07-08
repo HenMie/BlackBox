@@ -552,6 +552,35 @@ describe("TableFillPanel", () => {
     expect(screen.queryByRole("button", { name: "fillGenerate" })).not.toBeInTheDocument();
   });
 
+  it("locks manual fill generation source controls while analyzing", async () => {
+    setMockSchemeCatalogsWithAlternatives();
+    mockTableFillState = {
+      ...mockTableFillState,
+      generating: true,
+    };
+
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    switchToManualFillTab();
+
+    const tableGroup = screen.getByRole("group", { name: "fillStepTables" });
+    const tasksSelector = within(tableGroup).getByRole("checkbox", { name: "Tasks" });
+    expect(tasksSelector).toBeDisabled();
+    expect(screen.getByRole("button", { name: "fillDeselectAll" })).toBeDisabled();
+
+    const fillSchemeGroup = screen.getByRole("group", { name: "fillScheme" });
+    const tableSchemeGroup = screen.getByRole("group", { name: "tsEditor" });
+    expect(within(fillSchemeGroup).getByRole("button", { name: "Custom Fill" })).toBeDisabled();
+    expect(
+      within(tableSchemeGroup).getByRole("button", { name: "Custom Table Scheme" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("spinbutton", { name: "fillContextDepth" })).toBeDisabled();
+
+    fireEvent.click(tasksSelector);
+
+    expect(tasksSelector).toHaveAttribute("aria-checked", "true");
+  });
+
   it("announces empty manual fill results", async () => {
     mockTableFillState = {
       ...mockTableFillState,

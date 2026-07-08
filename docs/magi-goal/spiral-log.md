@@ -39418,3 +39418,57 @@ Non-claims:
   backend abort semantics, generated-instruction changes, apply payload
   changes, apply result mapping changes, storage semantics, or backend
   table-fill API changes.
+
+## 2026-07-09 UI Cycle RBJ - 审视
+
+Questions:
+
+1. 手动填充正在分析生成建议时，用户是否还能修改这次生成请求的来源配置？
+2. 表选择、填充方案、表方案和上下文深度是否会在生成请求已发出后继续可编辑？
+3. 锁定生成中来源配置后，生成参数构造、生成中状态和结果展示是否保持不变？
+
+Findings:
+
+- `generating` 状态下已经隐藏生成按钮并显示 busy status，但来源配置控件仍可点击或输入。
+- 表选择和方案选择如果在请求中途变化，会让用户误以为当前生成结果来自新的配置。
+- 现有测试只覆盖生成中状态提示，没有覆盖生成中来源配置锁定。
+
+## 2026-07-09 UI Cycle RBJ - 执行
+
+Changes:
+
+- 新增 `generationControlsDisabled`，在生成分析中锁定手动填充来源配置。
+- 在 `generating` 状态下禁用表全选/取消全选、单表选择、填充方案、表方案和上下文深度输入。
+- 新增测试覆盖生成中来源控件均 disabled，并确认点击表选择不会改变当前选择状态。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because table selection remained enabled while generating.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 26 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `locks manual fill generation source controls`,
+  `generationControlsDisabled`, `disabled={generationControlsDisabled}`,
+  `fillDeselectAll`, and `fillContextDepth`.
+- `make test-frontend` passed: 125 files / 915 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RBJ - 提升
+
+Direction:
+
+- 生成请求发出后，界面应保持“这次请求的来源配置已锁定”的状态，直到结果回来或失败。
+- 锁定来源配置不是限制探索；它避免用户把后续改动误读为当前结果的输入。
+- 后续审查类似 AI 工作流时，可以检查“请求构造前可编辑、请求进行中只读、结果后再允许新一轮调整”。
+
+Non-claims:
+
+- This does not change generation execution, generated instructions,
+  generation argument construction, selected table persistence, scheme
+  persistence, context-depth persistence, apply behavior, storage semantics,
+  or backend table-fill APIs.

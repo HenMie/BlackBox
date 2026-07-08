@@ -904,6 +904,7 @@ function ManualFillTab({
   const selectedCount = selectedIndices.size;
   const noSelectedTables = selectedTables.length === 0;
   const noSelectedInstructions = !hasResults && instructions.length > 0 && selectedCount === 0;
+  const generationControlsDisabled = generating;
 
   return (
     <div className="space-y-4">
@@ -914,6 +915,7 @@ function ManualFillTab({
           <Button
             variant="ghost"
             size="sm"
+            disabled={generationControlsDisabled}
             className="text-xs h-6 cursor-pointer"
             onClick={() => {
               const allSelected = selectedTables.length === fillTables.length;
@@ -943,9 +945,10 @@ function ManualFillTab({
                 aria-checked={checked}
                 aria-label={table.displayName}
                 title={table.displayName}
+                disabled={generationControlsDisabled}
                 onClick={() => toggleTable(table.key)}
                 className={cn(
-                  "flex items-center gap-2 rounded-md border px-2.5 py-2 text-left text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                  "flex items-center gap-2 rounded-md border px-2.5 py-2 text-left text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
                   checked
                     ? "border-primary bg-primary/5 text-foreground"
                     : "border-border text-muted-foreground hover:border-muted-foreground/30",
@@ -988,9 +991,10 @@ function ManualFillTab({
                   key={scheme.id}
                   type="button"
                   aria-pressed={selected}
+                  disabled={generationControlsDisabled}
                   onClick={() => setSchemeId(scheme.id)}
                   className={cn(
-                    "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer",
+                    "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
                     selected
                       ? "border-primary bg-primary/10 text-primary"
                       : "border-border text-muted-foreground hover:text-foreground",
@@ -1032,9 +1036,10 @@ function ManualFillTab({
                   key={ts.id}
                   type="button"
                   aria-pressed={selected}
+                  disabled={generationControlsDisabled}
                   onClick={() => setTableSchemeId(ts.id)}
                   className={cn(
-                    "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer",
+                    "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
                     selected
                       ? "border-primary bg-primary/10 text-primary"
                       : "border-border text-muted-foreground hover:text-foreground",
@@ -1066,6 +1071,7 @@ function ManualFillTab({
             min={1}
             max={200}
             value={contextDepth}
+            disabled={generationControlsDisabled}
             onChange={(e) => setContextDepth(Math.min(200, Math.max(1, parseInt(e.target.value) || 1)))}
             className="w-20 h-8 text-sm"
           />
