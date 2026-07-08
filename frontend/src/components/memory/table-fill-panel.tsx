@@ -285,6 +285,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
     refresh: refreshTableSchemes,
   } = useTableSchemes();
   const [draft, setDraft] = useState<AutoFillConfigDraft | null>(null);
+  const autoFillEnabledDescId = useId();
   const contextDepthHintId = useId();
   const updateFrequencyHintId = useId();
   const configSourceKey = config?.updated_at ?? `empty:${characterId}`;
@@ -425,10 +426,11 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
       <div className="flex items-center justify-between">
         <div className="space-y-0.5">
           <Label className="text-sm font-medium">{t("autoFillEnabled")}</Label>
-          <p className="text-xs text-muted-foreground">{t("autoFillEnabledDesc")}</p>
+          <p id={autoFillEnabledDescId} className="text-xs text-muted-foreground">{t("autoFillEnabledDesc")}</p>
         </div>
         <Switch
           aria-label={t("autoFillEnabled")}
+          aria-describedby={autoFillEnabledDescId}
           checked={currentDraft.enabled}
           onCheckedChange={(v) => {
             updateDraft((prev) => ({ ...prev, enabled: v, dirty: true }));

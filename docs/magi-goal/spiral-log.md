@@ -38715,3 +38715,60 @@ Non-claims:
   save payload shape, table-specific overrides, numeric bounds, scheme
   selection, manual fill behavior, localization keys, toast behavior, storage
   semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RAW - 审视
+
+Questions:
+
+1. 全局自动填充开关是否能直接说明开启后会做什么？
+2. `autoFillEnabledDesc` 是否只在视觉上出现，而没有成为 switch 的语义描述？
+3. 增加描述绑定后，默认启用状态、切换行为和保存 payload 是否保持原样？
+
+Findings:
+
+- 全局自动填充行已有标题和说明，但 switch 只有 `autoFillEnabled` 这个 accessible name。
+- 用户停在全局 switch 上时，无法直接获得“聊天时自动分析对话并更新记忆表”的说明。
+- 现有测试覆盖默认启用状态，但没有覆盖全局 switch 与说明文案的关系。
+
+## 2026-07-09 UI Cycle RAW - 执行
+
+Changes:
+
+- 为全局自动填充说明文本新增稳定的 `autoFillEnabledDescId`。
+- 将 `autoFillEnabledDesc` 段落通过 `id` 暴露为可引用描述。
+- 将全局自动填充 switch 通过 `aria-describedby` 关联到该说明文本。
+- 扩展表格填充面板测试，断言全局 switch 具有 `autoFillEnabledDesc` 的 accessible description。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because the global auto-fill switch had no
+  accessible description.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local global-switch static scan found `autoFillEnabledDescId`, the
+  `aria-describedby` link, the description `id`, and the
+  `toHaveAccessibleDescription("autoFillEnabledDesc")` assertion.
+- `make test-frontend` passed: 125 files / 906 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAW - 提升
+
+Direction:
+
+- 对影响后台写入、自动分析、频率和范围的开关，说明文案应绑定到控件本身。
+- 视觉上相邻的说明不等于语义可达；表单首屏的主开关尤其需要把后果讲清楚。
+- 后续继续审查时，可以优先检查设置页里“标题 + 描述 + switch”的重复模式是否都完成语义绑定。
+
+Non-claims:
+
+- This does not change auto-fill enablement defaults, switch interaction,
+  dirty-state handling, save payload shape, table-specific overrides, required
+  table behavior, numeric bounds, scheme selection, manual fill behavior,
+  localization keys, toast behavior, storage semantics, or backend table-fill
+  APIs.

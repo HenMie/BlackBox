@@ -197,6 +197,7 @@ describe("TableFillPanel", () => {
 
     const globalSwitch = screen.getByRole("switch", { name: "autoFillEnabled" });
     expect(globalSwitch).toHaveAttribute("aria-checked", "true");
+    expect(globalSwitch).toHaveAccessibleDescription("autoFillEnabledDesc");
   });
 
   it("shows a retryable load failure instead of a blank auto-fill config", async () => {
