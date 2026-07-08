@@ -103,18 +103,38 @@ describe("SchemeEditor", () => {
     toastMocks.success.mockReset();
   });
 
-  it("keeps visible fill schemes while surfacing refresh failures", async () => {
+  it("shows a retryable load failure instead of the empty fill-scheme state", async () => {
     const user = userEvent.setup();
     const refresh = mockSchemesState({
-      schemes: [fillScheme],
+      schemes: [],
       error: "fill scheme store offline",
     });
 
     render(<SchemeEditor />);
 
+    const alert = screen.getByRole("alert", { name: "schemeLoadFailed" });
+    expect(alert).toHaveAccessibleDescription("fill scheme store offline");
+    expect(alert).toHaveTextContent("fill scheme store offline");
+    expect(screen.queryByText("noSchemes")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "retryLoad" }));
+
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("keeps visible fill schemes while surfacing refresh failures", async () => {
+    const user = userEvent.setup();
+    const refresh = mockSchemesState({
+      schemes: [fillScheme],
+      error: "fill schemes temporarily unavailable",
+    });
+
+    render(<SchemeEditor />);
+
     expect(screen.getByText("Editable Fill Scheme")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("fill scheme store offline");
-    expect(screen.getByRole("alert")).toHaveTextContent("schemeLoadFailed");
+    const alert = screen.getByRole("alert", { name: "schemeLoadFailed" });
+    expect(alert).toHaveAccessibleDescription("fill schemes temporarily unavailable");
+    expect(alert).toHaveTextContent("fill schemes temporarily unavailable");
 
     await user.click(screen.getByRole("button", { name: "retryLoad" }));
 

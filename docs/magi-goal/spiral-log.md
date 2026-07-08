@@ -38008,3 +38008,57 @@ Non-claims:
   behavior, empty-state visibility, scheme duplication/deletion/editing,
   localization keys, toast behavior, storage semantics, or backend table-scheme
   APIs.
+
+## 2026-07-09 UI Cycle RAJ - 审视
+
+Questions:
+
+1. 填充方案加载失败时，用户是否先获得“填充方案加载失败”这一动作语义？
+2. 空列表加载失败和已有数据刷新失败是否都保留真实服务错误作为详情？
+3. 刷新失败时，已有填充方案是否继续可见，并且错误提示仍可被辅助技术稳定定位？
+
+Findings:
+
+- 填充方案列表的空状态加载失败和有数据刷新失败仍使用裸 `role="alert"`。
+- 两处提示把底层错误放在标题位置，把 `schemeLoadFailed` 放在次要说明位置，和表方案列表刚修正后的语义不一致。
+- 现有测试只覆盖有数据刷新失败的文本，没有覆盖空列表加载失败，也没有验证可访问名称与详情。
+
+## 2026-07-09 UI Cycle RAJ - 执行
+
+Changes:
+
+- 为填充方案空列表加载失败提示复用 `MemoryInlineError`。
+- 为已有填充方案列表上的刷新失败提示复用 `MemoryInlineError`，并保留重试按钮。
+- 使用 `schemeLoadFailed` 作为错误名称，把真实 `error` 暴露为 accessible description。
+- 更新测试分别覆盖空状态加载失败和保留已有数据的刷新失败。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  failed before implementation because both load failure alerts had no
+  `schemeLoadFailed` accessible name.
+- `cd frontend && npm test -- --run tests/components/memory/scheme-editor.test.tsx`
+  passed after implementation: 1 file / 12 tests.
+- `cd frontend && npm run lint -- src/components/memory/scheme-editor.tsx tests/components/memory/scheme-editor.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/scheme-editor.tsx frontend/tests/components/memory/scheme-editor.test.tsx`
+  returned `[]`.
+- Local fill scheme load alert static scan returned `fill scheme load error semantics verified`.
+- `make test-frontend` passed: 125 files / 894 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAJ - 提升
+
+Direction:
+
+- 填充方案和表方案列表应共享同一加载失败语义：动作标题先行，真实原因作为详情。
+- 有数据的刷新失败要保护当前工作内容，同时明确当前数据可能未刷新成功。
+- 后续继续处理表填充执行面板和其它记忆子面板里的残余裸 alert，逐步统一错误恢复体验。
+
+Non-claims:
+
+- This does not change table-fill scheme loading requests, refresh timing,
+  retry behavior, empty-state visibility, scheme creation/duplication/deletion,
+  block editing, localization keys, toast behavior, storage semantics, or
+  backend table-fill APIs.

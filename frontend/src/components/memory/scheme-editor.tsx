@@ -184,10 +184,11 @@ function SchemeList({
   if (error && schemes.length === 0) {
     return (
       <div className="flex flex-col items-center gap-3 py-8 text-center">
-        <div role="alert" className="space-y-1 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          <p className="font-medium">{error}</p>
-          <p className="text-xs text-muted-foreground">{t("schemeLoadFailed")}</p>
-        </div>
+        <MemoryInlineError
+          title={t("schemeLoadFailed")}
+          detail={error}
+          className="bg-destructive/10"
+        />
         <Button variant="outline" size="sm" onClick={onRefresh} className="cursor-pointer">
           {t("retryLoad")}
         </Button>
@@ -198,9 +199,12 @@ function SchemeList({
   return (
     <div className="space-y-3">
       {error ? (
-        <div role="alert" className="space-y-1 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          <p className="font-medium">{error}</p>
-          <p className="text-xs text-muted-foreground">{t("schemeLoadFailed")}</p>
+        <div className="space-y-2">
+          <MemoryInlineError
+            title={t("schemeLoadFailed")}
+            detail={error}
+            className="bg-destructive/10"
+          />
           <Button variant="outline" size="sm" onClick={onRefresh} className="mt-1 h-8 cursor-pointer rounded-lg bg-background/80 text-xs">
             {t("retryLoad")}
           </Button>
