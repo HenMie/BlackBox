@@ -39151,3 +39151,57 @@ Non-claims:
   apply payload mapping, apply result mapping, row-level error rendering,
   table selection, generation arguments, scheme selection, storage semantics, or
   backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RBE - 审视
+
+Questions:
+
+1. 手动填充应用完成后，整体成功/失败摘要是否会被读屏用户感知？
+2. 结果摘要是否只依赖颜色和视觉 banner，缺少状态语义？
+3. 增加状态语义后，单条失败 `alert`、结果映射和重新生成动作是否保持不变？
+
+Findings:
+
+- 应用结果 banner 已清楚显示 `fillAllSuccess` / `fillPartialFail`，但没有
+  `role="status"` 或 live region 语义。
+- 单条失败已有 `tableFillRowError` alert，整体结果却不会作为状态更新被宣布。
+- 现有测试只断言单条失败 alert，没有覆盖整体 apply 摘要的可访问状态。
+
+## 2026-07-09 UI Cycle RBE - 执行
+
+Changes:
+
+- 为手动填充应用结果 banner 增加 `role="status"`、`aria-live="polite"` 和
+  `aria-atomic="true"`。
+- 扩展失败结果测试，断言 partial apply 摘要作为 status 暴露并保留单条失败 alert。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because the apply summary had no `status` role.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 21 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `role="status"`, `aria-live="polite"`,
+  `aria-atomic="true"`, and the `getByRole("status")` assertion.
+- `make test-frontend` passed: 125 files / 910 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RBE - 提升
+
+Direction:
+
+- 批量操作完成后的整体状态应和单条错误一样可感知，避免只把结果留在视觉 banner 中。
+- 成功、部分失败、失败明细需要形成分层反馈：整体 status 先说明结果，单条 alert 再说明原因。
+- 后续审查类似结果面板时，优先检查“视觉摘要存在，但没有 live/status 语义”的断点。
+
+Non-claims:
+
+- This does not change apply execution, generated instructions, selected
+  instruction state, apply payload mapping, row-level result mapping,
+  regenerate behavior, table selection, generation arguments, storage
+  semantics, or backend table-fill APIs.

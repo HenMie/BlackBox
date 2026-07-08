@@ -659,6 +659,10 @@ describe("TableFillPanel", () => {
 
     rerender(<TableFillPanel characterId="char-1" />);
 
+    const summary = screen.getByRole("status");
+    expect(summary).toHaveAttribute("aria-live", "polite");
+    expect(summary).toHaveTextContent("fillPartialFail");
+
     const alert = screen.getByRole("alert", { name: "tableFillRowError" });
     expect(alert).toHaveAccessibleDescription("row locked");
     expect(alert).toHaveTextContent("row locked");

@@ -1133,6 +1133,9 @@ function ManualFillTab({
           {/* Result banner */}
           {hasResults && (
             <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
               className={cn(
                 "rounded-md px-3 py-2 text-sm font-medium text-center",
                 allSuccess
