@@ -40911,3 +40911,64 @@ Non-claims:
 - This does not change model assignment payloads, preset filtering,
   desktop/mobile selection preservation, refresh timing, save failure handling,
   storage semantics, or backend model settings APIs.
+
+## 2026-07-09 UI Cycle RCK - 审视
+
+Questions:
+
+1. 旧版模型任务分配保存入口是否仍只暴露 `aria-busy`？
+2. V2 保存入口统一后，旧版入口是否会让同一设置域出现两套 pending 反馈？
+3. 现有旧版模型任务测试是否覆盖保存中 live/atomic 和 spinner？
+
+Findings:
+
+- `ModelTaskAssignmentSection` 的保存按钮在 `saving` 时会禁用并显示
+  `common.saving`，但只设置了 `aria-busy`。
+- 旧版入口没有保存中 spinner；视觉反馈弱于已经修复的 V2、admin 默认分配和
+  记忆保存入口。
+- 现有测试覆盖 follow-admin 保存 payload 和 `aria-busy`，但没有覆盖
+  `aria-live`、`aria-atomic` 与隐藏 spinner。
+
+## 2026-07-09 UI Cycle RCK - 执行
+
+Changes:
+
+- 旧版模型任务分配保存按钮在 `saving` 时增加条件式
+  `aria-busy="true"`、`aria-live="polite"` 与 `aria-atomic="true"`。
+- 请求挂起时在按钮内显示 `Loader2` spinner，并保持图标 `aria-hidden`。
+- 扩展旧版模型任务分配测试，覆盖保存中按钮禁用、busy/live/atomic 和隐藏
+  spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/model-task-assignment-section.test.tsx`
+  failed before implementation: 1 failed / 5 tests, `aria-live="polite"` was
+  missing from the `saving` button.
+- `cd frontend && npm test -- --run tests/components/settings/model-task-assignment-section.test.tsx`
+  passed after implementation: 1 file / 5 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-task-assignment-section.tsx tests/components/settings/model-task-assignment-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-task-assignment-section.tsx frontend/tests/components/settings/model-task-assignment-section.test.tsx`
+  returned `[]`.
+- Local static scan found conditional `aria-busy`, conditional `aria-live`,
+  conditional `aria-atomic`, `Loader2`, `animate-spin`, and the focused test
+  assertion for the hidden spinner.
+- `make test-frontend` passed: 125 files / 945 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCK - 提升
+
+Direction:
+
+- 同一设置域的旧版与新版模型分配入口应共享保存中状态词汇，避免迁移期间出现
+  不一致交互。
+- 保存按钮只设置 `aria-busy` 仍不够；文字变化需要 live/atomic，视觉用户需要
+  spinner。
+- 后续审视可继续处理偏好设置、用户资料编辑和模型预设编辑里的保存按钮。
+
+Non-claims:
+
+- This does not change model assignment payloads, follow-admin eligibility,
+  legacy custom handling, preset filtering, refresh timing, save failure
+  rendering, storage semantics, or backend model settings APIs.

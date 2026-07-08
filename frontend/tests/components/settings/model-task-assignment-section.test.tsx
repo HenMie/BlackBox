@@ -165,7 +165,11 @@ describe("ModelTaskAssignmentSection", () => {
     await user.click(within(card).getByRole("button", { name: "save" }));
 
     const savingButton = await within(card).findByRole("button", { name: "saving" });
+    expect(savingButton).toBeDisabled();
     expect(savingButton).toHaveAttribute("aria-busy", "true");
+    expect(savingButton).toHaveAttribute("aria-live", "polite");
+    expect(savingButton).toHaveAttribute("aria-atomic", "true");
+    expect(savingButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
 
     saveRequest.resolve(undefined);
 
