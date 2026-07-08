@@ -1686,6 +1686,7 @@
       "topPFor": "模板「{name}」的 Top P",
       "maxTokens": "最大 Token 数",
       "maxTokensFor": "模板「{name}」的最大 Token 数",
+      "maxTokensInvalid": "请输入不小于 1 的整数。",
       "reasoningEffort": "推理强度",
       "reasoningEffortFor": "模板「{name}」的推理强度",
       "enableThinking": "思维链",

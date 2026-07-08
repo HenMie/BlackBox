@@ -1686,6 +1686,7 @@
       "topPFor": "Top P for template: {name}",
       "maxTokens": "Max Tokens",
       "maxTokensFor": "Max tokens for template: {name}",
+      "maxTokensInvalid": "Enter a whole number of at least 1.",
       "reasoningEffort": "Reasoning Effort",
       "reasoningEffortFor": "Reasoning effort for template: {name}",
       "enableThinking": "Thinking",

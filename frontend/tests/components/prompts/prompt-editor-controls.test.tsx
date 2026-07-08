@@ -474,6 +474,52 @@ describe("prompt editor controls", () => {
     }
   });
 
+  it("shows an accessible max token validation message while the draft is invalid", () => {
+    vi.useFakeTimers();
+    const onTemplateUpdate = vi.fn();
+
+    try {
+      render(
+        <EditorHeader
+          template={template}
+          boundCharacters={[]}
+          onNameChange={vi.fn()}
+          onScopeChange={vi.fn()}
+          onDuplicate={vi.fn()}
+          onTemplateUpdate={onTemplateUpdate}
+        />,
+      );
+
+      const maxTokens = screen.getByRole("spinbutton", {
+        name: "editor.maxTokensFor:Warm Chat",
+      });
+
+      fireEvent.change(maxTokens, { target: { value: "" } });
+
+      const validationMessage = screen.getByText("editor.maxTokensInvalid");
+      expect(maxTokens).toHaveAttribute("aria-invalid", "true");
+      expect(validationMessage).toHaveAttribute("id");
+      expect(maxTokens).toHaveAttribute(
+        "aria-describedby",
+        validationMessage.getAttribute("id"),
+      );
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(onTemplateUpdate).not.toHaveBeenCalled();
+
+      fireEvent.change(maxTokens, { target: { value: "2048" } });
+
+      expect(maxTokens).not.toHaveAttribute("aria-invalid");
+      expect(maxTokens).not.toHaveAttribute("aria-describedby");
+      expect(screen.queryByText("editor.maxTokensInvalid")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("names inline block card controls", async () => {
     const user = userEvent.setup();
     const onDelete = vi.fn();

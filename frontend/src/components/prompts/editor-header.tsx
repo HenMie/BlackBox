@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useId } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -75,6 +75,13 @@ function createSettingsDraftKey(template: TemplateWithBlocks) {
   ]);
 }
 
+function isValidMaxTokensDraft(value: string) {
+  const trimmedValue = value.trim();
+  if (trimmedValue.length === 0) return false;
+  const parsedValue = Number(trimmedValue);
+  return Number.isInteger(parsedValue) && parsedValue >= 1;
+}
+
 export function EditorHeader({
   template,
   boundCharacters,
@@ -106,6 +113,8 @@ export function EditorHeader({
   }
   const settingsDraftKeyRef = useRef(settingsDraftKey);
   const onTemplateUpdateRef = useRef(onTemplateUpdate);
+  const maxTokensErrorId = useId();
+  const hasMaxTokensError = !isValidMaxTokensDraft(settingsDraft.max_tokens);
 
   useEffect(() => {
     settingsDraftKeyRef.current = settingsDraftKey;
@@ -449,32 +458,42 @@ export function EditorHeader({
         </div>
 
         {/* Max Tokens */}
-        <div className="flex items-center gap-1.5">
-          <Label className="text-xs text-muted-foreground whitespace-nowrap">
-            {t("editor.maxTokens")}
-          </Label>
-          <Input
-            type="number"
-            aria-label={maxTokensLabel}
-            title={maxTokensLabel}
-            min={1}
-            className="h-7 w-24 text-xs"
-            value={settingsDraft.max_tokens}
-            disabled={readOnly}
-            onChange={(e) => {
-              const nextValue = e.target.value;
-              const parsedValue = parseInt(nextValue, 10);
-              updateSettingsDraft((current) => ({
-                ...current,
-                max_tokens: nextValue,
-              }));
-              if (!Number.isFinite(parsedValue) || parsedValue < 1) {
-                clearPendingTemplateUpdateField("max_tokens");
-                return;
-              }
-              queueTemplateUpdate({ max_tokens: parsedValue });
-            }}
-          />
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-1.5">
+            <Label className="text-xs text-muted-foreground whitespace-nowrap">
+              {t("editor.maxTokens")}
+            </Label>
+            <Input
+              type="number"
+              aria-label={maxTokensLabel}
+              aria-describedby={hasMaxTokensError ? maxTokensErrorId : undefined}
+              aria-invalid={hasMaxTokensError ? "true" : undefined}
+              title={maxTokensLabel}
+              min={1}
+              step={1}
+              className="h-7 w-24 text-xs"
+              value={settingsDraft.max_tokens}
+              disabled={readOnly}
+              onChange={(e) => {
+                const nextValue = e.target.value;
+                const parsedValue = Number(nextValue.trim());
+                updateSettingsDraft((current) => ({
+                  ...current,
+                  max_tokens: nextValue,
+                }));
+                if (!isValidMaxTokensDraft(nextValue)) {
+                  clearPendingTemplateUpdateField("max_tokens");
+                  return;
+                }
+                queueTemplateUpdate({ max_tokens: parsedValue });
+              }}
+            />
+          </div>
+          {hasMaxTokensError ? (
+            <p id={maxTokensErrorId} className="pl-[4.65rem] text-[11px] text-destructive">
+              {t("editor.maxTokensInvalid")}
+            </p>
+          ) : null}
         </div>
 
         {/* Reasoning Effort */}

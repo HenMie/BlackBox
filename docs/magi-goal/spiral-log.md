@@ -35643,3 +35643,73 @@ Non-claims:
 
 - This does not change backend/API semantics, prompt preview token estimation,
   block canvas behavior, model preset loading, or prompt template validation.
+
+## 2026-07-08 UI Cycle QZ - 审视
+
+Questions:
+
+1. When max tokens is temporarily invalid, does the editor explain why that
+   field is not being saved?
+2. Is the invalid state exposed to assistive technology as a field-level
+   problem rather than only as invisible save behavior?
+3. Can this stay aligned with the no-silent-fallback rule by surfacing the
+   invalid draft instead of coercing it into a fake valid value?
+
+Findings:
+
+- QX/QY correctly prevented invalid max-token drafts from being submitted, but
+  the UI still looked like a normal field while the save was intentionally held
+  back.
+- Clearing max tokens produced no field-level message, no `aria-invalid`, and
+  no relationship between the input and an explanation.
+- Decimal drafts would have been parsed through `parseInt`, making `1.5`
+  indistinguishable from `1` in the queued payload.
+
+## 2026-07-08 UI Cycle QZ - 执行
+
+Changes:
+
+- Added strict max-token draft validation: the value must be a non-empty integer
+  of at least `1`.
+- Added `aria-invalid` and `aria-describedby` on the max-token input while the
+  current draft is invalid.
+- Added a compact field-level validation message and English/Chinese
+  translations.
+- Added a regression test that verifies the validation message appears,
+  prevents a save while invalid, and disappears when the field returns to a
+  valid integer.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx -t "shows an accessible max token validation message"`
+  failed before implementation because `editor.maxTokensInvalid` was not
+  rendered.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx -t "shows an accessible max token validation message"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 1 file / 15 tests.
+- `cd frontend && npm test -- --run tests/lib/model-preset-translations.test.ts`
+  passed: 1 file / 4 tests.
+- `cd frontend && npm run lint -- src/components/prompts/editor-header.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/editor-header.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 870 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-08 UI Cycle QZ - 提升
+
+Direction:
+
+- The prompt settings row now exposes invalid local state instead of making the
+  user infer why a field did not persist.
+- Max-token editing is stricter and more honest: decimals and blanks are visible
+  draft errors, not silently coerced saved values.
+- The control remains compact, but trust is improved through standard product
+  UI semantics instead of decorative treatment.
+
+Non-claims:
+
+- This does not change backend/API validation, prompt preview token counting,
+  model preset loading, block canvas editing, or template save transport.
