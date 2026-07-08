@@ -126,14 +126,17 @@ function createDeferred<T>() {
 function renderCard({
   characterId = "char-1",
   characterName = "Alice",
+  onBusyChange,
 }: {
   characterId?: string;
   characterName?: string;
+  onBusyChange?: (busy: boolean) => void;
 } = {}) {
   return render(
     <ConversationManagementCard
       characterId={characterId}
       characterName={characterName}
+      onBusyChange={onBusyChange}
     />,
   );
 }
@@ -285,6 +288,44 @@ describe("ConversationManagementCard", () => {
     expect(
       screen.getByRole("button", { name: "newConversation" }),
     ).not.toBeDisabled();
+  });
+
+  it("reports busy state while creating a conversation", async () => {
+    const user = userEvent.setup();
+    const onBusyChange = vi.fn();
+    const createRequest = createDeferred<Conversation>();
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path.startsWith("/v1/conversations?")) {
+        return Promise.resolve([cloneConversation()]);
+      }
+      if (path === "/v1/conversations" && options?.method === "POST") {
+        return createRequest.promise;
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    renderCard({ onBusyChange });
+    await screen.findByText("Thread One");
+    expect(onBusyChange).toHaveBeenLastCalledWith(false);
+
+    await user.click(screen.getByRole("button", { name: "newConversation" }));
+
+    await waitFor(() => {
+      expect(onBusyChange).toHaveBeenLastCalledWith(true);
+    });
+
+    createRequest.resolve(
+      cloneConversation({
+        id: "conv-new",
+        title: "Alice 2026-02-01 12:00",
+        message_count: 0,
+        last_message_content: null,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(onBusyChange).toHaveBeenLastCalledWith(false);
+    });
   });
 
   it("ignores delayed creates from a previous character", async () => {

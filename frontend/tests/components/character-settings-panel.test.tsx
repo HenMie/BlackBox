@@ -21,7 +21,20 @@ vi.mock("@/components/prompt-management-dialog", () => ({
 
 // Mock conversation-management-card
 vi.mock("@/components/conversation-management-card", () => ({
-  ConversationManagementCard: () => <div data-testid="conv-mgmt" />,
+  ConversationManagementCard: ({
+    onBusyChange,
+  }: {
+    onBusyChange?: (busy: boolean) => void;
+  }) => (
+    <div data-testid="conv-mgmt">
+      <button type="button" onClick={() => onBusyChange?.(true)}>
+        mock conversation action start
+      </button>
+      <button type="button" onClick={() => onBusyChange?.(false)}>
+        mock conversation action finish
+      </button>
+    </div>
+  ),
 }));
 
 // Mock chat-import-section
@@ -328,6 +341,39 @@ describe("CharacterSettingsPanel", () => {
 
     await waitFor(() => {
       expect(screen.queryByTestId("chat-import")).not.toBeInTheDocument();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps the conversation management dialog open while a child action is pending", async () => {
+    vi.useRealTimers();
+    const user = userEvent.setup();
+
+    render(
+      <CharacterSettingsPanel
+        characterId="char-test-1"
+        onClose={onClose}
+      />
+    );
+
+    await findLoadedNameInput();
+
+    await user.click(screen.getByRole("button", { name: "chat.conversationManagement" }));
+    expect(screen.getByTestId("conv-mgmt")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "common.close" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "mock conversation action start" }));
+
+    expect(screen.queryByRole("button", { name: "common.close" })).not.toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.getByTestId("conv-mgmt")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "mock conversation action finish" }));
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("conv-mgmt")).not.toBeInTheDocument();
     });
     expect(onClose).not.toHaveBeenCalled();
   });

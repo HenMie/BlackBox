@@ -37053,3 +37053,77 @@ Non-claims:
 - This does not change import API semantics, backend cancellation, file
   validation, upload parsing, conversation creation, profile selection,
   character-switch stale handling, or conversation list refresh behavior.
+
+## 2026-07-08 UI Cycle RT - 审视
+
+Questions:
+
+1. Does the character settings conversation-management dialog keep long-running
+   child actions visible until they resolve?
+2. Can conversation creation, rename, archive, delete, or switch operations
+   report their pending state to the shell that owns dismissal?
+3. Does the shell follow the same close-lock contract already used by import,
+   memory editing, prompt creation, and related pending dialogs?
+
+Findings:
+
+- `ConversationManagementCard` already named and locked its own async actions,
+  including create, rename, archive, delete, and switch flows.
+- The parent `CharacterSettingsPanel` still opened that card inside a `Dialog`
+  with `onOpenChange={setConvMgmtDialogOpen}`.
+- Because the parent had no child busy signal, the outer close affordance and
+  Escape dismissal could hide the conversation-management surface while a child
+  request was unresolved.
+
+## 2026-07-08 UI Cycle RT - 执行
+
+Changes:
+
+- Added an `onBusyChange` callback to `ConversationManagementCard`.
+- Derived the card busy state from create, rename-save, archive-toggle,
+  delete, and conversation-switch pending states.
+- Guarded the parent conversation-management dialog close path while a child
+  action is busy.
+- Hid the dialog close affordance while conversation management has an active
+  child operation.
+- Added parent-shell regression coverage using the mocked child busy signal.
+- Added component coverage proving a real conversation create operation reports
+  busy true during the request and false after completion.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx -t "keeps the conversation management dialog open while a child action is pending"`
+  failed before implementation because the close button remained visible.
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx -t "keeps the conversation management dialog open while a child action is pending"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx -t "reports busy state while creating a conversation"`
+  passed: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx tests/components/conversation-management-card.test.tsx`
+  passed: 2 files / 26 tests.
+- `cd frontend && npm run lint -- src/components/character-settings-panel.tsx src/components/conversation-management-card.tsx tests/components/character-settings-panel.test.tsx tests/components/conversation-management-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-settings-panel.tsx frontend/src/components/conversation-management-card.tsx frontend/tests/components/character-settings-panel.test.tsx frontend/tests/components/conversation-management-card.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 889 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RT - 提升
+
+Direction:
+
+- Conversation management now has a visible operation boundary at both levels:
+  the card locks the initiating control, and the parent dialog keeps the
+  operation context on screen until resolution.
+- Parent shells that host multi-action cards should observe a single derived
+  busy signal rather than duplicating child action knowledge.
+- Long-running relationship-management tasks should not disappear from the
+  user’s view unless the operation has actually finished or the component
+  unmounts due to an explicit higher-level context change.
+
+Non-claims:
+
+- This does not change conversation API semantics, backend cancellation,
+  router navigation behavior, toast behavior, profile selection, stale
+  character-change handling, delete/switch confirmation internals, or the
+  underlying conversation list refresh strategy.

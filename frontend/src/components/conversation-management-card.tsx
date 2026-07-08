@@ -34,6 +34,7 @@ import {
 interface ConversationManagementCardProps {
   characterId: string;
   characterName: string;
+  onBusyChange?: (busy: boolean) => void;
 }
 
 function resolveConversationManagementErrorMessage(
@@ -67,6 +68,7 @@ interface ConversationManagementErrorState {
 export function ConversationManagementCard({
   characterId,
   characterName,
+  onBusyChange,
 }: ConversationManagementCardProps) {
   const t = useTranslations("conversations.management");
   const tc = useTranslations("common");
@@ -111,8 +113,18 @@ export function ConversationManagementCard({
     : t("newConversation");
   const pendingDeleteConversation = conversations.find((conv) => conv.id === deleteId);
   const pendingDeleteTitle = getConversationDisplayTitle(pendingDeleteConversation, t);
+  const busy =
+    creatingConversation ||
+    savingRenameId !== null ||
+    archivingId !== null ||
+    deletingConversation ||
+    switchingConversation;
 
   characterIdRef.current = characterId;
+
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
 
   const loadConversations = useCallback(async () => {
     const requestCharacterId = characterId;

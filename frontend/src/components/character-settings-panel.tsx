@@ -109,6 +109,7 @@ export function CharacterSettingsPanel({
   // Dialog state for complex settings
   const [schemesDialogOpen, setSchemesDialogOpen] = useState(false);
   const [convMgmtDialogOpen, setConvMgmtDialogOpen] = useState(false);
+  const [conversationManagementBusy, setConversationManagementBusy] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [chatImporting, setChatImporting] = useState(false);
 
@@ -210,6 +211,19 @@ export function CharacterSettingsPanel({
       }
     }
   };
+
+  const handleConversationManagementOpenChange = useCallback((open: boolean) => {
+    if (!open && conversationManagementBusy) return;
+    setConvMgmtDialogOpen(open);
+    if (!open) {
+      setConversationManagementBusy(false);
+    }
+  }, [conversationManagementBusy]);
+
+  const openConversationManagementDialog = useCallback(() => {
+    setConversationManagementBusy(false);
+    setConvMgmtDialogOpen(true);
+  }, []);
 
   const handleImportDialogOpenChange = useCallback((open: boolean) => {
     if (!open && chatImporting) return;
@@ -758,7 +772,7 @@ export function CharacterSettingsPanel({
             <AdvancedSettingRow
               icon={MessageSquare}
               label={t("conversationManagement")}
-              onClick={() => setConvMgmtDialogOpen(true)}
+              onClick={openConversationManagementDialog}
             />
             <AdvancedSettingRow
               icon={Upload}
@@ -784,8 +798,14 @@ export function CharacterSettingsPanel({
       />
 
       {/* ── Conversation Management Dialog ────────────────── */}
-      <Dialog open={convMgmtDialogOpen} onOpenChange={setConvMgmtDialogOpen}>
-        <DialogContent className="sm:max-w-lg p-0 overflow-hidden [&>*]:min-w-0">
+      <Dialog
+        open={convMgmtDialogOpen}
+        onOpenChange={handleConversationManagementOpenChange}
+      >
+        <DialogContent
+          className="sm:max-w-lg p-0 overflow-hidden [&>*]:min-w-0"
+          showCloseButton={!conversationManagementBusy}
+        >
           <DialogHeader className="sr-only">
             <DialogTitle>{t("conversationManagement")}</DialogTitle>
             <DialogDescription>{t("conversationManagement")}</DialogDescription>
@@ -793,6 +813,7 @@ export function CharacterSettingsPanel({
           <ConversationManagementCard
             characterId={characterId}
             characterName={name || character.name}
+            onBusyChange={setConversationManagementBusy}
           />
         </DialogContent>
       </Dialog>
