@@ -712,6 +712,7 @@ function ManualFillTab({
 }) {
   const t = useTranslations("memory");
   const locale = useLocale();
+  const contextDepthHintId = useId();
   const { generating, applying, response, applyResult, error, generate, apply, reset } =
     useTableFill(characterId);
   const {
@@ -1056,6 +1057,7 @@ function ManualFillTab({
         <div className="flex items-center gap-2">
           <Input
             aria-label={t("fillContextDepth")}
+            aria-describedby={contextDepthHintId}
             type="number"
             min={1}
             max={200}
@@ -1065,6 +1067,7 @@ function ManualFillTab({
           />
           <span className="text-xs text-muted-foreground">{t("fillContextMessages", { count: contextDepth })}</span>
         </div>
+        <p id={contextDepthHintId} className="text-[10px] text-muted-foreground">{t("roundUnitHint")}</p>
       </div>
 
       {/* Generate button */}

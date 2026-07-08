@@ -449,7 +449,10 @@ describe("TableFillPanel", () => {
     render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
 
     switchToManualFillTab();
-    fireEvent.change(screen.getByRole("spinbutton", { name: "fillContextDepth" }), {
+    const contextDepthInput = screen.getByRole("spinbutton", { name: "fillContextDepth" });
+    expect(contextDepthInput).toHaveAccessibleDescription("roundUnitHint");
+
+    fireEvent.change(contextDepthInput, {
       target: { value: "7" },
     });
     fireEvent.click(screen.getByRole("button", { name: "fillGenerate" }));

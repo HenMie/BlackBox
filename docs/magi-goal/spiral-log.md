@@ -38989,3 +38989,56 @@ Non-claims:
   values, toggle handlers, numeric clamp rules, default override placeholders,
   save payload shape, scheme selection, generation arguments, localization
   keys, toast behavior, storage semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RBB - 审视
+
+Questions:
+
+1. 手动填充页的上下文深度输入是否像自动配置页一样说明“轮”的单位含义？
+2. 同一个 `fillContextDepth` 控件在自动和手动两个入口里的可访问信息是否一致？
+3. 补充说明关联后，生成请求里的 `contextDepth` 是否保持原样传递？
+
+Findings:
+
+- 自动配置页的全局上下文深度输入已经通过 `aria-describedby` 关联 `roundUnitHint`。
+- 手动填充页的上下文深度输入只有可见的动态轮数文本，没有读屏可获得的单位解释。
+- 现有手动填充测试只验证输入名称和生成参数，没有覆盖可访问描述。
+
+## 2026-07-09 UI Cycle RBB - 执行
+
+Changes:
+
+- 为手动填充页上下文深度输入增加 `aria-describedby`。
+- 复用现有 `roundUnitHint` 文案，在输入下方提供单位解释。
+- 更新手动填充测试，断言上下文深度输入带有 `roundUnitHint` 可访问描述，并继续验证生成参数。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because manual `fillContextDepth` had no accessible description.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 19 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found manual `contextDepthHintId`, `aria-describedby={contextDepthHintId}`,
+  `roundUnitHint`, and the manual context-depth test assertion.
+- `make test-frontend` passed: 125 files / 908 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RBB - 提升
+
+Direction:
+
+- 同一概念的数值输入在不同入口中应共享相同的单位说明和可访问描述。
+- 动态摘要文本适合快速扫读，但不能替代稳定的输入说明。
+- 后续审查类似配置面板时，可以优先检查“自动入口已有说明、手动入口缺说明”的不一致。
+
+Non-claims:
+
+- This does not change context-depth defaults, min/max limits, clamp logic,
+  generation arguments, selected tables, scheme selection, apply behavior,
+  localization keys, toast behavior, storage semantics, or backend table-fill
+  APIs.
