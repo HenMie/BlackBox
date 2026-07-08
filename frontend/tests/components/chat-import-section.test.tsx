@@ -320,7 +320,12 @@ describe("ChatImportSection", () => {
 
     expect(screen.getByRole("combobox", { name: "importFormat" })).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "importTarget" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "importUploading" })).toBeDisabled();
+    const importingButton = screen.getByRole("button", { name: "importUploading" });
+    expect(importingButton).toBeDisabled();
+    expect(importingButton).toHaveAttribute("aria-busy", "true");
+    expect(importingButton).toHaveAttribute("aria-live", "polite");
+    expect(importingButton).toHaveAttribute("aria-atomic", "true");
+    expect(importingButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
 
     await act(async () => {
       pendingImport.resolve({ imported_count: 1, skipped_count: 0 });

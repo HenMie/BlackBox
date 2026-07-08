@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Upload } from "lucide-react";
+import { Loader2, Upload } from "lucide-react";
 import { ApiError, api } from "@/lib/api";
 import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { Button } from "@/components/ui/button";
@@ -304,10 +304,16 @@ export function ChatImportSection({
           className="w-full"
           disabled={importing}
           aria-busy={importing}
+          aria-live={importing ? "polite" : undefined}
+          aria-atomic={importing ? "true" : undefined}
           title={uploadLabel}
           onClick={() => fileRef.current?.click()}
         >
-          <Upload className="size-4 mr-2" aria-hidden="true" />
+          {importing ? (
+            <Loader2 className="size-4 mr-2 animate-spin" aria-hidden="true" />
+          ) : (
+            <Upload className="size-4 mr-2" aria-hidden="true" />
+          )}
           {uploadLabel}
         </Button>
 

@@ -41955,3 +41955,62 @@ Non-claims:
 - This does not change chat import request semantics, import upload behavior,
   conversation creation, stale request handling, import error copy, file format
   rules, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDB - 审视
+
+Questions:
+
+1. 聊天导入执行中按钮是否清楚表达正在处理？
+2. 导入 pending 按钮是否和其它保存/上传 pending 按钮共享 live/atomic 与隐藏
+   spinner 基线？
+3. 现有测试是否覆盖导入执行按钮的 busy/live/atomic 和视觉 spinner？
+
+Findings:
+
+- 导入执行中按钮已有 `importUploading` 名称、禁用态、`aria-busy` 和 title。
+- 按钮缺少显式 `aria-live` / `aria-atomic`，辅助技术不一定能捕捉名称变化。
+- 按钮在导入中仍显示静态 Upload 图标，视觉上不像正在处理；测试只覆盖禁用
+  锁定。
+
+## 2026-07-09 UI Cycle RDB - 执行
+
+Changes:
+
+- ChatImportSection 导入按钮在 pending 时增加 `aria-live="polite"` 和
+  `aria-atomic="true"`。
+- 导入中图标从 `Upload` 切换为隐藏于读屏的 `Loader2` spinner。
+- 扩展导入 pending 测试，覆盖 busy/live/atomic 和隐藏 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 9 tests, the importing button lacked
+  `aria-live`.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- Local static scan found `importUploading`, pending `aria-busy`, pending
+  `aria-live`, pending `aria-atomic`, `Loader2`, and hidden pending spinner.
+- `make test-frontend` passed: 125 files / 953 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RDB - 提升
+
+Direction:
+
+- 导入面板现在把“准备目标对话”和“执行导入”两个等待阶段分开表达：status 负责
+  前置加载，按钮负责提交执行。
+- 导入执行中的按钮反馈与上传/保存基线一致：明确状态、禁用、防重复、spinner
+  只做视觉反馈。
+- 本块只声明导入执行按钮 pending 反馈收敛，不扩大到导入队列、文件解析、
+  上传协议或后端导入逻辑。
+
+Non-claims:
+
+- This does not change chat import request semantics, import upload behavior,
+  file format rules, conversation creation, stale request handling, success/error
+  copy, media/storage semantics, or backend import handling.
