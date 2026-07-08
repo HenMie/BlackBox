@@ -38062,3 +38062,57 @@ Non-claims:
   retry behavior, empty-state visibility, scheme creation/duplication/deletion,
   block editing, localization keys, toast behavior, storage semantics, or
   backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RAK - 审视
+
+Questions:
+
+1. 自动填充配置加载失败时，用户是否能先知道是配置加载失败，而不是只听到底层存储错误？
+2. 配置已存在但刷新失败时，当前配置是否继续可用，同时错误提示可被辅助技术稳定定位？
+3. 阻塞式加载失败是否仍保留明确重试入口？
+
+Findings:
+
+- 自动填充配置的阻塞加载失败和非阻塞刷新失败使用裸 `role="alert"`。
+- 两处虽然视觉上有标题和详情，但 alert 没有 accessible name，测试也只验证文本存在。
+- 和近期记忆方案、表方案列表已收敛的 `MemoryInlineError` 结构不一致。
+
+## 2026-07-09 UI Cycle RAK - 执行
+
+Changes:
+
+- 为自动填充配置阻塞加载失败提示复用 `MemoryInlineError`。
+- 为已有配置上的刷新失败提示复用 `MemoryInlineError`。
+- 使用 `loadAutoFillConfigError` 作为错误名称，把真实 `configError` 暴露为 accessible description。
+- 更新测试覆盖阻塞加载失败和保留已有配置的刷新失败；保留阻塞错误的重试按钮。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because both auto-fill config load alerts had no
+  `loadAutoFillConfigError` accessible name.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 12 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local auto-fill config load alert static scan returned `auto-fill config load error semantics verified`.
+- `make test-frontend` passed: 125 files / 895 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAK - 提升
+
+Direction:
+
+- 自动填充配置加载失败应和方案加载失败共享同一语义：动作标题先行，真实原因作为详情。
+- 有配置的刷新失败不应遮挡可继续编辑的内容，但必须明确当前数据刷新失败。
+- 后续继续处理表填充执行面板里剩余裸 alert，优先区分“加载、执行、单条结果”三类错误语义。
+
+Non-claims:
+
+- This does not change auto-fill config requests, refresh timing, retry
+  behavior, draft state, save payloads, table/fill scheme selection, manual
+  generation, apply behavior, localization keys, toast behavior, storage
+  semantics, or backend auto-fill APIs.

@@ -45,6 +45,7 @@ import {
   type FillInstruction,
 } from "@/hooks/use-table-fill";
 import { useTableSchemes } from "@/hooks/use-table-scheme";
+import { MemoryInlineError } from "./memory-inline-error";
 
 /* ── Constants ─────────────────────────────────────────────── */
 
@@ -313,17 +314,15 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
 
   if (configError && !config) {
     return (
-      <div
-        role="alert"
-        className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"
-      >
-        <p className="font-medium text-destructive">{t("loadAutoFillConfigError")}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{configError}</p>
+      <div className="space-y-3">
+        <MemoryInlineError
+          title={t("loadAutoFillConfigError")}
+          detail={configError}
+        />
         <Button
           type="button"
           variant="outline"
           size="sm"
-          className="mt-3"
           onClick={() => void refresh()}
         >
           {t("retryLoad")}
@@ -335,13 +334,10 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
   return (
     <div className="space-y-5">
       {configError ? (
-        <div
-          role="alert"
-          className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm"
-        >
-          <p className="font-medium text-destructive">{t("loadAutoFillConfigError")}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{configError}</p>
-        </div>
+        <MemoryInlineError
+          title={t("loadAutoFillConfigError")}
+          detail={configError}
+        />
       ) : null}
 
       {/* Global enable toggle */}

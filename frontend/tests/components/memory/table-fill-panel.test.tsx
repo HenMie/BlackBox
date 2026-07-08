@@ -199,14 +199,27 @@ describe("TableFillPanel", () => {
 
     render(<TableFillPanel characterId="char-1" />);
 
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("loadAutoFillConfigError");
+    const alert = await screen.findByRole("alert", { name: "loadAutoFillConfigError" });
+    expect(alert).toHaveAccessibleDescription("auto-fill config store offline");
     expect(alert).toHaveTextContent("auto-fill config store offline");
     expect(screen.queryByRole("button", { name: "saveAutoFillConfig" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "retryLoad" }));
 
     expect(refreshAutoFillConfigMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps visible auto-fill config while surfacing refresh failures", async () => {
+    mockAutoFillConfigError = "auto-fill config temporarily unavailable";
+
+    render(<TableFillPanel characterId="char-1" />);
+
+    await screen.findByText("autoFillEnabled");
+
+    const alert = screen.getByRole("alert", { name: "loadAutoFillConfigError" });
+    expect(alert).toHaveAccessibleDescription("auto-fill config temporarily unavailable");
+    expect(alert).toHaveTextContent("auto-fill config temporarily unavailable");
+    expect(screen.getByRole("switch", { name: "autoFillEnabled" })).toBeInTheDocument();
   });
 
   it("respects server config for global auto-fill switch", async () => {
