@@ -51,6 +51,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MemoryInlineError } from "./memory-inline-error";
+import { MemoryLoadingStatus } from "./memory-loading-status";
 
 const DEFAULT_PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -374,7 +375,14 @@ function MemoryVectorViewerContent({ characterId }: MemoryVectorViewerProps) {
     }
   }
 
-  if (isInitialLoading) return <VectorSkeleton />;
+  if (isInitialLoading) {
+    return (
+      <>
+        <MemoryLoadingStatus className="sr-only">{tc("loading")}</MemoryLoadingStatus>
+        <VectorSkeleton />
+      </>
+    );
+  }
 
   return (
     <>

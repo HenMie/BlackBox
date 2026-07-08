@@ -39970,3 +39970,56 @@ Non-claims:
 - This does not change rebuild estimate fetching, rebuild start payloads,
   polling, progress math, cancel/discard execution, restart behavior,
   memory-clearing semantics, or backend memory rebuild APIs.
+
+## 2026-07-09 UI Cycle RBT - 审视
+
+Questions:
+
+1. 向量记忆查看器初次加载时，skeleton 是否也有可被辅助技术识别的加载状态？
+2. 补齐可读 loading 后，视觉 skeleton 是否继续保留，而不是退回纯文本加载？
+3. 这个修复是否不影响向量搜索、筛选、详情、复制、清空和角色切换状态重置？
+
+Findings:
+
+- `MemoryVectorViewer` 的初始加载分支直接返回 `VectorSkeleton`。
+- Skeleton 视觉上可见，但没有 `role="status"`、`aria-live`、`aria-busy` 或 `aria-atomic` 的加载文本。
+- 现有测试覆盖清空失败、复制失败、搜索/筛选/排序命名和角色切换重置，但没有覆盖初始 skeleton 的可访问加载语义。
+
+## 2026-07-09 UI Cycle RBT - 执行
+
+Changes:
+
+- 在向量查看器初始加载分支复用 `MemoryLoadingStatus`，加入屏幕阅读器可读的 `common.loading` 状态。
+- 将 loading status 设为 `sr-only`，保留原有 skeleton 视觉结构和加载节奏。
+- 新增测试覆盖初始向量加载时的 status live/busy/atomic 语义，并确认 skeleton 仍存在且搜索输入尚未显示。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-vector-viewer.test.tsx`
+  failed before implementation: 1 failed / 5 tests, unable to find role `status`.
+- `cd frontend && npm test -- --run tests/components/memory/memory-vector-viewer.test.tsx`
+  passed after implementation: 1 file / 5 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-vector-viewer.tsx tests/components/memory/memory-vector-viewer.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-vector-viewer.tsx frontend/tests/components/memory/memory-vector-viewer.test.tsx`
+  returned `[]`.
+- Local static scan found `MemoryLoadingStatus`, `sr-only`,
+  `announces initial vector loading`, skeleton assertions, and the shared
+  loading status attributes.
+- `make test-frontend` passed: 125 files / 931 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RBT - 提升
+
+Direction:
+
+- Skeleton 是好的视觉加载态，但需要配套一个可读的 status，否则只能服务视觉用户。
+- 对不想改变布局的 loading，使用共享 status + `sr-only` 比新增可见说明更稳。
+- 后续检查 skeleton 分支时，优先搜索直接 `return <...Skeleton />` 的初始加载路径。
+
+Non-claims:
+
+- This does not change vector fetching, filters, sorting, pagination, clear
+  execution, clipboard copy behavior, detail sheet behavior, character switch
+  reset behavior, storage semantics, or backend vector APIs.

@@ -58,6 +58,24 @@ describe("MemoryVectorViewer", () => {
     toastMocks.success.mockReset();
   });
 
+  it("announces initial vector loading while the skeleton is visible", () => {
+    mockVectorState({
+      vectors: [],
+      total: 0,
+      loading: true,
+    });
+
+    const { container } = render(<MemoryVectorViewer characterId="character-1" />);
+
+    const loadingStatus = screen.getByRole("status");
+    expect(loadingStatus).toHaveTextContent("loading");
+    expect(loadingStatus).toHaveAttribute("aria-live", "polite");
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+    expect(loadingStatus).toHaveAttribute("aria-atomic", "true");
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
+    expect(screen.queryByRole("textbox", { name: "vectorsSearchPlaceholder" })).not.toBeInTheDocument();
+  });
+
   it("keeps the clear confirmation open with the concrete failure", async () => {
     const user = userEvent.setup();
     const { clearAll } = mockVectorState({
