@@ -63,7 +63,12 @@ export function ChatImportSection({
   const t = useTranslations("character");
   const tProfile = useTranslations("userProfile");
   const loadConversationsFailedText = t("importLoadConversationsFailed");
-  const { profiles, loading: profilesLoading, error: profilesError } = useUserProfiles();
+  const {
+    profiles,
+    loading: profilesLoading,
+    error: profilesError,
+    refresh: refreshProfiles,
+  } = useUserProfiles();
   const [format, setFormat] = useState<"sillytavern" | "lobehub">("sillytavern");
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [loadingConversations, setLoadingConversations] = useState(false);
@@ -80,6 +85,8 @@ export function ChatImportSection({
   const importRequestSeqRef = useRef(0);
   const conversationLoadErrorTitleId = useId();
   const conversationLoadErrorDetailId = useId();
+  const profileLoadErrorTitleId = useId();
+  const profileLoadErrorDetailId = useId();
   const importErrorTitleId = useId();
   const importErrorDetailId = useId();
   const uploadRequirementId = useId();
@@ -89,11 +96,17 @@ export function ChatImportSection({
   const uploadLabel = importing ? t("importUploading") : t("importSelectFile");
   const selectedFormatLabel = format === "sillytavern" ? "SillyTavern (.jsonl)" : "LobeHub (.json)";
   const uploadActionTitle = `${uploadLabel} - ${selectedFormatLabel}`;
+  const profileLoadErrorMessage = (
+    targetId === NEW_CONVERSATION &&
+    !profilesLoading &&
+    profiles.length === 0 &&
+    conversationLoadError === null
+  ) ? profilesError : null;
   const profileBlockedReason = targetId === NEW_CONVERSATION
     ? profilesLoading
       ? t("importLoadingProfiles")
       : profiles.length === 0
-        ? profilesError ?? tProfile("noProfiles")
+        ? profileLoadErrorMessage ?? tProfile("noProfiles")
         : null
     : null;
   const uploadBlockedReason = !importing
@@ -394,6 +407,34 @@ export function ChatImportSection({
           )}
           {uploadLabel}
         </Button>
+
+        {profileLoadErrorMessage ? (
+          <div
+            role="alert"
+            aria-live="assertive"
+            aria-atomic="true"
+            aria-labelledby={profileLoadErrorTitleId}
+            aria-describedby={profileLoadErrorDetailId}
+            className="space-y-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            <p id={profileLoadErrorTitleId} className="sr-only">
+              {tProfile("loadFailed")}
+            </p>
+            <p id={profileLoadErrorDetailId}>{profileLoadErrorMessage}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              title={tProfile("retryLoad")}
+              onClick={() => {
+                void refreshProfiles({ force: true });
+              }}
+            >
+              {tProfile("retryLoad")}
+            </Button>
+          </div>
+        ) : null}
 
         {result?.type === "success" ? (
           <p

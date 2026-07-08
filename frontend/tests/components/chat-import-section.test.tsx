@@ -5,6 +5,7 @@ import { ApiError } from "@/lib/api";
 import { ChatImportSection } from "@/components/chat-import-section";
 
 const apiMock = vi.hoisted(() => vi.fn());
+const refreshProfilesMock = vi.hoisted(() => vi.fn());
 
 let mockProfiles: Array<{
   id: string;
@@ -28,7 +29,7 @@ vi.mock("@/hooks/use-user-profiles", () => ({
     profiles: mockProfiles,
     loading: mockProfilesLoading,
     error: mockProfilesError,
-    refresh: vi.fn(),
+    refresh: refreshProfilesMock,
   }),
 }));
 
@@ -65,6 +66,7 @@ function createDeferred<T>() {
 describe("ChatImportSection", () => {
   beforeEach(() => {
     apiMock.mockReset();
+    refreshProfilesMock.mockReset();
     mockProfiles = [
       {
         id: "profile-1",
@@ -335,6 +337,7 @@ describe("ChatImportSection", () => {
   });
 
   it("surfaces user profile load failure before new-conversation import", async () => {
+    const user = userEvent.setup();
     mockProfiles = [];
     mockProfilesError = "profile service offline";
     apiMock.mockResolvedValueOnce([]);
@@ -360,6 +363,14 @@ describe("ChatImportSection", () => {
     uploadChatFile(container);
 
     expect(apiMock).toHaveBeenCalledTimes(1);
+
+    const alert = screen.getByRole("alert", { name: "loadFailed" });
+    expect(alert).toHaveAccessibleDescription("profile service offline");
+    expect(alert).toHaveTextContent("profile service offline");
+    const retryButton = screen.getByRole("button", { name: "retryLoad" });
+    await user.click(retryButton);
+
+    expect(refreshProfilesMock).toHaveBeenCalledWith({ force: true });
   });
 
   it("allows existing-conversation import without user profiles", async () => {
