@@ -38772,3 +38772,59 @@ Non-claims:
   table behavior, numeric bounds, scheme selection, manual fill behavior,
   localization keys, toast behavior, storage semantics, or backend table-fill
   APIs.
+
+## 2026-07-09 UI Cycle RAX - 审视
+
+Questions:
+
+1. 填表方案和表结构方案按钮是否能表达当前选中项？
+2. 自动填充配置页和手动填充页是否在同类选择器上保持一致语义？
+3. 增加选中语义后，方案切换、生成参数和保存 payload 是否保持原样？
+
+Findings:
+
+- 方案按钮已有视觉选中态，但按钮本身没有 `aria-pressed`。
+- 键盘和读屏器用户只能听到方案名称，无法直接知道当前方案是否被选中。
+- 自动填充配置页和手动填充页存在同一重复模式，需要一次性同步语义。
+
+## 2026-07-09 UI Cycle RAX - 执行
+
+Changes:
+
+- 为自动填充配置页的填表方案按钮增加 `aria-pressed={selected}`。
+- 为自动填充配置页的表结构方案按钮增加 `aria-pressed={selected}`。
+- 为手动填充页的填表方案按钮增加相同选中语义。
+- 为手动填充页的表结构方案按钮增加相同选中语义。
+- 扩展表格填充面板测试，覆盖默认方案和自定义方案在自动/手动两处的 pressed 状态切换。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because scheme buttons had no `aria-pressed`
+  state.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 19 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local scheme-button static scan found four `aria-pressed={selected}` links
+  and the auto/manual pressed-button test names.
+- `make test-frontend` passed: 125 files / 908 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAX - 提升
+
+Direction:
+
+- 视觉选中态必须有等价语义，尤其是 pill button、segmented-like selector 和方案选择器。
+- 同类控件要一次性保持语义一致；只修自动配置页会让手动填充页继续形成体验断层。
+- 后续继续审查时，可以检查其他 `button` 承担 toggle/choice 语义的区域，优先补 `aria-pressed` 或更合适的控件角色。
+
+Non-claims:
+
+- This does not change scheme ordering, default scheme resolution, click
+  handlers, dirty-state handling, generation arguments, save payload shape,
+  table scheme contents, table selectors, localization keys, toast behavior,
+  storage semantics, or backend table-fill APIs.

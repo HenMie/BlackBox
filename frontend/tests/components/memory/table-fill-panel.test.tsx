@@ -153,6 +153,27 @@ function buildMockFillScheme(): TableFillScheme {
   };
 }
 
+function setMockSchemeCatalogsWithAlternatives() {
+  mockTableFillSchemes = [
+    buildMockFillScheme(),
+    {
+      ...buildMockFillScheme(),
+      id: "fill-scheme-2",
+      name: "Custom Fill",
+      is_default: false,
+    },
+  ];
+  mockTableSchemes = [
+    buildMockTableScheme(),
+    {
+      ...buildMockTableScheme(),
+      id: "table-scheme-2",
+      name: "Custom Table Scheme",
+      is_system: false,
+    },
+  ];
+}
+
 function switchToManualFillTab() {
   fireEvent.click(screen.getByRole("tab", { name: "manualFill" }));
 }
@@ -241,6 +262,43 @@ describe("TableFillPanel", () => {
 
     const globalSwitch = screen.getByRole("switch", { name: "autoFillEnabled" });
     expect(globalSwitch).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("exposes auto-fill scheme selections as pressed buttons", async () => {
+    setMockSchemeCatalogsWithAlternatives();
+
+    render(<TableFillPanel characterId="char-1" />);
+
+    await screen.findByText("autoFillEnabled");
+
+    expect(screen.getByRole("button", { name: "Default Fill" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Custom Fill" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByRole("button", { name: "Default Table Scheme" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Custom Table Scheme" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Custom Fill" }));
+    fireEvent.click(screen.getByRole("button", { name: "Custom Table Scheme" }));
+
+    expect(screen.getByRole("button", { name: "Custom Fill" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Custom Table Scheme" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("exposes auto-fill configuration and manual fill as linked tabs", async () => {
@@ -406,6 +464,43 @@ describe("TableFillPanel", () => {
       tableSchemeId: "table-scheme-1",
       contextDepth: 7,
     });
+  });
+
+  it("exposes manual fill scheme selections as pressed buttons", async () => {
+    setMockSchemeCatalogsWithAlternatives();
+
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    switchToManualFillTab();
+
+    expect(screen.getByRole("button", { name: "Default Fill" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Custom Fill" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByRole("button", { name: "Default Table Scheme" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Custom Table Scheme" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Custom Fill" }));
+    fireEvent.click(screen.getByRole("button", { name: "Custom Table Scheme" }));
+
+    expect(screen.getByRole("button", { name: "Custom Fill" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Custom Table Scheme" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("names manual fill table selectors as checkboxes", async () => {

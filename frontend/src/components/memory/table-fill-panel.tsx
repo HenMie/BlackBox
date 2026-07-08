@@ -454,6 +454,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                 <button
                   key={scheme.id}
                   type="button"
+                  aria-pressed={selected}
                   onClick={() => {
                     updateDraft((prev) => ({
                       ...prev,
@@ -499,6 +500,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                 <button
                   key={ts.id}
                   type="button"
+                  aria-pressed={selected}
                   onClick={() => {
                     updateDraft((prev) => ({
                       ...prev,
@@ -952,22 +954,26 @@ function ManualFillTab({
           <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
         ) : (
           <div className="flex gap-2 overflow-x-auto pb-1">
-            {schemes.map((scheme) => (
-              <button
-                key={scheme.id}
-                type="button"
-                onClick={() => setSchemeId(scheme.id)}
-                className={cn(
-                  "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer",
-                  activeSchemeId === scheme.id
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {scheme.is_default && <Lock className="h-3 w-3" />}
-                {scheme.name}
-              </button>
-            ))}
+            {schemes.map((scheme) => {
+              const selected = activeSchemeId === scheme.id;
+              return (
+                <button
+                  key={scheme.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setSchemeId(scheme.id)}
+                  className={cn(
+                    "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer",
+                    selected
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {scheme.is_default && <Lock className="h-3 w-3" />}
+                  {scheme.name}
+                </button>
+              );
+            })}
           </div>
         )}
         {schemesError ? (
@@ -994,6 +1000,7 @@ function ManualFillTab({
                 <button
                   key={ts.id}
                   type="button"
+                  aria-pressed={selected}
                   onClick={() => setTableSchemeId(ts.id)}
                   className={cn(
                     "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer",
