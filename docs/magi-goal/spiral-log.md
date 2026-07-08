@@ -39096,3 +39096,58 @@ Non-claims:
   behavior, generate enablement conditions, generation arguments, scheme
   selection, context-depth behavior, apply behavior, storage semantics, or
   backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RBD - 审视
+
+Questions:
+
+1. 手动填充建议预览里的复选框是否能被读屏准确命名？
+2. 用户取消全部建议后，“应用选中”为什么不能点击是否有明确原因？
+3. 补充选择说明后，实际 apply 入参、失败展示和生成结果展示是否保持不变？
+
+Findings:
+
+- 建议复选框只有视觉上下文，没有独立 accessible name。
+- `fillApplySelected` 在 `selectedCount === 0` 时禁用，但没有恢复路径说明。
+- 现有测试覆盖了 apply 成功/失败，却没有覆盖“取消全部建议 -> 应用禁用 -> 不误调用 apply”。
+
+## 2026-07-09 UI Cycle RBD - 执行
+
+Changes:
+
+- 为手动填充建议复选框增加由表名、操作类型和序号组成的 `aria-label`。
+- 当没有选中任何建议时，用 `fillSelectInstructionRequired` 显示恢复路径，并通过
+  `aria-describedby` 关联到应用按钮。
+- 补充中英文文案，并新增测试覆盖取消唯一建议后的禁用说明和 apply 防误触发。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because the suggestion checkbox had no accessible name.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 21 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- Local static scan found `fillSelectInstructionRequired`,
+  `fillSuggestionSelection`, `instructionSelectionRequiredHintId`,
+  `noSelectedInstructions`, and the new accessible-name test assertion.
+- `make test-frontend` passed: 125 files / 910 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RBD - 提升
+
+Direction:
+
+- 建议预览里的每个可选项应能脱离视觉布局被准确理解，尤其是批量应用前的选择控件。
+- “没有选中任何东西”这类局部阻塞应在按钮附近直接解释，避免用户把 disabled 误读成系统故障。
+- 后续审查类似批量操作时，可以沿着“选择项命名 -> 选择为空提示 -> 执行动作防误触发”检查。
+
+Non-claims:
+
+- This does not change generated instructions, selected-instruction defaults,
+  apply payload mapping, apply result mapping, row-level error rendering,
+  table selection, generation arguments, scheme selection, storage semantics, or
+  backend table-fill APIs.

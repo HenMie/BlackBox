@@ -714,6 +714,7 @@ function ManualFillTab({
   const locale = useLocale();
   const contextDepthHintId = useId();
   const tableSelectionRequiredHintId = useId();
+  const instructionSelectionRequiredHintId = useId();
   const { generating, applying, response, applyResult, error, generate, apply, reset } =
     useTableFill(characterId);
   const {
@@ -902,6 +903,7 @@ function ManualFillTab({
   const allSuccess = hasResults && failCount === 0;
   const selectedCount = selectedIndices.size;
   const noSelectedTables = selectedTables.length === 0;
+  const noSelectedInstructions = !hasResults && instructions.length > 0 && selectedCount === 0;
 
   return (
     <div className="space-y-4">
@@ -1176,6 +1178,13 @@ function ManualFillTab({
                   const style = OP_STYLES[instruction.op] ?? OP_STYLES.update;
                   const checked = selectedIndices.has(index);
                   const result = origIndexToResult[index];
+                  const operationLabel =
+                    instruction.op === "insert"
+                      ? t("opInsert")
+                      : instruction.op === "update"
+                        ? t("opUpdate")
+                        : t("opDelete");
+                  const instructionSelectorLabel = `${tableDisplayNames[tableName] ?? tableName} ${operationLabel} ${t("fillSuggestionSelection")} ${index + 1}`;
                   return (
                     <div
                       key={index}
@@ -1190,15 +1199,12 @@ function ManualFillTab({
                           <Checkbox
                             checked={checked}
                             onCheckedChange={() => toggleInstruction(index)}
+                            aria-label={instructionSelectorLabel}
                             className="cursor-pointer"
                           />
                         )}
                         <Badge variant={style.variant} className="text-[10px]">
-                          {instruction.op === "insert"
-                            ? t("opInsert")
-                            : instruction.op === "update"
-                              ? t("opUpdate")
-                              : t("opDelete")}
+                          {operationLabel}
                         </Badge>
                         {instruction.record_id && (
                           <span className="text-[10px] text-muted-foreground font-mono">
@@ -1255,7 +1261,10 @@ function ManualFillTab({
               <>
                 <Button
                   onClick={handleApply}
-                  disabled={applying || selectedCount === 0}
+                  disabled={applying || noSelectedInstructions}
+                  aria-describedby={
+                    noSelectedInstructions ? instructionSelectionRequiredHintId : undefined
+                  }
                   className="flex-1 gap-1.5 cursor-pointer"
                 >
                   {applying && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -1285,6 +1294,14 @@ function ManualFillTab({
               </Button>
             )}
           </div>
+          {noSelectedInstructions ? (
+            <p
+              id={instructionSelectionRequiredHintId}
+              className="text-center text-xs text-muted-foreground"
+            >
+              {t("fillSelectInstructionRequired")}
+            </p>
+          ) : null}
         </>
       )}
     </div>

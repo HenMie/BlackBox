@@ -535,6 +535,41 @@ describe("TableFillPanel", () => {
     expect(generateMock).not.toHaveBeenCalled();
   });
 
+  it("explains why manual fill apply is disabled when no suggestion is selected", async () => {
+    mockTableFillState = {
+      ...mockTableFillState,
+      response: {
+        instructions: [
+          {
+            op: "insert",
+            table: "tasks",
+            data: { title: "Follow up" },
+          },
+        ],
+      },
+    };
+
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    switchToManualFillTab();
+
+    const suggestionSelector = screen.getByRole("checkbox", {
+      name: "Tasks opInsert fillSuggestionSelection 1",
+    });
+    expect(suggestionSelector).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(suggestionSelector);
+
+    const applyButton = screen.getByRole("button", { name: "fillApplySelected" });
+    expect(applyButton).toBeDisabled();
+    expect(applyButton).toHaveAccessibleDescription("fillSelectInstructionRequired");
+    expect(screen.getByText("fillSelectInstructionRequired")).toBeInTheDocument();
+
+    fireEvent.click(applyButton);
+
+    expect(applyMock).not.toHaveBeenCalled();
+  });
+
   it("describes manual fill scheme load failures without hiding generation controls", async () => {
     mockTableFillSchemesError = "manual fill schemes temporarily unavailable";
 
