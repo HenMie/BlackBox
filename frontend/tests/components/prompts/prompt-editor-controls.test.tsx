@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { EditorHeader } from "@/components/prompts/editor-header";
@@ -277,6 +277,118 @@ describe("prompt editor controls", () => {
     expect(busyDuplicateButton).toBeDisabled();
     expect(busyDuplicateButton).toHaveAttribute("aria-busy", "true");
     expect(busyDuplicateButton).toHaveAttribute("title", "duplicatingTemplate");
+  });
+
+  it("shows local template setting drafts before debounced save completes", () => {
+    vi.useFakeTimers();
+    const onTemplateUpdate = vi.fn();
+
+    try {
+      render(
+        <EditorHeader
+          template={template}
+          boundCharacters={[]}
+          onNameChange={vi.fn()}
+          onScopeChange={vi.fn()}
+          onDuplicate={vi.fn()}
+          onTemplateUpdate={onTemplateUpdate}
+        />,
+      );
+
+      const temperature = screen.getByRole("slider", {
+        name: "editor.temperatureFor:Warm Chat",
+      });
+      fireEvent.change(temperature, { target: { value: "1.2" } });
+
+      expect(temperature).toHaveValue("1.2");
+      expect(screen.getByText("1.2")).toBeInTheDocument();
+      expect(onTemplateUpdate).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(onTemplateUpdate).toHaveBeenCalledWith({ temperature: 1.2 });
+
+      const maxTokens = screen.getByRole("spinbutton", {
+        name: "editor.maxTokensFor:Warm Chat",
+      });
+      fireEvent.change(maxTokens, { target: { value: "" } });
+
+      expect(maxTokens).toHaveValue(null);
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(onTemplateUpdate).toHaveBeenCalledTimes(1);
+
+      fireEvent.change(maxTokens, { target: { value: "2048" } });
+      expect(maxTokens).toHaveValue(2048);
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(onTemplateUpdate).toHaveBeenLastCalledWith({ max_tokens: 2048 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops pending setting drafts after the template source changes", () => {
+    vi.useFakeTimers();
+    const onTemplateUpdate = vi.fn();
+
+    try {
+      const { rerender } = render(
+        <EditorHeader
+          template={template}
+          boundCharacters={[]}
+          onNameChange={vi.fn()}
+          onScopeChange={vi.fn()}
+          onDuplicate={vi.fn()}
+          onTemplateUpdate={onTemplateUpdate}
+        />,
+      );
+
+      fireEvent.change(
+        screen.getByRole("slider", {
+          name: "editor.temperatureFor:Warm Chat",
+        }),
+        { target: { value: "1.2" } },
+      );
+
+      rerender(
+        <EditorHeader
+          template={{
+            ...template,
+            id: "template-2",
+            name: "Cool Chat",
+            temperature: 0.4,
+          }}
+          boundCharacters={[]}
+          onNameChange={vi.fn()}
+          onScopeChange={vi.fn()}
+          onDuplicate={vi.fn()}
+          onTemplateUpdate={onTemplateUpdate}
+        />,
+      );
+
+      expect(
+        screen.getByRole("slider", {
+          name: "editor.temperatureFor:Cool Chat",
+        }),
+      ).toHaveValue("0.4");
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(onTemplateUpdate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("names inline block card controls", async () => {

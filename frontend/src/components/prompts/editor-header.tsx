@@ -43,6 +43,38 @@ interface EditorHeaderProps {
 const SCOPES = ["chat", "diary", "moment"] as const;
 const REASONING_EFFORTS = ["low", "medium", "high"] as const;
 
+interface TemplateSettingsDraft {
+  model_preset_id: string | null;
+  temperature: number;
+  top_p: number;
+  max_tokens: string;
+  reasoning_effort: string | null;
+  enable_thinking: boolean;
+}
+
+function createSettingsDraft(template: TemplateWithBlocks): TemplateSettingsDraft {
+  return {
+    model_preset_id: template.model_preset_id,
+    temperature: template.temperature,
+    top_p: template.top_p,
+    max_tokens: String(template.max_tokens),
+    reasoning_effort: template.reasoning_effort,
+    enable_thinking: template.enable_thinking,
+  };
+}
+
+function createSettingsDraftKey(template: TemplateWithBlocks) {
+  return JSON.stringify([
+    template.id,
+    template.model_preset_id,
+    template.temperature,
+    template.top_p,
+    template.max_tokens,
+    template.reasoning_effort,
+    template.enable_thinking,
+  ]);
+}
+
 export function EditorHeader({
   template,
   boundCharacters,
@@ -61,22 +93,65 @@ export function EditorHeader({
   const scopeLabels = t.raw("scopes") as Record<string, string>;
   const { presets } = useModelPresets();
   const textPresets = filterPresetsByType(presets, "text");
+  const settingsDraftKey = createSettingsDraftKey(template);
+  const [settingsDraftState, setSettingsDraftState] = useState(() => ({
+    sourceKey: settingsDraftKey,
+    draft: createSettingsDraft(template),
+  }));
+  let settingsDraft = settingsDraftState.draft;
+  if (settingsDraftState.sourceKey !== settingsDraftKey) {
+    settingsDraft = createSettingsDraft(template);
+    setSettingsDraftState({ sourceKey: settingsDraftKey, draft: settingsDraft });
+  }
+  const settingsDraftKeyRef = useRef(settingsDraftKey);
+  const onTemplateUpdateRef = useRef(onTemplateUpdate);
 
-  const debouncedUpdate = useCallback(
+  useEffect(() => {
+    settingsDraftKeyRef.current = settingsDraftKey;
+  }, [settingsDraftKey]);
+
+  useEffect(() => {
+    onTemplateUpdateRef.current = onTemplateUpdate;
+  }, [onTemplateUpdate]);
+
+  const updateSettingsDraft = useCallback(
+    (updater: (current: TemplateSettingsDraft) => TemplateSettingsDraft) => {
+      setSettingsDraftState((current) => ({
+        ...current,
+        draft: updater(current.draft),
+      }));
+    },
+    [],
+  );
+
+  const clearPendingTemplateUpdate = useCallback(() => {
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+  }, []);
+
+  const queueTemplateUpdate = useCallback(
     (fields: Record<string, unknown>) => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
+      clearPendingTemplateUpdate();
+      const queuedSettingsDraftKey = settingsDraftKeyRef.current;
       debounceRef.current = setTimeout(() => {
-        onTemplateUpdate(fields);
+        if (settingsDraftKeyRef.current !== queuedSettingsDraftKey) {
+          debounceRef.current = null;
+          return;
+        }
+        onTemplateUpdateRef.current(fields);
+        debounceRef.current = null;
       }, 300);
     },
-    [onTemplateUpdate]
+    [clearPendingTemplateUpdate],
   );
 
   useEffect(() => {
     return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
+      clearPendingTemplateUpdate();
     };
-  }, []);
+  }, [clearPendingTemplateUpdate]);
 
   // Auto-focus input when entering edit mode
   useEffect(() => {
@@ -259,13 +334,16 @@ export function EditorHeader({
             {t("editor.modelPreset")}
           </Label>
           <Select
-            value={template.model_preset_id ?? "__none__"}
+            value={settingsDraft.model_preset_id ?? "__none__"}
             disabled={readOnly}
-            onValueChange={(v) =>
-              debouncedUpdate({
-                model_preset_id: v === "__none__" ? null : v,
-              })
-            }
+            onValueChange={(v) => {
+              const nextValue = v === "__none__" ? null : v;
+              updateSettingsDraft((current) => ({
+                ...current,
+                model_preset_id: nextValue,
+              }));
+              queueTemplateUpdate({ model_preset_id: nextValue });
+            }}
           >
             <SelectTrigger
               className="h-7 w-40 text-xs"
@@ -297,15 +375,20 @@ export function EditorHeader({
             min={0}
             max={2}
             step={0.1}
-            value={template.temperature}
+            value={settingsDraft.temperature}
             disabled={readOnly}
-            onChange={(e) =>
-              debouncedUpdate({ temperature: parseFloat(e.target.value) })
-            }
+            onChange={(e) => {
+              const nextValue = parseFloat(e.target.value);
+              updateSettingsDraft((current) => ({
+                ...current,
+                temperature: nextValue,
+              }));
+              queueTemplateUpdate({ temperature: nextValue });
+            }}
             className="w-20 h-1.5 accent-primary"
           />
           <span className="text-xs tabular-nums w-7 text-center">
-            {template.temperature.toFixed(1)}
+            {settingsDraft.temperature.toFixed(1)}
           </span>
         </div>
 
@@ -321,15 +404,20 @@ export function EditorHeader({
             min={0}
             max={1}
             step={0.05}
-            value={template.top_p}
+            value={settingsDraft.top_p}
             disabled={readOnly}
-            onChange={(e) =>
-              debouncedUpdate({ top_p: parseFloat(e.target.value) })
-            }
+            onChange={(e) => {
+              const nextValue = parseFloat(e.target.value);
+              updateSettingsDraft((current) => ({
+                ...current,
+                top_p: nextValue,
+              }));
+              queueTemplateUpdate({ top_p: nextValue });
+            }}
             className="w-20 h-1.5 accent-primary"
           />
           <span className="text-xs tabular-nums w-7 text-center">
-            {template.top_p.toFixed(2)}
+            {settingsDraft.top_p.toFixed(2)}
           </span>
         </div>
 
@@ -344,11 +432,21 @@ export function EditorHeader({
             title={maxTokensLabel}
             min={1}
             className="h-7 w-24 text-xs"
-            value={template.max_tokens}
+            value={settingsDraft.max_tokens}
             disabled={readOnly}
-            onChange={(e) =>
-              debouncedUpdate({ max_tokens: parseInt(e.target.value, 10) || 0 })
-            }
+            onChange={(e) => {
+              const nextValue = e.target.value;
+              const parsedValue = parseInt(nextValue, 10);
+              updateSettingsDraft((current) => ({
+                ...current,
+                max_tokens: nextValue,
+              }));
+              if (!Number.isFinite(parsedValue) || parsedValue < 1) {
+                clearPendingTemplateUpdate();
+                return;
+              }
+              queueTemplateUpdate({ max_tokens: parsedValue });
+            }}
           />
         </div>
 
@@ -358,13 +456,16 @@ export function EditorHeader({
             {t("editor.reasoningEffort")}
           </Label>
           <Select
-            value={template.reasoning_effort ?? "__none__"}
+            value={settingsDraft.reasoning_effort ?? "__none__"}
             disabled={readOnly}
-            onValueChange={(v) =>
-              debouncedUpdate({
-                reasoning_effort: v === "__none__" ? null : v,
-              })
-            }
+            onValueChange={(v) => {
+              const nextValue = v === "__none__" ? null : v;
+              updateSettingsDraft((current) => ({
+                ...current,
+                reasoning_effort: nextValue,
+              }));
+              queueTemplateUpdate({ reasoning_effort: nextValue });
+            }}
           >
             <SelectTrigger
               className="h-7 w-24 text-xs"
@@ -390,13 +491,17 @@ export function EditorHeader({
             {t("editor.enableThinking")}
           </Label>
           <Switch
-            checked={template.enable_thinking}
+            checked={settingsDraft.enable_thinking}
             disabled={readOnly}
             aria-label={enableThinkingLabel}
             title={enableThinkingLabel}
-            onCheckedChange={(checked) =>
-              debouncedUpdate({ enable_thinking: checked })
-            }
+            onCheckedChange={(checked) => {
+              updateSettingsDraft((current) => ({
+                ...current,
+                enable_thinking: checked,
+              }));
+              queueTemplateUpdate({ enable_thinking: checked });
+            }}
           />
         </div>
       </div>

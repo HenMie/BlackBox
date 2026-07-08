@@ -35491,3 +35491,87 @@ Non-claims:
 - This does not change prompt scheme API behavior, delete confirmation wording,
   deletion request semantics, create flow behavior, template loading, or prompt
   canvas editing.
+
+## 2026-07-08 UI Cycle QX - 审视
+
+Questions:
+
+1. Do debounced template setting controls give immediate feedback while the
+   save waits for the 300ms debounce?
+2. Can the max-tokens field send an invalid `0` while the user temporarily
+   clears the number input?
+3. Can the fix stay within React lint constraints instead of using a
+   synchronous set-state-in-effect sync path?
+
+Findings:
+
+- `EditorHeader` rendered model settings directly from the server template
+  object.
+- Changing a slider or number input queued a debounced save but left the
+  visible control value at the previous template value until refresh.
+- Clearing max tokens parsed to `0`, which could submit an invalid value instead
+  of waiting for a valid number.
+
+## 2026-07-08 UI Cycle QX - 执行
+
+Changes:
+
+- Added local template-setting draft state for model preset, temperature, top-p,
+  max tokens, reasoning effort, and thinking toggle.
+- Settings controls now update their visible value immediately, then submit the
+  latest valid field after the existing debounce interval.
+- Empty or invalid max-token input now clears any pending max-token save instead
+  of submitting `0`.
+- Pending debounced saves are now tied to the current template source version so
+  old edits cannot write after the template changes.
+- The draft resets from the current template version without a synchronous
+  effect, keeping React lint clean.
+- Added a regression test covering immediate temperature feedback, debounced
+  save timing, empty max-token input, and valid max-token submission.
+- Added a regression test that changes a setting, switches the template source
+  before the debounce fires, and verifies the old setting draft is dropped.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx -t "shows local template setting drafts"`
+  failed before implementation because the temperature slider still showed
+  `0.7` after changing it to `1.2`.
+- The first implementation passed the target test but `cd frontend && npm run lint -- src/components/prompts/editor-header.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  failed on `react-hooks/set-state-in-effect`; the draft reset was then
+  refactored away from a synchronous effect.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx -t "shows local template setting drafts"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx -t "drops pending setting drafts"`
+  failed before the version check because the old `temperature: 1.2` draft was
+  submitted after switching to `Cool Chat`.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx -t "shows local template setting drafts|drops pending setting drafts"`
+  passed after the version check: 1 file / 2 tests.
+- `cd frontend && npm run lint -- src/components/prompts/editor-header.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  first rejected a render-time ref write, then passed after moving key sync into
+  an effect.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 1 file / 12 tests.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed: 1 file / 23 tests.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/editor-header.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 867 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-08 UI Cycle QX - 提升
+
+Direction:
+
+- Template parameter editing now feels like a responsive product control rather
+  than a delayed server echo.
+- The debounce remains useful for write volume, but no longer blocks immediate
+  user feedback.
+- Numeric input recovery is more forgiving without hiding invalid state or
+  sending a fabricated fallback value.
+
+Non-claims:
+
+- This does not change prompt template API semantics, backend validation,
+  prompt canvas block editing, prompt preview token estimation, or model preset
+  loading.
