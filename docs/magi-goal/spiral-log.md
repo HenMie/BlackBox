@@ -36987,3 +36987,69 @@ Non-claims:
   creation, import dialog close behavior, character-switch stale handling,
   profile selection, backend cancellation, or conversation list refresh
   semantics.
+
+## 2026-07-08 UI Cycle RS - 审视
+
+Questions:
+
+1. After the chat import upload starts, can the containing import dialog still
+   be dismissed before the request resolves?
+2. Does the dialog shell communicate the same pending contract as the upload
+   controls inside it?
+3. Is the import recovery path preserved once the request finishes?
+
+Findings:
+
+- `ChatImportSection` owned the `importing` state and locked its upload-related
+  controls, but the parent `Dialog` still used `onOpenChange={setImportDialogOpen}`.
+- Escape, overlay dismissal, or the top-right dialog close affordance could
+  hide the import surface while the request was unresolved.
+- The parent settings panel had no visibility into the child upload state, so
+  it could not align dialog dismissal with the pending import operation.
+
+## 2026-07-08 UI Cycle RS - 执行
+
+Changes:
+
+- Added an `onImportingChange` callback to `ChatImportSection` so the parent
+  dialog can observe the upload pending state.
+- Guarded the character settings import dialog close path while `chatImporting`
+  is active.
+- Hid the dialog close affordance while a chat import is pending.
+- Added regression coverage that starts a mocked import, verifies the close
+  affordance disappears, blocks Escape dismissal, then closes normally after
+  the import finishes.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx -t "keeps the chat import dialog open while an import is pending"`
+  failed before implementation because the close button remained visible.
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx -t "keeps the chat import dialog open while an import is pending"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx tests/components/chat-import-section.test.tsx`
+  passed: 2 files / 19 tests.
+- `cd frontend && npm run lint -- src/components/character-settings-panel.tsx src/components/chat-import-section.tsx tests/components/character-settings-panel.test.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-settings-panel.tsx frontend/src/components/chat-import-section.tsx frontend/tests/components/character-settings-panel.test.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 887 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RS - 提升
+
+Direction:
+
+- Chat import now has one consistent pending boundary: once upload begins,
+  both the import controls and the dialog shell keep the request visible until
+  it resolves.
+- Parent shells that host long-running child operations should receive explicit
+  pending state instead of inferring from button labels or internal DOM state.
+- Dialog dismissal should follow the same operation contract as submit/cancel
+  buttons for data-moving flows.
+
+Non-claims:
+
+- This does not change import API semantics, backend cancellation, file
+  validation, upload parsing, conversation creation, profile selection,
+  character-switch stale handling, or conversation list refresh behavior.

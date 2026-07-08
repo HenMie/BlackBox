@@ -26,7 +26,20 @@ vi.mock("@/components/conversation-management-card", () => ({
 
 // Mock chat-import-section
 vi.mock("@/components/chat-import-section", () => ({
-  ChatImportSection: () => <div data-testid="chat-import" />,
+  ChatImportSection: ({
+    onImportingChange,
+  }: {
+    onImportingChange?: (importing: boolean) => void;
+  }) => (
+    <div data-testid="chat-import">
+      <button type="button" onClick={() => onImportingChange?.(true)}>
+        mock import start
+      </button>
+      <button type="button" onClick={() => onImportingChange?.(false)}>
+        mock import finish
+      </button>
+    </div>
+  ),
 }));
 
 // Mock avatar-uploader
@@ -284,6 +297,39 @@ describe("CharacterSettingsPanel", () => {
 
     await userEvent.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the chat import dialog open while an import is pending", async () => {
+    vi.useRealTimers();
+    const user = userEvent.setup();
+
+    render(
+      <CharacterSettingsPanel
+        characterId="char-test-1"
+        onClose={onClose}
+      />
+    );
+
+    await findLoadedNameInput();
+
+    await user.click(screen.getByRole("button", { name: "chat.chatImport" }));
+    expect(screen.getByTestId("chat-import")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "common.close" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "mock import start" }));
+
+    expect(screen.queryByRole("button", { name: "common.close" })).not.toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.getByTestId("chat-import")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "mock import finish" }));
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("chat-import")).not.toBeInTheDocument();
+    });
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("triggers auto-save after 600ms debounce when a switch is toggled", async () => {

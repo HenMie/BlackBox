@@ -43,11 +43,19 @@ interface ChatImportErrorState {
   readonly message: string;
 }
 
+interface ChatImportSectionProps {
+  readonly characterId: string;
+  readonly onImportingChange?: (importing: boolean) => void;
+}
+
 type ChatImportResultState =
   | { readonly type: "success"; readonly text: string }
   | { readonly type: "error"; readonly title: string; readonly message: string };
 
-export function ChatImportSection({ characterId }: { characterId: string }) {
+export function ChatImportSection({
+  characterId,
+  onImportingChange,
+}: ChatImportSectionProps) {
   const t = useTranslations("character");
   const tProfile = useTranslations("userProfile");
   const loadConversationsFailedText = t("importLoadConversationsFailed");
@@ -73,6 +81,10 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
   characterIdRef.current = characterId;
   const targetId = targetState.characterId === characterId ? targetState.targetId : NEW_CONVERSATION;
   const uploadLabel = importing ? t("importUploading") : t("importSelectFile");
+
+  useEffect(() => {
+    onImportingChange?.(importing);
+  }, [importing, onImportingChange]);
 
   const fetchConversations = useCallback(async () => {
     const requestCharacterId = characterId;

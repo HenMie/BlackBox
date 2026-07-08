@@ -110,6 +110,7 @@ export function CharacterSettingsPanel({
   const [schemesDialogOpen, setSchemesDialogOpen] = useState(false);
   const [convMgmtDialogOpen, setConvMgmtDialogOpen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [chatImporting, setChatImporting] = useState(false);
 
   const { schemes: diarySchemes } = usePromptSchemes("diary");
   const { schemes: momentSchemes } = usePromptSchemes("moment");
@@ -209,6 +210,19 @@ export function CharacterSettingsPanel({
       }
     }
   };
+
+  const handleImportDialogOpenChange = useCallback((open: boolean) => {
+    if (!open && chatImporting) return;
+    setImportDialogOpen(open);
+    if (!open) {
+      setChatImporting(false);
+    }
+  }, [chatImporting]);
+
+  const openImportDialog = useCallback(() => {
+    setChatImporting(false);
+    setImportDialogOpen(true);
+  }, []);
 
   const updateMomentRuleMode = (mode: MomentAutoRule["mode"]) => {
     setMomentAutoRule((prev) => ({ ...prev, mode }));
@@ -749,7 +763,7 @@ export function CharacterSettingsPanel({
             <AdvancedSettingRow
               icon={Upload}
               label={t("chatImport")}
-              onClick={() => setImportDialogOpen(true)}
+              onClick={openImportDialog}
             />
           </div>
 
@@ -784,13 +798,19 @@ export function CharacterSettingsPanel({
       </Dialog>
 
       {/* ── Chat Import Dialog ────────────────────────────── */}
-      <Dialog open={importDialogOpen} onOpenChange={setImportDialogOpen}>
-        <DialogContent className="sm:max-w-sm p-0 overflow-hidden [&>*]:min-w-0">
+      <Dialog open={importDialogOpen} onOpenChange={handleImportDialogOpenChange}>
+        <DialogContent
+          className="sm:max-w-sm p-0 overflow-hidden [&>*]:min-w-0"
+          showCloseButton={!chatImporting}
+        >
           <DialogHeader className="sr-only">
             <DialogTitle>{t("chatImport")}</DialogTitle>
             <DialogDescription>{t("chatImport")}</DialogDescription>
           </DialogHeader>
-          <ChatImportSection characterId={characterId} />
+          <ChatImportSection
+            characterId={characterId}
+            onImportingChange={setChatImporting}
+          />
         </DialogContent>
       </Dialog>
     </>
