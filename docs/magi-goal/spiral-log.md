@@ -39042,3 +39042,57 @@ Non-claims:
   generation arguments, selected tables, scheme selection, apply behavior,
   localization keys, toast behavior, storage semantics, or backend table-fill
   APIs.
+
+## 2026-07-09 UI Cycle RBC - 审视
+
+Questions:
+
+1. 手动填充页在所有表都取消选择后，是否解释为什么不能生成建议？
+2. disabled 的 `fillGenerate` 按钮是否有可访问描述，而不是只变灰？
+3. 补充阻塞说明后，选表状态、生成条件和生成参数是否保持不变？
+
+Findings:
+
+- `fillGenerate` 已经在 `selectedTables.length === 0` 时禁用，但没有说明原因。
+- 用户点击“全不选”后只能看到不可点击按钮，缺少明确恢复路径提示。
+- 现有测试没有覆盖无选表时的 disabled 原因，也没有断言 disabled 状态不会触发生成。
+
+## 2026-07-09 UI Cycle RBC - 执行
+
+Changes:
+
+- 为手动填充页无选表状态增加 `fillSelectTableRequired` 提示。
+- 当生成按钮因无选表禁用时，用 `aria-describedby` 关联该提示。
+- 补充中英文文案，并新增测试覆盖“全不选 -> 生成按钮 disabled -> 有原因说明 -> 点击不触发生成”。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because disabled `fillGenerate` had no accessible description.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 20 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- Local static scan found `tableSelectionRequiredHintId`,
+  `fillSelectTableRequired`, `noSelectedTables`, and the accessible-description
+  assertion in the focused test.
+- `make test-frontend` passed: 125 files / 909 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RBC - 提升
+
+Direction:
+
+- Disabled controls should explain their recovery path when the required action is local and obvious.
+- 表选择器、生成按钮和 disabled 提示需要形成同一个小工作流，而不是让按钮单独变灰。
+- 后续审查类似面板时，可以优先寻找“按钮 disabled 但没有原因”的交互断点。
+
+Non-claims:
+
+- This does not change selected-table defaults, select-all / deselect-all
+  behavior, generate enablement conditions, generation arguments, scheme
+  selection, context-depth behavior, apply behavior, storage semantics, or
+  backend table-fill APIs.

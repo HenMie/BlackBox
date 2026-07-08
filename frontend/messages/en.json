@@ -698,6 +698,7 @@
     "fillStepPreview": "Preview & Confirm",
     "fillSelectAll": "Select All",
     "fillDeselectAll": "Deselect All",
+    "fillSelectTableRequired": "Select at least one table before generating suggestions.",
     "fillTableRecordCount": "{count} records",
     "fillContextDepth": "Context Depth",
     "fillContextDepthDesc": "How many recent conversation rounds AI will analyze",

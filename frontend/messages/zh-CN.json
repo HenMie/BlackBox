@@ -698,6 +698,7 @@
     "fillStepPreview": "预览与确认",
     "fillSelectAll": "全选",
     "fillDeselectAll": "全不选",
+    "fillSelectTableRequired": "请至少选择一个表格后再生成建议。",
     "fillTableRecordCount": "{count} 条记录",
     "fillContextDepth": "上下文深度",
     "fillContextDepthDesc": "AI 将分析最近多少轮对话",

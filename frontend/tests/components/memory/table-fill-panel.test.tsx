@@ -518,6 +518,23 @@ describe("TableFillPanel", () => {
     );
   });
 
+  it("explains why manual fill generation is disabled when no table is selected", async () => {
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    switchToManualFillTab();
+
+    fireEvent.click(screen.getByRole("button", { name: "fillDeselectAll" }));
+
+    const generateButton = screen.getByRole("button", { name: "fillGenerate" });
+    expect(generateButton).toBeDisabled();
+    expect(generateButton).toHaveAccessibleDescription("fillSelectTableRequired");
+    expect(screen.getByText("fillSelectTableRequired")).toBeInTheDocument();
+
+    fireEvent.click(generateButton);
+
+    expect(generateMock).not.toHaveBeenCalled();
+  });
+
   it("describes manual fill scheme load failures without hiding generation controls", async () => {
     mockTableFillSchemesError = "manual fill schemes temporarily unavailable";
 

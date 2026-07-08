@@ -713,6 +713,7 @@ function ManualFillTab({
   const t = useTranslations("memory");
   const locale = useLocale();
   const contextDepthHintId = useId();
+  const tableSelectionRequiredHintId = useId();
   const { generating, applying, response, applyResult, error, generate, apply, reset } =
     useTableFill(characterId);
   const {
@@ -900,6 +901,7 @@ function ManualFillTab({
   const totalApplied = applyResult?.results.length ?? 0;
   const allSuccess = hasResults && failCount === 0;
   const selectedCount = selectedIndices.size;
+  const noSelectedTables = selectedTables.length === 0;
 
   return (
     <div className="space-y-4">
@@ -1072,14 +1074,22 @@ function ManualFillTab({
 
       {/* Generate button */}
       {!response && !generating && (
-        <Button
-          onClick={handleGenerate}
-          disabled={selectedTables.length === 0}
-          className="w-full gap-1.5 cursor-pointer"
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          {t("fillGenerate")}
-        </Button>
+        <div className="space-y-1.5">
+          <Button
+            onClick={handleGenerate}
+            disabled={noSelectedTables}
+            aria-describedby={noSelectedTables ? tableSelectionRequiredHintId : undefined}
+            className="w-full gap-1.5 cursor-pointer"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {t("fillGenerate")}
+          </Button>
+          {noSelectedTables ? (
+            <p id={tableSelectionRequiredHintId} className="text-center text-xs text-muted-foreground">
+              {t("fillSelectTableRequired")}
+            </p>
+          ) : null}
+        </div>
       )}
 
       {/* Generating state */}
