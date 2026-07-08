@@ -113,7 +113,7 @@ export function StickerGrid() {
   const { pack: activePack, loading: packLoading, error: packError, addSticker, deleteSticker, refresh: refreshActivePack } =
     useStickerPackDetail(selectedPackId);
   const currentActivePack = activePack?.id === selectedPackId ? activePack : null;
-  const createPackLabel = t("createPack");
+  const createPackButtonLabel = creatingPack ? tc("creating") : t("createPack");
   const renamePackLabel = t("renamePack");
   const addStickerLabel = t("addSticker");
   const retryLoadLabel = t("retryLoad");
@@ -230,12 +230,18 @@ export function StickerGrid() {
               size="icon-sm"
               onClick={() => void handleCreatePack()}
               disabled={creatingPack || !newPackName.trim()}
-              aria-busy={creatingPack}
-              aria-label={createPackLabel}
-              title={createPackLabel}
+              aria-busy={creatingPack ? "true" : undefined}
+              aria-live={creatingPack ? "polite" : undefined}
+              aria-atomic={creatingPack ? "true" : undefined}
+              aria-label={createPackButtonLabel}
+              title={createPackButtonLabel}
               className="shrink-0"
             >
-              <Plus className="size-4" />
+              {creatingPack ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Plus className="size-4" aria-hidden="true" />
+              )}
             </Button>
           </div>
           {packListError && (

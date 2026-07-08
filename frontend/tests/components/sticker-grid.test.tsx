@@ -288,10 +288,17 @@ describe("StickerGrid", () => {
     await user.type(screen.getByRole("textbox", { name: "packName" }), "新分组");
     await user.click(screen.getByRole("button", { name: "createPack" }));
 
-    const createButton = screen.getByRole("button", { name: "createPack" });
-    expect(createButton).toHaveAttribute("title", "createPack");
-    expect(createButton).toBeDisabled();
-    await user.click(createButton);
+    const creatingButton = await screen.findByRole("button", { name: "creating" });
+    expect(creatingButton).toHaveAttribute("title", "creating");
+    expect(creatingButton).toBeDisabled();
+    expect(creatingButton).toHaveAttribute("aria-busy", "true");
+    expect(creatingButton).toHaveAttribute("aria-live", "polite");
+    expect(creatingButton).toHaveAttribute("aria-atomic", "true");
+    expect(creatingButton.querySelector(".animate-spin")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    await user.click(creatingButton);
     expect(createPackMock).toHaveBeenCalledTimes(1);
 
     rejectCreate(new Error("pack name already exists"));
@@ -301,7 +308,9 @@ describe("StickerGrid", () => {
         "pack name already exists",
       );
     });
-    expect(createButton).not.toBeDisabled();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "createPack" })).not.toBeDisabled();
+    });
   });
 
   it("titles pack selection and pack header actions", async () => {

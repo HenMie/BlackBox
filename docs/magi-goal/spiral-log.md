@@ -41476,3 +41476,67 @@ Non-claims:
   handling, delete failure copy, sticker card layout, pack creation behavior,
   pack rename behavior, pack delete behavior, upload/autotag behavior, storage
   semantics, or backend sticker APIs.
+
+## 2026-07-09 UI Cycle RCT - 审视
+
+Questions:
+
+1. 贴纸分组创建按钮在请求挂起时是否有可见、可读的进度反馈？
+2. 图标创建按钮 pending 时是否把可访问名称从“创建”切到“创建中”？
+3. 现有测试是否覆盖分组创建的 pending 名称、live announcement 和 spinner？
+
+Findings:
+
+- 分组创建已有 `creatingPack` 防重复和禁用状态，但按钮挂起时仍命名为
+  `createPack`。
+- 创建中仍显示加号图标；视觉用户只能通过 disabled 推断请求正在进行。
+- 现有测试覆盖重复点击阻断和具体失败信息，但没有覆盖 pending 时的
+  busy/live/atomic、标题切换与隐藏 spinner。
+
+## 2026-07-09 UI Cycle RCT - 执行
+
+Changes:
+
+- 将分组创建按钮标签收敛为 `createPackButtonLabel`，在 idle 和 pending 之间切换。
+- 创建请求挂起时，按钮 `aria-label` 与 `title` 切换为 `common.creating`。
+- 创建请求挂起时，按钮使用条件式 `aria-busy="true"`、`aria-live="polite"` 和
+  `aria-atomic="true"`。
+- 创建请求挂起时，按钮从 `Plus` 切换为 `Loader2` spinner，并保持图标
+  `aria-hidden`。
+- 扩展分组创建 pending 测试，覆盖 disabled、busy/live/atomic、隐藏 spinner、
+  防重复提交和失败后恢复原创建按钮名称。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  failed before implementation: 1 failed / 13 tests, the pending pack creation
+  button was still named `createPack`.
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  passed after implementation: 1 file / 13 tests.
+- `cd frontend && npm run lint -- src/components/sticker-grid.tsx tests/components/sticker-grid.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx frontend/tests/components/sticker-grid.test.tsx`
+  returned `[]`.
+- Local static scan found `createPackButtonLabel`, conditional `aria-busy`,
+  conditional `aria-live`, conditional `aria-atomic`, `Loader2`,
+  `animate-spin`, and the expanded pack creation pending test.
+- `make test-frontend` passed: 125 files / 951 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCT - 提升
+
+Direction:
+
+- 图标型创建动作和删除动作一样，pending 时不应只靠 disabled 表达状态；名称、
+  spinner 和 live announcement 要同步切换。
+- 贴纸管理里的分组创建、单个贴纸删除、后台用户创建/更新/删除已形成一致的
+  pending 质量基线。
+- 后续同类审视可继续检查分组删除确认与上传/自动标记路径，但每块仍应保持单一操作面。
+
+Non-claims:
+
+- This does not change create pack payload semantics, create success handling,
+  create failure copy, pack selection logic, pack list loading/retry behavior,
+  sticker delete behavior, pack rename behavior, pack delete behavior,
+  upload/autotag behavior, storage semantics, or backend sticker APIs.
