@@ -39205,3 +39205,56 @@ Non-claims:
   instruction state, apply payload mapping, row-level result mapping,
   regenerate behavior, table selection, generation arguments, storage
   semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RBF - 审视
+
+Questions:
+
+1. 手动填充开始生成建议后，读屏用户是否能感知“正在分析聊天记录”？
+2. 生成中状态是否只依赖视觉文本和脉冲图标？
+3. 增加生成中状态语义后，生成按钮显隐、生成参数和错误展示是否保持不变？
+
+Findings:
+
+- `fillAnalyzing` 已作为可见文本出现，但外层没有 `role="status"` 或 live region 语义。
+- 生成中图标是视觉反馈，没有明确声明为装饰性。
+- 现有测试覆盖了生成参数和结果状态，没有覆盖生成进行中的可访问状态。
+
+## 2026-07-09 UI Cycle RBF - 执行
+
+Changes:
+
+- 为手动填充生成中区域增加 `role="status"`、`aria-live="polite"`、
+  `aria-busy="true"` 和 `aria-atomic="true"`。
+- 将生成中 Sparkles 图标标记为 `aria-hidden="true"`。
+- 新增测试覆盖生成中状态可被读取、标记 busy，并确认生成按钮在生成中隐藏。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because the generation progress had no `status` role.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 22 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `aria-busy="true"`, `fillAnalyzing`, the generation
+  status role, and the new progress test assertion.
+- `make test-frontend` passed: 125 files / 911 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RBF - 提升
+
+Direction:
+
+- 长耗时 AI 动作应在开始、完成和失败三个阶段都提供可感知状态，而不是只在结果阶段补语义。
+- 生成中状态应明确 busy，让用户知道系统仍在工作，不必重复点击或猜测是否卡住。
+- 后续审查类似 AI 工作流时，可以按“启动中 busy status -> 完成 status -> 错误 alert”检查反馈链路。
+
+Non-claims:
+
+- This does not change generation execution, generated instructions, selected
+  tables, generation arguments, scheme selection, context-depth behavior,
+  apply behavior, error handling, storage semantics, or backend table-fill APIs.

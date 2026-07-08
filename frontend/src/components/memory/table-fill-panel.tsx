@@ -1096,8 +1096,14 @@ function ManualFillTab({
 
       {/* Generating state */}
       {generating && (
-        <div className="flex flex-col items-center justify-center py-8 gap-2">
-          <Sparkles className="h-6 w-6 text-primary animate-pulse" />
+        <div
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          aria-atomic="true"
+          className="flex flex-col items-center justify-center py-8 gap-2"
+        >
+          <Sparkles className="h-6 w-6 text-primary animate-pulse" aria-hidden="true" />
           <p className="text-sm text-muted-foreground">{t("fillAnalyzing")}</p>
         </div>
       )}

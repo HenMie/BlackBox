@@ -535,6 +535,23 @@ describe("TableFillPanel", () => {
     expect(generateMock).not.toHaveBeenCalled();
   });
 
+  it("announces manual fill generation progress", async () => {
+    mockTableFillState = {
+      ...mockTableFillState,
+      generating: true,
+    };
+
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    switchToManualFillTab();
+
+    const progress = screen.getByRole("status");
+    expect(progress).toHaveAttribute("aria-live", "polite");
+    expect(progress).toHaveAttribute("aria-busy", "true");
+    expect(progress).toHaveTextContent("fillAnalyzing");
+    expect(screen.queryByRole("button", { name: "fillGenerate" })).not.toBeInTheDocument();
+  });
+
   it("explains why manual fill apply is disabled when no suggestion is selected", async () => {
     mockTableFillState = {
       ...mockTableFillState,
