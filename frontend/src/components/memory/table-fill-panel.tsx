@@ -744,10 +744,12 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
           onClick={handleSave}
           disabled={saving}
           aria-busy={saving ? "true" : undefined}
+          aria-live={saving ? "polite" : undefined}
+          aria-atomic={saving ? "true" : undefined}
           className="w-full gap-1.5 cursor-pointer"
         >
           {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-          {t("saveAutoFillConfig")}
+          {saving ? tCommon("saving") : t("saveAutoFillConfig")}
         </Button>
       )}
     </div>

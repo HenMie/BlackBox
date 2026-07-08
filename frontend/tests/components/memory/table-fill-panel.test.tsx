@@ -446,7 +446,7 @@ describe("TableFillPanel", () => {
     expect(payload.table_configs.tasks.update_frequency).toBe(6);
   });
 
-  it("marks auto-fill config save as busy while saving", async () => {
+  it("announces auto-fill config save while saving", async () => {
     const { rerender } = render(<TableFillPanel characterId="char-1" />);
 
     await screen.findByText("Chat Summaries");
@@ -455,9 +455,11 @@ describe("TableFillPanel", () => {
     mockAutoFillConfigSaving = true;
     rerender(<TableFillPanel characterId="char-1" />);
 
-    const saveButton = await screen.findByRole("button", { name: "saveAutoFillConfig" });
+    const saveButton = await screen.findByRole("button", { name: "saving" });
     expect(saveButton).toBeDisabled();
     expect(saveButton).toHaveAttribute("aria-busy", "true");
+    expect(saveButton).toHaveAttribute("aria-live", "polite");
+    expect(saveButton).toHaveAttribute("aria-atomic", "true");
     expect(saveButton.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 

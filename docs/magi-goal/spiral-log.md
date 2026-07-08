@@ -40509,3 +40509,58 @@ Non-claims:
 - This does not change table scheme save request payloads, table schema editing,
   add/remove table behavior, duplicate/delete behavior, refresh timing, save
   failure handling, storage semantics, or backend table-scheme APIs.
+
+## 2026-07-09 UI Cycle RCD - 审视
+
+Questions:
+
+1. 自动填表配置保存中时，保存按钮是否明确表达“保存中”？
+2. 自动填表配置保存是否与方案保存、表方案保存共享同一套 pending feedback vocabulary？
+3. 保存请求挂起时，读屏用户是否能从按钮名称和 live/atomic 语义判断请求已被接收？
+
+Findings:
+
+- `TableFillPanel` 的自动填表配置保存按钮在 `saving` 时会禁用、设置 `aria-busy` 并显示 spinner，但仍固定显示 `saveAutoFillConfig`。
+- 同一配置域内的填表方案保存和表方案保存已经切换为 `common.saving`，自动填表配置保存仍不一致。
+- 现有测试覆盖配置保存失败、控件锁定和 busy/spinner，但没有要求保存中按钮名称切换，也没有覆盖 `aria-live` / `aria-atomic`。
+
+## 2026-07-09 UI Cycle RCD - 执行
+
+Changes:
+
+- 自动填表配置保存按钮在 `saving` 时从 `memory.saveAutoFillConfig` 切换为 `common.saving`。
+- 同一按钮增加条件式 `aria-live="polite"` 与 `aria-atomic="true"`，保留既有 `aria-busy="true"`。
+- 升级现有 busy 测试，要求保存中按钮读作 `saving`、保持禁用、暴露 busy/live/atomic，并保持 spinner `aria-hidden`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation: 1 failed / 32 tests, unable to find button named
+  `saving`.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 32 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `announces auto-fill config save`, conditional
+  `aria-live`, conditional `aria-atomic`, and `saving ?
+  tCommon("saving") : t("saveAutoFillConfig")`.
+- `make test-frontend` passed: 125 files / 942 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCD - 提升
+
+Direction:
+
+- 自动填表配置、填表方案、表方案都属于记忆配置持久化入口，保存中反馈应统一到 `common.saving`。
+- 已有 `aria-busy` 和 spinner 只能证明控件锁定，不能替代按钮名称变化；后续审视应优先检查固定业务动词的 busy 按钮。
+- 对需要等待的手动应用动作，可以继续沿用同一原则：请求进行中时按钮名称应表达当前动作，而不是仅靠禁用和 spinner。
+
+Non-claims:
+
+- This does not change auto-fill config save payloads, draft state derivation,
+  table-specific overrides, scheme selection, refresh timing, save failure
+  handling, manual fill generation/apply behavior, storage semantics, or backend
+  auto-fill APIs.
