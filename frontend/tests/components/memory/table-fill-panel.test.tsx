@@ -634,6 +634,45 @@ describe("TableFillPanel", () => {
     expect(applyMock).not.toHaveBeenCalled();
   });
 
+  it("groups generated manual fill suggestions by table name", async () => {
+    mockTableFillState = {
+      ...mockTableFillState,
+      response: {
+        instructions: [
+          {
+            op: "insert",
+            table: "tasks",
+            data: { title: "Follow up" },
+          },
+          {
+            op: "update",
+            table: "chat_summaries",
+            record_id: "summary-123456",
+            data: { summary: "Met today" },
+          },
+        ],
+      },
+    };
+
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    switchToManualFillTab();
+
+    const tasksGroup = screen.getByRole("group", { name: "Tasks" });
+    const summariesGroup = screen.getByRole("group", { name: "Chat Summaries" });
+
+    expect(
+      within(tasksGroup).getByRole("checkbox", {
+        name: "Tasks opInsert fillSuggestionSelection 1",
+      }),
+    ).toHaveAttribute("aria-checked", "true");
+    expect(
+      within(summariesGroup).getByRole("checkbox", {
+        name: "Chat Summaries opUpdate fillSuggestionSelection 2",
+      }),
+    ).toHaveAttribute("aria-checked", "true");
+  });
+
   it("marks manual fill apply as busy while selected suggestions are applying", async () => {
     mockTableFillState = {
       ...mockTableFillState,

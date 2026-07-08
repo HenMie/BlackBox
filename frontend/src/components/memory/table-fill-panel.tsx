@@ -127,6 +127,10 @@ function buildInstructionSelection(count: number): Set<number> {
   return new Set(Array.from({ length: count }, (_, index) => index));
 }
 
+function toDomIdSegment(value: string): string {
+  return value.replace(/[^A-Za-z0-9_-]/g, "-");
+}
+
 const OP_STYLES: Record<
   string,
   { border: string; variant: "default" | "secondary" | "outline" | "destructive" }
@@ -605,7 +609,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
             const tEnabled = isTableEnabled(table.key);
             const tConfig = currentDraft.tableConfigs[table.key];
             const isRequiredTable = table.key === REQUIRED_AUTOFILL_TABLE;
-            const tableInputIdPrefix = `auto-fill-${table.key.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+            const tableInputIdPrefix = `auto-fill-${toDomIdSegment(table.key)}`;
             const contextDepthUnitId = `${tableInputIdPrefix}-context-depth-unit`;
             const updateFrequencyUnitId = `${tableInputIdPrefix}-update-frequency-unit`;
             const requiredHintId = `${tableInputIdPrefix}-required-hint`;
@@ -1189,91 +1193,100 @@ function ManualFillTab({
           <div className="space-y-3">
             {Object.entries(grouped)
               .sort(([a], [b]) => (TABLE_DISPLAY_ORDER[a] ?? 99) - (TABLE_DISPLAY_ORDER[b] ?? 99))
-              .map(([tableName, items]) => (
-              <div key={tableName} className="space-y-1.5">
-                <h4 className="text-sm font-medium">
-                  {tableDisplayNames[tableName] ?? tableName}
-                </h4>
-                {items.map(({ instruction, index }) => {
-                  const style = OP_STYLES[instruction.op] ?? OP_STYLES.update;
-                  const checked = selectedIndices.has(index);
-                  const result = origIndexToResult[index];
-                  const operationLabel =
-                    instruction.op === "insert"
-                      ? t("opInsert")
-                      : instruction.op === "update"
-                        ? t("opUpdate")
-                        : t("opDelete");
-                  const instructionSelectorLabel = `${tableDisplayNames[tableName] ?? tableName} ${operationLabel} ${t("fillSuggestionSelection")} ${index + 1}`;
-                  return (
-                    <div
-                      key={index}
-                      className={cn(
-                        "rounded-md border p-2.5 space-y-1",
-                        style.border,
-                        !checked && !hasResults && "opacity-50",
-                      )}
-                    >
-                      <div className="flex items-center gap-2">
-                        {!hasResults && (
-                          <Checkbox
-                            checked={checked}
-                            disabled={applying}
-                            onCheckedChange={() => toggleInstruction(index)}
-                            aria-label={instructionSelectorLabel}
-                            className="cursor-pointer"
-                          />
-                        )}
-                        <Badge variant={style.variant} className="text-[10px]">
-                          {operationLabel}
-                        </Badge>
-                        {instruction.record_id && (
-                          <span className="text-[10px] text-muted-foreground font-mono">
-                            {instruction.record_id.slice(0, 8)}
-                          </span>
-                        )}
-                        {result &&
-                          (result.success ? (
-                            <CheckCircle2
-                              className="h-3.5 w-3.5 text-green-500 ml-auto"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <XCircle
-                              className="h-3.5 w-3.5 text-red-500 ml-auto"
-                              aria-hidden="true"
-                            />
-                          ))}
-                      </div>
-                      {instruction.data &&
-                        Object.keys(instruction.data).length > 0 && (
-                          <div className="text-xs space-y-0.5 ml-6">
-                            {Object.entries(instruction.data).map(([key, value]) => (
-                              <div key={key} className="flex gap-2">
-                                <span className="text-muted-foreground font-medium shrink-0">
-                                  {key}:
-                                </span>
-                                <span className="text-foreground break-all">
-                                  {typeof value === "string"
-                                    ? value
-                                    : JSON.stringify(value)}
-                                </span>
-                              </div>
-                            ))}
+              .map(([tableName, items]) => {
+                const tableDisplayName = tableDisplayNames[tableName] ?? tableName;
+                const tableGroupTitleId = `manual-fill-${toDomIdSegment(tableName)}-suggestions-title`;
+                return (
+                  <div
+                    key={tableName}
+                    role="group"
+                    aria-labelledby={tableGroupTitleId}
+                    className="space-y-1.5"
+                  >
+                    <h4 id={tableGroupTitleId} className="text-sm font-medium">
+                      {tableDisplayName}
+                    </h4>
+                    {items.map(({ instruction, index }) => {
+                      const style = OP_STYLES[instruction.op] ?? OP_STYLES.update;
+                      const checked = selectedIndices.has(index);
+                      const result = origIndexToResult[index];
+                      const operationLabel =
+                        instruction.op === "insert"
+                          ? t("opInsert")
+                          : instruction.op === "update"
+                            ? t("opUpdate")
+                            : t("opDelete");
+                      const instructionSelectorLabel = `${tableDisplayName} ${operationLabel} ${t("fillSuggestionSelection")} ${index + 1}`;
+                      return (
+                        <div
+                          key={index}
+                          className={cn(
+                            "rounded-md border p-2.5 space-y-1",
+                            style.border,
+                            !checked && !hasResults && "opacity-50",
+                          )}
+                        >
+                          <div className="flex items-center gap-2">
+                            {!hasResults && (
+                              <Checkbox
+                                checked={checked}
+                                disabled={applying}
+                                onCheckedChange={() => toggleInstruction(index)}
+                                aria-label={instructionSelectorLabel}
+                                className="cursor-pointer"
+                              />
+                            )}
+                            <Badge variant={style.variant} className="text-[10px]">
+                              {operationLabel}
+                            </Badge>
+                            {instruction.record_id && (
+                              <span className="text-[10px] text-muted-foreground font-mono">
+                                {instruction.record_id.slice(0, 8)}
+                              </span>
+                            )}
+                            {result &&
+                              (result.success ? (
+                                <CheckCircle2
+                                  className="h-3.5 w-3.5 text-green-500 ml-auto"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <XCircle
+                                  className="h-3.5 w-3.5 text-red-500 ml-auto"
+                                  aria-hidden="true"
+                                />
+                              ))}
                           </div>
-                        )}
-                      {result && !result.success && result.error && (
-                        <MemoryInlineError
-                          title={t("tableFillRowError")}
-                          detail={result.error}
-                          className="ml-6 border-0 bg-transparent p-0 text-xs"
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
+                          {instruction.data &&
+                            Object.keys(instruction.data).length > 0 && (
+                              <div className="text-xs space-y-0.5 ml-6">
+                                {Object.entries(instruction.data).map(([key, value]) => (
+                                  <div key={key} className="flex gap-2">
+                                    <span className="text-muted-foreground font-medium shrink-0">
+                                      {key}:
+                                    </span>
+                                    <span className="text-foreground break-all">
+                                      {typeof value === "string"
+                                        ? value
+                                        : JSON.stringify(value)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          {result && !result.success && result.error && (
+                            <MemoryInlineError
+                              title={t("tableFillRowError")}
+                              detail={result.error}
+                              className="ml-6 border-0 bg-transparent p-0 text-xs"
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
           </div>
 
           {/* Apply / Reset buttons */}

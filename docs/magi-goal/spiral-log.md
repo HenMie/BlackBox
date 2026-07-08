@@ -39525,3 +39525,58 @@ Non-claims:
 - This does not change preview opening, dialog close behavior, apply execution,
   apply button behavior, row-level result mapping, error alert behavior,
   generated instructions, storage semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RBL - 审视
+
+Questions:
+
+1. 手动表填充生成多张表的建议后，建议列表是否按表提供可访问分组？
+2. 当前视觉标题 `Tasks` / `Chat Summaries` 是否只对视觉用户有效，而没有成为复选建议的组名？
+3. 给建议组补语义后，建议选择、应用、失败结果和表选择区域是否保持原行为？
+
+Findings:
+
+- 生成后的建议已经按表视觉分组，但每个表组只是普通 `<div>` 加 `<h4>`。
+- 建议复选框自身名称包含表名，但辅助技术导航到组时无法获得表级上下文。
+- 现有测试覆盖了建议复选框名称、禁用、应用状态和失败结果，没有覆盖表级建议分组语义。
+
+## 2026-07-09 UI Cycle RBL - 执行
+
+Changes:
+
+- 为手动表填充生成建议的每个表分组增加 `role="group"` 与 `aria-labelledby`。
+- 复用表标题作为可访问组名，让 `Tasks` 和 `Chat Summaries` 成为建议容器名称。
+- 抽出 `toDomIdSegment`，复用在自动填充表项和手动建议表组的稳定 DOM id 生成上。
+- 新增测试覆盖生成建议可按表名获取 group，并在组内找到对应建议复选框。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because no accessible group had name `Tasks`.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 27 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `groups generated manual fill suggestions by table name`,
+  `role="group"`, `aria-labelledby={tableGroupTitleId}`, `manual-fill-`,
+  `toDomIdSegment`, and `Chat Summaries opUpdate fillSuggestionSelection 2`.
+- `make test-frontend` passed: 125 files / 917 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RBL - 提升
+
+Direction:
+
+- 表填充建议不只是若干独立复选框；它们属于具体表的建议组，组语义应和视觉结构一致。
+- 视觉标题一旦承担任务上下文，就应优先成为 `aria-labelledby` 的来源，而不是只停留在文字展示。
+- 后续审查复杂设置面板时，优先检查“视觉分组已经存在，但缺少 group/fieldset/list 语义”的残留。
+
+Non-claims:
+
+- This does not change generation execution, selected table persistence,
+  generated instructions, selected instruction state, apply payload mapping,
+  apply result mapping, error alert behavior, storage semantics, or backend
+  table-fill APIs.
