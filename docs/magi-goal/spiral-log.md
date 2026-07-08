@@ -39634,3 +39634,58 @@ Non-claims:
   control availability while saving, save request execution, save failure toast
   behavior, table-fill generation, apply behavior, storage semantics, or
   backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RBN - 审视
+
+Questions:
+
+1. 自动填充配置保存请求发出后，用户是否还能继续改动这次保存来源的配置控件？
+2. 保存按钮已经 busy，但表单来源状态是否仍可被改写，造成“当前界面状态”和“已提交 payload”错位？
+3. 锁定保存中控件后，保存 payload、失败 toast 和 dirty 状态是否保持不变？
+
+Findings:
+
+- `AutoFillConfigTab` 的保存按钮已暴露 busy 状态，但 global switch、scheme 选择、table scheme 选择、全局数字输入和表级输入仍可编辑。
+- 保存请求已发出后继续编辑配置，会让用户误以为这些后续改动属于当前保存请求。
+- 现有测试覆盖保存按钮 busy、payload 与失败 toast，没有覆盖保存中来源控件锁定。
+
+## 2026-07-09 UI Cycle RBN - 执行
+
+Changes:
+
+- 新增 `configControlsDisabled`，在 `saving` 状态下锁定自动填充配置来源控件。
+- 保存中禁用 global auto-fill switch、fill scheme、table scheme、全局 context/update 输入、表级 switch 和表级 context/update 输入。
+- 新增测试覆盖保存中控件 disabled，并确认点击 disabled 控件不会改变当前 draft 选择状态。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because the global auto-fill switch stayed enabled while saving.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 29 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `locks auto-fill config controls while saving`,
+  `configControlsDisabled`, `disabled={configControlsDisabled}`,
+  `disabled={isRequiredTable || configControlsDisabled}`, `Custom Fill`, and
+  `Custom Table Scheme`.
+- `make test-frontend` passed: 125 files / 919 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RBN - 提升
+
+Direction:
+
+- 保存请求发出后，表单应保持“本次提交的来源状态已冻结”，直到请求成功或失败。
+- 这不是取消能力；只是避免保存中继续编辑把后续 draft 改动误读为当前提交内容。
+- 后续检查设置表单时，优先看“保存按钮 busy，但表单仍可编辑”的状态错位。
+
+Non-claims:
+
+- This does not change save payload construction, save request execution,
+  dirty-state derivation, save failure toast behavior, generated instructions,
+  table-fill generation, apply behavior, storage semantics, or backend
+  table-fill APIs.

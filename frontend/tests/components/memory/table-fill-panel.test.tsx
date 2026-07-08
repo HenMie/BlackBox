@@ -408,17 +408,56 @@ describe("TableFillPanel", () => {
   });
 
   it("marks auto-fill config save as busy while saving", async () => {
-    mockAutoFillConfigSaving = true;
-
-    render(<TableFillPanel characterId="char-1" />);
+    const { rerender } = render(<TableFillPanel characterId="char-1" />);
 
     await screen.findByText("Chat Summaries");
     fireEvent.click(screen.getByRole("switch", { name: "autoFillEnabled" }));
+
+    mockAutoFillConfigSaving = true;
+    rerender(<TableFillPanel characterId="char-1" />);
 
     const saveButton = await screen.findByRole("button", { name: "saveAutoFillConfig" });
     expect(saveButton).toBeDisabled();
     expect(saveButton).toHaveAttribute("aria-busy", "true");
     expect(saveButton.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("locks auto-fill config controls while saving", async () => {
+    setMockSchemeCatalogsWithAlternatives();
+
+    const { rerender } = render(<TableFillPanel characterId="char-1" />);
+
+    await screen.findByText("Chat Summaries");
+
+    fireEvent.click(screen.getByRole("switch", { name: "autoFillEnabled" }));
+    fireEvent.click(screen.getByRole("button", { name: "Custom Fill" }));
+    fireEvent.click(screen.getByRole("button", { name: "Custom Table Scheme" }));
+
+    mockAutoFillConfigSaving = true;
+    rerender(<TableFillPanel characterId="char-1" />);
+
+    const globalSwitch = screen.getByRole("switch", { name: "autoFillEnabled" });
+    expect(globalSwitch).toBeDisabled();
+    expect(globalSwitch).toHaveAttribute("aria-checked", "false");
+
+    expect(screen.getByRole("button", { name: "Default Fill" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Custom Fill" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Default Table Scheme" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Custom Table Scheme" })).toBeDisabled();
+
+    expect(screen.getByRole("spinbutton", { name: "fillContextDepth" })).toBeDisabled();
+    expect(screen.getByRole("spinbutton", { name: "updateFrequency" })).toBeDisabled();
+
+    const tasksGroup = screen.getByRole("group", { name: "Tasks" });
+    expect(within(tasksGroup).getByRole("switch", { name: "Tasks - autoFillEnabled" })).toBeDisabled();
+    expect(within(tasksGroup).getByRole("spinbutton", { name: "Tasks - fillContextDepth" })).toBeDisabled();
+    expect(within(tasksGroup).getByRole("spinbutton", { name: "Tasks - updateFrequency" })).toBeDisabled();
+
+    fireEvent.click(globalSwitch);
+    fireEvent.click(screen.getByRole("button", { name: "Default Fill" }));
+
+    expect(globalSwitch).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("button", { name: "Custom Fill" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("shows the concrete save failure when auto-fill config save is rejected", async () => {

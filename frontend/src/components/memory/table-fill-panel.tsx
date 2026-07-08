@@ -300,6 +300,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
   const activeSchemeId = currentDraft.schemeId ?? schemes[0]?.id ?? null;
   const activeTableSchemeId =
     currentDraft.tableSchemeId ?? tableSchemes[0]?.id ?? null;
+  const configControlsDisabled = saving;
 
   // Derive table list from active table scheme
   const activeTableScheme = useMemo(() => {
@@ -436,10 +437,13 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
           aria-label={t("autoFillEnabled")}
           aria-describedby={autoFillEnabledDescId}
           checked={currentDraft.enabled}
+          disabled={configControlsDisabled}
           onCheckedChange={(v) => {
             updateDraft((prev) => ({ ...prev, enabled: v, dirty: true }));
           }}
-          className="cursor-pointer"
+          className={cn(
+            configControlsDisabled ? "cursor-not-allowed opacity-70" : "cursor-pointer",
+          )}
         />
       </div>
 
@@ -463,6 +467,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                   key={scheme.id}
                   type="button"
                   aria-pressed={selected}
+                  disabled={configControlsDisabled}
                   onClick={() => {
                     updateDraft((prev) => ({
                       ...prev,
@@ -471,7 +476,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                     }));
                   }}
                   className={cn(
-                    "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer",
+                    "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
                     selected
                       ? "border-primary bg-primary/10 text-primary"
                       : "border-border text-muted-foreground hover:text-foreground",
@@ -513,6 +518,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                   key={ts.id}
                   type="button"
                   aria-pressed={selected}
+                  disabled={configControlsDisabled}
                   onClick={() => {
                     updateDraft((prev) => ({
                       ...prev,
@@ -521,7 +527,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                     }));
                   }}
                   className={cn(
-                    "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer",
+                    "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
                     selected
                       ? "border-primary bg-primary/10 text-primary"
                       : "border-border text-muted-foreground hover:text-foreground",
@@ -553,6 +559,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
             min={1}
             max={200}
             value={currentDraft.contextDepth}
+            disabled={configControlsDisabled}
             onChange={(e) => {
               updateDraft((prev) => ({
                 ...prev,
@@ -581,6 +588,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
             min={1}
             max={100}
             value={currentDraft.updateFrequency}
+            disabled={configControlsDisabled}
             onChange={(e) => {
               updateDraft((prev) => ({
                 ...prev,
@@ -631,11 +639,13 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                     aria-label={`${table.displayName} - ${t("autoFillEnabled")}`}
                     aria-describedby={isRequiredTable ? requiredHintId : undefined}
                     checked={tEnabled}
-                    disabled={isRequiredTable}
+                    disabled={isRequiredTable || configControlsDisabled}
                     onCheckedChange={() => toggleTableEnabled(table.key)}
                     className={cn(
                       "scale-75",
-                      isRequiredTable ? "cursor-not-allowed opacity-70" : "cursor-pointer",
+                      isRequiredTable || configControlsDisabled
+                        ? "cursor-not-allowed opacity-70"
+                        : "cursor-pointer",
                     )}
                   />
                 </div>
@@ -656,6 +666,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                         max={200}
                         placeholder={String(currentDraft.contextDepth)}
                         value={tConfig?.context_depth ?? ""}
+                        disabled={configControlsDisabled}
                         onChange={(e) => {
                           const val = e.target.value ? parseInt(e.target.value) : null;
                           updateTableConfig(table.key, { context_depth: val });
@@ -674,6 +685,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                         max={100}
                         placeholder={String(currentDraft.updateFrequency)}
                         value={tConfig?.update_frequency ?? ""}
+                        disabled={configControlsDisabled}
                         onChange={(e) => {
                           const val = e.target.value ? parseInt(e.target.value) : null;
                           updateTableConfig(table.key, { update_frequency: val });
