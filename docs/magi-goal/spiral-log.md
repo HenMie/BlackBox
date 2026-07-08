@@ -34883,3 +34883,59 @@ Non-claims:
 - This does not change create-block payloads, default block content, order
   assignment rules, add error copy, delete/reorder/batch payloads, preview
   rendering, token estimation, or broader prompt-template CRUD behavior.
+
+## 2026-07-08 UI Cycle QN - 审视
+
+Questions:
+
+1. When a preview refresh fails but the last rendered preview remains visible,
+   should copy actions still be available?
+2. Can users distinguish current rendered output from stale rendered output
+   after an error banner appears?
+3. Should stale/error-disabled copy controls announce themselves as busy, or
+   remain disabled with explicit stale wording?
+
+Findings:
+
+- Prompt Preview kept the previous rendered content visible after refresh errors,
+  which is useful for inspection and recovery.
+- Copy-all and per-block copy controls remained enabled under the visible error,
+  so users could copy stale content while the UI also said rendering failed.
+- The disabled refreshing state already had accessible labels; the failed-refresh
+  state needed an equally explicit stale-copy boundary.
+
+## 2026-07-08 UI Cycle QN - 执行
+
+Changes:
+
+- Added a stale preview copy state for full-preview and per-block copy controls
+  when a render error is visible over retained output.
+- Disabled copy actions while the retained preview is stale, without setting
+  `aria-busy` on controls that are not actively copying.
+- Added English and Chinese copy labels for stale preview states.
+- Added a regression test proving stale rendered content remains readable but
+  cannot be copied until a successful preview update clears the error.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx -t "pauses preview copy actions when a refresh error makes rendered output stale"`
+  failed before implementation because the copy controls still used the normal
+  copy labels and remained enabled.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-preview.test.tsx`
+  passed after implementation: 1 file / 23 tests.
+
+## 2026-07-08 UI Cycle QN - 提升
+
+Direction:
+
+- Prompt Preview now keeps recovery context visible while making stale output
+  materially harder to misuse.
+- The user can still read the last successful preview after a failed refresh,
+  but copying waits for a fresh render so exported prompt text tracks current
+  template truth.
+
+Non-claims:
+
+- This does not change preview render requests, backend APIs, token estimation,
+  variable resolution, saved template payloads, clipboard error handling, or
+  Prompt Canvas structure-save boundaries.

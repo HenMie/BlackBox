@@ -844,8 +844,8 @@ describe("PromptPreview", () => {
     expect(screen.getByRole("alert", { name: "previewFailed" }))
       .toHaveAccessibleDescription("Render failed");
     expect(screen.queryByText("copyPreviewPendingFor:Warm Chat")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }))
-      .toHaveTextContent("copyPreview");
+    expect(screen.getByRole("button", { name: "copyPreviewStaleFor:Warm Chat" }))
+      .toHaveTextContent("copyPreviewStale");
 
     await act(async () => {
       resolveFullCopy?.();
@@ -853,8 +853,59 @@ describe("PromptPreview", () => {
     });
 
     expect(screen.queryByText("copyPreviewCopiedFor:Warm Chat")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "copyPreviewFor:Warm Chat" }))
-      .toHaveTextContent("copyPreview");
+    expect(screen.getByRole("button", { name: "copyPreviewStaleFor:Warm Chat" }))
+      .toHaveTextContent("copyPreviewStale");
+  });
+
+  it("pauses preview copy actions when a refresh error makes rendered output stale", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const previewResult: RenderPreviewResult = {
+      total_chars: 23,
+      total_token_estimate: 5,
+      rendered_blocks: [
+        {
+          block_id: "block-stale-preview",
+          role: "system",
+          title: "Stale block",
+          content: "Previously rendered text",
+          segments: [],
+        },
+      ],
+    };
+
+    render(
+      <PromptPreview
+        previewResult={previewResult}
+        loading={false}
+        error="Render failed"
+        templateName="Warm Chat"
+      />,
+    );
+
+    expect(screen.getByRole("alert", { name: "previewFailed" }))
+      .toHaveAccessibleDescription("Render failed");
+    expect(screen.getByText("Previously rendered text")).toBeInTheDocument();
+
+    const copyAllButton = screen.getByRole("button", {
+      name: "copyPreviewStaleFor:Warm Chat",
+    });
+    expect(copyAllButton).toBeDisabled();
+    expect(copyAllButton).toHaveTextContent("copyPreviewStale");
+    expect(copyAllButton).toHaveAttribute("aria-busy", "false");
+    expect(copyAllButton).toHaveAttribute("title", "copyPreviewStaleFor:Warm Chat");
+
+    const blockCopyButton = screen.getByRole("button", {
+      name: "copyPreviewBlockStaleFor:Stale block",
+    });
+    expect(blockCopyButton).toBeDisabled();
+    expect(blockCopyButton).toHaveTextContent("copyPreviewBlockStale");
+    expect(blockCopyButton).toHaveAttribute("aria-busy", "false");
+    expect(blockCopyButton).toHaveAttribute("title", "copyPreviewBlockStaleFor:Stale block");
+    expect(writeText).not.toHaveBeenCalled();
   });
 
   it("clears stale copy feedback before same-scope retries settle", async () => {
