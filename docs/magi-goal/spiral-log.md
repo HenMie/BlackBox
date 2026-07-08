@@ -41778,3 +41778,60 @@ Non-claims:
 - This does not change upload request semantics, file validation, preview
   behavior, error copy, avatar uploader behavior, media APIs, storage semantics,
   or backend upload handling.
+
+## 2026-07-09 UI Cycle RCY - 审视
+
+Questions:
+
+1. 头像上传器上传中状态是否和通用上传器使用同一公告语义？
+2. 上传中按钮是否把可见 spinner 与读屏 status 正确分工？
+3. 现有 AvatarUploader 测试是否锁定按钮 busy、status 关联和 live/atomic？
+
+Findings:
+
+- 头像上传按钮已有上传中文案、禁用态、`aria-busy` 和 status 描述关联。
+- 头像上传 spinner 已经通过 `aria-hidden` 对辅助技术隐藏。
+- 头像上传 status 只有 `role="status"` 与上传中文案，缺少显式 `aria-busy`、
+  `aria-live` 和 `aria-atomic`；测试也只覆盖按钮 busy 和文本。
+
+## 2026-07-09 UI Cycle RCY - 执行
+
+Changes:
+
+- AvatarUploader 上传 status 增加显式 `aria-busy="true"`、
+  `aria-live="polite"` 和 `aria-atomic="true"`。
+- 扩展头像上传 pending 测试，覆盖 status 语义、按钮 `aria-describedby`
+  关联和隐藏 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/file-uploader.test.tsx`
+  failed before implementation: 1 failed / 9 tests, the avatar upload status
+  lacked `aria-busy`.
+- `cd frontend && npm test -- --run tests/components/file-uploader.test.tsx`
+  passed after implementation: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/avatar-uploader.tsx tests/components/file-uploader.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/avatar-uploader.tsx frontend/tests/components/file-uploader.test.tsx`
+  returned `[]`.
+- Local static scan found `uploadingAvatarStatus`, explicit status `aria-busy`,
+  `aria-live`, `aria-atomic`, and hidden spinner coverage.
+- `make test-frontend` passed: 125 files / 952 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCY - 提升
+
+Direction:
+
+- 头像上传器和通用上传器现在共享同一 pending 公告基线，减少个人资料、
+  角色设置和资料编辑入口之间的细节落差。
+- 小型图像上传控件也要保留明确的状态关系：按钮命名负责当前动作，status 负责
+  进度公告，spinner 只承担视觉反馈。
+- 本块只声明头像上传中公告语义收敛，不扩大到头像裁剪、图片压缩或上传 API。
+
+Non-claims:
+
+- This does not change avatar upload request semantics, media URL generation,
+  file validation rules, avatar preview rendering, upload error copy, storage
+  semantics, generic FileUploader behavior, or backend media handling.

@@ -281,11 +281,19 @@ describe("AvatarUploader", () => {
     const uploadPromise = user.upload(input, file);
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "uploadingAvatar" })).toHaveAttribute(
+      const button = screen.getByRole("button", { name: "uploadingAvatar" });
+      const status = screen.getByRole("status");
+
+      expect(button).toHaveAttribute(
         "aria-busy",
         "true",
       );
-      expect(screen.getByRole("status")).toHaveTextContent("uploadingAvatarStatus");
+      expect(status).toHaveTextContent("uploadingAvatarStatus");
+      expect(status).toHaveAttribute("aria-busy", "true");
+      expect(status).toHaveAttribute("aria-live", "polite");
+      expect(status).toHaveAttribute("aria-atomic", "true");
+      expect(button).toHaveAttribute("aria-describedby", status.id);
+      expect(button.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
     });
 
     pendingUpload.resolve();

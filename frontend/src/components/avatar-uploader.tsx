@@ -92,7 +92,14 @@ export function AvatarUploader({
         </div>
       </button>
       {uploading ? (
-        <span id={uploadStatusId} role="status" className="sr-only">
+        <span
+          id={uploadStatusId}
+          role="status"
+          aria-busy="true"
+          aria-live="polite"
+          aria-atomic="true"
+          className="sr-only"
+        >
           {t("uploadingAvatarStatus")}
         </span>
       ) : null}
