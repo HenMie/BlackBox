@@ -214,6 +214,35 @@ describe("ConversationSwitcher", () => {
     expect(mockSelectConversation).toHaveBeenCalledWith("conv-2");
   });
 
+  it("locks the switch confirmation while switching conversations", async () => {
+    const switchRequest = createDeferred<void>();
+    mockSelectConversation.mockReturnValueOnce(switchRequest.promise);
+    renderSwitcher();
+
+    const user = await openSwitcher();
+    await user.click(await screen.findByRole("button", { name: /Personal.*Alice/i }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "switchAction" }));
+
+    await waitFor(() => {
+      const switchingButton = within(dialog).getByRole("button", { name: "switchingConversation" });
+      expect(switchingButton).toBeDisabled();
+      expect(switchingButton).toHaveAttribute("aria-busy", "true");
+      expect(switchingButton).toHaveAttribute("title", "switchingConversation");
+      expect(within(dialog).getByRole("button", { name: "cancel" })).toBeDisabled();
+    });
+    await user.click(within(dialog).getByRole("button", { name: "switchingConversation" }));
+    expect(mockSelectConversation).toHaveBeenCalledTimes(1);
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+
+    switchRequest.resolve(undefined);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+  });
+
   it("marks creation busy, blocks duplicates, and keeps the selector open on failure", async () => {
     const createRequest = createDeferred<{ id: string }>();
     mockCreateConversation.mockReturnValueOnce(createRequest.promise);

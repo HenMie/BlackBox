@@ -427,7 +427,10 @@ export function ConversationSwitcher({
 
       <AlertDialog
         open={!!switchTarget}
-        onOpenChange={(o) => !o && setSwitchTargetState(null)}
+        onOpenChange={(open) => {
+          if (!open && switchingConversation) return;
+          if (!open) setSwitchTargetState(null);
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -437,7 +440,12 @@ export function ConversationSwitcher({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel title={tc("cancel")}>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel
+              disabled={switchingConversation}
+              title={tc("cancel")}
+            >
+              {tc("cancel")}
+            </AlertDialogCancel>
             {errorMessage ? (
               <div
                 role="alert"

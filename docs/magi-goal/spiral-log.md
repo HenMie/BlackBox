@@ -36715,3 +36715,71 @@ Non-claims:
   semantics, backend cancellation, memory health refresh behavior, virtualized
   message rendering, message action menus, or stale handling caused by parent
   unmounts.
+
+## 2026-07-08 UI Cycle RO - 审视
+
+Questions:
+
+1. Does conversation switching follow the same post-confirm pending-lock rule
+   as message deletion?
+2. After a switch request starts, can the user still cancel or dismiss the
+   confirmation even though the conversation selection is already in flight?
+3. Can switch failures remain recoverable in the same confirmation without
+   implying that the in-flight switch was locally canceled?
+
+Findings:
+
+- `ConversationSwitcher` already showed a named `switchingConversation` busy
+  state and disabled the switch action while `selectConversation` was pending.
+- The confirmation cancel action remained enabled during the same pending
+  state.
+- `AlertDialog` close requests still cleared the switch target while the
+  switch promise was unresolved.
+- The interaction therefore diverged from the newer chat delete confirmation
+  contract on another high-frequency chat entry point.
+
+## 2026-07-08 UI Cycle RO - 执行
+
+Changes:
+
+- Guarded conversation switch confirmation close requests while
+  `switchingConversation` is active.
+- Disabled the switch confirmation cancel action during the in-flight switch.
+- Added regression coverage for busy action naming, duplicate-submit blocking,
+  pending cancel disablement, Escape dismissal blocking, and normal completion.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-switcher.test.tsx -t "locks the switch confirmation"`
+  failed before implementation because the pending switch cancel button stayed
+  enabled.
+- `cd frontend && npm test -- --run tests/components/chat/conversation-switcher.test.tsx -t "locks the switch confirmation"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/chat/conversation-switcher.test.tsx`
+  passed: 1 file / 7 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-switcher.tsx tests/components/chat/conversation-switcher.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-switcher.tsx frontend/tests/components/chat/conversation-switcher.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 884 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RO - 提升
+
+Direction:
+
+- Conversation switching now follows the same confirmation rule as message
+  deletion: once confirmed, local dismiss paths stay unavailable until the
+  request completes or fails.
+- Chat navigation should not imply cancellation for already-started operations,
+  especially when switching context could affect what the user sees next.
+- Failure recovery remains in-place with the concrete error, preserving the
+  selected target until the user can retry or explicitly cancel after failure.
+
+Non-claims:
+
+- This does not change conversation selection API semantics, conversation
+  creation, profile selection, conversation list loading, archived conversation
+  filtering, current conversation highlighting, backend cancellation, or stale
+  handling caused by parent unmounts.
