@@ -35789,3 +35789,75 @@ Non-claims:
 - This does not change backend duplicate endpoints, prompt scheme API semantics,
   character persistence beyond the existing `onSchemeChange` callback, prompt
   canvas editing, provider/model validation, or model preset loading.
+
+## 2026-07-08 UI Cycle RB - 审视
+
+Questions:
+
+1. Does the scheme creation dialog provide a standard explicit escape action,
+   not only the icon close control?
+2. If the user starts creation and then cancels, can a late async completion
+   still create or select a scheme invisibly?
+3. Does the create dialog remain consistent with other product dialogs that
+   expose both cancel and primary submit actions?
+
+Findings:
+
+- The create-scheme dialog only exposed the primary submit button in its footer;
+  users could close via the top-right icon, but there was no visible cancel
+  action where product dialogs normally place it.
+- The existing request-session guard already supported closing during an
+  in-flight create request, so the missing piece was not backend behavior or a
+  fallback path; it was explicit, accessible UI affordance.
+- This mattered more after the prompt-management flow became scheme-centric:
+  creating and copying schemes are common setup actions, so their exit paths
+  need to feel ordinary and trustworthy.
+
+## 2026-07-08 UI Cycle RB - 执行
+
+Changes:
+
+- Added an explicit `Cancel` button to the create-scheme dialog footer using
+  the shared dialog footer and common translation.
+- Wired cancel through the existing `handleCreateOpenChange(false)` path so it
+  clears the draft, resets busy/error state, and invalidates any stale create
+  request without adding a new fallback behavior.
+- Added regression coverage that starts a create request, cancels from the
+  visible footer action, then proves the late template completion does not
+  create a scheme, refresh schemes, or select anything.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "offers an explicit cancel action"`
+  failed before implementation because no button named `common.cancel` existed.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "offers an explicit cancel action"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "keeps the create dialog open|ignores stale create completions|resets create busy state|offers an explicit cancel action"`
+  passed: 1 file / 4 tests.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed: 1 file / 25 tests.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/tests/components/prompt-management-dialog.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 872 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RB - 提升
+
+Direction:
+
+- Prompt scheme creation now follows a familiar product-dialog rhythm: secondary
+  cancel action first, primary create action second.
+- Canceling an in-progress create is explicit but still root-cause transparent:
+  the request is ignored by the existing session guard rather than converted
+  into a fake success or silent fallback.
+- The settings surface becomes calmer for repeated use because setup dialogs now
+  expose visible recovery paths instead of relying on chrome-only dismissal.
+
+Non-claims:
+
+- This does not change prompt scheme creation APIs, backend cancellation,
+  duplicate-template behavior, delete semantics, prompt canvas editing, or
+  provider/model validation.

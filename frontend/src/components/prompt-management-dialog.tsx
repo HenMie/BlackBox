@@ -9,6 +9,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -573,8 +574,18 @@ function ScopeTabContent({
                 />
               </div>
             </div>
-            <div className="flex justify-end">
+            <DialogFooter>
               <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleCreateOpenChange(false)}
+                aria-label={common("cancel")}
+                title={common("cancel")}
+              >
+                {common("cancel")}
+              </Button>
+              <Button
+                type="button"
                 onClick={handleCreateScheme}
                 disabled={creating || !newName.trim()}
                 aria-busy={creating}
@@ -583,7 +594,7 @@ function ScopeTabContent({
               >
                 {createSchemeSubmitLabel}
               </Button>
-            </div>
+            </DialogFooter>
           </DialogContent>
         </Dialog>
       )}
