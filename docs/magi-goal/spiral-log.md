@@ -39365,3 +39365,56 @@ Non-claims:
   instructions, selected tables, apply payload mapping, apply result mapping,
   regenerate behavior, scheme selection, context-depth behavior, storage
   semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RBI - 审视
+
+Questions:
+
+1. 手动填充正在应用所选建议时，用户是否还能改选建议或重置当前结果？
+2. 应用中的可编辑控件是否会让前端状态和已经提交的 apply payload 脱节？
+3. 锁定 pending 控件后，应用中 busy 状态、原始选中状态和失败展示是否保持不变？
+
+Findings:
+
+- `applying` 状态下建议复选框仍可操作，但 apply payload 已经在点击应用时确定。
+- `cancelChanges` 在应用中仍可点击，会调用 `reset()` 并清空 `applyMapping`。
+- 现有测试只确认应用按钮 busy，没有覆盖应用中禁止改选和禁止重置。
+
+## 2026-07-09 UI Cycle RBI - 执行
+
+Changes:
+
+- 在 `applying` 状态下禁用手动填充建议复选框。
+- 在 `applying` 状态下禁用 `cancelChanges` 按钮，避免应用进行中重置当前结果。
+- 新增测试覆盖应用中建议选择和取消按钮被锁定，且点击取消不会触发 `reset()`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because the suggestion checkbox was still enabled.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 25 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `locks manual fill pending controls`,
+  `disabled={applying}`, `cancelChanges`, `toBeDisabled()`, and the reset guard.
+- `make test-frontend` passed: 125 files / 914 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RBI - 提升
+
+Direction:
+
+- 异步写入开始后，用户仍应看见当前选择，但不应再能改变这次写入的前端选择状态。
+- 禁用重置不是取消能力；它只是避免没有取消语义的操作在 pending 中伪装成可撤销。
+- 后续审查类似流程时，优先检查“请求已发出，但用户仍可编辑请求来源状态”的错位。
+
+Non-claims:
+
+- This does not add cancellation, rollback, optimistic writeback, retry,
+  backend abort semantics, generated-instruction changes, apply payload
+  changes, apply result mapping changes, storage semantics, or backend
+  table-fill API changes.

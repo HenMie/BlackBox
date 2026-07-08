@@ -630,6 +630,39 @@ describe("TableFillPanel", () => {
     expect(applyButton.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
+  it("locks manual fill pending controls while selected suggestions are applying", async () => {
+    mockTableFillState = {
+      ...mockTableFillState,
+      applying: true,
+      response: {
+        instructions: [
+          {
+            op: "insert",
+            table: "tasks",
+            data: { title: "Follow up" },
+          },
+        ],
+      },
+    };
+
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    switchToManualFillTab();
+
+    const suggestionSelector = screen.getByRole("checkbox", {
+      name: "Tasks opInsert fillSuggestionSelection 1",
+    });
+    expect(suggestionSelector).toBeDisabled();
+    expect(suggestionSelector).toHaveAttribute("aria-checked", "true");
+
+    const cancelButton = screen.getByRole("button", { name: "cancelChanges" });
+    expect(cancelButton).toBeDisabled();
+
+    fireEvent.click(cancelButton);
+
+    expect(resetMock).not.toHaveBeenCalled();
+  });
+
   it("describes manual fill scheme load failures without hiding generation controls", async () => {
     mockTableFillSchemesError = "manual fill schemes temporarily unavailable";
 

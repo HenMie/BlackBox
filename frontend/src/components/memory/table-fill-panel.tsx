@@ -1212,6 +1212,7 @@ function ManualFillTab({
                         {!hasResults && (
                           <Checkbox
                             checked={checked}
+                            disabled={applying}
                             onCheckedChange={() => toggleInstruction(index)}
                             aria-label={instructionSelectorLabel}
                             className="cursor-pointer"
@@ -1287,6 +1288,7 @@ function ManualFillTab({
                 </Button>
                 <Button
                   variant="outline"
+                  disabled={applying}
                   onClick={() => {
                     reset();
                     setApplyMapping([]);
