@@ -40620,3 +40620,59 @@ Non-claims:
 - This does not change manual fill apply request payloads, selected instruction
   mapping, result rendering, reset behavior, generation behavior, auto-fill
   config behavior, storage semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RCF - 审视
+
+Questions:
+
+1. 表格填充预览弹窗应用全部更改时，按钮是否表达“应用中”而不是“生成中”？
+2. 预览弹窗的应用动作是否与面板内的手动应用动作共享 `common.applying`？
+3. 弹窗内请求挂起时，按钮是否同时提供视觉 spinner 与可访问 busy/live/atomic 语义？
+
+Findings:
+
+- `TableFillPreview` 的应用按钮在 `applying` 时显示 `memory.generating`，会把应用请求误报成生成请求。
+- 同一手动填表链路中的面板应用按钮已经使用 `common.applying`，预览弹窗仍使用旧的局部生成文案。
+- 现有预览测试覆盖结果摘要和失败详情，但没有覆盖应用请求挂起时的按钮名称、busy/live/atomic 和 spinner。
+
+## 2026-07-09 UI Cycle RCF - 执行
+
+Changes:
+
+- 表格填充预览弹窗的应用按钮在 `applying` 时从 `memory.generating` 切换为 `common.applying`。
+- 同一按钮增加条件式 `aria-busy="true"`、`aria-live="polite"` 与 `aria-atomic="true"`。
+- 请求挂起时在按钮内显示 `Loader2` spinner，并保持图标 `aria-hidden`。
+- 新增测试确认应用中按钮读作 `applying`、不再暴露 `generating`，且保留 disabled/busy/live/atomic/spinner 语义。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-preview.test.tsx`
+  failed before implementation: 1 failed / 5 tests, unable to find button named
+  `applying`; the button was exposed as `generating`.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-preview.test.tsx`
+  passed after implementation: 1 file / 5 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-preview.tsx tests/components/memory/table-fill-preview.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-preview.tsx frontend/tests/components/memory/table-fill-preview.test.tsx`
+  returned `[]`.
+- Local static scan found `announces apply progress`, conditional
+  `aria-live`, conditional `aria-atomic`, `Loader2`, and
+  `tCommon("applying")`; it found no remaining `t("generating")` in the preview
+  component.
+- `make test-frontend` passed: 125 files / 943 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCF - 提升
+
+Direction:
+
+- 同一工作流里，“生成建议”和“应用更改”必须保持动作词边界清晰；错误的 pending 文案会让用户误判当前请求阶段。
+- `common.applying` 已覆盖面板按钮与预览弹窗按钮，可作为后续应用/确认类提交动作的共享状态词。
+- 后续审视应继续搜索 `applying ? t("generating")`、`aria-busy={applying}` 缺少 live/atomic、以及等待型按钮没有 spinner 的入口。
+
+Non-claims:
+
+- This does not change preview dialog grouping, apply request payloads, dialog
+  open/close behavior, result summaries, row error rendering, manual fill
+  generation behavior, storage semantics, or backend table-fill APIs.

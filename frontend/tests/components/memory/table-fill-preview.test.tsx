@@ -102,6 +102,36 @@ describe("TableFillPreview", () => {
     expect(status).toHaveAttribute("aria-atomic", "true");
   });
 
+  it("announces apply progress instead of generation progress", () => {
+    render(
+      <TableFillPreview
+        open
+        onOpenChange={vi.fn()}
+        response={{
+          instructions: [
+            {
+              op: "insert",
+              table: "characters",
+              data: { name: "Ada" },
+            },
+          ],
+        }}
+        onApply={vi.fn()}
+        applying
+        applyResult={null}
+        error={null}
+      />,
+    );
+
+    const applyButton = screen.getByRole("button", { name: "applying" });
+    expect(applyButton).toBeDisabled();
+    expect(applyButton).toHaveAttribute("aria-busy", "true");
+    expect(applyButton).toHaveAttribute("aria-live", "polite");
+    expect(applyButton).toHaveAttribute("aria-atomic", "true");
+    expect(applyButton.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByRole("button", { name: "generating" })).not.toBeInTheDocument();
+  });
+
   it("announces apply failures with concrete details", () => {
     render(
       <TableFillPreview

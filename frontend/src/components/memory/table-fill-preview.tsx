@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import { useTranslations } from "next-intl";
-import { ChevronDown, CheckCircle2, XCircle } from "lucide-react";
+import { ChevronDown, CheckCircle2, Loader2, XCircle } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -65,6 +65,7 @@ export function TableFillPreview({
   error,
 }: TableFillPreviewProps) {
   const t = useTranslations("memory");
+  const tCommon = useTranslations("common");
 
   if (!response) return null;
 
@@ -194,9 +195,17 @@ export function TableFillPreview({
             {t("cancelChanges")}
           </Button>
           {!hasResults && instructions.length > 0 && (
-            <Button onClick={onApply} disabled={applying}>
+            <Button
+              onClick={onApply}
+              disabled={applying}
+              aria-busy={applying ? "true" : undefined}
+              aria-live={applying ? "polite" : undefined}
+              aria-atomic={applying ? "true" : undefined}
+              className="gap-1.5"
+            >
+              {applying && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
               {applying
-                ? t("generating")
+                ? tCommon("applying")
                 : t("applyNChanges", { count: instructions.length })}
             </Button>
           )}
