@@ -40075,3 +40075,56 @@ Non-claims:
 - This does not change vector fetching, `loadMore` request execution, page size,
   pagination math, filters, sorting, clear execution, detail behavior, storage
   semantics, or backend vector APIs.
+
+## 2026-07-09 UI Cycle RBV - 审视
+
+Questions:
+
+1. 点击向量清空确认后，对话框内的确认按钮是否表达“清空中”，而不是继续读作普通删除？
+2. 不可撤回操作执行中，取消按钮与确认按钮是否都被锁定，避免重复提交或误以为还能退出？
+3. 顶部清空入口和对话框确认入口是否使用一致的 busy/live/atomic 语义？
+
+Findings:
+
+- `MemoryVectorViewer` 顶部清空按钮在 `clearing` 时会显示 `vectorsClearing`，但对话框确认按钮仍显示 `delete`。
+- 对话框确认按钮已有 disabled 与 `aria-busy`，但没有 `aria-live` / `aria-atomic`，状态变化不会作为完整更新播报。
+- 现有测试覆盖清空失败保留对话框，但没有覆盖清空请求进行中的对话框反馈。
+
+## 2026-07-09 UI Cycle RBV - 执行
+
+Changes:
+
+- 对话框确认按钮在 `clearing` 时从 `delete` 切换为 `vectorsClearing`。
+- 顶部清空按钮和对话框确认按钮统一使用条件式 `aria-busy`、`aria-live="polite"` 与 `aria-atomic="true"`。
+- 新增测试模拟清空请求挂起后的 rerender，验证对话框保持打开、确认按钮读作清空中、取消按钮禁用、请求只触发一次。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-vector-viewer.test.tsx`
+  failed before implementation: 1 failed / 7 tests, unable to find button named
+  `vectorsClearing`.
+- `cd frontend && npm test -- --run tests/components/memory/memory-vector-viewer.test.tsx`
+  passed after implementation: 1 file / 7 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-vector-viewer.tsx tests/components/memory/memory-vector-viewer.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-vector-viewer.tsx frontend/tests/components/memory/memory-vector-viewer.test.tsx`
+  returned `[]`.
+- Local static scan found `announces vector clearing`, conditional `aria-busy`,
+  `aria-live`, `aria-atomic`, and the dialog `vectorsClearing` label.
+- `make test-frontend` passed: 125 files / 933 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RBV - 提升
+
+Direction:
+
+- 不可撤回操作的确认按钮在执行中应保留在同一上下文内，并明确表达“正在执行”，而不是继续显示普通命令。
+- destructive action 的 busy 状态应该同时覆盖视觉文案、禁用状态和可访问播报语义。
+- 后续检查确认对话框时，优先搜索 `aria-busy={...}` 但按钮文案仍固定为 `delete` / `confirm` 的路径。
+
+Non-claims:
+
+- This does not change vector clear request execution, confirmation open/close
+  rules, clear failure handling, toast behavior, vector fetching, pagination,
+  filters, sorting, detail behavior, storage semantics, or backend vector APIs.

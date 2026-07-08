@@ -99,6 +99,44 @@ describe("MemoryVectorViewer", () => {
     expect(toastMocks.success).not.toHaveBeenCalled();
   });
 
+  it("announces vector clearing in the confirmation dialog while the request is running", async () => {
+    const user = userEvent.setup();
+    const clearAll = vi.fn(() => new Promise<void>(() => undefined));
+    let vectorState = {
+      vectors: [vectorRecord],
+      total: 1,
+      loading: false,
+      loadingMore: false,
+      hasMore: false,
+      clearing: false,
+      error: null,
+      refresh: vi.fn(),
+      loadMore: vi.fn(),
+      clearAll,
+    };
+    useMemoryVectorsMock.mockImplementation(() => vectorState);
+
+    const { rerender } = render(<MemoryVectorViewer characterId="character-1" />);
+
+    await user.click(screen.getByRole("button", { name: "vectorsClearAll" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    vectorState = { ...vectorState, clearing: true };
+    rerender(<MemoryVectorViewer characterId="character-1" />);
+
+    const clearingDialog = screen.getByRole("alertdialog");
+    const confirmButton = within(clearingDialog).getByRole("button", {
+      name: "vectorsClearing",
+    });
+    expect(confirmButton).toBeDisabled();
+    expect(confirmButton).toHaveAttribute("aria-busy", "true");
+    expect(confirmButton).toHaveAttribute("aria-live", "polite");
+    expect(confirmButton).toHaveAttribute("aria-atomic", "true");
+    expect(within(clearingDialog).getByRole("button", { name: "cancel" })).toBeDisabled();
+    expect(clearAll).toHaveBeenCalledTimes(1);
+  });
+
   it("shows the concrete clipboard copy failure", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockRejectedValue(new Error("clipboard permission denied"));

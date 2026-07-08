@@ -406,7 +406,9 @@ function MemoryVectorViewerContent({ characterId }: MemoryVectorViewerProps) {
                   setConfirmClear(true);
                 }}
                 disabled={clearing}
-                aria-busy={clearing}
+                aria-busy={clearing ? "true" : undefined}
+                aria-live={clearing ? "polite" : undefined}
+                aria-atomic={clearing ? "true" : undefined}
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 {clearing ? t("vectorsClearing") : t("vectorsClearAll")}
@@ -545,10 +547,12 @@ function MemoryVectorViewerContent({ characterId }: MemoryVectorViewerProps) {
                 void handleClearAll();
               }}
               disabled={clearing}
-              aria-busy={clearing}
+              aria-busy={clearing ? "true" : undefined}
+              aria-live={clearing ? "polite" : undefined}
+              aria-atomic={clearing ? "true" : undefined}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {tc("delete")}
+              {clearing ? t("vectorsClearing") : tc("delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
