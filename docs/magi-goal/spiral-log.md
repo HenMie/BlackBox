@@ -39859,3 +39859,60 @@ Non-claims:
 - This does not change scheme fetching, table-scheme fetching, refresh timing,
   create/duplicate/delete/save request execution, editor data models, storage
   semantics, table-fill generation, or backend memory APIs.
+
+## 2026-07-09 UI Cycle RBR - 审视
+
+Questions:
+
+1. Memory 管理里的纯文本 loading 是否能被辅助技术识别为状态？
+2. 表记录、审计日志、可见性配置、召回配置这些不同入口是否保持同一套 loading 语义？
+3. 抽出共享 loading status 后，表格记录、审计、可见性保存和召回配置加载/重试流程是否保持不变？
+
+Findings:
+
+- `MemoryTableView`、`MemoryAuditLog`、`MemoryVisibilityConfig` 和 `MemoryRecallConfig` 的初始 loading 分支都只返回普通 `<p>`。
+- 这些加载文本视觉上可见，但没有 `role="status"`、`aria-live`、`aria-busy` 或 `aria-atomic`。
+- 现有测试覆盖错误、保存、删除和 stale request，但没有覆盖这些初始 loading 状态的语义。
+
+## 2026-07-09 UI Cycle RBR - 执行
+
+Changes:
+
+- 新增 `MemoryLoadingStatus`，集中封装 memory 区域纯文本 loading 的 `status` 语义。
+- 表记录、审计日志、可见性配置、召回配置的初始 loading 分支统一使用该组件。
+- 保留原有 loading 文本和 `MemoryTableView` 的 `py-4` 间距，不改变数据流或状态判定。
+- 新增测试覆盖四个入口的初始 loading status、live、busy、atomic 和文本。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  failed before implementation: 3 failed / 21 tests, all unable to find role `status`.
+- `cd frontend && npm test -- --run tests/components/memory/memory-recall-config.test.tsx`
+  failed before implementation: 1 failed / 6 tests, unable to find role `status`.
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed after implementation: 1 file / 21 tests.
+- `cd frontend && npm test -- --run tests/components/memory/memory-recall-config.test.tsx`
+  passed after implementation: 1 file / 6 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-loading-status.tsx src/components/memory/memory-audit-log.tsx src/components/memory/memory-visibility-config.tsx src/components/memory/memory-table-view.tsx src/components/memory/memory-recall-config.tsx tests/components/memory/memory-management-surfaces.test.tsx tests/components/memory/memory-recall-config.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-loading-status.tsx frontend/src/components/memory/memory-audit-log.tsx frontend/src/components/memory/memory-visibility-config.tsx frontend/src/components/memory/memory-table-view.tsx frontend/src/components/memory/memory-recall-config.tsx frontend/tests/components/memory/memory-management-surfaces.test.tsx frontend/tests/components/memory/memory-recall-config.test.tsx`
+  returned `[]`.
+- Local static scan found `MemoryLoadingStatus`, all four new loading-state tests,
+  `aria-live="polite"`, `aria-busy="true"`, and `aria-atomic="true"`.
+- `make test-frontend` passed: 125 files / 930 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RBR - 提升
+
+Direction:
+
+- Memory 区域的 loading 文本应默认是状态，而不是普通说明文字。
+- 对纯文本 loading 抽共用组件，可以避免每个面板单独遗漏 live/busy/atomic。
+- 后续检查 memory 面板时，优先搜索普通 `<p>{tc("loading")}</p>` 或 `<p>{common.loading}</p>` 形式。
+
+Non-claims:
+
+- This does not change memory table fetching, audit fetching, visibility
+  fetching, recall config fetching, retry behavior, save/delete request
+  execution, stale request guards, storage semantics, or backend memory APIs.

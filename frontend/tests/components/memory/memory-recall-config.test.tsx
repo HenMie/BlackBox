@@ -33,6 +33,25 @@ function createDeferred<T>() {
 }
 
 describe("MemoryRecallConfig", () => {
+  it("announces initial recall config loading state", () => {
+    const pendingLoad = createDeferred<typeof recallConfig>();
+    server.use(
+      http.get("/api/v1/characters/:characterId", () =>
+        pendingLoad.promise.then((memory_recall_config) =>
+          HttpResponse.json({ memory_recall_config }),
+        ),
+      ),
+    );
+
+    render(<MemoryRecallConfig characterId="char-1" />);
+
+    const loadingStatus = screen.getByRole("status");
+    expect(loadingStatus).toHaveAttribute("aria-live", "polite");
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+    expect(loadingStatus).toHaveAttribute("aria-atomic", "true");
+    expect(loadingStatus).toHaveTextContent("loading");
+  });
+
   it("shows the concrete load failure without exposing default config as editable", async () => {
     server.use(
       http.get("/api/v1/characters/:characterId", () =>

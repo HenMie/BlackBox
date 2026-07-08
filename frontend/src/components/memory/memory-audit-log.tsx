@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { MemoryInlineError } from "./memory-inline-error";
+import { MemoryLoadingStatus } from "./memory-loading-status";
 
 function sourceBadgeVariant(source: string) {
   switch (source) {
@@ -99,7 +100,7 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
   }
 
   if (isInitialLoading) {
-    return <p className="text-sm text-muted-foreground">{tc("loading")}</p>;
+    return <MemoryLoadingStatus>{tc("loading")}</MemoryLoadingStatus>;
   }
 
   return (

@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Plus, Search, Trash2 } from "lucide-react";
 import { MemoryInlineError } from "./memory-inline-error";
+import { MemoryLoadingStatus } from "./memory-loading-status";
 
 interface MemoryTableViewProps {
   tableName: string;
@@ -238,7 +239,7 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
   }
 
   if (isInitialLoading) {
-    return <p className="text-sm text-muted-foreground py-4">{tc("loading")}</p>;
+    return <MemoryLoadingStatus className="py-4">{tc("loading")}</MemoryLoadingStatus>;
   }
 
   if (!FormComponent) {

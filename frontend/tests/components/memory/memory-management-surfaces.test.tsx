@@ -47,7 +47,7 @@ let memoryTableState: MemoryTableState;
 let auditLogState: AuditLogState;
 let visibilityState: VisibilityState;
 
-const mockTableSchemes = [
+const defaultMockTableSchemes = [
   {
     id: "scheme-1",
     user_id: "user-1",
@@ -76,6 +76,7 @@ const mockTableSchemes = [
     updated_at: "2026-01-01T00:00:00Z",
   },
 ];
+let mockTableSchemes = defaultMockTableSchemes;
 
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -190,6 +191,7 @@ function buildTaskRecord(): MemoryRecord {
 
 describe("memory management surfaces", () => {
   beforeEach(() => {
+    mockTableSchemes = defaultMockTableSchemes;
     createMock.mockReset();
     updateMock.mockReset();
     removeMock.mockReset();
@@ -233,6 +235,19 @@ describe("memory management surfaces", () => {
       refresh: refreshMock,
       updateVisibility: updateVisibilityMock,
     };
+  });
+
+  it("announces memory table initial loading state", () => {
+    memoryTableState.records = [];
+    memoryTableState.loading = true;
+
+    render(<MemoryTableView tableName="tasks" characterId="char-1" />);
+
+    const loadingStatus = screen.getByRole("status");
+    expect(loadingStatus).toHaveAttribute("aria-live", "polite");
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+    expect(loadingStatus).toHaveAttribute("aria-atomic", "true");
+    expect(loadingStatus).toHaveTextContent("loading");
   });
 
   it("keeps memory table records visible when refresh exposes a load error", () => {
@@ -371,6 +386,19 @@ describe("memory management surfaces", () => {
     });
   });
 
+  it("announces audit log initial loading state", () => {
+    auditLogState.logs = [];
+    auditLogState.loading = true;
+
+    render(<MemoryAuditLog characterId="char-1" />);
+
+    const loadingStatus = screen.getByRole("status");
+    expect(loadingStatus).toHaveAttribute("aria-live", "polite");
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+    expect(loadingStatus).toHaveAttribute("aria-atomic", "true");
+    expect(loadingStatus).toHaveTextContent("loading");
+  });
+
   it("keeps audit logs visible when audit refresh exposes a load error", () => {
     auditLogState.error = "audit log store unavailable";
 
@@ -389,6 +417,20 @@ describe("memory management surfaces", () => {
     expect(
       screen.getByRole("combobox", { name: "auditLog" }),
     ).toBeInTheDocument();
+  });
+
+  it("announces visibility config initial loading state", () => {
+    mockTableSchemes = [];
+    visibilityState.configs = [];
+    visibilityState.loading = true;
+
+    render(<MemoryVisibilityConfig characterId="char-1" />);
+
+    const loadingStatus = screen.getByRole("status");
+    expect(loadingStatus).toHaveAttribute("aria-live", "polite");
+    expect(loadingStatus).toHaveAttribute("aria-busy", "true");
+    expect(loadingStatus).toHaveAttribute("aria-atomic", "true");
+    expect(loadingStatus).toHaveTextContent("loading");
   });
 
   it("shows the concrete visibility save failure without reverting the local row", async () => {

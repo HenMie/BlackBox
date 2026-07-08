@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import type { MemoryRecallConfig as RecallConfig } from "@/hooks/use-characters";
 import { MemoryInlineError } from "./memory-inline-error";
+import { MemoryLoadingStatus } from "./memory-loading-status";
 
 interface MemoryRecallConfigProps {
   characterId: string;
@@ -180,7 +181,7 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
   }
 
   if (loading && !hasLoadedConfig) {
-    return <p className="text-sm text-muted-foreground">{tc("loading")}</p>;
+    return <MemoryLoadingStatus>{tc("loading")}</MemoryLoadingStatus>;
   }
 
   if (!hasLoadedConfig && loadError) {

@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { MemoryInlineError } from "./memory-inline-error";
+import { MemoryLoadingStatus } from "./memory-loading-status";
 
 interface MemoryVisibilityConfigProps {
   characterId: string;
@@ -124,7 +125,7 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
   }
 
   if (loading && schemeTables.length === 0 && configs.length === 0) {
-    return <p className="text-sm text-muted-foreground">{tc("loading")}</p>;
+    return <MemoryLoadingStatus>{tc("loading")}</MemoryLoadingStatus>;
   }
 
   return (
