@@ -69,6 +69,21 @@ function createDeferred<T>() {
   return { promise, resolve };
 }
 
+function makeAdminUser(overrides: Partial<AdminUser> = {}): AdminUser {
+  return {
+    id: "user-1",
+    email: "person@example.test",
+    username: "person",
+    role: "user",
+    status: "active",
+    timezone: "Asia/Shanghai",
+    last_online_at: null,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
 describe("AdminUsersPage", () => {
   beforeEach(() => {
     adminUsersState.data = {
@@ -215,17 +230,7 @@ describe("AdminUsersPage", () => {
 
   it("keeps the delete confirmation open and shows the concrete delete failure", async () => {
     const user = userEvent.setup();
-    const adminUser: AdminUser = {
-      id: "user-1",
-      email: "person@example.test",
-      username: "person",
-      role: "user",
-      status: "active",
-      timezone: "Asia/Shanghai",
-      last_online_at: null,
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-    };
+    const adminUser = makeAdminUser();
     adminUsersState.data = {
       items: [adminUser],
       total: 1,
@@ -252,6 +257,51 @@ describe("AdminUsersPage", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(mocks.deleteUser).toHaveBeenCalledWith("user-1");
     expect(mocks.refetchUsers).not.toHaveBeenCalled();
+  });
+
+  it("announces admin user deletion while the request is running", async () => {
+    const user = userEvent.setup();
+    const deleteRequest = createDeferred<void>();
+    const adminUser = makeAdminUser();
+    adminUsersState.data = {
+      items: [adminUser],
+      total: 1,
+      page: 1,
+      per_page: 20,
+    };
+    mocks.deleteUser.mockReturnValueOnce(deleteRequest.promise);
+
+    render(<AdminUsersPage />);
+
+    const tableActions = within(screen.getByRole("table")).getByRole("button", {
+      name: "actionsFor",
+    });
+    await user.click(tableActions);
+    await user.click(await screen.findByRole("menuitem", { name: "delete" }));
+    const dialog = await screen.findByRole("alertdialog");
+
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    const deletingButton = await within(dialog).findByRole("button", {
+      name: "deleting",
+    });
+    expect(deletingButton).toBeDisabled();
+    expect(deletingButton).toHaveAttribute("aria-busy", "true");
+    expect(deletingButton).toHaveAttribute("aria-live", "polite");
+    expect(deletingButton).toHaveAttribute("aria-atomic", "true");
+    expect(deletingButton.querySelector(".animate-spin")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+
+    await act(async () => {
+      deleteRequest.resolve();
+      await deleteRequest.promise;
+    });
+
+    await waitFor(() => {
+      expect(mocks.refetchUsers).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("names pagination controls", () => {

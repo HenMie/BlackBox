@@ -41280,3 +41280,68 @@ Non-claims:
   handling, create failure copy, dialog open or close rules, public
   registration behavior, user deletion behavior, role or status update
   behavior, storage semantics, or backend admin user APIs.
+
+## 2026-07-09 UI Cycle RCQ - 审视
+
+Questions:
+
+1. 管理员删除用户确认动作是否完整表达删除中状态？
+2. 删除请求挂起时，视觉用户是否能看到明确的 spinner 反馈？
+3. 现有管理员用户页测试是否覆盖删除中 live/atomic 与隐藏 spinner？
+
+Findings:
+
+- 删除确认按钮在 `deleting` 时会禁用并设置 `aria-busy`，但按钮名称仍保持
+  `common.delete`。
+- 删除按钮没有 spinner；用户只能通过禁用状态推断破坏性请求正在进行。
+- 现有测试覆盖删除失败保持确认框和具体错误详情，但没有覆盖删除请求挂起时的
+  busy/live/atomic 与视觉反馈。
+
+## 2026-07-09 UI Cycle RCQ - 执行
+
+Changes:
+
+- 增加 `deleteSubmitLabel`，让删除确认按钮在 `deleting` 时同步使用
+  `common.deleting` 作为可见文本、`aria-label` 和 `title`。
+- 删除确认按钮在请求挂起时使用条件式 `aria-busy="true"`、
+  `aria-live="polite"` 与 `aria-atomic="true"`。
+- 请求挂起时在删除确认按钮内显示 `Loader2` spinner，并保持图标
+  `aria-hidden`。
+- 扩展管理员用户页测试，覆盖删除请求挂起时的 disabled、busy/live/atomic 和
+  隐藏 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  failed before implementation: 1 failed / 8 tests, the pending delete button
+  was still named `delete` instead of `deleting`.
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  passed after implementation: 1 file / 8 tests.
+- `cd frontend && npm run lint -- src/app/admin/users/page.tsx tests/components/admin/admin-users-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/admin/users/page.tsx frontend/tests/components/admin/admin-users-page.test.tsx`
+  returned `[]`.
+- Local static scan found `deleteSubmitLabel`, conditional `aria-busy`,
+  conditional `aria-live`, conditional `aria-atomic`, `Loader2`, `animate-spin`,
+  and the focused test assertion for the hidden spinner.
+- `make test-frontend` passed: 125 files / 948 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCQ - 提升
+
+Direction:
+
+- 破坏性确认动作不能只靠禁用状态表达进度；删除中要同时有可访问名称、live
+  announcement 和可见进度符号。
+- 删除、创建、保存这类提交动作应共享同一交互质量基线，但保持每个操作自己的
+  语义和测试。
+- 后续同类审视可继续看角色/状态菜单更新、贴纸上传和记忆抽屉里的 pending
+  反馈，仍保持每次提交只覆盖一种操作语义。
+
+Non-claims:
+
+- This does not change delete user payloads, delete success handling, delete
+  failure copy, dialog open or close rules, create user behavior, public
+  registration behavior, role or status update behavior, storage semantics, or
+  backend admin user APIs.

@@ -85,6 +85,7 @@ export default function AdminUsersPage() {
   const [deleting, setDeleting] = useState(false);
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 0;
   const createSubmitLabel = creating ? tCommon("creating") : tCommon("create");
+  const deleteSubmitLabel = deleting ? tCommon("deleting") : tCommon("delete");
 
   async function handleCreate() {
     setCreating(true);
@@ -401,10 +402,15 @@ export default function AdminUsersPage() {
                 void handleDelete();
               }}
               disabled={deleting}
-              aria-busy={deleting}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              aria-busy={deleting ? "true" : undefined}
+              aria-live={deleting ? "polite" : undefined}
+              aria-atomic={deleting ? "true" : undefined}
+              aria-label={deleteSubmitLabel}
+              title={deleteSubmitLabel}
+              className="gap-1.5 bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {tCommon("delete")}
+              {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+              {deleteSubmitLabel}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
