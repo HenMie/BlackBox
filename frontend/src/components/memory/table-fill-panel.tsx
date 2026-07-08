@@ -1125,7 +1125,12 @@ function ManualFillTab({
 
       {/* No suggestions */}
       {response && instructions.length === 0 && !generating && (
-        <div className="flex flex-col items-center py-6 gap-2">
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className="flex flex-col items-center py-6 gap-2"
+        >
           <p className="text-sm text-muted-foreground">{t("noSuggestions")}</p>
           <Button variant="outline" size="sm" onClick={handleGenerate} className="cursor-pointer">
             {t("fillGenerate")}

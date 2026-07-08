@@ -552,6 +552,24 @@ describe("TableFillPanel", () => {
     expect(screen.queryByRole("button", { name: "fillGenerate" })).not.toBeInTheDocument();
   });
 
+  it("announces empty manual fill results", async () => {
+    mockTableFillState = {
+      ...mockTableFillState,
+      response: {
+        instructions: [],
+      },
+    };
+
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    switchToManualFillTab();
+
+    const emptyResult = screen.getByRole("status");
+    expect(emptyResult).toHaveAttribute("aria-live", "polite");
+    expect(emptyResult).toHaveTextContent("noSuggestions");
+    expect(screen.getByRole("button", { name: "fillGenerate" })).toBeInTheDocument();
+  });
+
   it("explains why manual fill apply is disabled when no suggestion is selected", async () => {
     mockTableFillState = {
       ...mockTableFillState,

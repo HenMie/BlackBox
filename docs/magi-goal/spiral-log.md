@@ -39258,3 +39258,56 @@ Non-claims:
 - This does not change generation execution, generated instructions, selected
   tables, generation arguments, scheme selection, context-depth behavior,
   apply behavior, error handling, storage semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RBG - 审视
+
+Questions:
+
+1. 手动填充生成完成但没有建议时，用户是否能把它感知为一次明确结果？
+2. 空结果是否只显示文本和重新生成按钮，缺少状态语义？
+3. 增加空结果状态语义后，重新生成入口和生成参数是否保持不变？
+
+Findings:
+
+- `noSuggestions` 已作为可见文本出现，但外层没有 `role="status"` 或 live region 语义。
+- 生成中和应用结果已有 status 语义，空结果仍是同一反馈链路中的缺口。
+- 现有测试没有覆盖“生成完成但没有建议”的可访问状态。
+
+## 2026-07-09 UI Cycle RBG - 执行
+
+Changes:
+
+- 为手动填充空结果区域增加 `role="status"`、`aria-live="polite"` 和
+  `aria-atomic="true"`。
+- 新增测试覆盖空结果可被读取，并保留重新生成按钮。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because the empty result had no `status` role.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 23 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local static scan found `announces empty manual fill results`, `noSuggestions`,
+  `role="status"`, `aria-live="polite"`, and `aria-atomic="true"`.
+- `make test-frontend` passed: 125 files / 912 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RBG - 提升
+
+Direction:
+
+- AI 工作流的空结果也应是明确结果，而不是“没有内容所以只显示一句话”。
+- 反馈链路现在覆盖生成中、空结果、应用结果和单条失败；后续可以优先检查用户下一步动作是否足够明确。
+- 审查类似空状态时，先区分“初始空”、“加载空”和“完成后无结果”，并给完成后无结果明确状态语义。
+
+Non-claims:
+
+- This does not change generation execution, generated instructions, selected
+  tables, generation arguments, regenerate behavior, scheme selection,
+  context-depth behavior, apply behavior, storage semantics, or backend
+  table-fill APIs.
