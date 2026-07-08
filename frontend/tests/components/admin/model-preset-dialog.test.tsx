@@ -126,6 +126,34 @@ describe("ModelPresetDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 
+  it("keeps the dialog open and disables close affordances while saving", async () => {
+    const user = userEvent.setup();
+    const updateRequest = createDeferred<void>();
+    const onOpenChange = vi.fn();
+    mocks.update.mockReturnValueOnce(updateRequest.promise);
+
+    render(
+      <ModelPresetDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        preset={preset}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    const savingButton = await screen.findByRole("button", { name: "saving" });
+    expect(savingButton).toBeDisabled();
+    expect(savingButton).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "cancel" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "close" })).not.toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
   it("shows the concrete decrypt failure", async () => {
     const user = userEvent.setup();
     mocks.decrypt.mockRejectedValue(new Error("key vault unavailable"));

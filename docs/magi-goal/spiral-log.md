@@ -36146,3 +36146,71 @@ Non-claims:
 - This does not change character API semantics, backend request cancellation,
   avatar upload behavior, character settings, memory defaults, conversation
   creation, or post-create success actions.
+
+## 2026-07-08 UI Cycle RG - 审视
+
+Questions:
+
+1. While an admin model preset save is pending, does the dialog still expose a
+   close path that implies the request can be canceled?
+2. Does the model preset save action expose a machine-readable busy state, or
+   only a changed button label?
+3. Is provider credential configuration using the same pending-save trust
+   vocabulary as the relationship and prompt dialogs?
+
+Findings:
+
+- `ModelPresetDialog` already disabled the footer cancel action during save,
+  but the top-right close affordance remained visible.
+- The dialog root still forwarded close requests while `saving` was true, so
+  Escape or chrome dismissal could make an already-started save look canceled.
+- The save button changed its text to `common.saving`, but did not expose
+  `aria-busy`, `aria-label`, or a stable title for the pending state.
+
+## 2026-07-08 UI Cycle RG - 执行
+
+Changes:
+
+- Added a save-aware dialog open-change handler that ignores close requests
+  while a model preset save is pending.
+- Hid the top-right close affordance during pending save, matching the safer
+  character-dialog behavior.
+- Added explicit `type`, `aria-label`, `title`, and `aria-busy` semantics to
+  the model preset footer actions.
+- Added regression coverage for disabled cancel, hidden close, Escape
+  dismissal blocking, and the save button's busy state.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx -t "keeps the dialog open"`
+  failed before implementation because the pending save button lacked
+  `aria-busy="true"`.
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx -t "keeps the dialog open"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/admin/model-preset-dialog.test.tsx`
+  passed: 1 file / 8 tests.
+- `cd frontend && npm run lint -- src/components/settings/model-preset-dialog.tsx tests/components/admin/model-preset-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/model-preset-dialog.tsx frontend/tests/components/admin/model-preset-dialog.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 878 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RG - 提升
+
+Direction:
+
+- Model credential changes now use the same explicit pending-save contract as
+  the primary relationship dialog: visible cancel becomes disabled, chrome close
+  disappears, and Escape dismissal is ignored once the request starts.
+- Trust-critical admin controls should not visually offer an escape hatch that
+  cannot actually cancel the already-submitted operation.
+- Pending states should be visible to users and assistive technology, not only
+  implied by button copy.
+
+Non-claims:
+
+- This does not change model preset API semantics, provider validation,
+  credential encryption/decryption behavior, pricing calculations, preset list
+  refresh behavior, backend request cancellation, or admin authorization.

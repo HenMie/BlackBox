@@ -182,6 +182,11 @@ export function ModelPresetDialog({
     }
   }
 
+  function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen && saving) return;
+    onOpenChange(nextOpen);
+  }
+
   function handleProviderChange(nextProvider: string) {
     setProvider(nextProvider);
 
@@ -343,9 +348,12 @@ export function ModelPresetDialog({
   const apiKeyActionLabel =
     isEdit && !decrypted ? t("decryptKey") : showKey ? t("hideKey") : t("showKey");
 
+  const cancelLabel = tc("cancel");
+  const saveLabel = saving ? tc("saving") : tc("save");
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent showCloseButton={!saving}>
         <DialogHeader>
           <DialogTitle>{isEdit ? t("edit") : t("add")}</DialogTitle>
           <DialogDescription>{t("pricingDescription")}</DialogDescription>
@@ -478,11 +486,25 @@ export function ModelPresetDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-            {tc("cancel")}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => handleOpenChange(false)}
+            disabled={saving}
+            aria-label={cancelLabel}
+            title={cancelLabel}
+          >
+            {cancelLabel}
           </Button>
-          <Button onClick={handleSave} disabled={saving || !canSave}>
-            {saving ? tc("saving") : tc("save")}
+          <Button
+            type="button"
+            onClick={handleSave}
+            disabled={saving || !canSave}
+            aria-busy={saving}
+            aria-label={saveLabel}
+            title={saveLabel}
+          >
+            {saveLabel}
           </Button>
         </DialogFooter>
       </DialogContent>
