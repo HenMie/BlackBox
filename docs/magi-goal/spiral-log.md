@@ -37200,3 +37200,77 @@ Non-claims:
   backend cancellation, prompt canvas save behavior, scheme selection rules,
   character binding refresh, or stale handling caused by an explicit parent
   unmount.
+
+## 2026-07-08 UI Cycle RV - 审视
+
+Questions:
+
+1. Does the prompt-management shell protect pending template writes, not just
+   duplicate-template requests?
+2. Are template update, rename, and scope-change operations using the same
+   visible busy contract at the parent dialog boundary?
+3. Can the template editor report write activity without leaking individual
+   action details into the top-level dialog?
+
+Findings:
+
+- The previous prompt-management pass correctly hid the top-level close
+  affordance during template duplication.
+- Template update writes still ran through `updateTemplate` without reporting
+  template busy state, so the top-level close affordance stayed visible while
+  the recovery path remained inside the same parent dialog.
+- Template rename and scope changes shared the same service call shape and
+  failure surface, so they needed the same dismissal lock rather than separate
+  button-local treatment.
+
+## 2026-07-08 UI Cycle RV - 执行
+
+Changes:
+
+- Added a template write counter inside `TemplateEditor`.
+- Derived template busy state from both duplicate-template requests and active
+  template write requests.
+- Wrapped template rename, scope change, and field update handlers in a
+  begin/finally write lifecycle so successful and failed requests both release
+  the parent busy state.
+- Added regression coverage proving the top-level prompt-management close
+  affordance disappears while a template update request is pending and returns
+  after the request settles.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "hides top-level close affordances while template updates"`
+  failed before implementation because the top-level close button remained
+  visible during a pending template update.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx -t "hides top-level close affordances while template updates"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx tests/components/character-settings-panel.test.tsx`
+  passed: 2 files / 40 tests.
+- `cd frontend && npm run lint -- src/components/prompt-management-dialog.tsx tests/components/prompt-management-dialog.test.tsx src/components/character-settings-panel.tsx tests/components/character-settings-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/tests/components/prompt-management-dialog.test.tsx frontend/src/components/character-settings-panel.tsx frontend/tests/components/character-settings-panel.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 891 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompt-management-dialog.tsx frontend/tests/components/prompt-management-dialog.test.tsx`
+  returned `[]`.
+
+## 2026-07-08 UI Cycle RV - 提升
+
+Direction:
+
+- Prompt management now treats all template writes as parent-dialog-level work,
+  so the user cannot accidentally dismiss the visible recovery surface mid-save.
+- Child editors should expose action-independent busy state upward when their
+  pending work depends on the parent shell for feedback, errors, or recovery.
+- Counters are preferable to a single boolean when multiple same-scope writes
+  can overlap, because the shell should remain locked until the last request
+  settles.
+
+Non-claims:
+
+- This does not change prompt API semantics, backend cancellation, prompt
+  canvas save behavior, duplicate-template behavior, scheme create/delete
+  flows, scheme selection rules, bound character refresh, or stale handling
+  caused by an explicit parent unmount.

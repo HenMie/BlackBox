@@ -759,16 +759,28 @@ function TemplateEditor({
     useState<PromptManagementAlertMessage | null>(null);
   const [actionError, setActionError] = useState<PromptManagementAlertMessage | null>(null);
   const [duplicating, setDuplicating] = useState(false);
+  const [templateWriteCount, setTemplateWriteCount] = useState(0);
   const duplicateRequestActiveRef = useRef(false);
   const canvasRef = useRef<PromptCanvasRef>(null);
+  const templateBusy = duplicating || templateWriteCount > 0;
 
   useEffect(() => {
-    onBusyChange?.(duplicating);
-  }, [duplicating, onBusyChange]);
+    onBusyChange?.(templateBusy);
+  }, [templateBusy, onBusyChange]);
 
   useEffect(() => () => {
     onBusyChange?.(false);
   }, [onBusyChange]);
+
+  const beginTemplateWrite = () => {
+    let finished = false;
+    setTemplateWriteCount((count) => count + 1);
+    return () => {
+      if (finished) return;
+      finished = true;
+      setTemplateWriteCount((count) => count - 1);
+    };
+  };
 
   const loadBoundCharacters = async () => {
     if (!templateId) return;
@@ -809,6 +821,7 @@ function TemplateEditor({
 
   const handleNameChange = async (name: string) => {
     if (!templateId || template?.is_default) return;
+    const finishTemplateWrite = beginTemplateWrite();
     setActionError(null);
     try {
       await updateTemplate(templateId, { name });
@@ -818,11 +831,14 @@ function TemplateEditor({
         title: t("templateUpdateFailed"),
         detail: resolvePromptManagementError(error, t("templateUpdateFailed")),
       });
+    } finally {
+      finishTemplateWrite();
     }
   };
 
   const handleScopeChange = async (scope: string) => {
     if (!templateId || template?.is_default) return;
+    const finishTemplateWrite = beginTemplateWrite();
     setActionError(null);
     try {
       await updateTemplate(templateId, { scope });
@@ -832,6 +848,8 @@ function TemplateEditor({
         title: t("templateUpdateFailed"),
         detail: resolvePromptManagementError(error, t("templateUpdateFailed")),
       });
+    } finally {
+      finishTemplateWrite();
     }
   };
 
@@ -855,6 +873,7 @@ function TemplateEditor({
 
   const handleTemplateUpdate = async (fields: Record<string, unknown>) => {
     if (!templateId) return;
+    const finishTemplateWrite = beginTemplateWrite();
     setActionError(null);
     try {
       await updateTemplate(templateId, fields as Parameters<typeof updateTemplate>[1]);
@@ -864,6 +883,8 @@ function TemplateEditor({
         title: t("templateUpdateFailed"),
         detail: resolvePromptManagementError(error, t("templateUpdateFailed")),
       });
+    } finally {
+      finishTemplateWrite();
     }
   };
 

@@ -731,6 +731,36 @@ describe("PromptManagementDialog", () => {
     expect(refreshTemplateMock).not.toHaveBeenCalled();
   });
 
+  it("hides top-level close affordances while template updates are pending", async () => {
+    const user = userEvent.setup();
+    const updateRequest = createDeferred<unknown>();
+    updateTemplateMock.mockReturnValueOnce(updateRequest.promise);
+
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
+
+    expect(screen.getByRole("button", { name: "common.close" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "update-template" }));
+
+    await waitFor(() => {
+      expect(updateTemplateMock).toHaveBeenCalledWith("tpl-1", { temperature: 0.4 });
+    });
+    expect(screen.queryByRole("button", { name: "common.close" })).not.toBeInTheDocument();
+
+    await act(async () => {
+      updateRequest.resolve(undefined);
+      await updateRequest.promise;
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "common.close" })).toBeInTheDocument();
+    });
+  });
+
   it("names duplicate template failures", async () => {
     const user = userEvent.setup();
     duplicateTemplateMock.mockRejectedValueOnce(new Error("duplicate quota reached"));
