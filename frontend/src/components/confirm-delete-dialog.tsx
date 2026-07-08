@@ -39,6 +39,7 @@ export function ConfirmDeleteDialog({
   const confirmLabel = loading ? tc("deleting") : t("confirmDelete");
 
   function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen && loading) return;
     if (!nextOpen) {
       setTypedName("");
     }
@@ -71,6 +72,7 @@ export function ConfirmDeleteDialog({
             placeholder={name}
             autoComplete="off"
             autoFocus
+            disabled={loading}
           />
         </div>
 

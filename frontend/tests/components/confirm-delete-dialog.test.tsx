@@ -60,4 +60,27 @@ describe("ConfirmDeleteDialog", () => {
     expect(confirmButton).toHaveAttribute("aria-busy", "true");
     expect(confirmButton).toHaveAttribute("title", "common.deleting");
   });
+
+  it("locks the confirmation dialog while deletion is pending", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+
+    render(
+      <ConfirmDeleteDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        name="Avery"
+        onConfirm={vi.fn()}
+        loading={true}
+      />,
+    );
+
+    const nameInput = screen.getByLabelText("character.typeNameToConfirm.Avery");
+    expect(nameInput).toBeDisabled();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
 });

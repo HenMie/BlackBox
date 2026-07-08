@@ -36355,3 +36355,70 @@ Non-claims:
   algorithms, character switching behavior beyond existing stale-request
   invalidation, backend request cancellation, date calculations, or
   authorization.
+
+## 2026-07-08 UI Cycle RJ - 审视
+
+Questions:
+
+1. Does the shared character deletion confirmation follow the same pending
+   contract as the newer trust-critical dialogs?
+2. While deletion is already pending, can the user still edit the typed
+   confirmation text or dismiss the dialog with Escape?
+3. Because this dialog is reused from the character sidebar, is the destructive
+   flow stable enough when backend deletion is slow or fails?
+
+Findings:
+
+- `ConfirmDeleteDialog` already disabled footer cancel and confirm while
+  `loading` was true, and the confirm button exposed `aria-busy`.
+- The typed-name input stayed editable during pending deletion.
+- The root alert-dialog open-change handler still accepted close requests while
+  `loading` was true, clearing local confirmation state and notifying the
+  parent as if the pending operation could be canceled locally.
+
+## 2026-07-08 UI Cycle RJ - 执行
+
+Changes:
+
+- Guarded shared delete-confirmation close requests while deletion is pending.
+- Disabled the typed-name confirmation input during pending deletion.
+- Added regression coverage for locked pending state, including frozen input,
+  Escape dismissal blocking, and preserved alert-dialog presence.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/confirm-delete-dialog.test.tsx -t "locks the confirmation dialog"`
+  failed before implementation because the typed-name input was still enabled
+  during pending deletion.
+- `cd frontend && npm test -- --run tests/components/confirm-delete-dialog.test.tsx -t "locks the confirmation dialog"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/confirm-delete-dialog.test.tsx`
+  passed: 1 file / 3 tests.
+- `cd frontend && npm run lint -- src/components/confirm-delete-dialog.tsx tests/components/confirm-delete-dialog.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/confirm-delete-dialog.tsx frontend/tests/components/confirm-delete-dialog.test.tsx`
+  returned `[]`.
+- `cd frontend && npm test -- --run tests/components/character-sidebar.test.tsx`
+  passed: 1 file / 6 tests.
+- `make test-frontend` passed: 125 files / 882 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RJ - 提升
+
+Direction:
+
+- Shared destructive confirmations now follow the same rule as character,
+  profile, model, and anniversary dialogs: before submission, escape is
+  explicit; after submission, the local UI stops implying the request can be
+  canceled.
+- Typed confirmation fields should not remain live during the destructive
+  operation they just authorized.
+- Reusable trust components should carry the strongest interaction contract,
+  because every downstream surface inherits their affordance semantics.
+
+Non-claims:
+
+- This does not change character deletion API semantics, sidebar list refresh
+  behavior, backend request cancellation, authorization, delete error wording,
+  or non-character delete confirmations that do not use `ConfirmDeleteDialog`.
