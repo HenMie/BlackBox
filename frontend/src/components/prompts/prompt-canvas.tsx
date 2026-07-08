@@ -548,6 +548,8 @@ const PromptCanvas = forwardRef<
   }
 
   function handleUpdateBlock(id: string, data: Partial<PromptBlock>) {
+    if (reordering) return;
+
     // Optimistic update
     setBlocks((prev) =>
       prev.map((b) => (b.id === id ? { ...b, ...data } : b))
@@ -921,8 +923,8 @@ const PromptCanvas = forwardRef<
                         <Button
                           variant="ghost"
                           size="sm"
-                          disabled={batchUpdating}
-                          aria-busy={batchUpdating}
+                          disabled={batchUpdating || reordering}
+                          aria-busy={batchUpdating || reordering}
                           aria-label={batchActionsLabel}
                           title={batchActionsLabel}
                         >
@@ -960,8 +962,8 @@ const PromptCanvas = forwardRef<
                   variant="outline"
                   size="sm"
                   onClick={handleAddBlock}
-                  disabled={addingBlock}
-                  aria-busy={addingBlock}
+                  disabled={addingBlock || reordering}
+                  aria-busy={addingBlock || reordering}
                   aria-label={addBlockLabel}
                   title={addBlockLabel}
                 >

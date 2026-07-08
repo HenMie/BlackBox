@@ -34276,3 +34276,73 @@ Non-claims:
 - This does not change reorder API semantics, drag sensor behavior, delete or
   batch payloads, preview rendering, variables, token estimation, or template
   switching behavior.
+
+## 2026-07-08 UI Cycle QD - 审视
+
+Questions:
+
+1. While a prompt block reorder save is in flight, can the user still edit the
+   same block list?
+2. Could a title/content/toggle/delete/add/batch action started during reorder
+   be overwritten by the reorder response that replaces the block array?
+3. Should the existing reorder busy state freeze only drag handles, or all
+   block-editing controls that can mutate the same data set?
+
+Findings:
+
+- Reorder saving already disabled drag handles and showed explicit saving
+  feedback, but block switches, action menus, role/title/content fields, add,
+  and batch actions were still active.
+- Those controls write into the same `blocks` state and backend block set that
+  the reorder response replaces.
+- Keeping them active made the editor feel interactive but not trustworthy:
+  changes made during the reorder window could race with the reorder response.
+
+## 2026-07-08 UI Cycle QD - 执行
+
+Changes:
+
+- Added a unified editing-disabled state in `InlineBlockCard` so reordering
+  freezes switches, action menus, role select, title input, content editor, and
+  variable insertion, while preserving normal read-only behavior.
+- Added a Canvas-level guard so `handleUpdateBlock` ignores block updates while
+  reorder saving is active, covering programmatic events as well as disabled UI.
+- Disabled add-block and batch-action toolbar buttons during reorder saving.
+- Added a regression test proving block-level controls and list-level mutation
+  controls are disabled while reorder saving is in flight, and restored after
+  the reorder completes.
+
+Verification:
+
+- The new focused regression test failed before implementation because the
+  block inclusion switch remained enabled while reorder saving was in flight.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "freezes block editing controls"`
+  passed after implementation: 1 file / 1 selected test.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 27 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx src/components/prompts/inline-block-card.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/prompt-canvas.tsx frontend/src/components/prompts/inline-block-card.tsx frontend/tests/components/prompts/prompt-canvas.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 849 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+- Started a temporary frontend dev server on port 3119 and
+  `curl -fsS http://127.0.0.1:3119/healthz` returned `{"status":"ok"}`;
+  the server was stopped after validation and port 3119 was clear.
+
+## 2026-07-08 UI Cycle QD - 提升
+
+Direction:
+
+- A save-in-flight state should describe the interaction boundary, not only the
+  icon that triggered it.
+- The prompt editor now treats reorder as a short atomic structure save: users
+  can see it happening, cannot submit conflicting mutations during the window,
+  and regain controls once backend truth returns.
+
+Non-claims:
+
+- This does not change reorder API semantics, delete confirmation behavior,
+  batch payloads, variable insertion behavior outside reorder saving, preview
+  rendering, token estimation, or template switching behavior.

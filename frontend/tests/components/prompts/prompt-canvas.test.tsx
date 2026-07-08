@@ -916,6 +916,70 @@ describe("PromptCanvas", () => {
       .not.toBeInTheDocument();
   });
 
+  it("freezes block editing controls while a reorder save is in flight", async () => {
+    const secondBlock: PromptBlock = {
+      ...promptBlock,
+      id: "block-2",
+      title: "Style",
+      content: "Keep replies concise.",
+      order_no: 1,
+    };
+    const reorderRequest = createDeferred<PromptBlock[]>();
+    promptApiMocks.reorderBlocks.mockReturnValueOnce(reorderRequest.promise);
+
+    render(<PromptCanvas template={makeTemplate([promptBlock, secondBlock])} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("test-reorder-blocks"));
+      await Promise.resolve();
+    });
+
+    await screen.findByRole("status", { name: "reorderingBlocksFor:Warm Chat" });
+    expect(screen.getByRole("button", { name: "batchActions" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }))
+      .toBeDisabled();
+    expect(screen.getByRole("switch", { name: "blockInclusion:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("button", { name: "blockActionsFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "fields.roleFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }))
+      .toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "fields.contentFor:Opening" }))
+      .toBeDisabled();
+
+    fireEvent.click(screen.getByRole("switch", { name: "blockInclusion:Opening" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
+      target: { value: "Ignored title" },
+    });
+
+    expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      reorderRequest.resolve([
+        { ...secondBlock, order_no: 0 },
+        { ...promptBlock, order_no: 1 },
+      ]);
+      await reorderRequest.promise;
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("status", { name: "reorderingBlocksFor:Warm Chat" }))
+        .not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("switch", { name: "blockInclusion:Opening" }))
+      .not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "blockActionsFor:Opening" }))
+      .not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "batchActions" }))
+      .not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "addBlockFor:Warm Chat" }))
+      .not.toBeDisabled();
+  });
+
   it("rolls back batch updates and shows the concrete failure", async () => {
     const user = userEvent.setup();
     const onRefresh = vi.fn();

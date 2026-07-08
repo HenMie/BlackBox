@@ -106,6 +106,7 @@ function InlineBlockCard({
     transition,
     opacity: isDragging ? 0.5 : 1,
   };
+  const editingDisabled = readOnly || reordering;
 
   const contentPreview = getContentPreview(block.content, t("contentPreview"));
   const roleLabel = getPromptRoleLabel(t, block.role);
@@ -222,7 +223,7 @@ function InlineBlockCard({
           {/* Enabled switch */}
           <Switch
             checked={block.enabled}
-            disabled={readOnly}
+            disabled={editingDisabled}
             onCheckedChange={(v) => onUpdate(block.id, { enabled: v })}
             aria-label={blockInclusionLabel}
             title={blockInclusionStateLabel}
@@ -237,6 +238,8 @@ function InlineBlockCard({
                   variant="ghost"
                   size="icon"
                   className="size-7 shrink-0"
+                  disabled={reordering}
+                  aria-busy={reordering}
                   aria-label={blockActionsLabel}
                   title={blockActionsLabel}
                 >
@@ -267,7 +270,7 @@ function InlineBlockCard({
                 <Select
                   value={block.role}
                   onValueChange={(v) => onUpdate(block.id, { role: v })}
-                  disabled={readOnly}
+                  disabled={editingDisabled}
                 >
                   <SelectTrigger
                     className="h-8 text-xs"
@@ -288,7 +291,7 @@ function InlineBlockCard({
                 <Input
                   className="h-8 text-xs"
                   value={block.title}
-                  disabled={readOnly}
+                  disabled={editingDisabled}
                   aria-label={titleFieldLabel}
                   title={titleFieldLabel}
                   onChange={(e) => onUpdate(block.id, { title: e.target.value })}
@@ -298,7 +301,7 @@ function InlineBlockCard({
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <Label className="text-xs">{t("fields.content")}</Label>
-                {!readOnly && (
+                {!editingDisabled && (
                   <VariablePicker
                     scope={scope ?? "chat"}
                     targetTitle={block.title}
@@ -312,7 +315,7 @@ function InlineBlockCard({
               </div>
               <HighlightTextarea
                 value={block.content}
-                disabled={readOnly}
+                disabled={editingDisabled}
                 ariaLabel={contentFieldLabel}
                 title={contentFieldLabel}
                 onChange={(val) => onUpdate(block.id, { content: val })}
