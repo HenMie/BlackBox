@@ -690,10 +690,12 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
               <div
                 role="status"
                 aria-busy="true"
+                aria-live="polite"
+                aria-atomic="true"
                 aria-label={autoTaggingLabel}
                 className="flex items-center gap-2 text-sm text-muted-foreground"
               >
-                <Loader2 className="size-4 animate-spin" />
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                 {autoTaggingLabel}
               </div>
             ) : (

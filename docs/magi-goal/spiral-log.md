@@ -41667,3 +41667,58 @@ Non-claims:
   save failure copy, dialog reset behavior, upload behavior, auto-tagging
   behavior, pack creation behavior, pack delete behavior, sticker delete
   behavior, storage semantics, or backend sticker APIs.
+
+## 2026-07-09 UI Cycle RCW - 审视
+
+Questions:
+
+1. 自动标记生成标签时的 status 是否和其它 pending 状态一样显式公告？
+2. 自动标记 spinner 是否对辅助技术隐藏，避免读屏暴露纯装饰图标？
+3. 现有测试是否覆盖自动标记状态的 live/atomic 与图标语义？
+
+Findings:
+
+- 自动标记状态已有 `role="status"`、`aria-busy="true"` 和 `autoTagging` 名称。
+- 自动标记状态没有显式 `aria-live` / `aria-atomic`，和其它已收敛的 pending 控件不一致。
+- `Loader2` spinner 没有 `aria-hidden`；现有测试只覆盖 `aria-busy` 和自动填充结果。
+
+## 2026-07-09 UI Cycle RCW - 执行
+
+Changes:
+
+- 自动标记 status 增加显式 `aria-live="polite"` 和 `aria-atomic="true"`。
+- 自动标记 `Loader2` spinner 增加 `aria-hidden="true"`。
+- 扩展自动标记 pending 测试，覆盖 busy/live/atomic 和隐藏 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  failed before implementation: 1 failed / 14 tests, the auto-tagging status
+  lacked `aria-live`.
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  passed after implementation: 1 file / 14 tests.
+- `cd frontend && npm run lint -- src/components/sticker-grid.tsx tests/components/sticker-grid.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx frontend/tests/components/sticker-grid.test.tsx`
+  returned `[]`.
+- Local static scan found `autoTaggingLabel`, explicit `aria-live`,
+  explicit `aria-atomic`, and hidden `Loader2` spinner in the auto-tagging
+  status path.
+- `make test-frontend` passed: 125 files / 952 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCW - 提升
+
+Direction:
+
+- 非按钮型 status 也要和按钮型 pending 保持同一语义基线：busy、live、atomic 与装饰图标隐藏。
+- 添加贴纸流程的自动标记与保存两个 pending 状态现在都具备明确公告和可见反馈。
+- 后续同类审视可转向贴纸上传器自身的错误、进度和文件限制提示，但本块不声明上传器已完成。
+
+Non-claims:
+
+- This does not change auto-tagging request semantics, auto-tagging success
+  handling, auto-tagging failure copy, tag parsing, save behavior, upload
+  behavior, pack creation behavior, pack delete behavior, sticker delete
+  behavior, storage semantics, or backend sticker APIs.

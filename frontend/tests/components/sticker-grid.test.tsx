@@ -502,6 +502,12 @@ describe("StickerGrid", () => {
 
     const status = screen.getByRole("status", { name: "autoTagging" });
     expect(status).toHaveAttribute("aria-busy", "true");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveAttribute("aria-atomic", "true");
+    expect(status.querySelector(".animate-spin")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
 
     resolveAutoTag({ tags: ["happy", "wave"] });
 
