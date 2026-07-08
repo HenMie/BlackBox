@@ -40730,3 +40730,57 @@ Non-claims:
 - This does not change recall config validation, save request payloads,
   reset-to-default behavior, stale request handling, load failure handling,
   storage semantics, or backend character APIs.
+
+## 2026-07-09 UI Cycle RCH - 审视
+
+Questions:
+
+1. 记忆表单共用底座保存中时，是否和记忆配置入口一样暴露 busy/live/atomic？
+2. 共用表单保存请求挂起时，视觉用户是否能看到 spinner 反馈？
+3. 修复共用底座是否能让角色、事件、任务、世界锚点等记忆编辑表单继承一致保存反馈？
+
+Findings:
+
+- `MemoryFormBase` 的保存按钮在 `saving` 时会禁用并显示 `common.saving`，但缺少 `aria-busy`、`aria-live` 与 `aria-atomic`。
+- 该底座被多个记忆表单复用；局部缺口会扩散到角色、事件、任务、世界锚点、聊天摘要等编辑入口。
+- 现有测试只覆盖按钮类型、标题和保存错误 alert，没有覆盖保存请求挂起时的可访问语义和 spinner。
+
+## 2026-07-09 UI Cycle RCH - 执行
+
+Changes:
+
+- `MemoryFormBase` 保存按钮在 `saving` 时增加条件式 `aria-busy="true"`、`aria-live="polite"` 与 `aria-atomic="true"`。
+- 请求挂起时在按钮内显示 `Loader2` spinner，并保持图标 `aria-hidden`。
+- 新增测试覆盖保存中按钮读作 `saving`、保持禁用、保留 `title`、暴露 busy/live/atomic，并显示隐藏于读屏的 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-form-base.test.tsx`
+  failed before implementation: 1 failed / 3 tests, `aria-busy="true"` was
+  missing from the `saving` button.
+- `cd frontend && npm test -- --run tests/components/memory/memory-form-base.test.tsx`
+  passed after implementation: 1 file / 3 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-form-base.tsx tests/components/memory/memory-form-base.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-form-base.tsx frontend/tests/components/memory/memory-form-base.test.tsx`
+  returned `[]`.
+- Local static scan found `announces save progress`, conditional `aria-busy`,
+  conditional `aria-live`, conditional `aria-atomic`, `Loader2`, and
+  `saveLabel`.
+- `make test-frontend` passed: 125 files / 945 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCH - 提升
+
+Direction:
+
+- 多表单复用层应承担统一的 pending 反馈；修底座比逐个表单补状态更稳定、更少重复。
+- 记忆编辑保存入口现在更接近同一套交互约定：按钮名称、busy/live/atomic 和 spinner 一起出现。
+- 后续审视可继续搜索非记忆域里 `saving ? tc("saving")` 但缺少 busy/live/atomic 的保存按钮，优先处理复用组件。
+
+Non-claims:
+
+- This does not change memory form field validation, save payload construction,
+  drawer/table open state, cancel behavior, save error copy, storage semantics,
+  or backend memory APIs.

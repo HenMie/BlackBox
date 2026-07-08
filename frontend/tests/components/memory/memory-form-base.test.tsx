@@ -44,4 +44,20 @@ describe("MemoryFormBase", () => {
       "save failed",
     );
   });
+
+  it("announces save progress while saving", () => {
+    render(
+      <MemoryFormBase onSave={vi.fn()} onCancel={vi.fn()} saving>
+        <div>content</div>
+      </MemoryFormBase>,
+    );
+
+    const savingButton = screen.getByRole("button", { name: "saving" });
+    expect(savingButton).toBeDisabled();
+    expect(savingButton).toHaveAttribute("title", "saving");
+    expect(savingButton).toHaveAttribute("aria-busy", "true");
+    expect(savingButton).toHaveAttribute("aria-live", "polite");
+    expect(savingButton).toHaveAttribute("aria-atomic", "true");
+    expect(savingButton.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
 });

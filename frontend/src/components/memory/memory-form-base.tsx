@@ -2,6 +2,7 @@
 
 import { type ReactNode, useId } from "react";
 import { useTranslations } from "next-intl";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface MemoryFormBaseProps {
@@ -47,8 +48,13 @@ export function MemoryFormBase({
           onClick={onSave}
           disabled={saving}
           aria-label={saveLabel}
+          aria-busy={saving ? "true" : undefined}
+          aria-live={saving ? "polite" : undefined}
+          aria-atomic={saving ? "true" : undefined}
           title={saveLabel}
+          className="gap-1.5"
         >
+          {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
           {saveLabel}
         </Button>
         {onCancel && (
