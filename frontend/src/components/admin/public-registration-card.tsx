@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 import { useTranslations } from "next-intl";
+import { Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -48,6 +49,7 @@ export function PublicRegistrationCard({
   onToggle,
 }: PublicRegistrationCardProps) {
   const t = useTranslations("admin.registrationControl");
+  const tc = useTranslations("common");
   const enabled = settings?.allow_public_registration ?? false;
 
   return (
@@ -80,7 +82,7 @@ export function PublicRegistrationCard({
             <Skeleton className="h-6 w-11 rounded-full" />
           ) : (
             <Switch
-              aria-busy={saving}
+              aria-busy={saving ? "true" : undefined}
               aria-label={t("switchLabel")}
               checked={enabled}
               disabled={saving || !settings}
@@ -88,6 +90,14 @@ export function PublicRegistrationCard({
               title={t("switchLabel")}
             />
           )}
+          {saving ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
+              <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+                {tc("saving")}
+              </span>
+            </>
+          ) : null}
         </div>
       </CardContent>
     </Card>

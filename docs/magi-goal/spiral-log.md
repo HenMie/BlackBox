@@ -41152,3 +41152,68 @@ Non-claims:
 - This does not change preset payloads, price parsing, provider or model
   options, API key decrypt behavior, validation semantics, save success or
   failure copy, storage semantics, or backend model preset APIs.
+
+## 2026-07-09 UI Cycle RCO - 审视
+
+Questions:
+
+1. 管理员公开注册开关保存中是否有可宣布的 pending 状态？
+2. 开关保存请求挂起时，视觉用户是否能看到明确的 spinner 反馈？
+3. 现有管理员用户页测试是否覆盖公开注册保存中的禁用、busy、live status 与
+   spinner？
+
+Findings:
+
+- `PublicRegistrationCard` 的开关在 `saving` 时会禁用并设置 `aria-busy`，
+  但没有独立 live status。
+- 开关旁没有保存中 spinner；用户点击后只能通过禁用状态推断请求正在进行。
+- 现有管理员用户页测试覆盖公开注册切换成功和设置加载错误，但没有覆盖更新请求
+  挂起时的可访问反馈。
+
+## 2026-07-09 UI Cycle RCO - 执行
+
+Changes:
+
+- 公开注册开关在 `saving` 时继续禁用，并把 `aria-busy` 改为条件式
+  `aria-busy="true"`。
+- 请求挂起时在开关旁显示 `Loader2` spinner，并保持图标 `aria-hidden`。
+- 增加屏幕阅读器可见的 `role="status"` live region，宣布
+  `common.saving`。
+- 扩展管理员用户页测试，覆盖公开注册更新挂起时的 disabled、busy、live/atomic
+  status 和隐藏 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  failed before implementation: 1 failed / 6 tests, no `role="status"` existed
+  for the pending registration update.
+- `cd frontend && npm test -- --run tests/components/admin/admin-users-page.test.tsx`
+  passed after implementation: 1 file / 6 tests.
+- `cd frontend && npm run lint -- src/components/admin/public-registration-card.tsx tests/components/admin/admin-users-page.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/admin/public-registration-card.tsx frontend/tests/components/admin/admin-users-page.test.tsx`
+  returned `[]`.
+- Local static scan found conditional `aria-busy`, `role="status"`,
+  `aria-live="polite"`, `aria-atomic="true"`, `Loader2`, `animate-spin`, and
+  the focused test assertion for the hidden spinner.
+- `make test-frontend` passed: 125 files / 946 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCO - 提升
+
+Direction:
+
+- 开关类持久化控件不应简单套用按钮模式；保留标准 switch 语义，同时用旁路
+  status 和 spinner 表达保存中。
+- 管理后台的安全/注册设置属于高风险开关，点击后的系统反馈要比普通筛选控件
+  更明确。
+- 后续同类审视可继续检查用户创建、删除确认和角色状态菜单里的 pending 反馈，
+  但应分块提交，避免把多种操作语义混在一起。
+
+Non-claims:
+
+- This does not change public registration payloads, settings refetch timing,
+  toast copy, settings load error rendering, user creation behavior, user
+  deletion behavior, role or status update behavior, storage semantics, or
+  backend admin settings APIs.

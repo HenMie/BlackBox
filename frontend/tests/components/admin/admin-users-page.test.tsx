@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -61,6 +61,14 @@ vi.mock("@/hooks/use-admin", () => ({
   updateAdminSystemSettings: (...args: unknown[]) => mocks.updateSettings(...args),
 }));
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 describe("AdminUsersPage", () => {
   beforeEach(() => {
     adminUsersState.data = {
@@ -104,6 +112,40 @@ describe("AdminUsersPage", () => {
     });
     expect(mocks.refetchSettings).toHaveBeenCalledTimes(1);
     expect(mocks.toastSuccess).toHaveBeenCalledWith("save");
+  });
+
+  it("announces public registration saving state", async () => {
+    const user = userEvent.setup();
+    const updateRequest = createDeferred<void>();
+    mocks.updateSettings.mockReturnValueOnce(updateRequest.promise);
+
+    render(<AdminUsersPage />);
+
+    const registrationSwitch = screen.getByRole("switch", { name: "switchLabel" });
+    await user.click(registrationSwitch);
+
+    await waitFor(() => {
+      expect(registrationSwitch).toBeDisabled();
+    });
+    expect(registrationSwitch).toHaveAttribute("aria-busy", "true");
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("saving");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveAttribute("aria-atomic", "true");
+    expect(registrationSwitch.closest("div")?.querySelector(".animate-spin")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+
+    await act(async () => {
+      updateRequest.resolve();
+      await updateRequest.promise;
+    });
+
+    await waitFor(() => {
+      expect(mocks.refetchSettings).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("announces public registration settings errors", () => {
