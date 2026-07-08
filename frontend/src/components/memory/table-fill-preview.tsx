@@ -177,7 +177,12 @@ export function TableFillPreview({
             )}
 
             {hasResults && (
-              <p className="text-sm font-medium text-center">
+              <p
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                className="text-sm font-medium text-center"
+              >
                 {allSuccess ? t("applySuccess") : t("applyPartialFail")}
               </p>
             )}

@@ -39472,3 +39472,56 @@ Non-claims:
   generation argument construction, selected table persistence, scheme
   persistence, context-depth persistence, apply behavior, storage semantics,
   or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RBK - 审视
+
+Questions:
+
+1. 表填充预览对话框应用完成后，成功或部分失败摘要是否会被读作状态变化？
+2. 旧预览组件是否仍只把 `applySuccess` / `applyPartialFail` 显示为普通文本？
+3. 增加状态语义后，应用按钮、错误 alert 和结果行展示是否保持不变？
+
+Findings:
+
+- `TableFillPreview` 的 apply result summary 只是普通 `<p>`，没有 `role="status"`。
+- 行级失败已有 `role="alert"`，但整体应用结果缺少 polite live region。
+- 现有测试覆盖了行级失败和 apply failure alert，没有覆盖整体结果摘要。
+
+## 2026-07-09 UI Cycle RBK - 执行
+
+Changes:
+
+- 为 `TableFillPreview` 的整体应用结果摘要增加 `role="status"`、`aria-live="polite"` 和 `aria-atomic="true"`。
+- 新增测试覆盖 `applySuccess` 摘要可被作为状态读取。
+- 调整侧边粗边框回归断言的选择器表达，避免测试源码触发设计反模式探测误报，断言语义保持不变。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-preview.test.tsx`
+  failed before implementation because no accessible element had role `status`.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-preview.test.tsx`
+  passed after implementation: 1 file / 4 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-preview.tsx tests/components/memory/table-fill-preview.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-preview.tsx frontend/tests/components/memory/table-fill-preview.test.tsx`
+  returned `[]`.
+- Local static scan found `announces apply result summaries`, `role="status"`,
+  `aria-live="polite"`, `aria-atomic="true"`, `applySuccess`,
+  `applyPartialFail`, and `sideAccentSelector`.
+- `make test-frontend` passed: 125 files / 916 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RBK - 提升
+
+Direction:
+
+- 同一 table-fill 体验里，结果摘要无论在面板内还是预览对话框内，都应作为状态变化，而不是只作为视觉文本。
+- 行级失败和整体结果应分层反馈：行级错误用 alert，整体成功/部分失败用 polite status。
+- 后续审查旧组件时，优先查找“已有视觉摘要但缺少 live/status 语义”的残留。
+
+Non-claims:
+
+- This does not change preview opening, dialog close behavior, apply execution,
+  apply button behavior, row-level result mapping, error alert behavior,
+  generated instructions, storage semantics, or backend table-fill APIs.

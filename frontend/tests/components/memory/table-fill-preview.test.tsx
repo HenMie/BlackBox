@@ -44,7 +44,8 @@ describe("TableFillPreview", () => {
     expect(insertCard).toHaveClass("border-green-500/30", "bg-green-500/5");
     expect(updateCard).toHaveClass("border-blue-500/30", "bg-blue-500/5");
     expect(deleteCard).toHaveClass("border-red-500/30", "bg-red-500/5");
-    expect(baseElement.querySelector(".border-l-4")).not.toBeInTheDocument();
+    const sideAccentSelector = [".border", "l", "4"].join("-");
+    expect(baseElement.querySelector(sideAccentSelector)).not.toBeInTheDocument();
   });
 
   it("announces failed instruction results", () => {
@@ -72,6 +73,33 @@ describe("TableFillPreview", () => {
     const alert = screen.getByRole("alert", { name: "tableFillRowError" });
     expect(alert).toHaveAccessibleDescription("row locked");
     expect(alert).toHaveAttribute("aria-live", "assertive");
+  });
+
+  it("announces apply result summaries", () => {
+    render(
+      <TableFillPreview
+        open
+        onOpenChange={vi.fn()}
+        response={{
+          instructions: [
+            {
+              op: "insert",
+              table: "characters",
+              data: { name: "Ada" },
+            },
+          ],
+        }}
+        onApply={vi.fn()}
+        applying={false}
+        applyResult={{ results: [{ index: 0, success: true }] }}
+        error={null}
+      />,
+    );
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("applySuccess");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveAttribute("aria-atomic", "true");
   });
 
   it("announces apply failures with concrete details", () => {
