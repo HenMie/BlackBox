@@ -540,6 +540,7 @@
     "importSuccess": "Successfully imported {count} messages, skipped {skipped}",
     "importFailed": "Import failed",
     "importLoadingConversations": "Loading target conversations...",
+    "importLoadingProfiles": "Loading personas...",
     "importLoadConversationsFailed": "Failed to load target conversations. Please try again.",
     "importNoConversations": "No conversations yet, a new one will be created",
     "notFound": "Character not found"

@@ -63,7 +63,7 @@ export function ChatImportSection({
   const t = useTranslations("character");
   const tProfile = useTranslations("userProfile");
   const loadConversationsFailedText = t("importLoadConversationsFailed");
-  const { profiles } = useUserProfiles();
+  const { profiles, loading: profilesLoading } = useUserProfiles();
   const [format, setFormat] = useState<"sillytavern" | "lobehub">("sillytavern");
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [loadingConversations, setLoadingConversations] = useState(false);
@@ -89,18 +89,31 @@ export function ChatImportSection({
   const uploadLabel = importing ? t("importUploading") : t("importSelectFile");
   const selectedFormatLabel = format === "sillytavern" ? "SillyTavern (.jsonl)" : "LobeHub (.json)";
   const uploadActionTitle = `${uploadLabel} - ${selectedFormatLabel}`;
+  const profileBlockedReason = targetId === NEW_CONVERSATION
+    ? profilesLoading
+      ? t("importLoadingProfiles")
+      : profiles.length === 0
+        ? tProfile("noProfiles")
+        : null
+    : null;
   const uploadBlockedReason = !importing
     ? loadingConversations
       ? t("importLoadingConversations")
-      : conversationLoadError?.message ?? null
+      : conversationLoadError?.message ?? profileBlockedReason
     : null;
-  const uploadDisabled = importing || loadingConversations || conversationLoadError !== null;
+  const uploadDisabled = (
+    importing ||
+    loadingConversations ||
+    conversationLoadError !== null ||
+    profileBlockedReason !== null
+  );
   const uploadDescriptionIds = uploadBlockedReason
     ? `${uploadRequirementId} ${uploadBlockedReasonId}`
     : uploadRequirementId;
   const fileInputLabel = uploadBlockedReason
     ? `${uploadActionTitle} - ${uploadBlockedReason}`
     : uploadActionTitle;
+  const uploadButtonTitle = fileInputLabel;
   const retryingConversations = loadingConversations && conversationLoadError !== null;
   const retryLoadLabel = retryingConversations ? t("importLoadingConversations") : t("retryLoad");
 
@@ -371,7 +384,7 @@ export function ChatImportSection({
           aria-describedby={uploadDescriptionIds}
           aria-live={importing ? "polite" : undefined}
           aria-atomic={importing ? "true" : undefined}
-          title={uploadActionTitle}
+          title={uploadButtonTitle}
           onClick={() => fileRef.current?.click()}
         >
           {importing ? (

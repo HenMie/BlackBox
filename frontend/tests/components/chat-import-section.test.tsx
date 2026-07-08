@@ -12,6 +12,7 @@ let mockProfiles: Array<{
   avatar_url: string | null;
   is_default?: boolean;
 }> = [];
+let mockProfilesLoading = false;
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
@@ -24,7 +25,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 vi.mock("@/hooks/use-user-profiles", () => ({
   useUserProfiles: () => ({
     profiles: mockProfiles,
-    loading: false,
+    loading: mockProfilesLoading,
     refresh: vi.fn(),
   }),
 }));
@@ -70,6 +71,7 @@ describe("ChatImportSection", () => {
         is_default: true,
       },
     ];
+    mockProfilesLoading = false;
   });
 
   it("announces target conversation loading while the request is pending", async () => {
@@ -277,7 +279,7 @@ describe("ChatImportSection", () => {
     expect(screen.queryByText("importLoadingConversations")).not.toBeInTheDocument();
   });
 
-  it("blocks new-conversation import when no user profile is available", async () => {
+  it("blocks new-conversation import before file selection when no user profile is available", async () => {
     mockProfiles = [];
     apiMock.mockResolvedValueOnce([]);
     const { container } = renderSection();
@@ -286,12 +288,85 @@ describe("ChatImportSection", () => {
       expect(screen.getByRole("status")).toHaveTextContent("importNoConversations");
     });
 
+    const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
+    expect(uploadButton).toBeDisabled();
+    expect(uploadButton).toHaveAccessibleDescription("SillyTavern (.jsonl) noProfiles");
+    expect(uploadButton).toHaveAttribute("title", "importSelectFile - SillyTavern (.jsonl) - noProfiles");
+    expect(getFileInput(container)).toBeDisabled();
+    expect(getFileInput(container)).toHaveAttribute(
+      "aria-label",
+      "importSelectFile - SillyTavern (.jsonl) - noProfiles",
+    );
+
     uploadChatFile(container);
 
-    const alert = await screen.findByRole("alert", { name: "importFailed" });
-    expect(alert).toHaveAccessibleDescription("noProfiles");
-    expect(alert).toHaveTextContent("noProfiles");
     expect(apiMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for user profiles before new-conversation import", async () => {
+    mockProfiles = [];
+    mockProfilesLoading = true;
+    apiMock.mockResolvedValueOnce([]);
+    const { container } = renderSection();
+
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("importNoConversations");
+    });
+
+    const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
+    expect(uploadButton).toBeDisabled();
+    expect(uploadButton).toHaveAccessibleDescription("SillyTavern (.jsonl) importLoadingProfiles");
+    expect(uploadButton).toHaveAttribute(
+      "title",
+      "importSelectFile - SillyTavern (.jsonl) - importLoadingProfiles",
+    );
+    expect(getFileInput(container)).toBeDisabled();
+    expect(getFileInput(container)).toHaveAttribute(
+      "aria-label",
+      "importSelectFile - SillyTavern (.jsonl) - importLoadingProfiles",
+    );
+
+    uploadChatFile(container);
+
+    expect(apiMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows existing-conversation import without user profiles", async () => {
+    const user = userEvent.setup();
+    mockProfiles = [];
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path.startsWith("/v1/conversations?")) {
+        return Promise.resolve([{ id: "conv-1", title: "Thread One" }]);
+      }
+      if (path === "/v1/conversations/conv-1/import?format=sillytavern" && options?.method === "POST") {
+        return Promise.resolve({ imported_count: 1, skipped_count: 0 });
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    const { container } = renderSection();
+
+    await user.click(await screen.findByRole("combobox", { name: "importTarget" }));
+    await user.click(await screen.findByText("Thread One"));
+
+    expect(screen.getByRole("button", { name: "importSelectFile" })).not.toBeDisabled();
+    expect(getFileInput(container)).not.toBeDisabled();
+
+    uploadChatFile(container);
+
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith(
+        "/v1/conversations/conv-1/import?format=sillytavern",
+        expect.objectContaining({
+          method: "POST",
+          body: expect.any(FormData),
+        }),
+      );
+    });
+    expect(apiMock).not.toHaveBeenCalledWith(
+      "/v1/conversations",
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 
   it("surfaces the concrete import failure and keeps the upload action available", async () => {

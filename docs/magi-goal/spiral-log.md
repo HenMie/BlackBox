@@ -42488,3 +42488,65 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, conversation title
   generation, imported/skipped counts, media/storage semantics, or backend
   import handling.
+
+## 2026-07-09 UI Cycle RDK - 审视
+
+Questions:
+
+1. 导入到新建对话时，用户画像是否是可见的前置条件？
+2. 无画像或画像仍在加载时，上传入口是否会误导用户认为可以继续？
+3. 选择已有对话导入时，是否不应被“无画像”条件误伤？
+
+Findings:
+
+- 新建对话导入需要默认或任意用户画像来创建 conversation。
+- 当前没有画像时，上传按钮仍可用，用户选完文件后才收到 `noProfiles` 错误。
+- 画像加载中时，组件只看到空数组，缺少“等待画像加载完成”的可解释状态。
+- 已有对话导入不需要创建 conversation，因此不应因为无画像被禁用。
+
+## 2026-07-09 UI Cycle RDK - 执行
+
+Changes:
+
+- 从 `useUserProfiles` 读取 `loading`，区分画像加载中和真正无画像。
+- 仅当目标是 `importNewConversation` 时计算 `profileBlockedReason`。
+- 将画像加载中 / 无画像原因接入上传按钮和 hidden file input 的 disabled、可访问描述
+  与 `title`。
+- 增加 `importLoadingProfiles` 中英文文案。
+- 扩展测试：无画像时新建导入在选文件前禁用；画像加载中时禁用并说明原因；
+  无画像但选择已有对话时仍允许导入。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 2 failed / 12 tests, upload was still enabled
+  when user profiles were missing or loading.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 13 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- Local static scan found `profileBlockedReason`, `profilesLoading`,
+  `importLoadingProfiles`, and the no-profile/new-profile-loading/existing-conversation
+  assertions.
+- `make test-frontend` passed: 125 files / 957 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RDK - 提升
+
+Direction:
+
+- 新建对话导入现在会先确认“可创建对话”的画像前置条件，避免用户在不可完成路径上
+  先选文件再失败。
+- 上传入口继续保持精确：只有新建对话路径受画像状态约束，已有对话导入不被误伤。
+- 本块只声明新建对话导入的用户画像前置条件收敛，不扩大到画像创建流程、后端
+  conversation 创建协议、文件解析、导入幂等或会话命名策略。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile creation,
+  conversation title generation, imported/skipped counts, media/storage
+  semantics, or backend import handling.
