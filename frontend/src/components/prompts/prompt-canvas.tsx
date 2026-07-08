@@ -128,16 +128,18 @@ const PromptCanvas = forwardRef<
   const [addingBlock, setAddingBlock] = useState(false);
   const [batchUpdating, setBatchUpdating] = useState(false);
   const [reordering, setReordering] = useState(false);
-  const [deletingBlockId, setDeletingBlockId] = useState<string | null>(null);
+  const [deletingBlock, setDeletingBlock] = useState<PendingDeleteBlock | null>(null);
   const structureSaving =
-    addingBlock || batchUpdating || reordering || deletingBlockId !== null;
+    addingBlock || batchUpdating || reordering || deletingBlock !== null;
   const addBlockText = addingBlock ? t("addingBlock") : t("addBlock");
   const addBlockLabel = addingBlock
     ? t("addingBlockFor", { name: template.name })
     : t("addBlockFor", { name: template.name });
   const batchActionsLabel = batchUpdating ? t("updatingBlocks") : t("batchActions");
   const reorderStatusLabel = t("reorderingBlocksFor", { name: template.name });
-  const deleteStatusLabel = t("deletingBlockFor", { name: template.name });
+  const deleteStatusLabel = deletingBlock
+    ? t("deletingBlockFor", { title: deletingBlock.title })
+    : t("deletingBlock");
   const expandAllBlocksLabel = t("expandAllBlocks");
   const collapseAllBlocksLabel = t("collapseAllBlocks");
   const enableAllBlocksLabel = t("enableAllBlocks");
@@ -374,7 +376,7 @@ const PromptCanvas = forwardRef<
     activeReorderRequestRef.current = null;
     setReordering(false);
     activeDeleteRequestRef.current = null;
-    setDeletingBlockId(null);
+    setDeletingBlock(null);
     if (templateChanged) {
       cancelAllPendingBlockSaves();
       setPreview(null);
@@ -694,7 +696,7 @@ const PromptCanvas = forwardRef<
   async function confirmDeleteBlock() {
     if (!deleteTarget || activeDeleteRequestRef.current !== null) return;
 
-    const { id } = deleteTarget;
+    const { id, title } = deleteTarget;
     const requestTemplateId = template.id;
     const requestSeq = deleteRequestSeqRef.current + 1;
     deleteRequestSeqRef.current = requestSeq;
@@ -702,7 +704,7 @@ const PromptCanvas = forwardRef<
     setDeleteTarget(null);
     cancelPendingBlockSave(id);
     setEditorError(null);
-    setDeletingBlockId(id);
+    setDeletingBlock({ id, title });
 
     const isCurrentDeleteRequest = () =>
       activeDeleteRequestRef.current === requestSeq &&
@@ -742,7 +744,7 @@ const PromptCanvas = forwardRef<
     } finally {
       if (activeDeleteRequestRef.current === requestSeq) {
         activeDeleteRequestRef.current = null;
-        setDeletingBlockId(null);
+        setDeletingBlock(null);
       }
     }
   }
@@ -1059,7 +1061,7 @@ const PromptCanvas = forwardRef<
             </div>
           ) : null}
 
-          {deletingBlockId !== null ? (
+          {deletingBlock !== null ? (
             <div
               role="status"
               aria-busy="true"

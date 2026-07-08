@@ -34996,3 +34996,59 @@ Non-claims:
 - This does not change variable resolution, render payloads, preview retention,
   copy payloads, clipboard error handling, token estimates, or backend prompt
   behavior.
+
+## 2026-07-08 UI Cycle QP - 审视
+
+Questions:
+
+1. During a delete request, does the visible progress state identify the exact
+   prompt block being deleted?
+2. In multi-block templates, can a user distinguish which block is locked by the
+   destructive action after the confirmation dialog closes?
+3. Should delete progress use the same block-level specificity as delete menu
+   items and confirmation titles?
+
+Findings:
+
+- Prompt Canvas already froze conflicting structure controls during delete
+  flush/delete work.
+- The progress status only said a block was being deleted from the template,
+  using the template name instead of the block title.
+- That made the save boundary technically correct but less clear in multi-block
+  templates.
+
+## 2026-07-08 UI Cycle QP - 执行
+
+Changes:
+
+- Changed delete progress state from a block id string to a pending delete block
+  object so the UI can retain the title after the confirmation dialog closes.
+- Updated English and Chinese delete-progress copy to name the exact block.
+- Updated delete workflow tests so pending delete status is asserted against the
+  deleted block title instead of the template name.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "freezes block editing controls while a delete request is in flight"`
+  failed before implementation because the status was still
+  `deletingBlockFor:Warm Chat`.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed after implementation: 1 file / 37 tests.
+- `cd frontend && npm run lint -- src/components/prompts/prompt-canvas.tsx tests/components/prompts/prompt-canvas.test.tsx`
+  passed after implementation.
+
+## 2026-07-08 UI Cycle QP - 提升
+
+Direction:
+
+- Prompt Canvas destructive progress now matches the specificity of the action
+  that launched it: menu item, confirmation dialog, and pending status all name
+  the same block.
+- This reduces ambiguity when a template has multiple blocks and a delete is
+  waiting on prerequisite saves or the final delete request.
+
+Non-claims:
+
+- This does not change delete API payloads, pending-save flushing, rollback
+  behavior, block ordering, preview refresh behavior, or broader prompt-template
+  CRUD semantics.

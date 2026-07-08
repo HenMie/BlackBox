@@ -1639,7 +1639,7 @@
       "reorderingBlocks": "Saving new block order...",
       "reorderingBlocksFor": "Saving new block order for template: {name}",
       "deletingBlock": "Deleting block...",
-      "deletingBlockFor": "Deleting block from template: {name}",
+      "deletingBlockFor": "Deleting block: {title}",
       "noBlocks": "No blocks yet. Click \"Add Block\" to get started.",
       "emptyTitle": "No prompt blocks yet",
       "emptyTitleFor": "No prompt blocks in template: {name}",

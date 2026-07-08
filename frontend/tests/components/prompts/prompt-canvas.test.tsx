@@ -1013,13 +1013,13 @@ describe("PromptCanvas", () => {
     await waitFor(() => {
       expect(promptApiMocks.deleteBlock).toHaveBeenCalledWith(promptBlock.id);
     });
-    expect(screen.getByRole("status", { name: "deletingBlockFor:Warm Chat" }))
+    expect(screen.getByRole("status", { name: "deletingBlockFor:Opening" }))
       .toBeInTheDocument();
 
     rerender(<PromptCanvas template={makeTemplate([secondTemplateBlock], "template-2")} />);
 
     expect(screen.getByText("Second opening")).toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: "deletingBlockFor:Warm Chat" }))
+    expect(screen.queryByRole("status", { name: "deletingBlockFor:Opening" }))
       .not.toBeInTheDocument();
 
     await act(async () => {
@@ -1177,7 +1177,7 @@ describe("PromptCanvas", () => {
     expect(promptApiMocks.deleteBlock).not.toHaveBeenCalled();
 
     const deleteStatus = await screen.findByRole("status", {
-      name: "deletingBlockFor:Warm Chat",
+      name: "deletingBlockFor:Style",
     });
     expect(deleteStatus).toHaveAttribute("aria-busy", "true");
     expect(screen.getByRole("button", { name: "batchActions" }))
@@ -1212,7 +1212,7 @@ describe("PromptCanvas", () => {
     });
 
     await waitFor(() => {
-      expect(screen.queryByRole("status", { name: "deletingBlockFor:Warm Chat" }))
+      expect(screen.queryByRole("status", { name: "deletingBlockFor:Style" }))
         .not.toBeInTheDocument();
     });
     expect(screen.getByRole("button", { name: "batchActions" }))
@@ -1247,7 +1247,7 @@ describe("PromptCanvas", () => {
       expect(promptApiMocks.deleteBlock).toHaveBeenCalledWith(secondBlock.id);
     });
     const deleteStatus = screen.getByRole("status", {
-      name: "deletingBlockFor:Warm Chat",
+      name: "deletingBlockFor:Style",
     });
     expect(deleteStatus).toHaveAttribute("aria-busy", "true");
     expect(deleteStatus).toHaveTextContent("deletingBlock");
