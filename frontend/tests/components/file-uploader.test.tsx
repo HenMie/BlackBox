@@ -129,7 +129,15 @@ describe("FileUploader", () => {
         "aria-busy",
         "true",
       );
-      expect(screen.getByRole("status")).toHaveTextContent("uploadingFileStatus");
+      const status = screen.getByRole("status");
+      expect(status).toHaveTextContent("uploadingFileStatus");
+      expect(status).toHaveAttribute("aria-busy", "true");
+      expect(status).toHaveAttribute("aria-live", "polite");
+      expect(status).toHaveAttribute("aria-atomic", "true");
+      expect(screen.getByRole("button", { name: "uploadingFile" }).querySelector(".animate-spin")).toHaveAttribute(
+        "aria-hidden",
+        "true",
+      );
     });
 
     pendingUpload.resolve();

@@ -41722,3 +41722,59 @@ Non-claims:
   handling, auto-tagging failure copy, tag parsing, save behavior, upload
   behavior, pack creation behavior, pack delete behavior, sticker delete
   behavior, storage semantics, or backend sticker APIs.
+
+## 2026-07-09 UI Cycle RCX - 审视
+
+Questions:
+
+1. 通用上传器上传中状态文本是否明确公告给辅助技术？
+2. 上传中 spinner 是否已隐藏，避免把装饰图标暴露给读屏？
+3. 现有测试是否覆盖上传中 status 的 busy/live/atomic 语义？
+
+Findings:
+
+- 上传按钮已有上传中文案、禁用态和 `aria-busy`，spinner 也已对辅助技术隐藏。
+- 上传状态文本已有 `role="status"` 和上传中文案，但缺少显式 `aria-busy`、
+  `aria-live` 和 `aria-atomic`。
+- 现有上传器测试只覆盖按钮忙碌态和状态文本，没有锁定 status 公告语义。
+
+## 2026-07-09 UI Cycle RCX - 执行
+
+Changes:
+
+- FileUploader 上传状态文本增加显式 `aria-busy="true"`、
+  `aria-live="polite"` 和 `aria-atomic="true"`。
+- 扩展上传 pending 测试，覆盖 status 的 busy/live/atomic 语义和隐藏 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/file-uploader.test.tsx`
+  failed before implementation: 1 failed / 9 tests, the upload status lacked
+  `aria-busy`.
+- `cd frontend && npm test -- --run tests/components/file-uploader.test.tsx`
+  passed after implementation: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/file-uploader.tsx tests/components/file-uploader.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/file-uploader.tsx frontend/tests/components/file-uploader.test.tsx`
+  returned `[]`.
+- Local static scan found `uploadingFileStatus`, explicit status `aria-busy`,
+  `aria-live`, `aria-atomic`, and hidden spinner coverage.
+- `make test-frontend` passed: 125 files / 952 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCX - 提升
+
+Direction:
+
+- 通用上传器的 pending status 应和贴纸自动标记、保存状态共享同一公告基线：
+  busy、live、atomic 与装饰图标隐藏。
+- 上传状态现在既有可见反馈，也有明确的辅助技术公告，适合被头像、媒体和内容上传
+  场景复用。
+- 本块只声明上传中公告语义收敛，不扩大到文件校验、上传协议或错误恢复。
+
+Non-claims:
+
+- This does not change upload request semantics, file validation, preview
+  behavior, error copy, avatar uploader behavior, media APIs, storage semantics,
+  or backend upload handling.

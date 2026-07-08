@@ -120,7 +120,14 @@ export function FileUploader({
         {uploading ? (
           <>
             <Loader2 aria-hidden="true" className="size-8 animate-spin text-muted-foreground" />
-            <p id={uploadStatusId} role="status" className="text-sm text-muted-foreground">
+            <p
+              id={uploadStatusId}
+              role="status"
+              aria-busy="true"
+              aria-live="polite"
+              aria-atomic="true"
+              className="text-sm text-muted-foreground"
+            >
               {uploadStatus}
             </p>
           </>
