@@ -42850,3 +42850,62 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDQ - 审视
+
+Questions:
+
+1. 导入到新建对话时，用户能否在选文件前知道即将绑定哪份用户人设？
+2. 这个信息是否也进入上传按钮和隐藏 file input 的可访问描述？
+3. 能否复用现有默认人设选择规则，而不增加新的创建、兜底或后端路径？
+
+Findings:
+
+- 新建对话导入已经会用默认人设或第一份人设创建会话，但界面只提示“将自动创建新对话”。
+- 用户无法在选文件前确认本次导入会绑定哪份身份人设，关系型聊天的上下文信任不够明确。
+- 该缺口可以在前端静态说明和 `aria-describedby` 中补齐，不需要改请求协议。
+
+## 2026-07-09 UI Cycle RDQ - 执行
+
+Changes:
+
+- 将默认人设选择提升为组件级 `defaultProfile`，上传创建逻辑继续复用同一规则。
+- 当目标为新建对话、会话列表加载完成且人设可用时，显示 `新对话人设: <name>` 静态说明。
+- 将这条说明纳入上传按钮描述与隐藏 file input 的 label/title，让键盘和辅助技术用户也能确认。
+- 新增 `importNewConversationProfile` 的中英文文案。
+- 新增测试覆盖：默认人设不是列表首项时，导入面板显示默认人设名，并同步到上传控件描述。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 17 tests, missing
+  `importNewConversationProfile: Default Profile`.
+- First implementation attempt made the static profile note a second `role="status"`,
+  causing an existing status query to become ambiguous; final implementation keeps it
+  as static descriptive text.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 961 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle RDQ - 提升
+
+Direction:
+
+- 新建导入现在在选文件前交代身份上下文，减少“自动创建但不知道用哪个我”的不确定感。
+- 身份说明是静态上下文，不抢占异步状态语义；加载、错误和成功仍由各自的 live/status 区域表达。
+- 本块只声明前端新建导入的人设透明度，不扩大到人设编辑、默认人设变更、后端会话创建、
+  导入解析、结果计数、会话命名或身份绑定迁移。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.
