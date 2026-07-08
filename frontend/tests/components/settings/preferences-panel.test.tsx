@@ -88,7 +88,11 @@ describe("PreferencesPanel", () => {
     await user.click(screen.getByRole("button", { name: "save" }));
 
     const savingButton = await screen.findByRole("button", { name: "saving" });
+    expect(savingButton).toBeDisabled();
     expect(savingButton).toHaveAttribute("aria-busy", "true");
+    expect(savingButton).toHaveAttribute("aria-live", "polite");
+    expect(savingButton).toHaveAttribute("aria-atomic", "true");
+    expect(savingButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
 
     saveRequest.reject(new Error("timezone write denied"));
 

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
+import { Loader2 } from "lucide-react";
 import { ApiError, api } from "@/lib/api";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { SettingsPanelCard, SettingsPanelIntro } from "@/components/settings/settings-panel-layout";
@@ -172,8 +173,12 @@ export function PreferencesPanel() {
                 size="sm"
                 onClick={handleSaveTimezone}
                 disabled={loading || saving || draftTimezone === timezone}
-                aria-busy={saving}
+                aria-busy={saving ? "true" : undefined}
+                aria-live={saving ? "polite" : undefined}
+                aria-atomic={saving ? "true" : undefined}
+                className="gap-1.5"
               >
+                {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
                 {saving ? tc("saving") : tc("save")}
               </Button>
               {message ? (

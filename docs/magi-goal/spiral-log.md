@@ -40972,3 +40972,62 @@ Non-claims:
 - This does not change model assignment payloads, follow-admin eligibility,
   legacy custom handling, preset filtering, refresh timing, save failure
   rendering, storage semantics, or backend model settings APIs.
+
+## 2026-07-09 UI Cycle RCL - 审视
+
+Questions:
+
+1. 偏好设置的时区保存按钮是否仍只暴露 `aria-busy`？
+2. 时区保存请求挂起时，视觉用户是否能看到明确的 spinner 反馈？
+3. 现有偏好设置测试是否覆盖保存中 live/atomic 与 spinner？
+
+Findings:
+
+- `PreferencesPanel` 的时区保存按钮在 `saving` 时会禁用并显示
+  `common.saving`，但只设置了 `aria-busy`。
+- 该入口没有保存中 spinner；设置域内已经修复的模型分配入口反馈更完整。
+- 现有测试覆盖时区加载失败、保存失败和 `aria-busy`，但没有覆盖
+  `aria-live`、`aria-atomic` 与隐藏 spinner。
+
+## 2026-07-09 UI Cycle RCL - 执行
+
+Changes:
+
+- 时区保存按钮在 `saving` 时增加条件式 `aria-busy="true"`、
+  `aria-live="polite"` 与 `aria-atomic="true"`。
+- 请求挂起时在按钮内显示 `Loader2` spinner，并保持图标 `aria-hidden`。
+- 扩展偏好设置测试，覆盖保存中按钮禁用、busy/live/atomic 和隐藏 spinner。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/settings/preferences-panel.test.tsx`
+  failed before implementation: 1 failed / 3 tests, `aria-live="polite"` was
+  missing from the `saving` button.
+- `cd frontend && npm test -- --run tests/components/settings/preferences-panel.test.tsx`
+  passed after implementation: 1 file / 3 tests.
+- `cd frontend && npm run lint -- src/components/settings/preferences-panel.tsx tests/components/settings/preferences-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/settings/preferences-panel.tsx frontend/tests/components/settings/preferences-panel.test.tsx`
+  returned `[]`.
+- Local static scan found conditional `aria-busy`, conditional `aria-live`,
+  conditional `aria-atomic`, `Loader2`, `animate-spin`, and the focused test
+  assertion for the hidden spinner.
+- `make test-frontend` passed: 125 files / 945 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCL - 提升
+
+Direction:
+
+- 偏好设置里的持久化操作应和模型设置入口保持同一套 pending 反馈：按钮名称、
+  disabled、busy/live/atomic 和 spinner。
+- 用户资料、模型预设等剩余设置弹窗保存入口仍应继续检查，避免设置域中保存
+  状态语义不一致。
+- 对轻量设置项也应保留完整反馈；小表单并不降低保存状态的可访问性要求。
+
+Non-claims:
+
+- This does not change timezone load behavior, timezone save payloads,
+  validation semantics, success or failure copy, theme controls, locale
+  controls, storage semantics, or backend auth profile APIs.
