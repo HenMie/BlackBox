@@ -593,6 +593,9 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
             const tEnabled = isTableEnabled(table.key);
             const tConfig = currentDraft.tableConfigs[table.key];
             const isRequiredTable = table.key === REQUIRED_AUTOFILL_TABLE;
+            const tableInputIdPrefix = `auto-fill-${table.key.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+            const contextDepthUnitId = `${tableInputIdPrefix}-context-depth-unit`;
+            const updateFrequencyUnitId = `${tableInputIdPrefix}-update-frequency-unit`;
             return (
               <div key={table.key} className="rounded-md border px-3 py-2 space-y-2">
                 <div className="flex items-center justify-between">
@@ -623,6 +626,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                       <Label className="text-[10px] text-muted-foreground whitespace-nowrap">{t("fillContextDepth")}</Label>
                       <Input
                         aria-label={`${table.displayName} - ${t("fillContextDepth")}`}
+                        aria-describedby={contextDepthUnitId}
                         type="number"
                         min={1}
                         max={200}
@@ -634,12 +638,13 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                         }}
                         className="w-16 h-6 text-xs"
                       />
-                      <span className="text-[10px] text-muted-foreground">{t("roundUnit")}</span>
+                      <span id={contextDepthUnitId} className="text-[10px] text-muted-foreground">{t("roundUnit")}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Label className="text-[10px] text-muted-foreground whitespace-nowrap">{t("updateFrequency")}</Label>
                       <Input
                         aria-label={`${table.displayName} - ${t("updateFrequency")}`}
+                        aria-describedby={updateFrequencyUnitId}
                         type="number"
                         min={1}
                         max={100}
@@ -651,7 +656,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                         }}
                         className="w-16 h-6 text-xs"
                       />
-                      <span className="text-[10px] text-muted-foreground">{t("roundUnit")}</span>
+                      <span id={updateFrequencyUnitId} className="text-[10px] text-muted-foreground">{t("roundUnit")}</span>
                     </div>
                   </div>
                 )}

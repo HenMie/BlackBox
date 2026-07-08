@@ -323,6 +323,12 @@ describe("TableFillPanel", () => {
     fireEvent.change(screen.getByRole("spinbutton", { name: "updateFrequency" }), {
       target: { value: "3" },
     });
+    expect(screen.getByRole("spinbutton", { name: "Tasks - fillContextDepth" })).toHaveAccessibleDescription(
+      "roundUnit",
+    );
+    expect(screen.getByRole("spinbutton", { name: "Tasks - updateFrequency" })).toHaveAccessibleDescription(
+      "roundUnit",
+    );
     fireEvent.change(screen.getByRole("spinbutton", { name: "Tasks - fillContextDepth" }), {
       target: { value: "9" },
     });

@@ -38602,3 +38602,60 @@ Non-claims:
   table-specific overrides, save payload shape, scheme selection, required table
   behavior, manual fill behavior, localization keys, toast behavior, storage
   semantics, or backend table-fill APIs.
+
+## 2026-07-09 UI Cycle RAU - 审视
+
+Questions:
+
+1. 表级覆盖里的上下文深度和更新频率输入，是否能直接说明单位是轮？
+2. 用户在表级覆盖输入为空、依赖 placeholder 默认值时，是否至少能读到该数值的单位？
+3. 增加单位描述后，表级覆盖保存 payload 是否保持原样？
+
+Findings:
+
+- 表级覆盖输入旁边有 `roundUnit` 小字，但输入本身没有 `aria-describedby`。
+- 键盘或读屏器用户停留在 `Tasks - fillContextDepth` 和 `Tasks - updateFrequency` 时，只能听到控件名，听不到单位。
+- 现有测试覆盖了表级覆盖 payload，但没有覆盖表级覆盖输入与单位文本的关系。
+
+## 2026-07-09 UI Cycle RAU - 执行
+
+Changes:
+
+- 为每个表级覆盖行按 table key 派生稳定的单位文本 id。
+- 将表级 `context_depth` 输入通过 `aria-describedby` 关联到对应 `roundUnit`。
+- 将表级 `update_frequency` 输入通过 `aria-describedby` 关联到对应 `roundUnit`。
+- 扩展表格填充面板测试，覆盖 `Tasks` 表级覆盖两个数值输入的单位描述，并保留保存 payload 断言。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because table-specific override spinbuttons had
+  no accessible unit descriptions.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local table override unit static scan found `tableInputIdPrefix`,
+  `contextDepthUnitId`, `updateFrequencyUnitId`, both `aria-describedby` links,
+  and the `roundUnit` assertions.
+- `make test-frontend` passed: 125 files / 906 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAU - 提升
+
+Direction:
+
+- 表级覆盖这类紧凑配置不能只依赖视觉邻近关系表达单位；每个输入都应携带最小必要上下文。
+- 对小尺寸输入，单位文本可以继续保持轻量视觉，但语义关系要明确，否则键盘路径会丢上下文。
+- 后续若继续处理表级覆盖，可补充“空值继承全局默认”的说明，这应作为独立文案/行为块处理。
+
+Non-claims:
+
+- This does not change table-specific override copy, default inheritance,
+  placeholders, numeric bounds, global auto-fill inputs, save payload shape,
+  scheme selection, required table behavior, manual fill behavior,
+  localization keys, toast behavior, storage semantics, or backend table-fill
+  APIs.
