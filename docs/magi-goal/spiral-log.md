@@ -36920,3 +36920,70 @@ Non-claims:
   drawer inline editors, delete confirmation behavior, status updates, table
   fill, backup confirmation behavior, backend cancellation, or stale handling
   caused by parent unmounts.
+
+## 2026-07-08 UI Cycle RR - 审视
+
+Questions:
+
+1. Does chat import keep the visible target and format stable after an import
+   request starts?
+2. Can users change the format or target conversation while the upload button is
+   already showing `importUploading`?
+3. Does the pending state communicate one coherent in-flight operation rather
+   than only disabling the file picker?
+
+Findings:
+
+- `ChatImportSection` already disabled the upload action and named the pending
+  state as `importUploading`.
+- The format selector and target conversation selector stayed enabled while the
+  import request was unresolved.
+- That meant the UI could display a different target or format from the actual
+  import request already in flight.
+- Existing coverage already protected stale character switches, concrete import
+  failures, missing profiles, success announcements, and conversation refreshes,
+  but not pending selector immutability.
+
+## 2026-07-08 UI Cycle RR - 执行
+
+Changes:
+
+- Disabled the import format selector while `importing` is active.
+- Disabled the target conversation selector while `importing` is active.
+- Added regression coverage for an existing-conversation import that keeps the
+  request pending, verifies both selectors and the upload action are disabled,
+  then verifies the controls recover after completion.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx -t "locks format and target selectors"`
+  failed before implementation because the format selector stayed enabled.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx -t "locks format and target selectors"`
+  passed after implementation: 1 file / 1 test.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed: 1 file / 8 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 886 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RR - 提升
+
+Direction:
+
+- Chat import now treats upload as a single committed operation once the file is
+  selected, keeping the visible target and format aligned with the request.
+- Data movement controls should lock the parameters that define the operation,
+  not just the primary submit/upload button.
+- Import recovery remains explicit: failures still surface in place and the
+  controls become available again after the request resolves.
+
+Non-claims:
+
+- This does not change import API semantics, file validation, conversation
+  creation, import dialog close behavior, character-switch stale handling,
+  profile selection, backend cancellation, or conversation list refresh
+  semantics.

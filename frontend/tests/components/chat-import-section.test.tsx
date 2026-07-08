@@ -270,6 +270,50 @@ describe("ChatImportSection", () => {
     expect(uploadButton).not.toBeDisabled();
   });
 
+  it("locks format and target selectors while an import is pending", async () => {
+    const user = userEvent.setup();
+    const pendingImport = createDeferred<{ imported_count: number; skipped_count: number }>();
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path.startsWith("/v1/conversations?")) {
+        return Promise.resolve([{ id: "conv-1", title: "Thread One" }]);
+      }
+      if (path === "/v1/conversations/conv-1/import?format=sillytavern" && options?.method === "POST") {
+        return pendingImport.promise;
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    const { container } = renderSection();
+
+    await user.click(await screen.findByRole("combobox", { name: "importTarget" }));
+    await user.click(await screen.findByText("Thread One"));
+
+    uploadChatFile(container);
+
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith(
+        "/v1/conversations/conv-1/import?format=sillytavern",
+        expect.objectContaining({
+          method: "POST",
+          body: expect.any(FormData),
+        }),
+      );
+    });
+
+    expect(screen.getByRole("combobox", { name: "importFormat" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "importTarget" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "importUploading" })).toBeDisabled();
+
+    await act(async () => {
+      pendingImport.resolve({ imported_count: 1, skipped_count: 0 });
+      await pendingImport.promise;
+    });
+
+    expect(screen.getByRole("combobox", { name: "importFormat" })).not.toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "importTarget" })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "importSelectFile" })).not.toBeDisabled();
+  });
+
   it("announces successful import and refreshes the conversation list", async () => {
     apiMock.mockImplementation((path: string, options?: RequestInit) => {
       if (path.startsWith("/v1/conversations?")) {
