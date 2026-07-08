@@ -120,6 +120,8 @@ export function StickerGrid() {
   const renamePackNameLabel = t("packName");
   const renameCancelLabel = tc("cancel");
   const renameSubmitLabel = renamingPack ? tc("saving") : tc("save");
+  const deletePackCancelLabel = tc("cancel");
+  const deletePackActionLabel = deletingPack ? t("deletingPack") : tc("delete");
   const packListError = packActionError || packsError;
   const packListErrorTitle = packActionError ? t("createPackFailed") : t("loadPacksFailed");
 
@@ -544,8 +546,12 @@ export function StickerGrid() {
             <StickerInlineError title={t("deletePackFailed")} detail={deletePackError} />
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletingPack}>
-              {tc("cancel")}
+            <AlertDialogCancel
+              disabled={deletingPack}
+              aria-label={deletePackCancelLabel}
+              title={deletePackCancelLabel}
+            >
+              {deletePackCancelLabel}
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={(event) => {
@@ -553,10 +559,17 @@ export function StickerGrid() {
                 void handleDeletePackConfirm();
               }}
               disabled={deletingPack}
-              aria-busy={deletingPack}
+              aria-busy={deletingPack ? "true" : undefined}
+              aria-live={deletingPack ? "polite" : undefined}
+              aria-atomic={deletingPack ? "true" : undefined}
+              aria-label={deletePackActionLabel}
+              title={deletePackActionLabel}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {deletingPack ? t("deletingPack") : tc("delete")}
+              {deletingPack && (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              )}
+              {deletePackActionLabel}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

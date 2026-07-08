@@ -41540,3 +41540,68 @@ Non-claims:
   create failure copy, pack selection logic, pack list loading/retry behavior,
   sticker delete behavior, pack rename behavior, pack delete behavior,
   upload/autotag behavior, storage semantics, or backend sticker APIs.
+
+## 2026-07-09 UI Cycle RCU - 审视
+
+Questions:
+
+1. 删除贴纸分组的确认动作在请求挂起时是否有明确进度反馈？
+2. 确认按钮 idle 和 pending 状态是否都有稳定的可访问名称与 `title`？
+3. 现有测试是否覆盖删除分组请求中的防重复、live announcement 和错误恢复？
+
+Findings:
+
+- 删除分组确认已阻止重复提交，也会把按钮文案换成 `deletingPack`，但按钮没有
+  `title` 或显式 `aria-label`。
+- 删除中没有 spinner，也没有 `aria-live` / `aria-atomic`，视觉和辅助技术反馈都弱于
+  贴纸删除与分组创建。
+- 现有测试覆盖成功后重置选中分组、失败后保持确认框，但没有覆盖 pending 时的
+  busy/live/atomic、隐藏 spinner 和防重复点击。
+
+## 2026-07-09 UI Cycle RCU - 执行
+
+Changes:
+
+- 增加 `deletePackCancelLabel` 与 `deletePackActionLabel`，统一删除确认按钮的 idle
+  与 pending 标签。
+- 删除分组确认的取消按钮增加 `aria-label` 与 `title`，挂起时保持禁用。
+- 删除分组确认按钮增加条件式 `aria-busy="true"`、`aria-live="polite"`、
+  `aria-atomic="true"`、`aria-label` 和 `title`。
+- 删除请求挂起时，确认按钮显示 `Loader2` spinner，并保持图标 `aria-hidden`。
+- 增加删除分组 pending 测试，覆盖 idle title、pending disabled、
+  busy/live/atomic、隐藏 spinner、取消禁用、防重复点击和失败后恢复删除按钮。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  failed before implementation: 1 failed / 14 tests, the delete confirmation
+  button lacked the idle `title` before reaching pending assertions.
+- `cd frontend && npm test -- --run tests/components/sticker-grid.test.tsx`
+  passed after implementation: 1 file / 14 tests.
+- `cd frontend && npm run lint -- src/components/sticker-grid.tsx tests/components/sticker-grid.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/sticker-grid.tsx frontend/tests/components/sticker-grid.test.tsx`
+  returned `[]`.
+- Local static scan found `deletePackCancelLabel`, `deletePackActionLabel`,
+  conditional `aria-busy`, conditional `aria-live`, conditional `aria-atomic`,
+  `Loader2`, `animate-spin`, and the focused pack deletion pending test.
+- `make test-frontend` passed: 125 files / 952 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RCU - 提升
+
+Direction:
+
+- 高风险 destructive confirmation 的 pending 质量不应低于普通图标按钮；确认框内也要
+  清楚表达请求正在执行。
+- 贴纸管理中的分组创建、分组删除、单个贴纸删除已形成一致的禁用、命名、spinner
+  与 live announcement 基线。
+- 后续同类审视可转向上传/自动标记和重命名保存细节，但本块只声明删除分组确认已收敛。
+
+Non-claims:
+
+- This does not change delete pack payload semantics, delete success handling,
+  delete failure copy, selected-pack reset semantics, pack list refresh
+  behavior, sticker delete behavior, pack creation behavior, pack rename
+  behavior, upload/autotag behavior, storage semantics, or backend sticker APIs.

@@ -217,6 +217,47 @@ describe("StickerGrid", () => {
     expect(screen.getByRole("heading", { name: "旅行贴纸" })).toBeInTheDocument();
   });
 
+  it("announces pack deletion while the confirmation request is running", async () => {
+    const user = userEvent.setup();
+    const deleteRequest = createDeferred<void>();
+    deletePackMock.mockReturnValueOnce(deleteRequest.promise);
+
+    render(<StickerGrid />);
+
+    await user.click(screen.getByRole("button", { name: "旅行贴纸" }));
+    await user.click(screen.getByRole("button", { name: "deletePackFor:旅行贴纸" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    const deleteButton = within(dialog).getByRole("button", { name: "delete" });
+    expect(deleteButton).toHaveAttribute("title", "delete");
+    await user.click(deleteButton);
+
+    const deletingButton = await within(dialog).findByRole("button", { name: "deletingPack" });
+    expect(deletingButton).toBeDisabled();
+    expect(deletingButton).toHaveAttribute("aria-busy", "true");
+    expect(deletingButton).toHaveAttribute("aria-live", "polite");
+    expect(deletingButton).toHaveAttribute("aria-atomic", "true");
+    expect(deletingButton).toHaveAttribute("title", "deletingPack");
+    expect(deletingButton.querySelector(".animate-spin")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(within(dialog).getByRole("button", { name: "cancel" })).toBeDisabled();
+    await user.click(deletingButton);
+    expect(deletePackMock).toHaveBeenCalledTimes(1);
+
+    deleteRequest.reject(new Error("pack still has linked shortcuts"));
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole("alert", { name: "deletePackFailed" })).toHaveAccessibleDescription(
+        "pack still has linked shortcuts",
+      );
+    });
+    await waitFor(() => {
+      expect(within(dialog).getByRole("button", { name: "delete" })).not.toBeDisabled();
+    });
+  });
+
   it("names sticker delete controls by tag", async () => {
     const user = userEvent.setup();
     render(<StickerGrid />);
