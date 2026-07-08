@@ -24,6 +24,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Plus, Search, Trash2 } from "lucide-react";
 import { MemoryInlineError } from "./memory-inline-error";
 
@@ -110,12 +120,18 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
   const [searchKeyword, setSearchKeyword] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<MemoryRecord | null>(null);
+  const [pendingDeleteRecord, setPendingDeleteRecord] = useState<MemoryRecord | null>(null);
+  const [deletingRecordId, setDeletingRecordId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<MemoryActionError | null>(null);
+  const [deleteError, setDeleteError] = useState<MemoryActionError | null>(null);
 
   const isSingleRow = singleRow;
   const FormComponent = getFormComponent(tableName);
   const isInitialLoading = loading && records.length === 0;
+  const pendingDeleteRecordLabel = pendingDeleteRecord
+    ? getRecordLabel(pendingDeleteRecord, tableName) || t("empty")
+    : t("empty");
 
   const filteredRecords = useMemo(() => {
     if (!searchKeyword.trim()) return records;
@@ -162,17 +178,28 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
     }
   }
 
-  async function handleDelete(record: MemoryRecord) {
-    const recordLabel = getRecordLabel(record, tableName) || t("empty");
-    if (!confirm(t("deleteConfirmFor", { name: recordLabel }))) return;
+  function handleDelete(record: MemoryRecord) {
     setActionError(null);
+    setDeleteError(null);
+    setPendingDeleteRecord(record);
+  }
+
+  async function handleConfirmDelete() {
+    if (!pendingDeleteRecord || deletingRecordId) return;
+
+    const recordId = pendingDeleteRecord.id;
+    setDeletingRecordId(recordId);
+    setDeleteError(null);
     try {
-      await remove(record.id);
+      await remove(recordId);
+      setPendingDeleteRecord(null);
     } catch (error) {
-      setActionError({
+      setDeleteError({
         title: t("memoryDeleteFailed"),
         detail: resolveMemoryActionError(error, t("memoryDeleteFailed")),
       });
+    } finally {
+      setDeletingRecordId(null);
     }
   }
 
@@ -191,12 +218,14 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
   function openCreate() {
     setEditingRecord(null);
     setActionError(null);
+    setDeleteError(null);
     setDialogOpen(true);
   }
 
   function openEdit(record: MemoryRecord) {
     setEditingRecord(record);
     setActionError(null);
+    setDeleteError(null);
     setDialogOpen(true);
   }
 
@@ -338,6 +367,7 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
                     className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive shrink-0"
                     aria-label={deleteRecordLabel}
                     title={deleteRecordLabel}
+                    disabled={deletingRecordId !== null}
                     onClick={() => handleDelete(record)}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -374,6 +404,49 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
           />
         </DialogContent>
       </Dialog>
+
+      <AlertDialog
+        open={pendingDeleteRecord !== null}
+        onOpenChange={(open) => {
+          if (deletingRecordId) return;
+          if (!open) {
+            setPendingDeleteRecord(null);
+            setDeleteError(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("deleteConfirmFor", { name: pendingDeleteRecordLabel })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {deleteError ? (
+            <MemoryInlineError
+              title={deleteError.title}
+              detail={deleteError.detail}
+              className="rounded-xl"
+            />
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel type="button" disabled={deletingRecordId !== null}>
+              {tc("cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void handleConfirmDelete();
+              }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deletingRecordId !== null}
+              aria-busy={deletingRecordId !== null}
+            >
+              {tc("delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

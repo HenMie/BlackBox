@@ -36003,3 +36003,78 @@ Non-claims:
 - This does not add backend request cancellation, change prompt scheme creation
   API semantics, alter prompt-management dialog behavior, touch prompt canvas
   editing, or modify provider/model validation.
+
+## 2026-07-08 UI Cycle RE - 审视
+
+Questions:
+
+1. Does deleting a memory table row stay inside the product UI instead of
+   falling back to browser chrome?
+2. Can the user cancel a memory row delete without touching the remove API?
+3. When row deletion fails, does the concrete failure remain visible next to the
+   destructive confirmation action?
+4. Is the standalone memory table consistent with the memory drawer's existing
+   delete confirmation behavior?
+
+Findings:
+
+- `MemoryTableView` still used native `confirm()` for row deletion, while the
+  drawer version already used an app-level `AlertDialog`.
+- The standalone table had no named cancel action to test or explain; canceling
+  depended on browser chrome instead of the app's button rhythm.
+- Delete failures were reported back into the table surface only after native
+  confirmation. Keeping failure state inside the confirmation dialog gives the
+  user a clearer recovery point and matches the drawer pattern.
+
+## 2026-07-08 UI Cycle RE - 执行
+
+Changes:
+
+- Replaced native memory-row delete confirmation in `MemoryTableView` with the
+  shared `AlertDialog` components.
+- Captured the record being deleted in component state so the confirmation text
+  and remove call stay bound to the selected row.
+- Added explicit cancel and destructive delete actions; cancel closes the
+  dialog without calling `remove`.
+- Kept the confirmation open on remove failure and surfaced the concrete error
+  with `MemoryInlineError`.
+- Disabled duplicate delete actions while a remove request is pending.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx -t "memory table delete"`
+  failed before implementation because `window.confirm()` was called and no
+  `alertdialog` existed.
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx -t "memory table delete"`
+  passed after implementation: 1 file / 3 tests.
+- `cd frontend && npm test -- --run tests/components/memory/memory-management-surfaces.test.tsx`
+  passed: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-table-view.tsx tests/components/memory/memory-management-surfaces.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-table-view.tsx frontend/tests/components/memory/memory-management-surfaces.test.tsx`
+  returned `[]`.
+- `rg -n "window\\.confirm|confirm\\(" frontend/src/components/memory/memory-table-view.tsx frontend/src/components/memory-drawer.tsx frontend/tests/components/memory/memory-management-surfaces.test.tsx`
+  returned no matches.
+- `make test-frontend` passed: 125 files / 876 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+- `rg -n "window\\.confirm|confirm\\(" frontend/src -g '*.tsx'`
+  returned no matches.
+
+## 2026-07-08 UI Cycle RE - 提升
+
+Direction:
+
+- Memory-row deletion now follows the same in-product destructive confirmation
+  vocabulary in both the standalone table and the drawer surface.
+- The memory management UI feels more trustworthy because destructive actions
+  have named cancel, named delete, pending, and error states users can see.
+- This keeps memory maintenance aligned with the product's relationship-first
+  trust model: important data changes should happen in the app, not in browser
+  chrome.
+
+Non-claims:
+
+- This does not change memory table API semantics, backend authorization,
+  record filtering, pagination, drawer navigation, AI fill, vector views, or
+  memory rebuild behavior.

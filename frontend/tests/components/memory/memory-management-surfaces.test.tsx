@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryDrawer } from "@/components/memory-drawer";
 import { MemoryAuditLog } from "@/components/memory/memory-audit-log";
@@ -263,9 +263,9 @@ describe("memory management surfaces", () => {
     ).toHaveAttribute("title", "deleteMemoryRecordFor:Existing Task");
   });
 
-  it("confirms memory table deletes with the record target", async () => {
+  it("confirms memory table deletes in the product dialog with the record target", async () => {
     const user = userEvent.setup();
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
 
     render(<MemoryTableView tableName="tasks" characterId="char-1" />);
 
@@ -273,10 +273,57 @@ describe("memory management surfaces", () => {
       screen.getByRole("button", { name: "deleteMemoryRecordFor:Existing Task" }),
     );
 
-    expect(confirmSpy).toHaveBeenCalledWith("deleteConfirmFor:Existing Task");
+    expect(confirmSpy).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("deleteConfirmFor:Existing Task");
+
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
     expect(removeMock).toHaveBeenCalledWith("task-1");
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
 
     confirmSpy.mockRestore();
+  });
+
+  it("cancels memory table deletes without touching the remove API", async () => {
+    const user = userEvent.setup();
+
+    render(<MemoryTableView tableName="tasks" characterId="char-1" />);
+
+    await user.click(
+      screen.getByRole("button", { name: "deleteMemoryRecordFor:Existing Task" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+
+    await user.click(within(dialog).getByRole("button", { name: "cancel" }));
+
+    expect(removeMock).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+  });
+
+  it("keeps the memory table delete dialog open with the concrete remove failure", async () => {
+    const user = userEvent.setup();
+    removeMock.mockRejectedValueOnce(new Error("memory table delete locked"));
+
+    render(<MemoryTableView tableName="tasks" characterId="char-1" />);
+
+    await user.click(
+      screen.getByRole("button", { name: "deleteMemoryRecordFor:Existing Task" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+
+    await user.click(within(dialog).getByRole("button", { name: "delete" }));
+
+    expect(
+      await within(dialog).findByRole("alert", { name: "memoryDeleteFailed" }),
+    ).toHaveAccessibleDescription("memory table delete locked");
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(screen.getByText("Existing Task")).toBeInTheDocument();
+    expect(removeMock).toHaveBeenCalledWith("task-1");
   });
 
   it("keeps the edit dialog open and shows the concrete table save failure", async () => {
