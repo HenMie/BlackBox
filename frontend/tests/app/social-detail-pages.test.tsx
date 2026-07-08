@@ -202,7 +202,8 @@ describe("Social detail pages", () => {
     await user.click(screen.getByRole("button", { name: "toggle-festivals" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("save failed");
+      expect(screen.getByRole("alert", { name: "social.festivalPreferenceSaveFailed" }))
+        .toHaveAccessibleDescription("save failed");
     });
     expect(refreshCharacters).not.toHaveBeenCalled();
 

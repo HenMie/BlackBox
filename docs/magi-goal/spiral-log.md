@@ -37632,3 +37632,56 @@ Non-claims:
   token storage, registration-status lookup behavior, redirect routing, password
   visibility behavior, backend account-disabled semantics, or public
   registration policy.
+
+## 2026-07-08 UI Cycle RAC - 审视
+
+Questions:
+
+1. 社交日历中保存节日偏好失败时，用户是否能先知道是“节日偏好保存”失败？
+2. 具体错误是否仍保留为详情，方便判断是网络、权限还是服务端问题？
+3. 切换角色后，旧角色的保存失败是否继续被隐藏，避免误导当前角色上下文？
+
+Findings:
+
+- 日历页节日开关保存失败时只渲染裸 `role="alert"` 文本，没有可访问名称。
+- 现有测试覆盖了错误可见、切换角色后隐藏旧错误，但没有证明错误反馈命名了失败动作。
+- 这条错误属于关系上下文内的偏好保存失败；如果只读到 `save failed`，用户需要自己反推是哪个设置失败。
+
+## 2026-07-08 UI Cycle RAC - 执行
+
+Changes:
+
+- 为社交日历页的节日偏好保存失败提示增加 `aria-labelledby` 和 `aria-describedby` 绑定。
+- 新增 `social.festivalPreferenceSaveFailed` 中英文文案，作为隐藏标题命名失败动作。
+- 保留后端或网络错误作为可见详情，继续只在对应角色上下文下显示。
+- 更新社交详情页测试，要求保存失败 alert 以 `social.festivalPreferenceSaveFailed` 命名，并把具体错误作为 accessible description。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/app/social-detail-pages.test.tsx`
+  failed before implementation because the festival preference save alert had
+  no `social.festivalPreferenceSaveFailed` accessible name.
+- `cd frontend && npm test -- --run tests/app/social-detail-pages.test.tsx`
+  passed after implementation: 1 file / 3 tests.
+- `cd frontend && npm run lint -- src/app/social/calendar/page.tsx tests/app/social-detail-pages.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/app/social/calendar/page.tsx frontend/tests/app/social-detail-pages.test.tsx`
+  returned `[]`.
+- Local calendar alert static scan returned `calendar alert names verified`.
+- `make test-frontend` passed: 125 files / 893 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-08 UI Cycle RAC - 提升
+
+Direction:
+
+- 社交关系上下文里的偏好保存失败应命名具体偏好，而不是泛化为保存失败。
+- 切换角色时继续把错误状态和角色绑定，避免旧上下文错误污染当前角色。
+- 用户可见的轻量错误条也要遵守“动作标题 + 真实详情”的恢复语义，不只在表单和弹窗里执行。
+
+Non-claims:
+
+- This does not change calendar data loading, anniversary CRUD, festival
+  filtering, character selection rules, character PATCH payloads, refresh
+  timing, auth guard behavior, navigation, or backend calendar semantics.

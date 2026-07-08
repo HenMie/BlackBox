@@ -963,6 +963,7 @@
     "generateFailed": "Generation failed",
     "diaryEntry": "Diary",
     "calendarEntry": "Calendar",
+    "festivalPreferenceSaveFailed": "Festival preference failed to save",
     "selectCharFirst": "Select a character first",
     "retry": "Retry",
     "backToFeed": "Back to feed",

@@ -963,6 +963,7 @@
     "generateFailed": "生成失败",
     "diaryEntry": "日记",
     "calendarEntry": "纪念日历",
+    "festivalPreferenceSaveFailed": "节日偏好保存失败",
     "selectCharFirst": "请先选择一个角色",
     "retry": "重试",
     "backToFeed": "返回动态",

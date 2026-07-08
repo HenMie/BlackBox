@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import { useState, useCallback, useEffect, useId, useMemo, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -37,6 +37,8 @@ export default function CalendarPage() {
   const selectedCharacterIdRef = useRef(selectedCharacterId);
   const festivalSaveSeqRef = useRef(0);
   const visibleSaveError = saveError?.characterId === selectedCharacterId ? saveError.text : null;
+  const saveErrorTitleId = useId();
+  const saveErrorDetailId = useId();
 
   useEffect(() => {
     selectedCharacterIdRef.current = selectedCharacterId;
@@ -122,8 +124,14 @@ export default function CalendarPage() {
         <div className="flex-1 overflow-y-auto bg-background">
           <div className="mx-auto max-w-5xl px-4 py-5 md:px-6 md:py-6">
             {visibleSaveError ? (
-              <div className="paper-note mb-4 rounded-[1.5rem] px-4 py-3 text-sm leading-6 text-destructive" role="alert">
-                {visibleSaveError}
+              <div
+                className="paper-note mb-4 rounded-[1.5rem] px-4 py-3 text-sm leading-6 text-destructive"
+                role="alert"
+                aria-labelledby={saveErrorTitleId}
+                aria-describedby={saveErrorDetailId}
+              >
+                <p id={saveErrorTitleId} className="sr-only">{t("festivalPreferenceSaveFailed")}</p>
+                <p id={saveErrorDetailId}>{visibleSaveError}</p>
               </div>
             ) : null}
             <AnniversaryCalendar
