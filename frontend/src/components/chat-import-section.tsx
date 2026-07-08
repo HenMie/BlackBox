@@ -138,10 +138,10 @@ export function ChatImportSection({
   }, [characterId]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    // Reset file input so the same file can be re-selected
-    e.target.value = "";
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || importing) return;
 
     const requestCharacterId = characterId;
     const requestSeq = importRequestSeqRef.current + 1;
@@ -313,6 +313,7 @@ export function ChatImportSection({
           type="file"
           accept={accept}
           className="hidden"
+          disabled={importing}
           onChange={handleFileChange}
         />
         <Button

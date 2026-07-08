@@ -42076,3 +42076,63 @@ Non-claims:
   automatic retry policy, file format rules, conversation creation, stale import
   handling, success/error copy, media/storage semantics, or backend import
   handling.
+
+## 2026-07-09 UI Cycle RDD - 审视
+
+Questions:
+
+1. 导入执行中，真正接收文件变更的 hidden input 是否和可见按钮一样被锁定？
+2. pending 期间如果再次触发文件 change，是否会启动第二个导入请求？
+3. 现有测试是否覆盖可见按钮之外的原生 file input 锁定？
+
+Findings:
+
+- 导入 pending 时格式选择、目标选择和可见上传按钮已锁定。
+- hidden file input 仍是 enabled；测试也没有断言它的 pending 锁定。
+- `handleFileChange` 入口没有检查 `importing`，因此非 UI 路径触发 change 时仍可能
+  推进第二次导入请求。
+
+## 2026-07-09 UI Cycle RDD - 执行
+
+Changes:
+
+- ChatImportSection 的 file input 在导入 pending 时同步 `disabled={importing}`。
+- `handleFileChange` 入口改为先清空 input，再在无文件或 `importing` 时直接返回，
+  避免 pending 期间重复启动导入。
+- 扩展导入 pending 测试，覆盖 hidden file input 锁定、重复 file change 不新增导入
+  请求，以及导入完成后 input 恢复可用。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 9 tests, the hidden file input was
+  not disabled during import pending.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- Local static scan found pending file input `disabled={importing}`, import
+  handler `importing` guard, the expanded pending test, and the duplicate import
+  call-count assertion.
+- `make test-frontend` passed: 125 files / 953 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RDD - 提升
+
+Direction:
+
+- 导入执行中的防重复现在覆盖完整触发链：可见按钮、隐藏 file input 和 change
+  handler 入口，而不是只锁住用户看得到的控件。
+- 这让导入面板的 pending 状态更接近生产 UI 的“单一进行中事务”语义。
+- 本块只声明导入执行中的文件选择锁定收敛，不扩大到上传协议、文件解析、
+  后端导入幂等或全局请求取消策略。
+
+Non-claims:
+
+- This does not change chat import request semantics, import upload behavior,
+  file format rules, conversation creation, stale request handling, success/error
+  copy, media/storage semantics, backend import handling, or server-side
+  idempotency.

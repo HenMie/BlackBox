@@ -304,7 +304,7 @@ describe("ChatImportSection", () => {
     expect(uploadButton).not.toBeDisabled();
   });
 
-  it("locks format and target selectors while an import is pending", async () => {
+  it("locks format, target, and file selection while an import is pending", async () => {
     const user = userEvent.setup();
     const pendingImport = createDeferred<{ imported_count: number; skipped_count: number }>();
     apiMock.mockImplementation((path: string, options?: RequestInit) => {
@@ -342,6 +342,14 @@ describe("ChatImportSection", () => {
     expect(importingButton).toHaveAttribute("aria-live", "polite");
     expect(importingButton).toHaveAttribute("aria-atomic", "true");
     expect(importingButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
+    expect(getFileInput(container)).toBeDisabled();
+
+    uploadChatFile(container);
+    expect(
+      apiMock.mock.calls.filter(([path]) =>
+        path === "/v1/conversations/conv-1/import?format=sillytavern",
+      ),
+    ).toHaveLength(1);
 
     await act(async () => {
       pendingImport.resolve({ imported_count: 1, skipped_count: 0 });
@@ -351,6 +359,7 @@ describe("ChatImportSection", () => {
     expect(screen.getByRole("combobox", { name: "importFormat" })).not.toBeDisabled();
     expect(screen.getByRole("combobox", { name: "importTarget" })).not.toBeDisabled();
     expect(screen.getByRole("button", { name: "importSelectFile" })).not.toBeDisabled();
+    expect(getFileInput(container)).not.toBeDisabled();
   });
 
   it("announces successful import and refreshes the conversation list", async () => {
