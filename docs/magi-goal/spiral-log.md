@@ -38435,3 +38435,58 @@ Non-claims:
   classes, restart action behavior, active job clearing, start/cancel payloads,
   confirmation dialogs, polling, localization keys, toast behavior, storage
   semantics, or backend rebuild APIs.
+
+## 2026-07-09 UI Cycle RAR - 审视
+
+Questions:
+
+1. 全量重建和表格填充重建的高影响提示，是否不仅靠黄色样式表达风险？
+2. 读屏器用户能否把“清空并重新生成”和“会消耗多次 LLM 调用”理解为同一个说明区域？
+3. 部分重建时隐藏该警告的行为，是否有测试覆盖而不是依赖视觉回归？
+
+Findings:
+
+- 黄色高影响提示视觉上明显，但 DOM 里只是普通 `div` 和段落，没有 `note`、名称或描述。
+- 提示图标没有被标记为装饰性元素，存在把图标噪声暴露给辅助技术的风险。
+- 现有重建面板测试覆盖了模式单选组、进度、终态和失败 alert，但没有覆盖高影响提示的语义和部分重建隐藏条件。
+
+## 2026-07-09 UI Cycle RAR - 执行
+
+Changes:
+
+- 新增 `MemoryRebuildInlineWarning`，用 `role="note"`、`aria-labelledby` 和 `aria-describedby` 表达静态高影响说明。
+- 保留原黄色警告视觉，并将警告图标标记为 `aria-hidden="true"`。
+- 补充测试覆盖全量重建、表格填充重建的 warning note 语义，以及起始位置大于 1 时隐藏警告。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/memory-rebuild-panel.test.tsx`
+  failed before implementation because the warning was plain content without a
+  `note` role.
+- `cd frontend && npm test -- --run tests/components/memory/memory-rebuild-panel.test.tsx`
+  passed after implementation: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/memory/memory-rebuild-panel.tsx tests/components/memory/memory-rebuild-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/memory-rebuild-panel.tsx frontend/tests/components/memory/memory-rebuild-panel.test.tsx`
+  returned `[]`.
+- Local warning static scan found `role="note"`, `aria-labelledby`,
+  `aria-describedby`, `getByRole("note", { name: "rebuildWarningClear" })`,
+  and `toHaveAccessibleDescription("rebuildWarningLLM")`.
+- `make test-frontend` passed: 125 files / 905 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAR - 提升
+
+Direction:
+
+- 高影响但非即时错误的提示应使用静态说明语义，不应升级成会打断用户的 alert。
+- 成本、清空、不可逆或批量调用类提示要把标题和细节绑定为同一个区域，避免用户只听到碎片化段落。
+- 后续继续检查记忆管理里其它视觉 warning / hint / status，按 note、status、alert 区分信息紧迫度。
+
+Non-claims:
+
+- This does not change rebuild warning copy, rebuild mode defaults, start
+  offset parsing, estimate rendering, confirmation dialogs, start/cancel
+  payloads, rebuild job polling, localization keys, toast behavior, storage
+  semantics, or backend rebuild APIs.

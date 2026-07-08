@@ -78,6 +78,35 @@ function MemoryRebuildInlineAlert({
   );
 }
 
+function MemoryRebuildInlineWarning({
+  title,
+  detail,
+}: {
+  title: string;
+  detail: string;
+}) {
+  const titleId = useId();
+  const detailId = useId();
+
+  return (
+    <div
+      role="note"
+      aria-labelledby={titleId}
+      aria-describedby={detailId}
+      className="flex gap-2 rounded-md bg-yellow-500/10 px-3 py-2.5"
+    >
+      <AlertTriangle
+        aria-hidden="true"
+        className="h-4 w-4 shrink-0 text-yellow-600 dark:text-yellow-400 mt-0.5"
+      />
+      <div className="space-y-1 text-xs text-yellow-600 dark:text-yellow-400">
+        <p id={titleId}>{title}</p>
+        <p id={detailId}>{detail}</p>
+      </div>
+    </div>
+  );
+}
+
 /* ── Main Component ───────────────────────────────────────── */
 
 interface MemoryRebuildPanelProps {
@@ -424,13 +453,10 @@ function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
 
       {/* Warning for "all" or "table_fill" mode (only in full rebuild, not incremental) */}
       {(mode === "all" || mode === "table_fill") && startFrom === 0 && (
-        <div className="flex gap-2 rounded-md bg-yellow-500/10 px-3 py-2.5">
-          <AlertTriangle className="h-4 w-4 shrink-0 text-yellow-600 dark:text-yellow-400 mt-0.5" />
-          <div className="space-y-1 text-xs text-yellow-600 dark:text-yellow-400">
-            <p>{t("rebuildWarningClear")}</p>
-            <p>{t("rebuildWarningLLM")}</p>
-          </div>
-        </div>
+        <MemoryRebuildInlineWarning
+          title={t("rebuildWarningClear")}
+          detail={t("rebuildWarningLLM")}
+        />
       )}
 
       {/* Error */}

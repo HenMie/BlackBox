@@ -103,6 +103,31 @@ describe("MemoryRebuildPanel", () => {
     expect(vectorsMode).toHaveAttribute("aria-checked", "true");
   });
 
+  it("describes full rebuild warnings and hides them for partial rebuilds", () => {
+    render(<MemoryRebuildPanel characterId="char-1" />);
+
+    const modeGroup = screen.getByRole("radiogroup", { name: "rebuildMode" });
+    const tableFillMode = within(modeGroup).getByRole("radio", { name: "rebuildTableFill" });
+    const allMode = within(modeGroup).getByRole("radio", { name: "rebuildAll" });
+
+    fireEvent.click(allMode);
+
+    const allWarning = screen.getByRole("note", { name: "rebuildWarningClear" });
+    expect(allWarning).toHaveTextContent("rebuildWarningClear");
+    expect(allWarning).toHaveAccessibleDescription("rebuildWarningLLM");
+
+    fireEvent.click(tableFillMode);
+
+    const tableFillWarning = screen.getByRole("note", { name: "rebuildWarningClear" });
+    expect(tableFillWarning).toHaveAccessibleDescription("rebuildWarningLLM");
+
+    fireEvent.change(screen.getByRole("spinbutton", { name: "rebuildStartFromLabel" }), {
+      target: { value: "2" },
+    });
+
+    expect(screen.queryByRole("note", { name: "rebuildWarningClear" })).not.toBeInTheDocument();
+  });
+
   it("exposes running rebuild progress as status and progressbar", () => {
     mockActiveJob = buildJob({
       status: "running",
