@@ -17,6 +17,7 @@ let mockAutoFillConfigError: string | null = null;
 let mockTableFillSchemes: TableFillScheme[] = [];
 let mockTableFillSchemesError: string | null = null;
 let mockTableSchemes: TableScheme[] = [];
+let mockTableSchemesError: string | null = null;
 let mockTableFillState: {
   generating: boolean;
   applying: boolean;
@@ -70,7 +71,7 @@ vi.mock("@/hooks/use-table-scheme", async (importOriginal) => {
     useTableSchemes: () => ({
       schemes: mockTableSchemes,
       loading: false,
-      error: null,
+      error: mockTableSchemesError,
       refresh: vi.fn(),
     }),
   };
@@ -157,6 +158,7 @@ describe("TableFillPanel", () => {
     mockConfig = buildMockConfig();
     mockAutoFillConfigError = null;
     mockTableSchemes = [buildMockTableScheme()];
+    mockTableSchemesError = null;
     mockTableFillSchemes = [buildMockFillScheme()];
     mockTableFillSchemesError = null;
     mockTableFillState = {
@@ -327,6 +329,19 @@ describe("TableFillPanel", () => {
     expect(screen.getByRole("button", { name: "Default Fill" })).toBeInTheDocument();
   });
 
+  it("describes table scheme load failures while keeping auto-fill config visible", async () => {
+    mockTableSchemesError = "table scheme catalog offline";
+
+    render(<TableFillPanel characterId="char-1" />);
+
+    await screen.findByText("autoFillEnabled");
+
+    const alert = screen.getByRole("alert", { name: "tsLoadFailed" });
+    expect(alert).toHaveAccessibleDescription("table scheme catalog offline");
+    expect(alert).toHaveTextContent("table scheme catalog offline");
+    expect(screen.getByRole("button", { name: "Default Table Scheme" })).toBeInTheDocument();
+  });
+
   it("names manual fill context depth and sends it to generation", async () => {
     render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
 
@@ -372,6 +387,19 @@ describe("TableFillPanel", () => {
     const alert = screen.getByRole("alert", { name: "schemeLoadFailed" });
     expect(alert).toHaveAccessibleDescription("manual fill schemes temporarily unavailable");
     expect(alert).toHaveTextContent("manual fill schemes temporarily unavailable");
+    expect(screen.getByRole("button", { name: "fillGenerate" })).toBeInTheDocument();
+  });
+
+  it("describes manual table scheme load failures without hiding generation controls", async () => {
+    mockTableSchemesError = "manual table schemes temporarily unavailable";
+
+    render(<TableFillPanel characterId="char-1" conversationId="conv-1" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "manualFill" }));
+
+    const alert = screen.getByRole("alert", { name: "tsLoadFailed" });
+    expect(alert).toHaveAccessibleDescription("manual table schemes temporarily unavailable");
+    expect(alert).toHaveTextContent("manual table schemes temporarily unavailable");
     expect(screen.getByRole("button", { name: "fillGenerate" })).toBeInTheDocument();
   });
 

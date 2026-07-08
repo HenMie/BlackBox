@@ -38224,3 +38224,56 @@ Non-claims:
   behavior, result mapping, selected instruction state, response rendering,
   localization keys, toast behavior, storage semantics, or backend table-fill
   APIs.
+
+## 2026-07-09 UI Cycle RAN - 审视
+
+Questions:
+
+1. 表填充面板在表格方案加载失败时，是否和表格方案编辑器一样明确提示失败？
+2. 自动配置页和手动填充页是否都保留已有表格方案，同时暴露刷新失败原因？
+3. 失败提示是否使用 `tsLoadFailed` 作为动作标题，而不是让用户只看到空白或静默状态？
+
+Findings:
+
+- `useTableSchemes()` 已返回 `error`，但表填充面板两处只读取 `schemes/loading/refresh`。
+- 自动配置页和手动填充页在表格方案加载失败时仍显示已有方案按钮，但没有任何错误提示。
+- 现有测试只覆盖填充方案加载失败，没有覆盖表格方案加载失败的可见性和可访问语义。
+
+## 2026-07-09 UI Cycle RAN - 执行
+
+Changes:
+
+- 在自动填充配置页接入 `tableSchemesError`，并用 `MemoryInlineError` 显示 `tsLoadFailed` 与真实错误详情。
+- 在手动填充页接入 `tableSchemesError`，并用同一结构显示表格方案加载失败。
+- 补充测试覆盖自动配置页和手动填充页的表格方案加载失败，确认已有表格方案按钮和生成入口仍可见。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  failed before implementation because table scheme load failures were not
+  rendered as `tsLoadFailed` alerts.
+- `cd frontend && npm test -- --run tests/components/memory/table-fill-panel.test.tsx`
+  passed after implementation: 1 file / 16 tests.
+- `cd frontend && npm run lint -- src/components/memory/table-fill-panel.tsx tests/components/memory/table-fill-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/memory/table-fill-panel.tsx frontend/tests/components/memory/table-fill-panel.test.tsx`
+  returned `[]`.
+- Local table scheme load alert static scan returned `table fill panel table scheme load error semantics verified`.
+- `make test-frontend` passed: 125 files / 899 tests.
+- `cd frontend && npm run build` passed.
+- `cd frontend && npm run lint` passed.
+
+## 2026-07-09 UI Cycle RAN - 提升
+
+Direction:
+
+- 表填充面板的两个外部方案依赖都应完整展示加载失败：填充方案用 `schemeLoadFailed`，表格方案用 `tsLoadFailed`。
+- 加载失败但已有数据可用时，应保留当前控件并明确提示刷新失败原因。
+- 后续可从其它记忆子面板继续清理静默加载错误和无名称 alert，保持恢复语义一致。
+
+Non-claims:
+
+- This does not change table scheme loading requests, refresh timing, retry
+  behavior, table scheme selection, active table resolution, table selection,
+  generation payloads, save payloads, localization keys, toast behavior,
+  storage semantics, or backend table-scheme APIs.

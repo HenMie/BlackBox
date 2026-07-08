@@ -204,7 +204,12 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
     error: schemesError,
     refresh: refreshSchemes,
   } = useTableFillSchemes(locale);
-  const { schemes: tableSchemes, loading: tableSchemesLoading, refresh: refreshTableSchemes } = useTableSchemes();
+  const {
+    schemes: tableSchemes,
+    loading: tableSchemesLoading,
+    error: tableSchemesError,
+    refresh: refreshTableSchemes,
+  } = useTableSchemes();
   const [draft, setDraft] = useState<AutoFillConfigDraft | null>(null);
   const configSourceKey = config?.updated_at ?? `empty:${characterId}`;
   const currentDraft = useMemo(
@@ -437,6 +442,12 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
             })}
           </div>
         )}
+        {tableSchemesError ? (
+          <MemoryInlineError
+            title={t("tsLoadFailed")}
+            detail={tableSchemesError}
+          />
+        ) : null}
       </div>
 
       {/* Context depth */}
@@ -606,7 +617,12 @@ function ManualFillTab({
     error: schemesError,
     refresh: refreshSchemes,
   } = useTableFillSchemes(locale);
-  const { schemes: tableSchemes, loading: tableSchemesLoading, refresh: refreshTableSchemes } = useTableSchemes();
+  const {
+    schemes: tableSchemes,
+    loading: tableSchemesLoading,
+    error: tableSchemesError,
+    refresh: refreshTableSchemes,
+  } = useTableSchemes();
 
   const [schemeId, setSchemeId] = useState<string | null>(null);
   const [tableSchemeId, setTableSchemeId] = useState<string | null>(null);
@@ -906,6 +922,12 @@ function ManualFillTab({
             })}
           </div>
         )}
+        {tableSchemesError ? (
+          <MemoryInlineError
+            title={t("tsLoadFailed")}
+            detail={tableSchemesError}
+          />
+        ) : null}
       </div>
 
       {/* Context depth */}
