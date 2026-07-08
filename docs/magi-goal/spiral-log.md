@@ -35575,3 +35575,71 @@ Non-claims:
 - This does not change prompt template API semantics, backend validation,
   prompt canvas block editing, prompt preview token estimation, or model preset
   loading.
+
+## 2026-07-08 UI Cycle QY - 审视
+
+Questions:
+
+1. When users change multiple template settings inside the same 300ms debounce
+   window, are all setting drafts persisted together?
+2. If max tokens becomes temporarily invalid, does that only drop the
+   max-token draft instead of canceling unrelated pending settings?
+3. Can the editor keep the responsive draft behavior from QX while making the
+   debounced save payload complete?
+
+Findings:
+
+- The prior single-timer patch preserved only the latest `fields` object queued
+  before the debounce fired.
+- Changing temperature and then max tokens submitted only `{ max_tokens: 2048
+  }`, losing the pending temperature edit.
+- Clearing max tokens called the shared pending-update clear path, which also
+  canceled unrelated pending fields such as temperature.
+
+## 2026-07-08 UI Cycle QY - 执行
+
+Changes:
+
+- Added an accumulated pending-template-update ref so every valid field queued
+  in the same debounce window is merged into one save payload.
+- Kept the existing template-version guard so stale pending settings are still
+  discarded after the template source changes.
+- Changed invalid max-token handling to remove only the `max_tokens` pending
+  field, preserving other pending setting drafts.
+- Added regression coverage for multi-field debounced saves and invalid
+  max-token recovery with another pending setting.
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx -t "batches multiple setting drafts"`
+  failed before implementation because the submitted payload contained only
+  `{ max_tokens: 2048 }`.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx -t "batches multiple setting drafts|keeps other pending setting drafts"`
+  passed after implementation: 1 file / 2 tests.
+- `cd frontend && npm run lint -- src/components/prompts/editor-header.tsx tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed after removing the unused destructured field from the first patch.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-editor-controls.test.tsx`
+  passed: 1 file / 14 tests.
+- `cd frontend && npm test -- --run tests/components/prompt-management-dialog.test.tsx`
+  passed: 1 file / 23 tests.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/prompts/editor-header.tsx frontend/tests/components/prompts/prompt-editor-controls.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 869 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-08 UI Cycle QY - 提升
+
+Direction:
+
+- Template setting edits now behave like one cohesive settings form rather
+  than independent controls competing for the same debounce slot.
+- Invalid numeric recovery is narrower and more predictable: the problematic
+  field is held back without discarding other valid work the user just made.
+- The product interaction remains immediate locally while the persisted payload
+  now matches the user's full set of rapid edits.
+
+Non-claims:
+
+- This does not change backend/API semantics, prompt preview token estimation,
+  block canvas behavior, model preset loading, or prompt template validation.

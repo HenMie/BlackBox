@@ -391,6 +391,89 @@ describe("prompt editor controls", () => {
     }
   });
 
+  it("batches multiple setting drafts into one debounced save", () => {
+    vi.useFakeTimers();
+    const onTemplateUpdate = vi.fn();
+
+    try {
+      render(
+        <EditorHeader
+          template={template}
+          boundCharacters={[]}
+          onNameChange={vi.fn()}
+          onScopeChange={vi.fn()}
+          onDuplicate={vi.fn()}
+          onTemplateUpdate={onTemplateUpdate}
+        />,
+      );
+
+      fireEvent.change(
+        screen.getByRole("slider", {
+          name: "editor.temperatureFor:Warm Chat",
+        }),
+        { target: { value: "1.2" } },
+      );
+      fireEvent.change(
+        screen.getByRole("spinbutton", {
+          name: "editor.maxTokensFor:Warm Chat",
+        }),
+        { target: { value: "2048" } },
+      );
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(onTemplateUpdate).toHaveBeenCalledTimes(1);
+      expect(onTemplateUpdate).toHaveBeenCalledWith({
+        temperature: 1.2,
+        max_tokens: 2048,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps other pending setting drafts when max tokens becomes invalid", () => {
+    vi.useFakeTimers();
+    const onTemplateUpdate = vi.fn();
+
+    try {
+      render(
+        <EditorHeader
+          template={template}
+          boundCharacters={[]}
+          onNameChange={vi.fn()}
+          onScopeChange={vi.fn()}
+          onDuplicate={vi.fn()}
+          onTemplateUpdate={onTemplateUpdate}
+        />,
+      );
+
+      fireEvent.change(
+        screen.getByRole("slider", {
+          name: "editor.temperatureFor:Warm Chat",
+        }),
+        { target: { value: "1.2" } },
+      );
+      fireEvent.change(
+        screen.getByRole("spinbutton", {
+          name: "editor.maxTokensFor:Warm Chat",
+        }),
+        { target: { value: "" } },
+      );
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(onTemplateUpdate).toHaveBeenCalledTimes(1);
+      expect(onTemplateUpdate).toHaveBeenCalledWith({ temperature: 1.2 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("names inline block card controls", async () => {
     const user = userEvent.setup();
     const onDelete = vi.fn();

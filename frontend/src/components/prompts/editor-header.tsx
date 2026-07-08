@@ -89,6 +89,7 @@ export function EditorHeader({
   const [nameValue, setNameValue] = useState(template.name);
   const inputRef = useRef<HTMLInputElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(null);
+  const pendingTemplateUpdateRef = useRef<Record<string, unknown>>({});
   const t = useTranslations("prompts");
   const scopeLabels = t.raw("scopes") as Record<string, string>;
   const { presets } = useModelPresets();
@@ -129,23 +130,49 @@ export function EditorHeader({
       clearTimeout(debounceRef.current);
       debounceRef.current = null;
     }
+    pendingTemplateUpdateRef.current = {};
   }, []);
 
   const queueTemplateUpdate = useCallback(
     (fields: Record<string, unknown>) => {
-      clearPendingTemplateUpdate();
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+      }
+      pendingTemplateUpdateRef.current = {
+        ...pendingTemplateUpdateRef.current,
+        ...fields,
+      };
       const queuedSettingsDraftKey = settingsDraftKeyRef.current;
       debounceRef.current = setTimeout(() => {
         if (settingsDraftKeyRef.current !== queuedSettingsDraftKey) {
+          pendingTemplateUpdateRef.current = {};
           debounceRef.current = null;
           return;
         }
-        onTemplateUpdateRef.current(fields);
+        const pendingFields = pendingTemplateUpdateRef.current;
+        pendingTemplateUpdateRef.current = {};
         debounceRef.current = null;
+        if (Object.keys(pendingFields).length === 0) return;
+        onTemplateUpdateRef.current(pendingFields);
       }, 300);
     },
-    [clearPendingTemplateUpdate],
+    [],
   );
+
+  const clearPendingTemplateUpdateField = useCallback((field: string) => {
+    if (!(field in pendingTemplateUpdateRef.current)) return;
+    const remainingFields = Object.fromEntries(
+      Object.entries(pendingTemplateUpdateRef.current).filter(
+        ([key]) => key !== field,
+      ),
+    );
+    pendingTemplateUpdateRef.current = remainingFields;
+    if (Object.keys(remainingFields).length > 0) return;
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -442,7 +469,7 @@ export function EditorHeader({
                 max_tokens: nextValue,
               }));
               if (!Number.isFinite(parsedValue) || parsedValue < 1) {
-                clearPendingTemplateUpdate();
+                clearPendingTemplateUpdateField("max_tokens");
                 return;
               }
               queueTemplateUpdate({ max_tokens: parsedValue });
