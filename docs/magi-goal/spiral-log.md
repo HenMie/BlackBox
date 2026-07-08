@@ -42136,3 +42136,59 @@ Non-claims:
   file format rules, conversation creation, stale request handling, success/error
   copy, media/storage semantics, backend import handling, or server-side
   idempotency.
+
+## 2026-07-09 UI Cycle RDE - 审视
+
+Questions:
+
+1. 导入成功结果是否会作为完整一句结果被辅助技术公告？
+2. 成功结果是否和 loading / pending 状态共享明确 live/atomic 基线？
+3. 现有测试是否覆盖成功结果的 `aria-live` 与 `aria-atomic`？
+
+Findings:
+
+- 成功结果已有 `role="status"` 和 `aria-live="polite"`。
+- 成功文案包含导入数量与跳过数量，缺少显式 `aria-atomic` 时可能被拆分或只公告
+  局部变化。
+- 现有测试只断言成功结果是 status，没有锁定 live/atomic 语义。
+
+## 2026-07-09 UI Cycle RDE - 执行
+
+Changes:
+
+- ChatImportSection 的导入成功 status 增加 `aria-atomic="true"`。
+- 扩展成功导入测试，覆盖 `role="status"`、`aria-live="polite"` 和
+  `aria-atomic="true"`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 9 tests, success status lacked
+  `aria-atomic`.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 9 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- Local static scan found `importSuccess`, success `aria-live="polite"`, and
+  success `aria-atomic="true"`.
+- `make test-frontend` passed: 125 files / 953 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed.
+
+## 2026-07-09 UI Cycle RDE - 提升
+
+Direction:
+
+- 导入面板现在覆盖结果链路的可感知状态：加载、失败重试、导入 pending、防重复和
+  成功结果公告。
+- 成功结果作为完整一句公告，减少用户只听到局部数字或残缺状态的风险。
+- 本块只声明导入成功结果公告语义收敛，不扩大到成功文案、计数逻辑、导入刷新或
+  后端导入行为。
+
+Non-claims:
+
+- This does not change chat import request semantics, imported/skipped counts,
+  conversation refresh behavior, success/error copy, stale request handling,
+  file format rules, media/storage semantics, or backend import handling.

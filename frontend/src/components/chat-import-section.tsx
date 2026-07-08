@@ -339,6 +339,7 @@ export function ChatImportSection({
           <p
             role="status"
             aria-live="polite"
+            aria-atomic="true"
             className="text-sm text-green-600"
           >
             {result.text}

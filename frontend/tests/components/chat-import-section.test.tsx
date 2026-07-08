@@ -382,7 +382,10 @@ describe("ChatImportSection", () => {
     uploadChatFile(container);
 
     await waitFor(() => {
-      expect(screen.getByText("importSuccess")).toHaveAttribute("role", "status");
+      const successStatus = screen.getByText("importSuccess");
+      expect(successStatus).toHaveAttribute("role", "status");
+      expect(successStatus).toHaveAttribute("aria-live", "polite");
+      expect(successStatus).toHaveAttribute("aria-atomic", "true");
     });
     await waitFor(() => {
       expect(
