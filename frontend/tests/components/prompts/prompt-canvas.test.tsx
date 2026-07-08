@@ -878,6 +878,82 @@ describe("PromptCanvas", () => {
     expect(screen.queryByRole("alert", { name: "saveFailed" })).not.toBeInTheDocument();
   });
 
+  it("flushes pending edits on other blocks before deleting a block", async () => {
+    const user = userEvent.setup();
+    const secondBlock: PromptBlock = {
+      ...promptBlock,
+      id: "block-2",
+      title: "Style",
+      content: "Keep replies concise.",
+      order_no: 1,
+    };
+    const savedOpening: PromptBlock = {
+      ...promptBlock,
+      title: "Edited before delete",
+    };
+    promptApiMocks.updateBlock.mockResolvedValueOnce(savedOpening);
+    promptApiMocks.deleteBlock.mockResolvedValueOnce(undefined);
+
+    render(<PromptCanvas template={makeTemplate([promptBlock, secondBlock])} />);
+
+    await user.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
+      target: { value: "Edited before delete" },
+    });
+
+    expect(promptApiMocks.updateBlock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "blockActionsFor:Style" }));
+    await user.click(await screen.findByRole("menuitem", {
+      name: "deleteBlockFor:Style",
+    }));
+    await user.click(await screen.findByRole("button", { name: "delete" }));
+
+    await waitFor(() => {
+      expect(promptApiMocks.deleteBlock).toHaveBeenCalledTimes(1);
+    });
+    expect(promptApiMocks.updateBlock).toHaveBeenCalledWith(promptBlock.id, {
+      title: "Edited before delete",
+    });
+    expect(promptApiMocks.updateBlock.mock.invocationCallOrder[0])
+      .toBeLessThan(promptApiMocks.deleteBlock.mock.invocationCallOrder[0]);
+    expect(promptApiMocks.deleteBlock).toHaveBeenCalledWith(secondBlock.id);
+    expect(await screen.findByDisplayValue("Edited before delete")).toBeInTheDocument();
+    expect(screen.queryByText("Style")).not.toBeInTheDocument();
+  });
+
+  it("does not delete a block when another pending edit fails before delete", async () => {
+    const user = userEvent.setup();
+    const secondBlock: PromptBlock = {
+      ...promptBlock,
+      id: "block-2",
+      title: "Style",
+      content: "Keep replies concise.",
+      order_no: 1,
+    };
+    promptApiMocks.updateBlock.mockRejectedValueOnce(new Error("opening title rejected"));
+
+    render(<PromptCanvas template={makeTemplate([promptBlock, secondBlock])} />);
+
+    await user.click(screen.getByRole("button", { name: "expandBlock:Opening" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "fields.titleFor:Opening" }), {
+      target: { value: "Rejected before delete" },
+    });
+
+    await user.click(screen.getByRole("button", { name: "blockActionsFor:Style" }));
+    await user.click(await screen.findByRole("menuitem", {
+      name: "deleteBlockFor:Style",
+    }));
+    await user.click(await screen.findByRole("button", { name: "delete" }));
+
+    const alert = await screen.findByRole("alert", { name: "saveFailed" });
+    expect(alert).toHaveAccessibleDescription("opening title rejected");
+    expect(promptApiMocks.deleteBlock).not.toHaveBeenCalled();
+    expect(screen.getByText("Style")).toBeInTheDocument();
+    expect(screen.queryByRole("alert", { name: "deleteBlockFailed" }))
+      .not.toBeInTheDocument();
+  });
+
   it("shows reordering feedback and blocks duplicate reorder requests", async () => {
     const secondBlock: PromptBlock = {
       ...promptBlock,

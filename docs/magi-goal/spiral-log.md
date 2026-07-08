@@ -34411,3 +34411,61 @@ Non-claims:
   `order_no` from committed block truth, nor does it change delete, reorder,
   batch update, preview rendering, token estimation, or template switching
   behavior.
+
+## 2026-07-08 UI Cycle QF - 审视
+
+Questions:
+
+1. If a user edits block A and immediately deletes block B, does the edit on
+   block A reach the server before the block list changes?
+2. If saving block A fails, should the editor still send the delete request for
+   block B?
+3. Should deleting a block follow the same structure-operation rhythm as add,
+   reorder, and batch changes?
+
+Findings:
+
+- `confirmDeleteBlock` canceled pending edits for the target block, then
+  immediately removed the block optimistically and sent `deleteBlock`.
+- Pending edits on other blocks stayed in debounce state during the delete.
+  That meant a delete failure rollback could restore older committed data over
+  what the user had just typed elsewhere.
+- The delete path was the remaining major prompt-canvas structure mutation that
+  did not save unrelated pending edits before mutating the block list.
+
+## 2026-07-08 UI Cycle QF - 执行
+
+Changes:
+
+- Updated delete confirmation to cancel only the target block's pending save,
+  then flush all remaining pending edits before the optimistic delete.
+- If that pending-edit flush fails, the delete request is not sent; the editor
+  keeps the target block visible and shows the concrete save failure instead of
+  a misleading delete failure.
+- Added regression coverage for both paths: pending edits on another block save
+  before `deleteBlock`, and failed pending edits prevent `deleteBlock`.
+
+Verification:
+
+- The new focused regression tests failed before implementation: `deleteBlock`
+  was called before saving another block's pending edit, and was still called
+  when that pending save failed.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx -t "before deleting a block|fails before delete"`
+  passed after implementation: 1 file / 2 selected tests.
+- `cd frontend && npm test -- --run tests/components/prompts/prompt-canvas.test.tsx`
+  passed: 1 file / 31 tests.
+
+## 2026-07-08 UI Cycle QF - 提升
+
+Direction:
+
+- Prompt Canvas now treats add, delete, reorder, and batch operations as
+  structure-level edits that first resolve pending local block edits.
+- The user can act quickly across blocks without relying on debounce timing or
+  risking a rollback that erases recent work on a different block.
+
+Non-claims:
+
+- This does not add a dedicated delete-loading visual state, change delete API
+  semantics, alter target-block pending-edit cancellation, or change preview,
+  token estimation, reorder, add, batch, or template switching behavior.

@@ -683,14 +683,20 @@ const PromptCanvas = forwardRef<
     const { id } = deleteTarget;
     setDeleteTarget(null);
     cancelPendingBlockSave(id);
-    setBlocks((prev) => prev.filter((b) => b.id !== id));
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
     setEditorError(null);
     try {
+      try {
+        await flushAllPending();
+      } catch {
+        return;
+      }
+
+      setBlocks((prev) => prev.filter((b) => b.id !== id));
+      setExpandedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
       await deleteBlock(id);
       committedBlocksRef.current = committedBlocksRef.current.filter(
         (block) => block.id !== id
