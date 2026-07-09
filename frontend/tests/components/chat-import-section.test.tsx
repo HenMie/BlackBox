@@ -778,11 +778,18 @@ describe("ChatImportSection", () => {
 
     expect(screen.getByRole("combobox", { name: "importFormat" })).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "importTarget" })).toBeDisabled();
-    const importingButton = screen.getByRole("button", { name: "importUploading" });
+    const importingButton = screen.getByRole("button", {
+      name: "importUploading - SillyTavern (.jsonl) - importTarget: Thread One",
+    });
     expect(importingButton).toBeDisabled();
     expect(importingButton).toHaveAttribute("aria-busy", "true");
     expect(importingButton).toHaveAttribute("aria-live", "polite");
     expect(importingButton).toHaveAttribute("aria-atomic", "true");
+    expect(importingButton).toHaveAccessibleDescription("SillyTavern (.jsonl) importTarget: Thread One");
+    expect(importingButton).toHaveAttribute(
+      "title",
+      "importUploading - SillyTavern (.jsonl) - importTarget: Thread One",
+    );
     expect(importingButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
     expect(getFileInput(container)).toBeDisabled();
 

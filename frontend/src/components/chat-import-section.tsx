@@ -177,6 +177,7 @@ export function ChatImportSection({
     ? `${uploadActionTitle} - ${uploadBlockedReason}`
     : uploadActionTitle;
   const uploadButtonTitle = fileInputLabel;
+  const uploadButtonLabel = importing ? uploadActionTitle : undefined;
   const retryingConversations = loadingConversations && conversationLoadError !== null;
   const retryLoadLabel = retryingConversations ? t("importRetryingConversations") : t("retryLoad");
 
@@ -499,6 +500,7 @@ export function ChatImportSection({
           disabled={uploadDisabled}
           aria-busy={importing}
           aria-describedby={uploadDescriptionIds}
+          aria-label={uploadButtonLabel}
           aria-live={importing ? "polite" : undefined}
           aria-atomic={importing ? "true" : undefined}
           title={uploadButtonTitle}

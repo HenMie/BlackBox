@@ -42610,60 +42610,6 @@ Non-claims:
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
 
-## 2026-07-09 UI Cycle REA - 审视
-
-Questions:
-
-1. 新建对话导入失败后，失败面板是否能在会话列表刷新前说明导入目标？
-2. 刷新完成后，失败面板是否能从“新对话”过渡到真实会话标题？
-3. 能否只强化前端失败状态上下文，不改变导入请求、创建对话或刷新流程？
-
-Findings:
-
-- 新建导入失败会先创建 conversation，再失败并异步刷新会话列表。
-- 在刷新完成前，失败 alert 只描述 `importFailed: unsupported archive`，缺少目标上下文。
-- 成功状态已经有 `targetDescription` 兜底机制，失败状态可以复用同一结果目标上下文模式。
-
-## 2026-07-09 UI Cycle REA - 执行
-
-Changes:
-
-- 将错误结果状态扩展为可选 `targetDescription`。
-- 新建导入失败时立即记录 `importTarget: importNewConversation`，并在失败面板内显示/绑定目标说明。
-- 刷新完成后，失败面板目标说明优先使用真实会话标题，例如 `Draft Import`。
-- 更新测试覆盖：新建导入失败刷新前必须描述 `importNewConversation`，刷新后必须描述 `Draft Import`。
-
-Verification:
-
-- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
-  failed before implementation: 1 failed / 18 tests, new-conversation failure had no target description before refresh.
-- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
-  passed after implementation: 1 file / 18 tests.
-- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
-  passed.
-- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
-  returned `[]`.
-- `make test-frontend` passed: 125 files / 962 tests.
-- `cd frontend && npm run lint` passed.
-- `cd frontend && npm run build` passed with the existing Node
-  `[DEP0205] module.register()` warning.
-
-## 2026-07-09 UI Cycle REA - 提升
-
-Direction:
-
-- 新建导入失败反馈现在在刷新窗口内也能说明目标，失败恢复判断更稳定。
-- 刷新完成后，失败反馈自动贴近真实会话标题，错误状态和当前选择保持一致。
-- 本块只声明前端失败状态上下文强化，不扩大到导入请求、错误恢复策略、后端结果、
-  文件解析、会话创建、命名或幂等语义。
-
-Non-claims:
-
-- This does not change chat import request semantics, retry policy, upload
-  cancellation, server-side idempotency, parser behavior, user profile loading
-  implementation, user profile creation, conversation title generation,
-  imported/skipped counts, media/storage semantics, or backend import handling.
-
 ## 2026-07-09 UI Cycle RDU - 审视
 
 Questions:
@@ -43466,6 +43412,117 @@ Direction:
 - 刷新完成后，成功反馈自动贴近真实会话标题，完成状态和当前选择保持一致。
 - 本块只声明前端成功状态上下文强化，不扩大到导入请求、错误恢复策略、后端结果、
   文件解析、会话创建、命名或幂等语义。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle REA - 审视
+
+Questions:
+
+1. 新建对话导入失败后，失败面板是否能在会话列表刷新前说明导入目标？
+2. 刷新完成后，失败面板是否能从“新对话”过渡到真实会话标题？
+3. 能否只强化前端失败状态上下文，不改变导入请求、创建对话或刷新流程？
+
+Findings:
+
+- 新建导入失败会先创建 conversation，再失败并异步刷新会话列表。
+- 在刷新完成前，失败 alert 只描述 `importFailed: unsupported archive`，缺少目标上下文。
+- 成功状态已经有 `targetDescription` 兜底机制，失败状态可以复用同一结果目标上下文模式。
+
+## 2026-07-09 UI Cycle REA - 执行
+
+Changes:
+
+- 将错误结果状态扩展为可选 `targetDescription`。
+- 新建导入失败时立即记录 `importTarget: importNewConversation`，并在失败面板内显示/绑定目标说明。
+- 刷新完成后，失败面板目标说明优先使用真实会话标题，例如 `Draft Import`。
+- 更新测试覆盖：新建导入失败刷新前必须描述 `importNewConversation`，刷新后必须描述 `Draft Import`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 18 tests, new-conversation failure had no target description before refresh.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 18 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 962 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle REA - 提升
+
+Direction:
+
+- 新建导入失败反馈现在在刷新窗口内也能说明目标，失败恢复判断更稳定。
+- 刷新完成后，失败反馈自动贴近真实会话标题，错误状态和当前选择保持一致。
+- 本块只声明前端失败状态上下文强化，不扩大到导入请求、错误恢复策略、后端结果、
+  文件解析、会话创建、命名或幂等语义。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle REB - 审视
+
+Questions:
+
+1. 导入进行中，上传按钮的可访问名称是否仍能说明正在导入的格式与目标？
+2. 视觉文字是否可以保持简洁，同时让辅助技术获得完整过程态上下文？
+3. 能否只强化前端 pending 状态语义，不改变锁定控件、上传请求或导入流程？
+
+Findings:
+
+- 上传前按钮通过 `aria-describedby` 与 `title` 说明格式、profile 或目标对话。
+- 进入上传中后，按钮视觉文字和可访问名称都只剩 `importUploading`。
+- 当前代码已经生成 `uploadActionTitle`，隐藏 file input 和 title 已使用完整上下文，
+  上传按钮 pending 态可以复用这条真实上下文。
+
+## 2026-07-09 UI Cycle REB - 执行
+
+Changes:
+
+- 上传按钮新增 `uploadButtonLabel`，仅在 `importing` 时把 `uploadActionTitle` 写入
+  `aria-label`。
+- 空闲态按钮名称继续保持 `importSelectFile`，上下文仍通过 `aria-describedby` 和
+  `title` 暴露。
+- 更新测试覆盖：导入 pending 时，按钮名称必须包含
+  `importUploading - SillyTavern (.jsonl) - importTarget: Thread One`，并保留目标描述。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 18 tests, pending upload button name was only `importUploading`.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 18 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 962 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle REB - 提升
+
+Direction:
+
+- 导入进行中状态现在不会从完整目标上下文退化成单字状态，读屏和悬停信息更一致。
+- 视觉按钮仍保持短标签，避免在窄面板中塞入长文本。
+- 本块只声明前端上传中按钮语义强化，不扩大到导入请求、错误恢复策略、后端结果、
+  文件解析、会话创建、命名、重试或幂等语义。
 
 Non-claims:
 
