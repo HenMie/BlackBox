@@ -1087,6 +1087,7 @@
       "unarchiveSuccess": "已取消归档",
       "switchTitle": "切换对话",
       "switchConfirm": "确定要切换到这个对话吗？",
+      "switchConfirmFor": "确定要切换到「{title}」吗？",
       "switchAction": "切换",
       "switchFailed": "切换对话失败，请稍后重试。",
       "switchingConversation": "切换中..."

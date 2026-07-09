@@ -1087,6 +1087,7 @@
       "unarchiveSuccess": "Unarchived",
       "switchTitle": "Switch Conversation",
       "switchConfirm": "Switch to this conversation?",
+      "switchConfirmFor": "Switch to \"{title}\"?",
       "switchAction": "Switch",
       "switchFailed": "Failed to switch conversation. Please try again.",
       "switchingConversation": "Switching..."

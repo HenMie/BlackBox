@@ -43866,3 +43866,61 @@ Non-claims:
   selectConversation semantics, delete confirmation behavior, archive or rename
   handling, backend conversation APIs, retry policy, server-side idempotency,
   user profile loading, media/storage semantics, or chat import handling.
+
+## 2026-07-09 UI Cycle REI - 审视
+
+Questions:
+
+1. 切换确认框改用 `switchConfirmFor` 后，真实中英文资源是否在同一个 `management` 命名空间里存在？
+2. 测试是否能防止 mock 翻译掩盖真实资源缺失？
+3. 能否只补齐 i18n 资源，不改变切换确认、路由或选择会话行为？
+
+Findings:
+
+- `ConversationManagementCard` 使用 `useTranslations("conversations.management")`，
+  但上一块只在 `conversations.switcher` 下新增了 `switchConfirmFor`。
+- 组件测试中的 mock 翻译会把任意 key 渲染成 key 文本，无法自然发现真实 JSON 缺键。
+- 这个问题属于真实文案资源一致性，不需要改动组件状态或交互流程。
+
+## 2026-07-09 UI Cycle REI - 执行
+
+Changes:
+
+- 在 `conversations.management` 下补齐中英文 `switchConfirmFor`，并保留 `{title}` 占位符。
+- 在对话管理卡片测试中导入真实中英文消息文件，断言 `management.switchConfirmFor`
+  必须存在且包含 `{title}`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  failed before implementation: 2 failed / 16 tests, both locales had undefined
+  `management.switchConfirmFor`.
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  passed after implementation: 1 file / 16 tests.
+- `cd frontend && npm run lint -- tests/components/conversation-management-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/tests/components/conversation-management-card.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `node -e "const fs=require('fs'); for (const f of ['frontend/messages/en.json','frontend/messages/zh-CN.json']) JSON.parse(fs.readFileSync(f,'utf8')); console.log('messages ok')"`
+  returned `messages ok`.
+- `make test-frontend` passed: 125 files / 965 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle REI - 提升
+
+Direction:
+
+- 对话管理切换确认现在不仅组件层有目标名，真实运行时文案资源也在正确命名空间可用。
+- 测试覆盖从“mock 渲染效果”扩展到“真实 locale 资源存在性”，降低 i18n 回退风险。
+- 本块只声明前端 i18n 资源与测试补齐，不扩大到切换执行、路由刷新、对话选择、
+  switcher 组件、删除确认、归档、重命名、后端接口或错误恢复策略。
+
+Non-claims:
+
+- This does not change conversation switching behavior, route refresh,
+  selectConversation semantics, conversation switcher behavior, delete
+  confirmation behavior, archive or rename handling, backend conversation APIs,
+  retry policy, server-side idempotency, user profile loading, media/storage
+  semantics, or chat import handling.

@@ -3,6 +3,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConversationManagementCard } from "@/components/conversation-management-card";
 import type { Conversation } from "@/stores/chat-store";
+import enMessages from "../../messages/en.json";
+import zhMessages from "../../messages/zh-CN.json";
 
 const apiMock = vi.hoisted(() => vi.fn());
 const toastSuccessMock = vi.hoisted(() => vi.fn());
@@ -154,6 +156,13 @@ describe("ConversationManagementCard", () => {
     ];
     selectConversationMock.mockResolvedValue(undefined);
     setupDefaultApi();
+  });
+
+  it.each([
+    ["en", enMessages.conversations.management],
+    ["zh-CN", zhMessages.conversations.management],
+  ])("defines target-specific switch confirmation text for %s", (_, messages) => {
+    expect(messages.switchConfirmFor).toContain("{title}");
   });
 
   it("announces conversation loading while the initial request is pending", async () => {
