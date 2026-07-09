@@ -149,7 +149,7 @@ export function ChatImportSection({
     : uploadActionTitle;
   const uploadButtonTitle = fileInputLabel;
   const retryingConversations = loadingConversations && conversationLoadError !== null;
-  const retryLoadLabel = retryingConversations ? t("importLoadingConversations") : t("retryLoad");
+  const retryLoadLabel = retryingConversations ? t("importRetryingConversations") : t("retryLoad");
 
   useEffect(() => {
     onImportingChange?.(importing);
@@ -366,7 +366,7 @@ export function ChatImportSection({
                 {retryingConversations ? (
                   <Loader2 className="size-3.5 mr-1.5 animate-spin" aria-hidden="true" />
                 ) : null}
-                {t("retryLoad")}
+                {retryLoadLabel}
               </Button>
             </div>
           ) : loadingConversations ? (

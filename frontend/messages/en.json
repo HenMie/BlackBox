@@ -543,6 +543,7 @@
     "importLoadingProfiles": "Loading personas...",
     "importLoadConversationsFailed": "Failed to load target conversations. Please try again.",
     "importNewConversationProfile": "New conversation persona",
+    "importRetryingConversations": "Reloading...",
     "importNoConversations": "No conversations yet, a new one will be created",
     "notFound": "Character not found"
   },

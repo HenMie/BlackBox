@@ -543,6 +543,7 @@
     "importLoadingProfiles": "正在加载人设...",
     "importLoadConversationsFailed": "加载目标对话失败，请稍后重试。",
     "importNewConversationProfile": "新对话人设",
+    "importRetryingConversations": "重新加载中...",
     "importNoConversations": "当前无对话，将自动创建新对话",
     "notFound": "未找到角色"
   },

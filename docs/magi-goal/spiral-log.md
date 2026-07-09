@@ -42909,3 +42909,59 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDR - 审视
+
+Questions:
+
+1. 目标对话加载失败后点击重试，视觉用户是否能直接看到按钮已进入请求中？
+2. retry 按钮的可见文字、title 与 accessible name 是否一致？
+3. 能否只调整前端按钮状态文案，不改变重试请求路径或错误保留策略？
+
+Findings:
+
+- 失败 alert 会保留原始错误，重试时按钮被禁用并显示 spinner。
+- 但重试中的可见文字仍是 `retryLoad`；只有 aria-label/title 变为加载语义。
+- 这会让视觉用户看不出点击后的状态是否已切换。
+
+## 2026-07-09 UI Cycle RDR - 执行
+
+Changes:
+
+- 新增 `importRetryingConversations` 中英文文案。
+- `retryLoadLabel` 在 retrying 时使用新的短加载态。
+- retry 按钮的 visible text、title、aria-label 统一使用 `retryLoadLabel`。
+- 更新测试断言重试中按钮 name/title/text 都是 `importRetryingConversations`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 17 tests, unable to find a button named
+  `importRetryingConversations`; old button name was `importLoadingConversations`
+  and visible text stayed `retryLoad`.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 961 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle RDR - 提升
+
+Direction:
+
+- 目标对话失败后的重试现在有清晰的可见 pending state。
+- 视觉状态、hover/title 和辅助技术名称保持一致，减少点击后不确定感。
+- 本块只声明前端重试按钮加载态文案，不扩大到请求语义、重试策略、错误保留、
+  后端列表 API、上传行为或导入解析。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.

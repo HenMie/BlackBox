@@ -133,8 +133,10 @@ describe("ChatImportSection", () => {
     expect(retryButton).toHaveAttribute("title", "retryLoad");
     await user.click(retryButton);
 
-    const retryingButton = screen.getByRole("button", { name: "importLoadingConversations" });
+    const retryingButton = screen.getByRole("button", { name: "importRetryingConversations" });
     expect(retryingButton).toBeDisabled();
+    expect(retryingButton).toHaveTextContent("importRetryingConversations");
+    expect(retryingButton).toHaveAttribute("title", "importRetryingConversations");
     expect(retryingButton).toHaveAttribute("aria-busy", "true");
     expect(retryingButton).toHaveAttribute("aria-live", "polite");
     expect(retryingButton).toHaveAttribute("aria-atomic", "true");
