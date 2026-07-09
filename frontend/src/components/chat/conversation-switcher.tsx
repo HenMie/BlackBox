@@ -452,6 +452,19 @@ export function ConversationSwitcher({
               {t("switchConfirmFor", { title: switchTargetTitle })}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {errorMessage ? (
+            <div
+              role="alert"
+              aria-labelledby={dialogErrorTitleId}
+              aria-describedby={dialogErrorDetailId}
+              className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              <p id={dialogErrorTitleId} className="sr-only">
+                {currentErrorState?.title}
+              </p>
+              <p id={dialogErrorDetailId}>{errorMessage}</p>
+            </div>
+          ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel
               disabled={switchingConversation}
@@ -459,19 +472,6 @@ export function ConversationSwitcher({
             >
               {tc("cancel")}
             </AlertDialogCancel>
-            {errorMessage ? (
-              <div
-                role="alert"
-                aria-labelledby={dialogErrorTitleId}
-                aria-describedby={dialogErrorDetailId}
-                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-              >
-                <p id={dialogErrorTitleId} className="sr-only">
-                  {currentErrorState?.title}
-                </p>
-                <p id={dialogErrorDetailId}>{errorMessage}</p>
-              </div>
-            ) : null}
             <AlertDialogAction
               disabled={switchingConversation}
               aria-busy={switchingConversation}

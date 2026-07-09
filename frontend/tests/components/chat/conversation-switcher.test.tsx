@@ -223,8 +223,12 @@ describe("ConversationSwitcher", () => {
 
     await waitFor(() => {
       const alert = within(dialog).getByRole("alert", { name: "switchFailed" });
+      const cancelButton = within(dialog).getByRole("button", { name: "cancel" });
       expect(alert).toHaveAccessibleDescription("switch refused");
       expect(alert).toHaveTextContent("switch refused");
+      expect(
+        alert.compareDocumentPosition(cancelButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
     });
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(mockSelectConversation).toHaveBeenCalledWith("conv-2");

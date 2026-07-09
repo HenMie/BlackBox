@@ -43982,3 +43982,62 @@ Non-claims:
   createConversation semantics, profile selection, conversation management card
   behavior, backend conversation APIs, retry policy, server-side idempotency,
   user profile loading, media/storage semantics, or chat import handling.
+
+## 2026-07-09 UI Cycle REK - 审视
+
+Questions:
+
+1. 主聊天页切换失败后，确认框里的失败原因是否先于取消/重试动作被阅读？
+2. 失败提示是否应该属于确认说明区域，而不是 action footer 的一部分？
+3. 能否只调整错误反馈的阅读顺序，不改变切换行为、错误文案或锁定状态？
+
+Findings:
+
+- `ConversationSwitcher` 的切换失败 alert 位于 `AlertDialogFooter` 内，并排在取消按钮之后。
+- 这会让用户先听到或看到操作按钮，再获得失败原因；也让错误反馈混入 action row。
+- 对照对话管理卡片的确认框结构，失败原因更适合放在 header/description 之后、
+  footer actions 之前。
+
+## 2026-07-09 UI Cycle REK - 执行
+
+Changes:
+
+- 将主聊天切换确认框的失败 alert 从 `AlertDialogFooter` 中移出，放到描述文案之后、
+  取消/切换按钮之前。
+- 保留原 `role="alert"`、`aria-labelledby`、`aria-describedby`、错误文案解析和样式。
+- 在切换失败测试中增加 DOM 顺序断言，确保失败提示先于取消按钮。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-switcher.test.tsx`
+  failed before implementation: the new order assertion received `0`, proving alert still followed
+  the cancel action.
+- `cd frontend && npm test -- --run tests/components/chat/conversation-switcher.test.tsx`
+  passed after implementation: 1 file / 7 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-switcher.tsx tests/components/chat/conversation-switcher.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-switcher.tsx frontend/tests/components/chat/conversation-switcher.test.tsx`
+  returned `[]`.
+- `node -e "const fs=require('fs'); for (const f of ['frontend/messages/en.json','frontend/messages/zh-CN.json']) JSON.parse(fs.readFileSync(f,'utf8')); console.log('messages ok')"`
+  returned `messages ok`.
+- `make test-frontend` passed: 125 files / 965 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle REK - 提升
+
+Direction:
+
+- 主聊天切换确认框现在遵循“先原因、后动作”的错误恢复节奏，失败反馈不会被 action row
+  吞掉。
+- 测试覆盖从“显示错误”扩展到“错误在操作前出现”，更贴近真实用户阅读和读屏顺序。
+- 本块只声明确认框错误反馈的结构顺序优化，不扩大到切换执行、路由刷新、创建对话、
+  profile 选择、对话管理卡片、后端接口或错误恢复策略。
+
+Non-claims:
+
+- This does not change conversation switching behavior, route refresh,
+  createConversation semantics, profile selection, conversation management card
+  behavior, backend conversation APIs, retry policy, server-side idempotency,
+  user profile loading, media/storage semantics, or chat import handling.
