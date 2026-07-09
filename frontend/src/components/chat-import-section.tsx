@@ -54,7 +54,7 @@ interface ChatImportSectionProps {
 
 type ChatImportResultState =
   | { readonly type: "success"; readonly text: string; readonly targetDescription?: string }
-  | { readonly type: "error"; readonly title: string; readonly message: string };
+  | { readonly type: "error"; readonly title: string; readonly message: string; readonly targetDescription?: string };
 
 interface FetchConversationsOptions {
   readonly preserveError?: boolean;
@@ -140,7 +140,7 @@ export function ChatImportSection({
     !loadingConversations &&
     conversationLoadError === null
   ) ? `${t("importTarget")}: ${getConversationDisplayTitle(selectedConversation)}` : null;
-  const importResultTargetMessage = result?.type === "success"
+  const importResultTargetMessage = result
     ? selectedConversationTargetMessage ?? result.targetDescription ?? null
     : null;
   const uploadActionContext = [
@@ -171,7 +171,7 @@ export function ChatImportSection({
     : undefined;
   const importErrorDescriptionIds = [
     importErrorDetailId,
-    ...(selectedConversationTargetMessage ? [selectedConversationTargetId] : []),
+    ...(importResultTargetMessage ? [importResultTargetId] : []),
   ].join(" ");
   const fileInputLabel = uploadBlockedReason
     ? `${uploadActionTitle} - ${uploadBlockedReason}`
@@ -333,10 +333,13 @@ export function ChatImportSection({
       }
       const detail = resolveChatImportErrorMessage(err, "");
       const fallback = t("importFailed");
+      const importTargetDescription = selectedConversationTargetMessage
+        ?? (createdConversationId ? `${t("importTarget")}: ${t("importNewConversation")}` : undefined);
       setResult({
         type: "error",
         title: fallback,
         message: detail ? `${fallback}: ${detail}` : fallback,
+        targetDescription: importTargetDescription,
       });
     } finally {
       if (isCurrentImportRequest()) {
@@ -580,7 +583,14 @@ export function ChatImportSection({
             </p>
             <div className="flex items-start gap-2">
               <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <p id={importErrorDetailId}>{result.message}</p>
+              <div className="min-w-0">
+                <p id={importErrorDetailId}>{result.message}</p>
+                {importResultTargetMessage ? (
+                  <p id={importResultTargetId} className="mt-0.5 text-xs text-destructive/80">
+                    {importResultTargetMessage}
+                  </p>
+                ) : null}
+              </div>
             </div>
           </div>
         ) : null}

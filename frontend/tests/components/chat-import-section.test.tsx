@@ -507,7 +507,9 @@ describe("ChatImportSection", () => {
     uploadChatFile(container);
 
     const alert = await screen.findByRole("alert", { name: "importFailed" });
-    expect(alert).toHaveAccessibleDescription("importFailed: unsupported archive");
+    expect(alert).toHaveAccessibleDescription(
+      "importFailed: unsupported archive importTarget: importNewConversation",
+    );
     expect(alert).toHaveTextContent("importFailed: unsupported archive");
     expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(alert).toHaveAttribute("aria-atomic", "true");
@@ -559,14 +561,13 @@ describe("ChatImportSection", () => {
 
   it("keeps the created conversation selected when a new-conversation import fails", async () => {
     let conversationListRequests = 0;
+    const refreshConversations = createDeferred<Array<{ id: string; title: string }>>();
     apiMock.mockImplementation((path: string, options?: RequestInit) => {
       if (path.startsWith("/v1/conversations?")) {
         conversationListRequests += 1;
-        return Promise.resolve(
-          conversationListRequests === 1
-            ? []
-            : [{ id: "conv-new", title: "Draft Import" }],
-        );
+        return conversationListRequests === 1
+          ? Promise.resolve([])
+          : refreshConversations.promise;
       }
       if (path === "/v1/conversations" && options?.method === "POST") {
         return Promise.resolve({ id: "conv-new" });
@@ -583,11 +584,20 @@ describe("ChatImportSection", () => {
     uploadChatFile(container);
 
     const alert = await screen.findByRole("alert", { name: "importFailed" });
+    expect(alert).toHaveAccessibleDescription(
+      "importFailed: unsupported archive importTarget: importNewConversation",
+    );
     await waitFor(() => {
       expect(
         apiMock.mock.calls.filter(([path]) => String(path).startsWith("/v1/conversations?")),
       ).toHaveLength(2);
     });
+
+    await act(async () => {
+      refreshConversations.resolve([{ id: "conv-new", title: "Draft Import" }]);
+      await refreshConversations.promise;
+    });
+
     expect(await screen.findByRole("combobox", { name: "importTarget" }))
       .toHaveTextContent("Draft Import");
     expect(alert).toHaveAccessibleDescription(
