@@ -43809,3 +43809,60 @@ Non-claims:
   parser behavior, user profile loading implementation, user profile creation,
   conversation title generation, imported/skipped counts, media/storage
   semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle REH - 审视
+
+Questions:
+
+1. 对话管理卡片里点击某个非当前对话时，确认框是否明确说明将切换到哪个目标？
+2. 失败后确认框保持打开时，用户是否还能看见同一个目标名以便判断是否重试？
+3. 能否只补齐确认文案，不改变切换、路由、选择会话或弹窗锁定行为？
+
+Findings:
+
+- 删除确认已经用 `deleteConfirmFor` 带出目标对话标题，但切换确认仍只显示泛化的
+  `switchConfirm`。
+- 行内切换按钮的 accessible name 已经包含目标标题，确认框缺少同等上下文。
+- 这个问题属于确认前语义精度，不需要改变 `selectConversation`、路由刷新或错误恢复逻辑。
+
+## 2026-07-09 UI Cycle REH - 执行
+
+Changes:
+
+- 新增待切换对话的标题派生状态，复用 `getConversationDisplayTitle` 处理空标题回退。
+- 新增 `switchConfirmFor` 中英文文案，在对话管理卡片的切换确认框中显示目标对话标题。
+- 在组件测试中断言切换确认框包含 `switchConfirmFor:Thread One`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  failed before implementation: 2 failed / 14 tests; primary red assertion showed the dialog still rendered
+  generic `switchConfirm` instead of `switchConfirmFor:Thread One`.
+- `cd frontend && npm test -- --run tests/components/conversation-management-card.test.tsx`
+  passed after implementation: 1 file / 14 tests.
+- `cd frontend && npm run lint -- src/components/conversation-management-card.tsx tests/components/conversation-management-card.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/conversation-management-card.tsx frontend/tests/components/conversation-management-card.test.tsx`
+  returned `[]`.
+- `node -e "const fs=require('fs'); for (const f of ['frontend/messages/en.json','frontend/messages/zh-CN.json']) JSON.parse(fs.readFileSync(f,'utf8')); console.log('messages ok')"`
+  returned `messages ok`.
+- `make test-frontend` passed: 125 files / 963 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle REH - 提升
+
+Direction:
+
+- 对话管理里的高风险切换动作现在在按钮和确认框两处都暴露目标对话名，减少误切换。
+- 失败重试场景保留目标名，用户不用回看列表也能判断当前确认框指向哪个对话。
+- 本块只声明前端对话切换确认文案强化，不扩大到切换执行、路由刷新、对话选择、
+  删除确认、归档、重命名、后端接口或错误恢复策略。
+
+Non-claims:
+
+- This does not change conversation switching behavior, route refresh,
+  selectConversation semantics, delete confirmation behavior, archive or rename
+  handling, backend conversation APIs, retry policy, server-side idempotency,
+  user profile loading, media/storage semantics, or chat import handling.

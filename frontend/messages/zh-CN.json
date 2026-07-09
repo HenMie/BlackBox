@@ -1108,6 +1108,7 @@
       "msgUnit": "条",
       "switchTitle": "切换对话",
       "switchConfirm": "确定要切换到这个对话吗？当前对话内容不会丢失。",
+      "switchConfirmFor": "确定要切换到「{title}」吗？当前对话内容不会丢失。",
       "switchAction": "切换",
       "currentProfile": "当前人设",
       "changeProfile": "切换人设",

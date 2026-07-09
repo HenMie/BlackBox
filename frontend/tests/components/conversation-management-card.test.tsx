@@ -692,6 +692,7 @@ describe("ConversationManagementCard", () => {
     await user.click(navigateButton);
 
     const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("switchConfirmFor:Thread One");
     await user.click(
       within(dialog).getByRole("button", { name: "switchAction" }),
     );

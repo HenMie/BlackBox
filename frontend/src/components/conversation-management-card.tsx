@@ -113,6 +113,8 @@ export function ConversationManagementCard({
     : t("newConversation");
   const pendingDeleteConversation = conversations.find((conv) => conv.id === deleteId);
   const pendingDeleteTitle = getConversationDisplayTitle(pendingDeleteConversation, t);
+  const pendingNavigateConversation = conversations.find((conv) => conv.id === navigateId);
+  const pendingNavigateTitle = getConversationDisplayTitle(pendingNavigateConversation, t);
   const busy =
     creatingConversation ||
     savingRenameId !== null ||
@@ -572,7 +574,7 @@ export function ConversationManagementCard({
           <AlertDialogHeader>
             <AlertDialogTitle>{t("switchTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("switchConfirm")}
+              {t("switchConfirmFor", { title: pendingNavigateTitle })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {switchError && (
