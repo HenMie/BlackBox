@@ -469,6 +469,7 @@
     "deleteConfirmDetail": "即将永久删除角色「{name}」及其所有关联数据（对话、记忆等），此操作不可撤销。",
     "typeNameToConfirm": "请输入「{name}」以确认删除",
     "confirmDelete": "确认删除",
+    "confirmDeleteFor": "确认删除「{name}」",
     "deleteCharacter": "删除角色",
     "deleteCharacterFor": "删除角色 {name}",
     "deleteSuccess": "角色已删除",

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
+import enMessages from "../../messages/en.json";
+import zhMessages from "../../messages/zh-CN.json";
 
 vi.mock("next-intl", () => ({
   useTranslations: (namespace: string) => (key: string, values?: { name?: string }) =>
@@ -23,10 +25,10 @@ describe("ConfirmDeleteDialog", () => {
     );
 
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
-    const confirmButton = screen.getByRole("button", { name: "character.confirmDelete" });
+    const confirmButton = screen.getByRole("button", { name: "character.confirmDeleteFor.Avery" });
     expect(confirmButton).toBeDisabled();
     expect(confirmButton).toHaveAttribute("type", "button");
-    expect(confirmButton).toHaveAttribute("title", "character.confirmDelete");
+    expect(confirmButton).toHaveAttribute("title", "character.confirmDeleteFor.Avery");
 
     await user.type(screen.getByLabelText("character.typeNameToConfirm.Avery"), "Aver");
     expect(confirmButton).toBeDisabled();
@@ -82,5 +84,10 @@ describe("ConfirmDeleteDialog", () => {
 
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
+  it("keeps target-specific delete confirmation labels in every locale", () => {
+    expect(enMessages.character.confirmDeleteFor).toContain("{name}");
+    expect(zhMessages.character.confirmDeleteFor).toContain("{name}");
   });
 });

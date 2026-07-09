@@ -12,7 +12,7 @@ vi.mock("next-intl", () => ({
   useTranslations: () => {
     const t = (key: string, values?: Record<string, unknown>) => {
       if (
-        (key === "editCharacterFor" || key === "deleteCharacterFor") &&
+        (key === "editCharacterFor" || key === "deleteCharacterFor" || key === "confirmDeleteFor") &&
         typeof values?.name === "string"
       ) {
         return `${key}:${values.name}`;
@@ -187,7 +187,7 @@ describe("CharacterSidebar", () => {
       screen.getByRole("button", { name: "deleteCharacterFor:Test Character" }),
     );
     await user.type(screen.getByLabelText("typeNameToConfirm"), "Test Character");
-    await user.click(screen.getByRole("button", { name: "confirmDelete" }));
+    await user.click(screen.getByRole("button", { name: "confirmDeleteFor:Test Character" }));
 
     const deletingButton = await screen.findByRole("button", { name: "deleting" });
     expect(deletingButton).toHaveAttribute("aria-busy", "true");

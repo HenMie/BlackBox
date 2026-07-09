@@ -36,7 +36,7 @@ export function ConfirmDeleteDialog({
   const [typedName, setTypedName] = useState("");
 
   const isMatch = typedName === name;
-  const confirmLabel = loading ? tc("deleting") : t("confirmDelete");
+  const confirmLabel = loading ? tc("deleting") : t("confirmDeleteFor", { name });
 
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen && loading) return;

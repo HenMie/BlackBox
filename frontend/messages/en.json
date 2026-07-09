@@ -469,6 +469,7 @@
     "deleteConfirmDetail": "This will permanently delete character \"{name}\" and all associated data (conversations, memories, etc.). This action cannot be undone.",
     "typeNameToConfirm": "Type \"{name}\" to confirm",
     "confirmDelete": "Confirm Delete",
+    "confirmDeleteFor": "Confirm delete {name}",
     "deleteCharacter": "Delete Character",
     "deleteCharacterFor": "Delete character {name}",
     "deleteSuccess": "Character deleted",
