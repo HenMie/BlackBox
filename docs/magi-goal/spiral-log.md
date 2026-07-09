@@ -43586,3 +43586,58 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RED - 审视
+
+Questions:
+
+1. 新对话导入被人设加载、缺失或加载失败阻塞时，是否仍说明目标是新对话？
+2. 上传按钮和隐藏文件输入能否同时描述格式、目标和具体阻塞原因？
+3. 能否只调整前端上下文显示，不改变请求、重试或人设选择规则？
+
+Findings:
+
+- 可导入的新对话状态已经显示 `importTarget: importNewConversation`。
+- 人设阻塞态仍只描述 `noProfiles`、`importLoadingProfiles` 或 `profile service offline`，
+  没有说明目标仍是新对话。
+- `newConversationTargetMessage` 之前被 `profileBlockedReason === null` 隐藏，导致阻塞态信息密度下降。
+
+## 2026-07-09 UI Cycle RED - 执行
+
+Changes:
+
+- 放宽 `newConversationTargetMessage` 条件：只要求目标为新对话、会话列表已加载且无会话加载错误。
+- 让无人设、加载人设中、人设加载失败三种阻塞态都显示并绑定
+  `importTarget: importNewConversation`。
+- 更新测试覆盖：阻塞态上传按钮和隐藏文件输入必须同时描述格式、目标和阻塞原因。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 3 failed / 18 tests, profile-blocked states had no new-conversation target context.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 18 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 962 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle RED - 提升
+
+Direction:
+
+- 新对话导入入口现在在可用和阻塞状态下都保留目标确认，用户不会只看到孤立阻塞原因。
+- 阻塞态信息顺序保持为格式、目标、原因，更接近用户决策流程。
+- 本块只声明前端新对话阻塞态上下文强化，不扩大到导入请求、错误恢复策略、后端结果、
+  文件解析、会话创建、命名、profile 选择、重试或幂等语义。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.

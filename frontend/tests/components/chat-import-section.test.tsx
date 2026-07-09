@@ -296,17 +296,24 @@ describe("ChatImportSection", () => {
       expect(screen.getByText("importNoConversations", { selector: "p" })).toHaveAttribute("role", "status");
     });
 
+    const targetNotice = screen.getByText("importTarget: importNewConversation");
+    expect(targetNotice).not.toHaveAttribute("role");
     const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
     expect(uploadButton).toBeDisabled();
-    expect(uploadButton).toHaveAccessibleDescription("SillyTavern (.jsonl) noProfiles");
-    expect(uploadButton).toHaveAttribute("title", "importSelectFile - SillyTavern (.jsonl) - noProfiles");
+    expect(uploadButton).toHaveAccessibleDescription(
+      "SillyTavern (.jsonl) importTarget: importNewConversation noProfiles",
+    );
+    expect(uploadButton).toHaveAttribute(
+      "title",
+      "importSelectFile - SillyTavern (.jsonl) - importTarget: importNewConversation - noProfiles",
+    );
     const noProfilesNotice = screen.getByText("noProfiles", { selector: "p" });
     expect(noProfilesNotice).toHaveAttribute("role", "status");
     expect(noProfilesNotice).toHaveAttribute("aria-live", "polite");
     expect(getFileInput(container)).toBeDisabled();
     expect(getFileInput(container)).toHaveAttribute(
       "aria-label",
-      "importSelectFile - SillyTavern (.jsonl) - noProfiles",
+      "importSelectFile - SillyTavern (.jsonl) - importTarget: importNewConversation - noProfiles",
     );
 
     uploadChatFile(container);
@@ -324,12 +331,16 @@ describe("ChatImportSection", () => {
       expect(screen.getByText("importNoConversations", { selector: "p" })).toHaveAttribute("role", "status");
     });
 
+    const targetNotice = screen.getByText("importTarget: importNewConversation");
+    expect(targetNotice).not.toHaveAttribute("role");
     const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
     expect(uploadButton).toBeDisabled();
-    expect(uploadButton).toHaveAccessibleDescription("SillyTavern (.jsonl) importLoadingProfiles");
+    expect(uploadButton).toHaveAccessibleDescription(
+      "SillyTavern (.jsonl) importTarget: importNewConversation importLoadingProfiles",
+    );
     expect(uploadButton).toHaveAttribute(
       "title",
-      "importSelectFile - SillyTavern (.jsonl) - importLoadingProfiles",
+      "importSelectFile - SillyTavern (.jsonl) - importTarget: importNewConversation - importLoadingProfiles",
     );
     const profileLoadingNotice = screen.getByText("importLoadingProfiles", { selector: "p" });
     expect(profileLoadingNotice).toHaveAttribute("role", "status");
@@ -338,7 +349,7 @@ describe("ChatImportSection", () => {
     expect(getFileInput(container)).toBeDisabled();
     expect(getFileInput(container)).toHaveAttribute(
       "aria-label",
-      "importSelectFile - SillyTavern (.jsonl) - importLoadingProfiles",
+      "importSelectFile - SillyTavern (.jsonl) - importTarget: importNewConversation - importLoadingProfiles",
     );
 
     uploadChatFile(container);
@@ -394,17 +405,21 @@ describe("ChatImportSection", () => {
       expect(screen.getByRole("status")).toHaveTextContent("importNoConversations");
     });
 
+    const targetNotice = screen.getByText("importTarget: importNewConversation");
+    expect(targetNotice).not.toHaveAttribute("role");
     const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
     expect(uploadButton).toBeDisabled();
-    expect(uploadButton).toHaveAccessibleDescription("SillyTavern (.jsonl) profile service offline");
+    expect(uploadButton).toHaveAccessibleDescription(
+      "SillyTavern (.jsonl) importTarget: importNewConversation profile service offline",
+    );
     expect(uploadButton).toHaveAttribute(
       "title",
-      "importSelectFile - SillyTavern (.jsonl) - profile service offline",
+      "importSelectFile - SillyTavern (.jsonl) - importTarget: importNewConversation - profile service offline",
     );
     expect(getFileInput(container)).toBeDisabled();
     expect(getFileInput(container)).toHaveAttribute(
       "aria-label",
-      "importSelectFile - SillyTavern (.jsonl) - profile service offline",
+      "importSelectFile - SillyTavern (.jsonl) - importTarget: importNewConversation - profile service offline",
     );
 
     uploadChatFile(container);

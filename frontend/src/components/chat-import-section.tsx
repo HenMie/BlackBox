@@ -144,8 +144,7 @@ export function ChatImportSection({
   const newConversationTargetMessage = (
     targetId === NEW_CONVERSATION &&
     !loadingConversations &&
-    conversationLoadError === null &&
-    profileBlockedReason === null
+    conversationLoadError === null
   ) ? `${t("importTarget")}: ${t("importNewConversation")}` : null;
   const importResultTargetMessage = result
     ? selectedConversationTargetMessage ?? result.targetDescription ?? null
