@@ -544,7 +544,7 @@ export function ChatImportSection({
             aria-live="polite"
             aria-atomic="true"
             aria-describedby={importSuccessDescriptionIds}
-            className="text-sm text-green-600"
+            className="rounded-md border border-green-500/30 bg-green-500/10 px-3 py-2 text-sm text-green-600 dark:text-green-400"
           >
             {result.text}
           </p>

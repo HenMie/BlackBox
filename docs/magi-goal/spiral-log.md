@@ -43252,3 +43252,60 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDX - 审视
+
+Questions:
+
+1. 导入成功状态是否和失败状态一样有明确的可见反馈，而不是只显示普通绿色文字？
+2. 能否强化完成反馈，同时保留 `role="status"`、polite live region 和目标上下文？
+3. 是否能复用项目里已有的轻量绿色成功面板语言，不引入新请求或结果语义？
+
+Findings:
+
+- 失败 alert 已经升级为错误面板，成功状态仍只有 `text-sm text-green-600`。
+- 成功状态承担“导入完成”的闭环反馈，应该比普通说明文字更容易被识别。
+- 项目已有 `bg-green-500/10`、`border-green-500/30`、
+  `text-green-600 dark:text-green-400` 的轻量成功/插入状态语言。
+
+## 2026-07-09 UI Cycle RDX - 执行
+
+Changes:
+
+- 将导入成功 status 改为圆角、边框、浅绿色背景和内边距的轻量完成面板。
+- 保留 `role="status"`、`aria-live="polite"`、`aria-atomic` 和目标
+  `aria-describedby`。
+- 更新测试覆盖：成功 status 必须具备 `rounded-md`、`border`、
+  `border-green-500/30`、`bg-green-500/10`、`px-3`、`py-2`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 18 tests, success status only had
+  `text-sm text-green-600`.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 18 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 962 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle RDX - 提升
+
+Direction:
+
+- 导入路径的成功和失败都成为明确状态面板，完成/失败反馈更对称。
+- 成功反馈仍是 polite status，不抢占用户流程，但比普通文字更清晰。
+- 本块只声明前端成功状态视觉强化，不扩大到导入请求、错误恢复策略、后端结果、
+  文件解析、会话创建、命名或幂等语义。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.

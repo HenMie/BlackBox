@@ -821,6 +821,14 @@ describe("ChatImportSection", () => {
       expect(successStatus).toHaveAttribute("role", "status");
       expect(successStatus).toHaveAttribute("aria-live", "polite");
       expect(successStatus).toHaveAttribute("aria-atomic", "true");
+      expect(successStatus).toHaveClass(
+        "rounded-md",
+        "border",
+        "border-green-500/30",
+        "bg-green-500/10",
+        "px-3",
+        "py-2",
+      );
     });
     await waitFor(() => {
       expect(
