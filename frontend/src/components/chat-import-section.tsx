@@ -28,6 +28,10 @@ interface ImportResult {
 
 const NEW_CONVERSATION = "__new__";
 
+function getConversationDisplayTitle(conversation: ConversationItem) {
+  return conversation.title || conversation.id.slice(0, 8);
+}
+
 function resolveChatImportErrorMessage(error: unknown, fallback: string) {
   if (error instanceof ApiError && error.message.trim()) {
     return error.message;
@@ -94,11 +98,15 @@ export function ChatImportSection({
   const uploadRequirementId = useId();
   const uploadBlockedReasonId = useId();
   const newConversationProfileId = useId();
+  const selectedConversationTargetId = useId();
   characterIdRef.current = characterId;
   targetStateRef.current = targetState;
   const targetId = targetState.characterId === characterId ? targetState.targetId : NEW_CONVERSATION;
   const uploadLabel = importing ? t("importUploading") : t("importSelectFile");
   const selectedFormatLabel = format === "sillytavern" ? "SillyTavern (.jsonl)" : "LobeHub (.json)";
+  const selectedConversation = targetId !== NEW_CONVERSATION
+    ? conversations.find((conversation) => conversation.id === targetId) ?? null
+    : null;
   const defaultProfile = profiles.find((profile) => profile.is_default) ?? profiles[0] ?? null;
   const profileLoadErrorMessage = (
     targetId === NEW_CONVERSATION &&
@@ -126,9 +134,16 @@ export function ChatImportSection({
     profileBlockedReason === null &&
     defaultProfile
   ) ? `${t("importNewConversationProfile")}: ${defaultProfile.username}` : null;
-  const uploadActionContext = newConversationProfileMessage
-    ? `${selectedFormatLabel} - ${newConversationProfileMessage}`
-    : selectedFormatLabel;
+  const selectedConversationTargetMessage = (
+    selectedConversation &&
+    !loadingConversations &&
+    conversationLoadError === null
+  ) ? `${t("importTarget")}: ${getConversationDisplayTitle(selectedConversation)}` : null;
+  const uploadActionContext = [
+    selectedFormatLabel,
+    newConversationProfileMessage,
+    selectedConversationTargetMessage,
+  ].filter(Boolean).join(" - ");
   const uploadActionTitle = `${uploadLabel} - ${uploadActionContext}`;
   const profileRequirementMessage = (
     profileBlockedReason &&
@@ -144,6 +159,7 @@ export function ChatImportSection({
   const uploadDescriptionIds = [
     uploadRequirementId,
     ...(newConversationProfileMessage ? [newConversationProfileId] : []),
+    ...(selectedConversationTargetMessage ? [selectedConversationTargetId] : []),
     ...(uploadBlockedReason ? [uploadBlockedReasonId] : []),
   ].join(" ");
   const fileInputLabel = uploadBlockedReason
@@ -438,6 +454,14 @@ export function ChatImportSection({
             className="text-xs text-muted-foreground"
           >
             {newConversationProfileMessage}
+          </p>
+        ) : null}
+        {selectedConversationTargetMessage ? (
+          <p
+            id={selectedConversationTargetId}
+            className="text-xs text-muted-foreground"
+          >
+            {selectedConversationTargetMessage}
           </p>
         ) : null}
         {profileRequirementMessage ? (

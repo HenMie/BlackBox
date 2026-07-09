@@ -43024,3 +43024,59 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDT - 审视
+
+Questions:
+
+1. 选择已有目标对话后，上传动作本身是否明确说明文件会进入哪个对话？
+2. 这个目标确认是否同时覆盖视觉用户、button description、title 和隐藏 file input？
+3. 能否复用现有 `importTarget` 文案，不增加新的请求路径或导入语义？
+
+Findings:
+
+- Select 触发器能显示 `Thread One`，但上传按钮描述和 title 只包含导入格式。
+- 隐藏 file input 的 aria-label 也只说明格式，无法直接确认目标对话。
+- 对已有对话导入而言，目标确认应和新建对话的人设确认一样靠近上传动作。
+
+## 2026-07-09 UI Cycle RDT - 执行
+
+Changes:
+
+- 新增 `getConversationDisplayTitle`，复用 Select 里已有的标题/ID fallback 口径。
+- 选中已有对话时生成 `importTarget: <title>` 的静态目标确认。
+- 将目标确认加入上传按钮 accessible description、title 和隐藏 file input aria-label。
+- 新增测试覆盖：选中 `Thread One` 后，可见说明、按钮描述/title 和 file input label
+  都包含 `importTarget: Thread One`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 17 tests, missing
+  `importTarget: Thread One`; old upload action only described `SillyTavern (.jsonl)`.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 961 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle RDT - 提升
+
+Direction:
+
+- 已有对话导入现在在上传动作旁边确认目标，减少“选了哪个对话”的临界不确定性。
+- 新建对话的人设确认和已有对话的目标确认形成一致模式：上传前交代关键上下文。
+- 本块只声明前端上传动作上下文，不扩大到目标选择规则、会话刷新、导入请求、
+  文件格式解析、后端导入端点或会话命名逻辑。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.

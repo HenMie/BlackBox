@@ -448,8 +448,20 @@ describe("ChatImportSection", () => {
     await user.click(await screen.findByRole("combobox", { name: "importTarget" }));
     await user.click(await screen.findByText("Thread One"));
 
-    expect(screen.getByRole("button", { name: "importSelectFile" })).not.toBeDisabled();
+    const targetNotice = screen.getByText("importTarget: Thread One");
+    expect(targetNotice).not.toHaveAttribute("role");
+    const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
+    expect(uploadButton).not.toBeDisabled();
+    expect(uploadButton).toHaveAccessibleDescription("SillyTavern (.jsonl) importTarget: Thread One");
+    expect(uploadButton).toHaveAttribute(
+      "title",
+      "importSelectFile - SillyTavern (.jsonl) - importTarget: Thread One",
+    );
     expect(getFileInput(container)).not.toBeDisabled();
+    expect(getFileInput(container)).toHaveAttribute(
+      "aria-label",
+      "importSelectFile - SillyTavern (.jsonl) - importTarget: Thread One",
+    );
 
     uploadChatFile(container);
 
