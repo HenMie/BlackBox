@@ -10,6 +10,21 @@ const mockCreateConversation = vi.hoisted(() => vi.fn());
 
 let mockProfiles: Array<{ id: string; username: string; avatar_url: string | null; is_default?: boolean }> = [];
 
+vi.mock("next-intl", () => ({
+  useTranslations: () => {
+    const t = (key: string, values?: Record<string, unknown>) => {
+      if (typeof values?.title === "string") {
+        return `${key}:${values.title}`;
+      }
+      return key;
+    };
+    t.rich = (key: string) => key;
+    t.raw = (key: string) => key;
+    return t;
+  },
+  useLocale: () => "zh-CN",
+}));
+
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return {
@@ -201,6 +216,7 @@ describe("ConversationSwitcher", () => {
     const user = await openSwitcher();
     await user.click(await screen.findByRole("button", { name: /Personal.*Alice/i }));
     const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("switchConfirmFor:Personal\u2192Alice");
     const switchButton = within(dialog).getByRole("button", { name: "switchAction" });
     expect(switchButton).toHaveAttribute("title", "switchAction");
     await user.click(switchButton);

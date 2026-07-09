@@ -43924,3 +43924,61 @@ Non-claims:
   confirmation behavior, archive or rename handling, backend conversation APIs,
   retry policy, server-side idempotency, user profile loading, media/storage
   semantics, or chat import handling.
+
+## 2026-07-09 UI Cycle REJ - 审视
+
+Questions:
+
+1. 主聊天页的对话切换器是否和设置里的对话管理一样，在确认框里说明将切换到哪个目标？
+2. 列表项显示的目标名与确认框显示的目标名是否一致？
+3. 能否只补齐确认语义，不改变选择会话、创建对话、弹窗锁定或错误恢复行为？
+
+Findings:
+
+- `ConversationSwitcher` 已有 `switchConfirmFor` 文案资源，但确认框仍渲染泛化的
+  `switchConfirm`。
+- 列表项已经根据 profile 与角色名计算 `Personal→Alice` 这类显示名，确认框没有复用该语义。
+- 这个问题属于主聊天切换入口的误操作防护，不需要改变 `selectConversation` 或创建对话流程。
+
+## 2026-07-09 UI Cycle REJ - 执行
+
+Changes:
+
+- 抽出 `getSwitcherConversationDisplayName`，让列表项和确认框复用同一个目标显示名。
+- 将主聊天对话切换确认框改为 `switchConfirmFor`，带入待切换目标名。
+- 在主切换器测试中覆盖带 `title` 的翻译 mock，并断言确认框包含
+  `switchConfirmFor:Personal→Alice`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat/conversation-switcher.test.tsx`
+  failed before implementation: primary red assertion showed the dialog still rendered generic
+  `switchConfirm` instead of `switchConfirmFor:Personal→Alice`.
+- `cd frontend && npm test -- --run tests/components/chat/conversation-switcher.test.tsx`
+  passed after implementation: 1 file / 7 tests.
+- `cd frontend && npm run lint -- src/components/chat/conversation-switcher.tsx tests/components/chat/conversation-switcher.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat/conversation-switcher.tsx frontend/tests/components/chat/conversation-switcher.test.tsx`
+  returned `[]`.
+- `node -e "const fs=require('fs'); for (const f of ['frontend/messages/en.json','frontend/messages/zh-CN.json']) JSON.parse(fs.readFileSync(f,'utf8')); console.log('messages ok')"`
+  returned `messages ok`.
+- `make test-frontend` passed: 125 files / 965 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle REJ - 提升
+
+Direction:
+
+- 主聊天页和角色设置页的对话切换确认现在都暴露目标名，降低跨入口语义不一致。
+- 目标显示名只有一个计算入口，减少列表与确认框未来漂移。
+- 本块只声明前端主聊天切换确认文案强化，不扩大到切换执行、路由刷新、创建对话、
+  profile 选择、对话管理卡片、后端接口或错误恢复策略。
+
+Non-claims:
+
+- This does not change conversation switching behavior, route refresh,
+  createConversation semantics, profile selection, conversation management card
+  behavior, backend conversation APIs, retry policy, server-side idempotency,
+  user profile loading, media/storage semantics, or chat import handling.

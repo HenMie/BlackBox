@@ -53,6 +53,15 @@ function resolveSwitcherErrorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+function getSwitcherConversationDisplayName(
+  conv: Pick<Conversation, "title" | "user_profile_name">,
+  characterName: string,
+) {
+  return conv.user_profile_name
+    ? `${conv.user_profile_name}\u2192${characterName}`
+    : (conv.title || characterName);
+}
+
 interface ConversationSwitcherErrorState {
   readonly characterId: string;
   readonly title: string;
@@ -100,6 +109,10 @@ export function ConversationSwitcher({
   const [selectedProfileId, setSelectedProfileId] = useState<string>(defaultProfile?.id ?? "");
   const conversations = conversationState.characterId === characterId ? conversationState.conversations : [];
   const switchTarget = switchTargetState?.characterId === characterId ? switchTargetState.conversationId : null;
+  const switchTargetConversation = conversations.find((conv) => conv.id === switchTarget);
+  const switchTargetTitle = switchTargetConversation
+    ? getSwitcherConversationDisplayName(switchTargetConversation, characterName)
+    : characterName;
   const showProfileSelect = profileSelectCharacterId === characterId;
   const loadingConversations = loadingConversationsFor === characterId;
   const currentErrorState = errorState?.characterId === characterId ? errorState : null;
@@ -436,7 +449,7 @@ export function ConversationSwitcher({
           <AlertDialogHeader>
             <AlertDialogTitle>{t("switchTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("switchConfirm")}
+              {t("switchConfirmFor", { title: switchTargetTitle })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -496,11 +509,7 @@ function SwitcherItem({
   t: ReturnType<typeof useTranslations>;
 }) {
   const timeLabel = useRelativeTime(conv.updated_at);
-
-  // Show profile name if available (e.g. "张三→崽崽")
-  const displayName = conv.user_profile_name
-    ? `${conv.user_profile_name}\u2192${characterName}`
-    : (conv.title || characterName);
+  const displayName = getSwitcherConversationDisplayName(conv, characterName);
 
   return (
     <button
