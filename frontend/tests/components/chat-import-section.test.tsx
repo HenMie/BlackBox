@@ -510,6 +510,14 @@ describe("ChatImportSection", () => {
     expect(alert).toHaveTextContent("importFailed: unsupported archive");
     expect(alert).toHaveAttribute("aria-live", "assertive");
     expect(alert).toHaveAttribute("aria-atomic", "true");
+    expect(alert).toHaveClass(
+      "rounded-md",
+      "border",
+      "border-destructive/30",
+      "bg-destructive/10",
+      "px-3",
+      "py-2",
+    );
     const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
     expect(uploadButton).toHaveAttribute("title", "importSelectFile - SillyTavern (.jsonl)");
     expect(uploadButton).not.toBeDisabled();

@@ -43196,3 +43196,59 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDW - 审视
+
+Questions:
+
+1. 导入失败 alert 是否和同组件其它错误状态一样有明确错误面板，而不是只显示红色文字？
+2. 能否强化失败状态的可见性，同时不改变错误语义、重试逻辑或导入请求？
+3. 这次视觉强化是否符合现有错误面板的圆角、边框和浅 destructive 背景模式？
+
+Findings:
+
+- 会话列表加载失败和画像加载失败都使用圆角、边框和浅 destructive 背景。
+- 导入失败 alert 已经有完整可访问语义和目标上下文，但视觉上仍只是普通红色文本。
+- 这让真正的导入失败在同一面板里比前置加载失败更弱，不利于用户快速定位问题。
+
+## 2026-07-09 UI Cycle RDW - 执行
+
+Changes:
+
+- 将导入失败 alert 改为圆角、边框、浅 destructive 背景和内边距的错误面板。
+- 保留原有 `role="alert"`、`aria-live="assertive"`、`aria-atomic`、
+  `aria-labelledby` 和 `aria-describedby` 语义。
+- 更新测试覆盖：导入失败时 alert 必须具备 `rounded-md`、`border`、
+  `border-destructive/30`、`bg-destructive/10`、`px-3` 和 `py-2`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 18 tests, import failure alert only had
+  `text-sm text-destructive`.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 18 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 962 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle RDW - 提升
+
+Direction:
+
+- 导入错误现在和前置恢复错误使用一致的错误面板语言，信任状态更统一。
+- 用户在导入失败后能更快识别这是需要处理的失败状态，而不是普通说明文字。
+- 本块只声明前端错误面板视觉强化，不扩大到导入请求、错误恢复策略、重试策略、
+  后端导入结果、文件解析、会话创建、会话命名或幂等语义。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.

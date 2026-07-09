@@ -555,7 +555,7 @@ export function ChatImportSection({
             aria-atomic="true"
             aria-labelledby={importErrorTitleId}
             aria-describedby={importErrorDescriptionIds}
-            className="text-sm text-destructive"
+            className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
           >
             <p id={importErrorTitleId} className="sr-only">
               {result.title}
