@@ -165,6 +165,10 @@ export function ChatImportSection({
   const importSuccessDescriptionIds = selectedConversationTargetMessage
     ? selectedConversationTargetId
     : undefined;
+  const importErrorDescriptionIds = [
+    importErrorDetailId,
+    ...(selectedConversationTargetMessage ? [selectedConversationTargetId] : []),
+  ].join(" ");
   const fileInputLabel = uploadBlockedReason
     ? `${uploadActionTitle} - ${uploadBlockedReason}`
     : uploadActionTitle;
@@ -550,7 +554,7 @@ export function ChatImportSection({
             aria-live="assertive"
             aria-atomic="true"
             aria-labelledby={importErrorTitleId}
-            aria-describedby={importErrorDetailId}
+            aria-describedby={importErrorDescriptionIds}
             className="text-sm text-destructive"
           >
             <p id={importErrorTitleId} className="sr-only">

@@ -520,6 +520,33 @@ describe("ChatImportSection", () => {
     expect(screen.queryByRole("alert", { name: "importFailed" })).not.toBeInTheDocument();
   });
 
+  it("describes the selected target when an existing-conversation import fails", async () => {
+    const user = userEvent.setup();
+    mockProfiles = [];
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path.startsWith("/v1/conversations?")) {
+        return Promise.resolve([{ id: "conv-1", title: "Thread One" }]);
+      }
+      if (path === "/v1/conversations/conv-1/import?format=sillytavern" && options?.method === "POST") {
+        return Promise.reject(new ApiError(422, "unsupported archive"));
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+
+    const { container } = renderSection();
+
+    await user.click(await screen.findByRole("combobox", { name: "importTarget" }));
+    await user.click(await screen.findByText("Thread One"));
+
+    uploadChatFile(container);
+
+    const alert = await screen.findByRole("alert", { name: "importFailed" });
+    expect(alert).toHaveAccessibleDescription(
+      "importFailed: unsupported archive importTarget: Thread One",
+    );
+    expect(alert).toHaveTextContent("importFailed: unsupported archive");
+  });
+
   it("keeps the created conversation selected when a new-conversation import fails", async () => {
     let conversationListRequests = 0;
     apiMock.mockImplementation((path: string, options?: RequestInit) => {
@@ -546,7 +573,6 @@ describe("ChatImportSection", () => {
     uploadChatFile(container);
 
     const alert = await screen.findByRole("alert", { name: "importFailed" });
-    expect(alert).toHaveAccessibleDescription("importFailed: unsupported archive");
     await waitFor(() => {
       expect(
         apiMock.mock.calls.filter(([path]) => String(path).startsWith("/v1/conversations?")),
@@ -554,6 +580,9 @@ describe("ChatImportSection", () => {
     });
     expect(await screen.findByRole("combobox", { name: "importTarget" }))
       .toHaveTextContent("Draft Import");
+    expect(alert).toHaveAccessibleDescription(
+      "importFailed: unsupported archive importTarget: Draft Import",
+    );
 
     uploadChatFile(container);
 

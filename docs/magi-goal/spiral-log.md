@@ -43135,3 +43135,64 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDV - 审视
+
+Questions:
+
+1. 已有对话导入失败时，失败 alert 是否说明失败发生在哪个目标对话上？
+2. 新建对话导入失败后，如果系统已经创建并刷新出目标对话，错误反馈是否也能关联该目标？
+3. 能否复用现有 `importTarget` 说明，不增加重复可见文案或改变导入请求？
+
+Findings:
+
+- 上传前和成功后已经能说明目标对话，但失败 alert 仍只读出具体错误。
+- 已有对话失败时，页面附近虽然有 `importTarget: Thread One`，alert 本身没有引用它。
+- 新建对话失败后若刷新出 `Draft Import`，目标保留有助于用户理解下次重试会落在哪个对话。
+
+## 2026-07-09 UI Cycle RDV - 执行
+
+Changes:
+
+- 新增 `importErrorDescriptionIds`，把具体错误和可用的目标说明组合为失败 alert 的
+  accessible description。
+- 已有对话导入失败时，`importFailed` alert 会描述
+  `importFailed: unsupported archive importTarget: Thread One`。
+- 新建对话导入失败且目标刷新出来后，alert 会描述
+  `importFailed: unsupported archive importTarget: Draft Import`。
+- 新增和更新测试覆盖上述两个失败目标上下文。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 18 tests, existing-target failure only described
+  `importFailed: unsupported archive`.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  initially exposed one contract drift after implementation: created-target failure now described
+  `importTarget: Draft Import`; test expectation was updated to require that improved context.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after expectation update: 1 file / 18 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 962 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle RDV - 提升
+
+Direction:
+
+- 导入路径现在形成更完整的信任闭环：上传前、成功后、失败后都能在可访问语义里保留目标上下文。
+- 失败反馈不再只说“失败了”，还说明失败和哪个对话相关，降低用户重试前的不确定性。
+- 本块只声明前端失败 alert 的目标上下文，不扩大到导入请求、错误恢复策略、重试策略、
+  后端导入结果、文件解析、会话创建、会话命名或幂等语义。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.
