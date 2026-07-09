@@ -24,7 +24,9 @@ describe("ConfirmDeleteDialog", () => {
       />,
     );
 
-    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(
+      screen.getByRole("alertdialog", { name: "character.deleteCharacterFor.Avery" }),
+    ).toBeInTheDocument();
     const confirmButton = screen.getByRole("button", { name: "character.confirmDeleteFor.Avery" });
     expect(confirmButton).toBeDisabled();
     expect(confirmButton).toHaveAttribute("type", "button");
@@ -87,6 +89,8 @@ describe("ConfirmDeleteDialog", () => {
   });
 
   it("keeps target-specific delete confirmation labels in every locale", () => {
+    expect(enMessages.character.deleteCharacterFor).toContain("{name}");
+    expect(zhMessages.character.deleteCharacterFor).toContain("{name}");
     expect(enMessages.character.confirmDeleteFor).toContain("{name}");
     expect(zhMessages.character.confirmDeleteFor).toContain("{name}");
   });

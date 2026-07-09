@@ -43983,6 +43983,65 @@ Non-claims:
   behavior, backend conversation APIs, retry policy, server-side idempotency,
   user profile loading, media/storage semantics, or chat import handling.
 
+## 2026-07-09 UI Cycle REM - 审视
+
+Questions:
+
+1. 角色删除确认的最终按钮已经带角色名后，弹窗标题和 `alertdialog` 名称是否也保留目标上下文？
+2. 读屏用户进入弹窗时，是否能在弹窗名称里直接听到将删除哪个角色？
+3. 能否复用已有 `deleteCharacterFor` 资源，不新增重复文案或改变删除状态流？
+
+Findings:
+
+- `ConfirmDeleteDialog` 的最终按钮已经使用 `confirmDeleteFor`，但 `AlertDialogTitle`
+  仍使用泛化 `deleteCharacter`。
+- 由于 Radix alert dialog 使用 title 作为 `aria-labelledby`，弹窗 accessible name
+  仍是泛化“删除角色”，目标名只在描述和按钮里出现。
+- `character.deleteCharacterFor` 已在中英文 locale 中存在，可以直接复用为弹窗标题。
+
+## 2026-07-09 UI Cycle REM - 执行
+
+Changes:
+
+- 将 `ConfirmDeleteDialog` 标题从 `deleteCharacter` 切换为 `deleteCharacterFor`，带入角色名。
+- 在组件测试中断言 `alertdialog` accessible name 包含具体角色名。
+- 在角色侧栏删除流中补充嵌入路径断言，确保真实触发入口打开的弹窗也带目标名。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/confirm-delete-dialog.test.tsx`
+  failed before implementation: alertdialog name remained `character.deleteCharacter`.
+- `cd frontend && npm test -- --run tests/components/confirm-delete-dialog.test.tsx`
+  passed after implementation: 1 file / 4 tests.
+- `cd frontend && npm test -- --run tests/components/confirm-delete-dialog.test.tsx tests/components/character-sidebar.test.tsx`
+  passed after embedding assertion: 2 files / 10 tests.
+- `cd frontend && npm run lint -- src/components/confirm-delete-dialog.tsx tests/components/confirm-delete-dialog.test.tsx tests/components/character-sidebar.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/confirm-delete-dialog.tsx frontend/tests/components/confirm-delete-dialog.test.tsx frontend/tests/components/character-sidebar.test.tsx frontend/messages/en.json frontend/messages/zh-CN.json`
+  returned `[]`.
+- `node -e "const fs=require('fs'); for (const f of ['frontend/messages/en.json','frontend/messages/zh-CN.json']) JSON.parse(fs.readFileSync(f,'utf8')); console.log('messages ok')"`
+  returned `messages ok`.
+- `make test-frontend` passed: 125 files / 966 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle REM - 提升
+
+Direction:
+
+- 角色删除确认现在从弹窗名称、说明、最终按钮都保留同一个目标角色名，破坏性流程的上下文更完整。
+- 复用既有 `deleteCharacterFor`，避免为了一个标题再引入平行文案。
+- 本块只声明删除确认标题语义增强，不扩大到删除 API、确认输入校验、失败反馈、
+  loading 锁定、角色刷新、后端接口或权限逻辑。
+
+Non-claims:
+
+- This does not change character deletion behavior, API calls, exact-name
+  confirmation matching, delete failure handling, loading lock semantics,
+  character refresh, backend character APIs, permission checks, media/storage
+  semantics, or chat/conversation behavior.
+
 ## 2026-07-09 UI Cycle REL - 审视
 
 Questions:

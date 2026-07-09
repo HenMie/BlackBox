@@ -186,6 +186,9 @@ describe("CharacterSidebar", () => {
     await user.click(
       screen.getByRole("button", { name: "deleteCharacterFor:Test Character" }),
     );
+    expect(
+      screen.getByRole("alertdialog", { name: "deleteCharacterFor:Test Character" }),
+    ).toBeInTheDocument();
     await user.type(screen.getByLabelText("typeNameToConfirm"), "Test Character");
     await user.click(screen.getByRole("button", { name: "confirmDeleteFor:Test Character" }));
 

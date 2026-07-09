@@ -54,7 +54,7 @@ export function ConfirmDeleteDialog({
             <TriangleAlert aria-hidden="true" className="size-6 text-destructive" />
           </div>
           <AlertDialogTitle className="text-center">
-            {t("deleteCharacter")}
+            {t("deleteCharacterFor", { name })}
           </AlertDialogTitle>
           <AlertDialogDescription className="text-center">
             {t("deleteConfirmDetail", { name })}
