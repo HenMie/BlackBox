@@ -43697,3 +43697,56 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle REF - 审视
+
+Questions:
+
+1. 从角色设置打开聊天导入弹窗时，标题和描述是否传达不同信息？
+2. 读屏用户能否在进入弹窗时听到导入用途，而不是重复听到标题？
+3. 能否复用已有导入说明，不改变弹窗打开、关闭、锁定或导入业务逻辑？
+
+Findings:
+
+- 角色设置中的聊天导入弹窗 `DialogTitle` 与 `DialogDescription` 都使用 `chatImport`。
+- 弹窗内部导入卡片已经有 `chatImportDesc`，父级弹窗可以复用同一用途说明。
+- 这个问题属于弹窗可访问语义，不需要新增组件状态、样式或翻译键。
+
+## 2026-07-09 UI Cycle REF - 执行
+
+Changes:
+
+- 将聊天导入弹窗的 `DialogDescription` 从 `chatImport` 改为 `chatImportDesc`。
+- 在角色设置面板测试中断言聊天导入 dialog 的 accessible description 为
+  `chat.chatImportDesc`，避免标题/描述再次退化成重复文本。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx`
+  failed before implementation: 1 failed / 12 tests, dialog description was `chat.chatImport`.
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx`
+  passed after implementation: 1 file / 12 tests.
+- `cd frontend && npm run lint -- src/components/character-settings-panel.tsx tests/components/character-settings-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-settings-panel.tsx frontend/tests/components/character-settings-panel.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 963 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle REF - 提升
+
+Direction:
+
+- 聊天导入弹窗现在在可访问名称和描述上区分“这是导入”与“导入的用途/范围”。
+- 父级弹窗语义与内部导入卡片文案保持一致，减少重复标题带来的认知噪音。
+- 本块只声明前端弹窗可访问描述强化，不扩大到导入请求、错误恢复策略、后端结果、
+  文件解析、会话创建、命名、profile 选择、重试或幂等语义。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.

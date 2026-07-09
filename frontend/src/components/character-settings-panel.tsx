@@ -826,7 +826,7 @@ export function CharacterSettingsPanel({
         >
           <DialogHeader className="sr-only">
             <DialogTitle>{t("chatImport")}</DialogTitle>
-            <DialogDescription>{t("chatImport")}</DialogDescription>
+            <DialogDescription>{t("chatImportDesc")}</DialogDescription>
           </DialogHeader>
           <ChatImportSection
             characterId={characterId}
