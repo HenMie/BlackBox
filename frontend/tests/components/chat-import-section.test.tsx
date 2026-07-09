@@ -234,7 +234,8 @@ describe("ChatImportSection", () => {
       });
     });
     await waitFor(() => {
-      expect(screen.getByText("importSuccess")).toHaveAttribute("role", "status");
+      expect(screen.getByText("importSuccess").closest('[role="status"]'))
+        .toHaveAttribute("role", "status");
     });
   });
 
@@ -475,7 +476,7 @@ describe("ChatImportSection", () => {
       );
     });
     await waitFor(() => {
-      expect(screen.getByText("importSuccess")).toHaveAccessibleDescription(
+      expect(screen.getByText("importSuccess").closest('[role="status"]')).toHaveAccessibleDescription(
         "importTarget: Thread One",
       );
     });
@@ -668,7 +669,8 @@ describe("ChatImportSection", () => {
     uploadChatFile(container);
 
     await waitFor(() => {
-      expect(screen.getByText("importSuccess")).toHaveAttribute("role", "status");
+      expect(screen.getByText("importSuccess").closest('[role="status"]'))
+        .toHaveAttribute("role", "status");
     });
 
     await user.click(screen.getByRole("combobox", { name: "importTarget" }));
@@ -794,14 +796,13 @@ describe("ChatImportSection", () => {
 
   it("announces successful import and refreshes the conversation list", async () => {
     let conversationListRequests = 0;
+    const refreshConversations = createDeferred<Array<{ id: string; title: string }>>();
     apiMock.mockImplementation((path: string, options?: RequestInit) => {
       if (path.startsWith("/v1/conversations?")) {
         conversationListRequests += 1;
-        return Promise.resolve(
-          conversationListRequests === 1
-            ? []
-            : [{ id: "conv-new", title: "Imported Thread" }],
-        );
+        return conversationListRequests === 1
+          ? Promise.resolve([])
+          : refreshConversations.promise;
       }
       if (path === "/v1/conversations" && options?.method === "POST") {
         return Promise.resolve({ id: "conv-new" });
@@ -818,10 +819,11 @@ describe("ChatImportSection", () => {
     uploadChatFile(container);
 
     await waitFor(() => {
-      const successStatus = screen.getByText("importSuccess");
+      const successStatus = screen.getByText("importSuccess").closest('[role="status"]');
       expect(successStatus).toHaveAttribute("role", "status");
       expect(successStatus).toHaveAttribute("aria-live", "polite");
       expect(successStatus).toHaveAttribute("aria-atomic", "true");
+      expect(successStatus).toHaveAccessibleDescription("importTarget: importNewConversation");
       expect(successStatus).toHaveClass(
         "rounded-md",
         "border",
@@ -839,7 +841,15 @@ describe("ChatImportSection", () => {
         ),
       ).toHaveLength(2);
     });
+
+    await act(async () => {
+      refreshConversations.resolve([{ id: "conv-new", title: "Imported Thread" }]);
+      await refreshConversations.promise;
+    });
+
     expect(await screen.findByRole("combobox", { name: "importTarget" }))
       .toHaveTextContent("Imported Thread");
+    expect(screen.getByText("importSuccess").closest('[role="status"]'))
+      .toHaveAccessibleDescription("importTarget: Imported Thread");
   });
 });

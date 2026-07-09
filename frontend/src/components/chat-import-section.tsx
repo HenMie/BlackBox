@@ -53,7 +53,7 @@ interface ChatImportSectionProps {
 }
 
 type ChatImportResultState =
-  | { readonly type: "success"; readonly text: string }
+  | { readonly type: "success"; readonly text: string; readonly targetDescription?: string }
   | { readonly type: "error"; readonly title: string; readonly message: string };
 
 interface FetchConversationsOptions {
@@ -95,6 +95,7 @@ export function ChatImportSection({
   const profileLoadErrorDetailId = useId();
   const importErrorTitleId = useId();
   const importErrorDetailId = useId();
+  const importResultTargetId = useId();
   const uploadRequirementId = useId();
   const uploadBlockedReasonId = useId();
   const newConversationProfileId = useId();
@@ -139,6 +140,9 @@ export function ChatImportSection({
     !loadingConversations &&
     conversationLoadError === null
   ) ? `${t("importTarget")}: ${getConversationDisplayTitle(selectedConversation)}` : null;
+  const importResultTargetMessage = result?.type === "success"
+    ? selectedConversationTargetMessage ?? result.targetDescription ?? null
+    : null;
   const uploadActionContext = [
     selectedFormatLabel,
     newConversationProfileMessage,
@@ -162,8 +166,8 @@ export function ChatImportSection({
     ...(selectedConversationTargetMessage ? [selectedConversationTargetId] : []),
     ...(uploadBlockedReason ? [uploadBlockedReasonId] : []),
   ].join(" ");
-  const importSuccessDescriptionIds = selectedConversationTargetMessage
-    ? selectedConversationTargetId
+  const importSuccessDescriptionIds = importResultTargetMessage
+    ? importResultTargetId
     : undefined;
   const importErrorDescriptionIds = [
     importErrorDetailId,
@@ -310,9 +314,12 @@ export function ChatImportSection({
       );
 
       if (!isCurrentImportRequest()) return;
+      const importTargetDescription = selectedConversationTargetMessage
+        ?? (createdConversationId ? `${t("importTarget")}: ${t("importNewConversation")}` : undefined);
       setResult({
         type: "success",
         text: t("importSuccess", { count: res.imported_count, skipped: res.skipped_count }),
+        targetDescription: importTargetDescription,
       });
       if (createdConversationId) {
         setTargetState({ characterId: requestCharacterId, targetId: createdConversationId });
@@ -547,7 +554,17 @@ export function ChatImportSection({
             className="flex items-start gap-2 rounded-md border border-green-500/30 bg-green-500/10 px-3 py-2 text-sm text-green-600 dark:text-green-400"
           >
             <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            {result.text}
+            <span className="min-w-0">
+              <span>{result.text}</span>
+              {importResultTargetMessage ? (
+                <span
+                  id={importResultTargetId}
+                  className="mt-0.5 block text-xs text-green-700/80 dark:text-green-300/85"
+                >
+                  {importResultTargetMessage}
+                </span>
+              ) : null}
+            </span>
           </p>
         ) : result ? (
           <div

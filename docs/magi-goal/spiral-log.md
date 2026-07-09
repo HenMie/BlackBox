@@ -43363,3 +43363,59 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDZ - 审视
+
+Questions:
+
+1. 新建对话导入成功后，成功面板是否能在会话列表刷新前说明导入目标？
+2. 刷新完成后，成功面板是否能从“新对话”过渡到真实会话标题？
+3. 能否只强化前端成功状态上下文，不改变导入请求、创建对话或刷新流程？
+
+Findings:
+
+- 新建导入成功会先创建 conversation，再导入文件，然后异步刷新会话列表。
+- 在刷新完成前，成功面板没有 `aria-describedby` 目标说明，只读出 `importSuccess`。
+- 现有代码已经有 `importNewConversation` 和刷新后的 `selectedConversationTargetMessage`，
+  可以用作前端结果状态的即时上下文与更新后的上下文。
+
+## 2026-07-09 UI Cycle RDZ - 执行
+
+Changes:
+
+- 成功结果状态新增可选 `targetDescription`，新建导入成功时立即记录
+  `importTarget: importNewConversation`。
+- 成功面板内新增目标说明行，优先显示刷新后的真实会话标题，否则显示创建时记录的新对话目标。
+- 更新测试覆盖：延迟会话列表刷新时，成功面板先描述 `importNewConversation`，
+  刷新完成后描述 `Imported Thread`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 18 tests, new-conversation success had no target description before refresh.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 18 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 962 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle RDZ - 提升
+
+Direction:
+
+- 新建导入成功反馈现在在刷新窗口内也能说明目标，避免“成功了但不知道落到哪里”的短暂不确定。
+- 刷新完成后，成功反馈自动贴近真实会话标题，完成状态和当前选择保持一致。
+- 本块只声明前端成功状态上下文强化，不扩大到导入请求、错误恢复策略、后端结果、
+  文件解析、会话创建、命名或幂等语义。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.
