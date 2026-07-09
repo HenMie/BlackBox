@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Loader2, Upload } from "lucide-react";
+import { AlertCircle, CheckCircle2, Loader2, Upload } from "lucide-react";
 import { ApiError, api } from "@/lib/api";
 import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { Button } from "@/components/ui/button";
@@ -544,8 +544,9 @@ export function ChatImportSection({
             aria-live="polite"
             aria-atomic="true"
             aria-describedby={importSuccessDescriptionIds}
-            className="rounded-md border border-green-500/30 bg-green-500/10 px-3 py-2 text-sm text-green-600 dark:text-green-400"
+            className="flex items-start gap-2 rounded-md border border-green-500/30 bg-green-500/10 px-3 py-2 text-sm text-green-600 dark:text-green-400"
           >
+            <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             {result.text}
           </p>
         ) : result ? (
@@ -560,7 +561,10 @@ export function ChatImportSection({
             <p id={importErrorTitleId} className="sr-only">
               {result.title}
             </p>
-            <p id={importErrorDetailId}>{result.message}</p>
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <p id={importErrorDetailId}>{result.message}</p>
+            </div>
           </div>
         ) : null}
       </CardContent>

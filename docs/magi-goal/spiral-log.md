@@ -43309,3 +43309,57 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDY - 审视
+
+Questions:
+
+1. 导入成功/失败结果面板是否只靠颜色和文字区分状态？
+2. 能否给结果面板补上可扫读的状态图标，同时不改变读屏文本或导入语义？
+3. 图标是否应作为装饰状态符号隐藏于辅助技术，避免重复朗读？
+
+Findings:
+
+- 成功和失败结果面板已经有明确背景、边框与 aria 语义，但没有 leading icon。
+- 对视觉用户来说，状态面板缺少一个不依赖颜色的快速识别点。
+- 项目已有 `CheckCircle2`、`AlertCircle` 等 lucide 图标用法，适合复用而不是新增自绘符号。
+
+## 2026-07-09 UI Cycle RDY - 执行
+
+Changes:
+
+- 给导入成功 status 面板添加 `CheckCircle2` leading icon，并保持 `role="status"`、
+  `aria-live="polite"`、`aria-atomic` 与目标 `aria-describedby`。
+- 给导入失败 alert 面板添加 `AlertCircle` leading icon，并保持原有 alert 标题和错误详情描述关系。
+- 更新测试覆盖：成功和失败结果面板必须包含 `aria-hidden="true"` 的 SVG 状态图标。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 2 failed / 18 tests, success and failure result panels had no SVG state icon.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 18 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 962 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle RDY - 提升
+
+Direction:
+
+- 导入结果面板现在同时依靠形状、图标、文字和语义表达状态，降低只靠颜色扫读的风险。
+- 成功与失败反馈保持同一结果面板节奏，视觉层级更一致。
+- 本块只声明前端结果面板图标强化，不扩大到导入请求、错误恢复策略、后端结果、
+  文件解析、会话创建、命名或幂等语义。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.

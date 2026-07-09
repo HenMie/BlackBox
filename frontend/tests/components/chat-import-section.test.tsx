@@ -553,6 +553,7 @@ describe("ChatImportSection", () => {
       "importFailed: unsupported archive importTarget: Thread One",
     );
     expect(alert).toHaveTextContent("importFailed: unsupported archive");
+    expect(alert.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("keeps the created conversation selected when a new-conversation import fails", async () => {
@@ -829,6 +830,7 @@ describe("ChatImportSection", () => {
         "px-3",
         "py-2",
       );
+      expect(successStatus.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     });
     await waitFor(() => {
       expect(
