@@ -78,6 +78,7 @@ export function ChatImportSection({
     targetId: NEW_CONVERSATION,
   });
   const [importing, setImporting] = useState(false);
+  const [refreshingProfiles, setRefreshingProfiles] = useState(false);
   const [result, setResult] = useState<ChatImportResultState | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const characterIdRef = useRef(characterId);
@@ -101,10 +102,11 @@ export function ChatImportSection({
   const defaultProfile = profiles.find((profile) => profile.is_default) ?? profiles[0] ?? null;
   const profileLoadErrorMessage = (
     targetId === NEW_CONVERSATION &&
-    !profilesLoading &&
     profiles.length === 0 &&
     conversationLoadError === null
   ) ? profilesError : null;
+  const retryingProfiles = profileLoadErrorMessage !== null && (profilesLoading || refreshingProfiles);
+  const retryProfileLoadLabel = retryingProfiles ? tProfile("retryingLoad") : tProfile("retryLoad");
   const profileBlockedReason = targetId === NEW_CONVERSATION
     ? profilesLoading
       ? t("importLoadingProfiles")
@@ -221,6 +223,15 @@ export function ChatImportSection({
     setTargetState({ characterId, targetId: value });
     setResult(null);
   };
+
+  const handleRefreshProfiles = useCallback(async () => {
+    setRefreshingProfiles(true);
+    try {
+      await refreshProfiles({ force: true });
+    } finally {
+      setRefreshingProfiles(false);
+    }
+  }, [refreshProfiles]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const input = e.currentTarget;
@@ -478,12 +489,20 @@ export function ChatImportSection({
               variant="outline"
               size="sm"
               className="h-7 px-2 text-xs"
-              title={tProfile("retryLoad")}
+              disabled={retryingProfiles}
+              aria-busy={retryingProfiles}
+              aria-live={retryingProfiles ? "polite" : undefined}
+              aria-atomic={retryingProfiles ? "true" : undefined}
+              aria-label={retryProfileLoadLabel}
+              title={retryProfileLoadLabel}
               onClick={() => {
-                void refreshProfiles({ force: true });
+                void handleRefreshProfiles();
               }}
             >
-              {tProfile("retryLoad")}
+              {retryingProfiles ? (
+                <Loader2 className="size-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+              ) : null}
+              {retryProfileLoadLabel}
             </Button>
           </div>
         ) : null}

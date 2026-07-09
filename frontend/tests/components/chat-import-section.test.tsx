@@ -378,8 +378,10 @@ describe("ChatImportSection", () => {
 
   it("surfaces user profile load failure before new-conversation import", async () => {
     const user = userEvent.setup();
+    const profileRetry = createDeferred<void>();
     mockProfiles = [];
     mockProfilesError = "profile service offline";
+    refreshProfilesMock.mockReturnValueOnce(profileRetry.promise);
     apiMock.mockResolvedValueOnce([]);
     const { container } = renderSection();
 
@@ -411,6 +413,21 @@ describe("ChatImportSection", () => {
     await user.click(retryButton);
 
     expect(refreshProfilesMock).toHaveBeenCalledWith({ force: true });
+    const retryingButton = screen.getByRole("button", { name: "retryingLoad" });
+    expect(retryingButton).toBeDisabled();
+    expect(retryingButton).toHaveTextContent("retryingLoad");
+    expect(retryingButton).toHaveAttribute("title", "retryingLoad");
+    expect(retryingButton).toHaveAttribute("aria-busy", "true");
+    expect(retryingButton).toHaveAttribute("aria-live", "polite");
+    expect(retryingButton).toHaveAttribute("aria-atomic", "true");
+    expect(retryingButton.querySelector(".animate-spin")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByRole("alert", { name: "loadFailed" }))
+      .toHaveAccessibleDescription("profile service offline");
+
+    await act(async () => {
+      profileRetry.resolve();
+      await profileRetry.promise;
+    });
   });
 
   it("allows existing-conversation import without user profiles", async () => {

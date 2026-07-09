@@ -1464,6 +1464,7 @@
     "deleteFailed": "删除失败",
     "loadFailed": "人设加载失败，已有资料不会被清空。",
     "retryLoad": "重新加载",
+    "retryingLoad": "重新加载中...",
     "noProfiles": "暂无人设",
     "notProvided": "未填写"
   },

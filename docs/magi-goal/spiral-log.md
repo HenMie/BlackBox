@@ -42965,3 +42965,62 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle RDS - 审视
+
+Questions:
+
+1. 画像加载失败后点击重试，用户是否还能看到原始失败上下文？
+2. 重试请求 pending 时，按钮是否有可见、title 和 accessible name 一致的加载态？
+3. 能否只改前端恢复反馈，不改变 `useUserProfiles` 的请求、缓存或错误语义？
+
+Findings:
+
+- 画像加载失败 alert 已经显示真实错误，并提供同面板重试入口。
+- 但点击重试后没有组件级 pending 态；如果 hook 尚未刷新到 loading，按钮仍显示
+  `retryLoad`。
+- 真实 hook 进入 loading 时还会让 alert 消失，用户会失去刚才失败的上下文。
+
+## 2026-07-09 UI Cycle RDS - 执行
+
+Changes:
+
+- 新增 `refreshingProfiles`，让画像重试按钮立即进入本地 pending 态。
+- 画像错误消息在重试 loading 期间继续保留，避免恢复过程中丢失失败上下文。
+- 新增 `userProfile.retryingLoad` 中英文文案。
+- 重试按钮 pending 时禁用、显示 spinner，并同步更新 visible text、title、aria-label、
+  `aria-busy`、`aria-live` 和 `aria-atomic`。
+- 更新测试覆盖：画像重试 promise pending 时，alert 仍描述原始错误，按钮进入
+  `retryingLoad` 状态。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 17 tests, unable to find a button named
+  `retryingLoad`; old button stayed `retryLoad`.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 961 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle RDS - 提升
+
+Direction:
+
+- 画像恢复路径现在和会话列表恢复路径一致：错误不消失，动作进入明确 pending state。
+- 用户点击后能同时看到“正在重试”和“刚才失败的原因”，减少恢复过程中的不确定感。
+- 本块只声明前端画像重试反馈态，不扩大到画像 hook 缓存、请求合并、设置页画像面板、
+  会话创建协议、导入请求或后端错误语义。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.
