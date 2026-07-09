@@ -550,6 +550,35 @@ describe("ChatImportSection", () => {
     expect(screen.queryByRole("alert", { name: "importFailed" })).not.toBeInTheDocument();
   });
 
+  it("describes the new-conversation target when conversation creation fails", async () => {
+    apiMock.mockImplementation((path: string, options?: RequestInit) => {
+      if (path.startsWith("/v1/conversations?")) {
+        return Promise.resolve([]);
+      }
+      if (path === "/v1/conversations" && options?.method === "POST") {
+        return Promise.reject(new ApiError(503, "conversation service offline"));
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+    const { container } = renderSection();
+
+    await screen.findByText("importNoConversations");
+
+    uploadChatFile(container);
+
+    const alert = await screen.findByRole("alert", { name: "importFailed" });
+    expect(alert).toHaveAccessibleDescription(
+      "importFailed: conversation service offline importTarget: importNewConversation",
+    );
+    expect(alert).toHaveTextContent("importFailed: conversation service offline");
+    expect(screen.getByRole("button", { name: "importSelectFile" })).not.toBeDisabled();
+    expect(
+      apiMock.mock.calls.filter(([path]) =>
+        String(path).includes("/import?format="),
+      ),
+    ).toHaveLength(0);
+  });
+
   it("describes the selected target when an existing-conversation import fails", async () => {
     const user = userEvent.setup();
     mockProfiles = [];

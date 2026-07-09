@@ -43641,3 +43641,59 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle REE - 审视
+
+Questions:
+
+1. 新对话导入在“创建会话”这一步失败时，错误结果是否仍说明目标是新对话？
+2. 失败提示能否继续保持“错误原因 + 目标上下文”，避免用户只看到孤立后端错误？
+3. 能否只修复前端结果上下文，不改变创建会话、导入请求、重试或刷新语义？
+
+Findings:
+
+- 导入接口失败、已创建会话后的失败和成功结果已经带有目标上下文。
+- 如果 `/v1/conversations` 创建新会话本身失败，`createdConversationId` 仍为 `null`，
+  旧逻辑不会给错误结果写入 `targetDescription`。
+- 组件已经有 `importTarget: importNewConversation` 文案和可访问描述链路，可以复用，
+  不需要新增翻译键或请求行为。
+
+## 2026-07-09 UI Cycle REE - 执行
+
+Changes:
+
+- 提取 `newConversationTargetDescription`，让新对话目标提示和结果上下文共享同一描述。
+- 在文件导入请求开始时固定 `requestTargetDescription`，成功和失败结果都复用本次目标。
+- 新增测试覆盖：新对话创建失败时，错误 alert 必须同时描述具体失败原因和
+  `importTarget: importNewConversation`，且不会继续调用导入接口。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 19 tests, creation failure alert lacked new-conversation target context.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 19 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 963 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle REE - 提升
+
+Direction:
+
+- 新对话导入的失败结果现在覆盖创建失败与导入失败两层，不再让目标上下文只在后半段流程可见。
+- 结果提示保留“发生了什么、发生在哪个目标上”的顺序，降低用户判断和重试成本。
+- 本块只声明前端新对话创建失败结果上下文强化，不扩大到导入请求、错误恢复策略、后端结果、
+  文件解析、会话创建、命名、profile 选择、重试或幂等语义。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.

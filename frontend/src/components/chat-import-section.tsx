@@ -141,11 +141,12 @@ export function ChatImportSection({
     !loadingConversations &&
     conversationLoadError === null
   ) ? `${t("importTarget")}: ${getConversationDisplayTitle(selectedConversation)}` : null;
+  const newConversationTargetDescription = `${t("importTarget")}: ${t("importNewConversation")}`;
   const newConversationTargetMessage = (
     targetId === NEW_CONVERSATION &&
     !loadingConversations &&
     conversationLoadError === null
-  ) ? `${t("importTarget")}: ${t("importNewConversation")}` : null;
+  ) ? newConversationTargetDescription : null;
   const importResultTargetMessage = result
     ? selectedConversationTargetMessage ?? result.targetDescription ?? null
     : null;
@@ -286,6 +287,8 @@ export function ChatImportSection({
     setImporting(true);
     setResult(null);
     let createdConversationId: string | null = null;
+    const requestTargetDescription = selectedConversationTargetMessage
+      ?? (targetId === NEW_CONVERSATION ? newConversationTargetDescription : undefined);
 
     try {
       let convId = targetId;
@@ -323,12 +326,10 @@ export function ChatImportSection({
       );
 
       if (!isCurrentImportRequest()) return;
-      const importTargetDescription = selectedConversationTargetMessage
-        ?? (createdConversationId ? `${t("importTarget")}: ${t("importNewConversation")}` : undefined);
       setResult({
         type: "success",
         text: t("importSuccess", { count: res.imported_count, skipped: res.skipped_count }),
-        targetDescription: importTargetDescription,
+        targetDescription: requestTargetDescription,
       });
       if (createdConversationId) {
         setTargetState({ characterId: requestCharacterId, targetId: createdConversationId });
@@ -342,13 +343,11 @@ export function ChatImportSection({
       }
       const detail = resolveChatImportErrorMessage(err, "");
       const fallback = t("importFailed");
-      const importTargetDescription = selectedConversationTargetMessage
-        ?? (createdConversationId ? `${t("importTarget")}: ${t("importNewConversation")}` : undefined);
       setResult({
         type: "error",
         title: fallback,
         message: detail ? `${fallback}: ${detail}` : fallback,
-        targetDescription: importTargetDescription,
+        targetDescription: requestTargetDescription,
       });
     } finally {
       if (isCurrentImportRequest()) {
