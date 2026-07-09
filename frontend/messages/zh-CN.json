@@ -439,6 +439,7 @@
     "expandPanel": "展开面板",
     "advancedSettings": "高级设置",
     "conversationManagement": "对话管理",
+    "conversationManagementDesc": "管理此角色已有对话和恢复操作",
     "chatImport": "聊天记录导入",
     "online": "在线",
     "displaySettings": "显示设置",

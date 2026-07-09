@@ -439,6 +439,7 @@
     "expandPanel": "Expand Panel",
     "advancedSettings": "Advanced",
     "conversationManagement": "Conversation Management",
+    "conversationManagementDesc": "Manage this character's existing conversations and recovery actions",
     "chatImport": "Chat Import",
     "online": "Online",
     "displaySettings": "Display",

@@ -43750,3 +43750,62 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle REG - 审视
+
+Questions:
+
+1. 从角色设置打开对话管理弹窗时，标题和描述是否传达不同信息？
+2. 读屏用户能否在进入弹窗时知道这里可管理已有对话和恢复操作？
+3. 能否只补齐弹窗语义，不改变对话管理卡片、关闭锁定或业务行为？
+
+Findings:
+
+- 对话管理弹窗 `DialogTitle` 与 `DialogDescription` 都使用 `conversationManagement`，
+  与上一块聊天导入弹窗存在相同的重复描述问题。
+- 当前消息表没有 `conversationManagementDesc`，需要补一个专用用途说明。
+- 这个问题属于角色设置父级弹窗的可访问描述，不需要改动 `ConversationManagementCard`。
+
+## 2026-07-09 UI Cycle REG - 执行
+
+Changes:
+
+- 新增 `conversationManagementDesc` 中英文文案，说明对话管理用于管理已有对话和恢复操作。
+- 将对话管理弹窗的 `DialogDescription` 从 `conversationManagement` 改为
+  `conversationManagementDesc`。
+- 在角色设置面板测试中断言对话管理 dialog 的 accessible description 为
+  `chat.conversationManagementDesc`。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx`
+  failed before implementation: 1 failed / 12 tests, dialog description was `chat.conversationManagement`.
+- `cd frontend && npm test -- --run tests/components/character-settings-panel.test.tsx`
+  passed after implementation: 1 file / 12 tests.
+- `cd frontend && npm run lint -- src/components/character-settings-panel.tsx tests/components/character-settings-panel.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/character-settings-panel.tsx frontend/tests/components/character-settings-panel.test.tsx`
+  returned `[]`.
+- `node -e "const fs=require('fs'); for (const f of ['frontend/messages/en.json','frontend/messages/zh-CN.json']) JSON.parse(fs.readFileSync(f,'utf8')); console.log('messages ok')"`
+  returned `messages ok`.
+- `make test-frontend` passed: 125 files / 963 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle REG - 提升
+
+Direction:
+
+- 角色设置里的两个高级弹窗现在都避免标题/描述重复：名称说明入口，描述说明用途。
+- 对话管理入口更清楚地表达“已有对话与恢复操作”，减少管理类弹窗的语义空白。
+- 本块只声明前端弹窗可访问描述和 i18n 文案补齐，不扩大到对话管理卡片、导入请求、
+  错误恢复策略、后端结果、文件解析、会话创建、命名、profile 选择、重试或幂等语义。
+
+Non-claims:
+
+- This does not change conversation management behavior, chat import request
+  semantics, retry policy, upload cancellation, server-side idempotency,
+  parser behavior, user profile loading implementation, user profile creation,
+  conversation title generation, imported/skipped counts, media/storage
+  semantics, or backend import handling.

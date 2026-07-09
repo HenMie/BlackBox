@@ -808,7 +808,7 @@ export function CharacterSettingsPanel({
         >
           <DialogHeader className="sr-only">
             <DialogTitle>{t("conversationManagement")}</DialogTitle>
-            <DialogDescription>{t("conversationManagement")}</DialogDescription>
+            <DialogDescription>{t("conversationManagementDesc")}</DialogDescription>
           </DialogHeader>
           <ConversationManagementCard
             characterId={characterId}

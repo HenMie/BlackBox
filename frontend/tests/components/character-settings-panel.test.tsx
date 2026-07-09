@@ -362,6 +362,8 @@ describe("CharacterSettingsPanel", () => {
 
     await user.click(screen.getByRole("button", { name: "chat.conversationManagement" }));
     expect(screen.getByTestId("conv-mgmt")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "chat.conversationManagement" }))
+      .toHaveAccessibleDescription("chat.conversationManagementDesc");
     expect(screen.getByRole("button", { name: "common.close" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "mock conversation action start" }));
