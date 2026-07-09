@@ -367,13 +367,17 @@ describe("ChatImportSection", () => {
 
     await screen.findByText("importNoConversations");
 
+    const targetNotice = screen.getByText("importTarget: importNewConversation");
+    expect(targetNotice).not.toHaveAttribute("role");
     const profileNotice = screen.getByText("importNewConversationProfile: Default Profile");
     expect(profileNotice).not.toHaveAttribute("role");
     expect(screen.getByRole("button", { name: "importSelectFile" }))
-      .toHaveAccessibleDescription("SillyTavern (.jsonl) importNewConversationProfile: Default Profile");
+      .toHaveAccessibleDescription(
+        "SillyTavern (.jsonl) importTarget: importNewConversation importNewConversationProfile: Default Profile",
+      );
     expect(getFileInput(container)).toHaveAttribute(
       "aria-label",
-      "importSelectFile - SillyTavern (.jsonl) - importNewConversationProfile: Default Profile",
+      "importSelectFile - SillyTavern (.jsonl) - importTarget: importNewConversation - importNewConversationProfile: Default Profile",
     );
   });
 
@@ -630,29 +634,33 @@ describe("ChatImportSection", () => {
 
     const uploadButton = screen.getByRole("button", { name: "importSelectFile" });
     const fileInput = getFileInput(container);
-    expect(uploadButton).toHaveAccessibleDescription("SillyTavern (.jsonl) importNewConversationProfile: Default");
+    expect(uploadButton).toHaveAccessibleDescription(
+      "SillyTavern (.jsonl) importTarget: importNewConversation importNewConversationProfile: Default",
+    );
     expect(uploadButton).toHaveAttribute(
       "title",
-      "importSelectFile - SillyTavern (.jsonl) - importNewConversationProfile: Default",
+      "importSelectFile - SillyTavern (.jsonl) - importTarget: importNewConversation - importNewConversationProfile: Default",
     );
     expect(fileInput).toHaveAttribute("accept", ".jsonl");
     expect(fileInput).toHaveAttribute(
       "aria-label",
-      "importSelectFile - SillyTavern (.jsonl) - importNewConversationProfile: Default",
+      "importSelectFile - SillyTavern (.jsonl) - importTarget: importNewConversation - importNewConversationProfile: Default",
     );
 
     await user.click(screen.getByRole("combobox", { name: "importFormat" }));
     await user.click(await screen.findByText("LobeHub (.json)"));
 
-    expect(uploadButton).toHaveAccessibleDescription("LobeHub (.json) importNewConversationProfile: Default");
+    expect(uploadButton).toHaveAccessibleDescription(
+      "LobeHub (.json) importTarget: importNewConversation importNewConversationProfile: Default",
+    );
     expect(uploadButton).toHaveAttribute(
       "title",
-      "importSelectFile - LobeHub (.json) - importNewConversationProfile: Default",
+      "importSelectFile - LobeHub (.json) - importTarget: importNewConversation - importNewConversationProfile: Default",
     );
     expect(fileInput).toHaveAttribute("accept", ".json");
     expect(fileInput).toHaveAttribute(
       "aria-label",
-      "importSelectFile - LobeHub (.json) - importNewConversationProfile: Default",
+      "importSelectFile - LobeHub (.json) - importTarget: importNewConversation - importNewConversationProfile: Default",
     );
   });
 

@@ -43530,3 +43530,59 @@ Non-claims:
   cancellation, server-side idempotency, parser behavior, user profile loading
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
+
+## 2026-07-09 UI Cycle REC - 审视
+
+Questions:
+
+1. 新对话导入上传前，目标确认是否像已有对话导入一样明确？
+2. 格式、目标和新对话人设能否同时进入上传按钮与隐藏文件输入的可访问上下文？
+3. 能否只强化前端目标说明，不改变导入请求、创建对话或 profile 选择规则？
+
+Findings:
+
+- 已有对话导入前会显示并描述 `importTarget: Thread One`。
+- 新对话导入前只显示 `importNewConversationProfile: Default Profile`，
+  没有同等的 `importTarget: importNewConversation`。
+- 现有文案已经有 `importTarget` 与 `importNewConversation`，可以复用，不需要新增翻译键。
+
+## 2026-07-09 UI Cycle REC - 执行
+
+Changes:
+
+- 新增 `newConversationTargetMessage`，在新对话目标可用且未被加载/错误/人设阻塞时显示
+  `importTarget: importNewConversation`。
+- 将新对话目标说明加入上传按钮 `aria-describedby`、`title` 与隐藏文件输入
+  `aria-label` 的上下文。
+- 更新测试覆盖：新对话导入上传前必须同时描述格式、目标和新对话人设；格式切换后也必须保持目标上下文。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 18 tests, new-conversation target notice was missing.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 18 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 962 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle REC - 提升
+
+Direction:
+
+- 新对话和已有对话导入现在在上传前拥有一致的目标确认节奏。
+- 用户可以在选择文件前同时确认格式、目标和新对话人设，导入入口的信任状态更完整。
+- 本块只声明前端新对话目标上下文强化，不扩大到导入请求、错误恢复策略、后端结果、
+  文件解析、会话创建、命名、profile 选择、重试或幂等语义。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.

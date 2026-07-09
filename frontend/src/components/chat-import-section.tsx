@@ -98,6 +98,7 @@ export function ChatImportSection({
   const importResultTargetId = useId();
   const uploadRequirementId = useId();
   const uploadBlockedReasonId = useId();
+  const newConversationTargetId = useId();
   const newConversationProfileId = useId();
   const selectedConversationTargetId = useId();
   characterIdRef.current = characterId;
@@ -140,11 +141,18 @@ export function ChatImportSection({
     !loadingConversations &&
     conversationLoadError === null
   ) ? `${t("importTarget")}: ${getConversationDisplayTitle(selectedConversation)}` : null;
+  const newConversationTargetMessage = (
+    targetId === NEW_CONVERSATION &&
+    !loadingConversations &&
+    conversationLoadError === null &&
+    profileBlockedReason === null
+  ) ? `${t("importTarget")}: ${t("importNewConversation")}` : null;
   const importResultTargetMessage = result
     ? selectedConversationTargetMessage ?? result.targetDescription ?? null
     : null;
   const uploadActionContext = [
     selectedFormatLabel,
+    newConversationTargetMessage,
     newConversationProfileMessage,
     selectedConversationTargetMessage,
   ].filter(Boolean).join(" - ");
@@ -162,6 +170,7 @@ export function ChatImportSection({
   );
   const uploadDescriptionIds = [
     uploadRequirementId,
+    ...(newConversationTargetMessage ? [newConversationTargetId] : []),
     ...(newConversationProfileMessage ? [newConversationProfileId] : []),
     ...(selectedConversationTargetMessage ? [selectedConversationTargetId] : []),
     ...(uploadBlockedReason ? [uploadBlockedReasonId] : []),
@@ -465,6 +474,14 @@ export function ChatImportSection({
           <span id={uploadBlockedReasonId} className="sr-only">
             {uploadBlockedReason}
           </span>
+        ) : null}
+        {newConversationTargetMessage ? (
+          <p
+            id={newConversationTargetId}
+            className="text-xs text-muted-foreground"
+          >
+            {newConversationTargetMessage}
+          </p>
         ) : null}
         {newConversationProfileMessage ? (
           <p
