@@ -42610,6 +42610,61 @@ Non-claims:
   implementation, user profile creation, conversation title generation,
   imported/skipped counts, media/storage semantics, or backend import handling.
 
+## 2026-07-09 UI Cycle RDU - 审视
+
+Questions:
+
+1. 选择已有目标对话并导入成功后，成功状态是否仍然说明导入进入了哪个对话？
+2. 能否复用上传前已有的目标确认，不新增重复文案或视觉噪音？
+3. 这个成功状态是否对辅助技术同样可读，而不只依赖页面附近的静态文字？
+
+Findings:
+
+- 上传前已有 `importTarget: Thread One`，并已绑定到上传按钮和隐藏 file input。
+- 导入成功后 `importSuccess` 仍是独立 status，没有把成功消息和目标上下文关联起来。
+- 这会让成功反馈缺少最后一步确认，尤其是用户刚导入到已有对话时。
+
+## 2026-07-09 UI Cycle RDU - 执行
+
+Changes:
+
+- 复用现有 `selectedConversationTargetId`，生成成功状态的 `aria-describedby`。
+- 选择已有对话并导入成功后，`importSuccess` 的 accessible description 会说明
+  `importTarget: <title>`。
+- 新增测试覆盖：导入到 `Thread One` 成功后，成功 status 可访问描述包含目标对话。
+
+Verification:
+
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  failed before implementation: 1 failed / 17 tests, `importSuccess` received no
+  accessible description for `importTarget: Thread One`.
+- `cd frontend && npm test -- --run tests/components/chat-import-section.test.tsx`
+  passed after implementation: 1 file / 17 tests.
+- `cd frontend && npm run lint -- src/components/chat-import-section.tsx tests/components/chat-import-section.test.tsx`
+  passed.
+- `node /Users/chouann/.agents/skills/impeccable/scripts/detect.mjs --json frontend/src/components/chat-import-section.tsx frontend/tests/components/chat-import-section.test.tsx`
+  returned `[]`.
+- `make test-frontend` passed: 125 files / 961 tests.
+- `cd frontend && npm run lint` passed.
+- `cd frontend && npm run build` passed with the existing Node
+  `[DEP0205] module.register()` warning.
+
+## 2026-07-09 UI Cycle RDU - 提升
+
+Direction:
+
+- 已有对话导入现在形成完整闭环：上传前确认目标，成功后继续确认目标。
+- 目标上下文复用同一条静态说明，避免重复可见文案，同时让辅助技术获得完整反馈。
+- 本块只声明前端成功状态可访问描述，不扩大到导入请求、后端导入结果、会话刷新、
+  新建对话命名、失败状态、文件解析或导入幂等语义。
+
+Non-claims:
+
+- This does not change chat import request semantics, retry policy, upload
+  cancellation, server-side idempotency, parser behavior, user profile loading
+  implementation, user profile creation, conversation title generation,
+  imported/skipped counts, media/storage semantics, or backend import handling.
+
 ## 2026-07-09 UI Cycle RDM - 审视
 
 Questions:

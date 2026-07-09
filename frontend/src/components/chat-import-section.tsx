@@ -162,6 +162,9 @@ export function ChatImportSection({
     ...(selectedConversationTargetMessage ? [selectedConversationTargetId] : []),
     ...(uploadBlockedReason ? [uploadBlockedReasonId] : []),
   ].join(" ");
+  const importSuccessDescriptionIds = selectedConversationTargetMessage
+    ? selectedConversationTargetId
+    : undefined;
   const fileInputLabel = uploadBlockedReason
     ? `${uploadActionTitle} - ${uploadBlockedReason}`
     : uploadActionTitle;
@@ -536,6 +539,7 @@ export function ChatImportSection({
             role="status"
             aria-live="polite"
             aria-atomic="true"
+            aria-describedby={importSuccessDescriptionIds}
             className="text-sm text-green-600"
           >
             {result.text}

@@ -474,6 +474,11 @@ describe("ChatImportSection", () => {
         }),
       );
     });
+    await waitFor(() => {
+      expect(screen.getByText("importSuccess")).toHaveAccessibleDescription(
+        "importTarget: Thread One",
+      );
+    });
     expect(apiMock).not.toHaveBeenCalledWith(
       "/v1/conversations",
       expect.objectContaining({ method: "POST" }),
