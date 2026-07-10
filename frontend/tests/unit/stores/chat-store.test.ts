@@ -964,6 +964,77 @@ describe("useChatStore", () => {
     expect(useChatStore.getState().branchCache).toEqual({});
   });
 
+  it("switchBranch does not reload its old conversation after selecting another one", async () => {
+    const branchSwitch = createDeferred<unknown>();
+    const pageA = createDeferred<ReturnType<typeof createMessagePage>>();
+    const pageB = createDeferred<ReturnType<typeof createMessagePage>>();
+    mockedApi.mockImplementation((path: string) => {
+      if (path === "/v1/conversations/conv-a/branches/switch") {
+        return branchSwitch.promise;
+      }
+      if (path === "/v1/conversations/conv-a/messages?limit=10") {
+        return pageA.promise;
+      }
+      if (path === "/v1/conversations/conv-b/messages?limit=10") {
+        return pageB.promise;
+      }
+      throw new Error(`Unexpected API call: ${path}`);
+    });
+    useChatStore.setState({
+      currentConversationId: "conv-a",
+      messages: [createMessage("branch-a", "conv-a", "Branch A")],
+    });
+
+    const switchA = useChatStore.getState().switchBranch("conv-a", "branch-a");
+    const selectB = useChatStore.getState().selectConversation("conv-b");
+
+    branchSwitch.resolve(undefined);
+    await branchSwitch.promise;
+    await Promise.resolve();
+
+    const requestedMessagesA = mockedApi.mock.calls.some(
+      ([path]) => path === "/v1/conversations/conv-a/messages?limit=10",
+    );
+    pageB.resolve(
+      createMessagePage([createMessage("msg-b", "conv-b", "Conversation B")]),
+    );
+    await pageB.promise;
+    await Promise.resolve();
+    if (requestedMessagesA) {
+      pageA.resolve(
+        createMessagePage([createMessage("msg-a", "conv-a", "Conversation A")]),
+      );
+    }
+
+    await Promise.all([switchA, selectB]);
+
+    const state = useChatStore.getState();
+    expect(state.currentConversationId).toBe("conv-b");
+    expect(state.messages).toEqual([
+      expect.objectContaining({ id: "msg-b", conversation_id: "conv-b" }),
+    ]);
+    expect(state.loading).toBe(false);
+    expect(mockedApi).not.toHaveBeenCalledWith(
+      "/v1/conversations/conv-a/messages?limit=10",
+    );
+  });
+
+  it("switchBranch still rejects a delayed API failure after selecting another conversation", async () => {
+    const branchSwitch = createDeferred<unknown>();
+    mockedApi.mockReturnValueOnce(branchSwitch.promise);
+    useChatStore.setState({
+      currentConversationId: "conv-a",
+      messages: [createMessage("branch-a", "conv-a", "Branch A")],
+    });
+
+    const switchA = useChatStore.getState().switchBranch("conv-a", "branch-a");
+    useChatStore.setState({ currentConversationId: "conv-b", messages: [] });
+    branchSwitch.reject(new Error("branch switch unavailable"));
+
+    await expect(switchA).rejects.toThrow("branch switch unavailable");
+    expect(mockedApi).toHaveBeenCalledOnce();
+  });
+
   it("regenerateMessage exposes concrete stream failures", async () => {
     const controller = new AbortController();
     mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {

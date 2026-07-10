@@ -695,6 +695,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       method: "POST",
       body: JSON.stringify({ message_id: messageId }),
     });
+    if (get().currentConversationId !== conversationId) return;
     // Invalidate branch cache for this parent so next load gets fresh data
     if (parentId) {
       const cacheKey = `${conversationId}:${parentId}`;
