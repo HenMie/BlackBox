@@ -689,10 +689,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     safetyTimer = setTimeout(() => {
       if (isCurrentStreamSession(sessionId, convId, get) && get().sending) {
         console.warn("[chat-store] SSE stream timeout after 240s, force-resetting");
+        const timeoutError = terminalError ?? ERROR_STREAM_TIMEOUT;
         get().stopStreaming();
         const reloadSessionId = streamSessionId;
-        set({ sending: false, streamingMessageId: null, error: ERROR_STREAM_TIMEOUT });
-        get().reloadLatestMessages(convId, reloadSessionId, ERROR_STREAM_TIMEOUT);
+        set({ sending: false, streamingMessageId: null, error: timeoutError });
+        get().reloadLatestMessages(convId, reloadSessionId, timeoutError);
       }
     }, SSE_SAFETY_TIMEOUT_MS);
   },
@@ -750,10 +751,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     safetyTimer = setTimeout(() => {
       if (isCurrentStreamSession(sessionId, convId, get) && get().sending) {
         console.warn("[chat-store] SSE stream timeout after 240s, force-resetting");
+        const timeoutError = terminalError ?? ERROR_STREAM_TIMEOUT;
         get().stopStreaming();
         const reloadSessionId = streamSessionId;
-        set({ sending: false, streamingMessageId: null, error: ERROR_STREAM_TIMEOUT });
-        get().reloadLatestMessages(convId, reloadSessionId, ERROR_STREAM_TIMEOUT);
+        set({ sending: false, streamingMessageId: null, error: timeoutError });
+        get().reloadLatestMessages(convId, reloadSessionId, timeoutError);
       }
     }, SSE_SAFETY_TIMEOUT_MS);
   },

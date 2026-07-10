@@ -2440,6 +2440,37 @@ describe("useChatStore", () => {
     }
   });
 
+  it.each([
+    ["send", () => useChatStore.getState().sendMessage({ content: "Hello" })],
+    ["regenerate", () => useChatStore.getState().regenerateMessage("msg-1")],
+  ])("%s keeps a provider error when that stream later times out", async (_mode, startStream) => {
+    vi.useFakeTimers();
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      let streamOptions: Parameters<typeof connectSSE>[2] | undefined;
+      mockedConnectSSE.mockImplementationOnce(async (_path, _body, options) => {
+        streamOptions = options;
+        return new AbortController();
+      });
+      mockedApi.mockResolvedValueOnce(createMessagePage([]));
+      useChatStore.setState({ currentConversationId: "conv-1" });
+
+      await startStream();
+      streamOptions?.onEvent({
+        event: "error",
+        data: { error: "provider quota exhausted" },
+      });
+      await vi.advanceTimersByTimeAsync(240_000);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(useChatStore.getState().error).toBe("provider quota exhausted");
+    } finally {
+      consoleWarn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("a reconciliation failure replaces the stream timeout with the concrete refresh error", async () => {
     vi.useFakeTimers();
     const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
