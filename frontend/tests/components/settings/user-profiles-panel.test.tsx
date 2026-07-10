@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   setDefault: vi.fn(),
   refresh: vi.fn(),
-  loadConversations: vi.fn().mockResolvedValue("applied"),
+  fetchConversations: vi.fn(),
   conversations: [] as Array<Record<string, unknown>>,
 }));
 
@@ -48,7 +48,7 @@ vi.mock("@/stores/chat-store", () => ({
   useChatStore: (selector: (state: Record<string, unknown>) => unknown) =>
     selector({
       conversations: mocks.conversations,
-      loadConversations: mocks.loadConversations,
+      fetchConversations: mocks.fetchConversations,
     }),
 }));
 
@@ -125,7 +125,7 @@ describe("UserProfilesPanel", () => {
     mocks.remove.mockReset();
     mocks.setDefault.mockReset();
     mocks.refresh.mockReset();
-    mocks.loadConversations.mockReset().mockResolvedValue("applied");
+    mocks.fetchConversations.mockReset().mockImplementation(async () => mocks.conversations);
   });
 
   it("shows a guided empty state and create action", async () => {
@@ -140,12 +140,12 @@ describe("UserProfilesPanel", () => {
     expect(addButtons[1]).toHaveAttribute("title", "userProfile.addProfile");
 
     await user.click(addButtons[1]);
-    expect(mocks.loadConversations).toHaveBeenCalledWith("all");
+    expect(mocks.fetchConversations).toHaveBeenCalledWith("all");
   });
 
   it("shows conversation binding load failures separately from profile failures", async () => {
     mocks.error = "profile store offline";
-    mocks.loadConversations.mockRejectedValueOnce(new Error("conversation bindings offline"));
+    mocks.fetchConversations.mockRejectedValueOnce(new Error("conversation bindings offline"));
 
     render(<UserProfilesPanel />);
 
@@ -159,8 +159,8 @@ describe("UserProfilesPanel", () => {
 
   it("makes conversation binding retries explicit and blocks duplicate retries", async () => {
     const user = userEvent.setup();
-    const retryRequest = createDeferred<"applied" | "superseded">();
-    mocks.loadConversations
+    const retryRequest = createDeferred<Array<Record<string, unknown>>>();
+    mocks.fetchConversations
       .mockRejectedValueOnce(new Error("conversation bindings offline"))
       .mockReturnValueOnce(retryRequest.promise);
 
@@ -175,10 +175,10 @@ describe("UserProfilesPanel", () => {
     expect(retryButton).toHaveAttribute("aria-busy", "true");
     expect(retryButton).toHaveAccessibleName("userProfile.retryingConversationLoad");
     await user.click(retryButton);
-    expect(mocks.loadConversations).toHaveBeenCalledTimes(2);
+    expect(mocks.fetchConversations).toHaveBeenCalledTimes(2);
 
     await act(async () => {
-      retryRequest.resolve("applied");
+      retryRequest.resolve([]);
       await retryRequest.promise;
     });
 
@@ -188,15 +188,15 @@ describe("UserProfilesPanel", () => {
   });
 
   it("ignores stale conversation binding callbacks after the loader changes", async () => {
-    const staleRequest = createDeferred<"applied" | "superseded">();
-    mocks.loadConversations.mockReturnValueOnce(staleRequest.promise);
+    const staleRequest = createDeferred<Array<Record<string, unknown>>>();
+    mocks.fetchConversations.mockReturnValueOnce(staleRequest.promise);
     const view = render(<UserProfilesPanel />);
     await waitFor(() => {
-      expect(mocks.loadConversations).toHaveBeenCalledTimes(1);
+      expect(mocks.fetchConversations).toHaveBeenCalledTimes(1);
     });
 
-    const latestLoader = vi.fn().mockResolvedValue("applied");
-    mocks.loadConversations = latestLoader;
+    const latestLoader = vi.fn().mockResolvedValue([]);
+    mocks.fetchConversations = latestLoader;
     view.rerender(<UserProfilesPanel />);
     await waitFor(() => {
       expect(latestLoader).toHaveBeenCalledWith("all");
@@ -214,9 +214,9 @@ describe("UserProfilesPanel", () => {
   });
 
   it("keeps both delete entries disabled while conversation bindings are loading", async () => {
-    const loadRequest = createDeferred<"applied" | "superseded">();
+    const loadRequest = createDeferred<Array<Record<string, unknown>>>();
     setDeletableProfileFixtures();
-    mocks.loadConversations.mockReturnValueOnce(loadRequest.promise);
+    mocks.fetchConversations.mockReturnValueOnce(loadRequest.promise);
 
     render(<UserProfilesPanel />);
 
@@ -235,7 +235,7 @@ describe("UserProfilesPanel", () => {
   ])("keeps delete disabled after a binding load failure with %s cached conversations", async (_cache, conversations) => {
     setDeletableProfileFixtures();
     mocks.conversations = conversations;
-    mocks.loadConversations.mockRejectedValueOnce(new Error("conversation bindings offline"));
+    mocks.fetchConversations.mockRejectedValueOnce(new Error("conversation bindings offline"));
 
     render(<UserProfilesPanel />);
 
@@ -252,9 +252,9 @@ describe("UserProfilesPanel", () => {
 
   it("restores deletion from the complete bind count after a successful retry", async () => {
     const user = userEvent.setup();
-    const retryRequest = createDeferred<"applied" | "superseded">();
+    const retryRequest = createDeferred<Array<Record<string, unknown>>>();
     setDeletableProfileFixtures();
-    mocks.loadConversations
+    mocks.fetchConversations
       .mockRejectedValueOnce(new Error("conversation bindings offline"))
       .mockReturnValueOnce(retryRequest.promise);
 
@@ -272,9 +272,8 @@ describe("UserProfilesPanel", () => {
       name: "userProfile.cannotDeleteBindingsUnknownFor.Avery",
     }).every((button) => button.hasAttribute("disabled"))).toBe(true);
 
-    mocks.conversations = [];
     await act(async () => {
-      retryRequest.resolve("applied");
+      retryRequest.resolve([]);
       await retryRequest.promise;
     });
 
@@ -299,8 +298,8 @@ describe("UserProfilesPanel", () => {
     await user.click(deleteButton);
     const dialog = screen.getByRole("alertdialog");
 
-    const pendingLoad = createDeferred<"applied" | "superseded">();
-    mocks.loadConversations = vi.fn().mockReturnValueOnce(pendingLoad.promise);
+    const pendingLoad = createDeferred<Array<Record<string, unknown>>>();
+    mocks.fetchConversations = vi.fn().mockReturnValueOnce(pendingLoad.promise);
     view.rerender(<UserProfilesPanel />);
 
     const confirmButton = within(dialog).getByRole("button", {
@@ -315,36 +314,25 @@ describe("UserProfilesPanel", () => {
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["initial all load", false],
-    ["explicit retry", true],
-  ])("keeps bindings unready when a %s is superseded", async (_phase, retry) => {
-    const user = userEvent.setup();
+  it("keeps the complete binding snapshot when the shared active list changes", async () => {
     setDeletableProfileFixtures();
-    if (retry) {
-      mocks.loadConversations
-        .mockRejectedValueOnce(new Error("conversation bindings offline"))
-        .mockResolvedValueOnce("superseded");
-    } else {
-      mocks.loadConversations.mockResolvedValueOnce("superseded");
-    }
+    mocks.fetchConversations.mockResolvedValueOnce([
+      { id: "conv-archived", status: "archived", user_profile_id: "profile-1" },
+    ]);
 
-    render(<UserProfilesPanel />);
+    const view = render(<UserProfilesPanel />);
 
-    if (retry) {
-      await user.click(await screen.findByRole("button", {
-        name: "userProfile.retryConversationLoad",
-      }));
-    }
+    expect(await screen.findAllByRole("button", {
+      name: "userProfile.cannotDeleteBoundFor.Avery.1",
+    })).toHaveLength(2);
 
-    expect(await screen.findByRole("alert", {
-      name: "userProfile.conversationLoadFailed",
-    })).toBeInTheDocument();
-    expect(screen.getByRole("button", {
-      name: "userProfile.retryConversationLoad",
-    })).toBeEnabled();
+    mocks.conversations = [
+      { id: "conv-active", status: "active", user_profile_id: "profile-2" },
+    ];
+    view.rerender(<UserProfilesPanel />);
+
     const deleteButtons = screen.getAllByRole("button", {
-      name: "userProfile.cannotDeleteBindingsUnknownFor.Avery",
+      name: "userProfile.cannotDeleteBoundFor.Avery.1",
     });
     expect(deleteButtons).toHaveLength(2);
     deleteButtons.forEach((button) => expect(button).toBeDisabled());
@@ -361,12 +349,11 @@ describe("UserProfilesPanel", () => {
     await user.click(deleteButton);
     const dialog = screen.getByRole("alertdialog");
 
-    const reloadRequest = createDeferred<"applied" | "superseded">();
-    mocks.loadConversations = vi.fn().mockReturnValueOnce(reloadRequest.promise);
-    mocks.conversations = [{ id: "conv-bound", user_profile_id: "profile-1" }];
+    const reloadRequest = createDeferred<Array<Record<string, unknown>>>();
+    mocks.fetchConversations = vi.fn().mockReturnValueOnce(reloadRequest.promise);
     view.rerender(<UserProfilesPanel />);
     await act(async () => {
-      reloadRequest.resolve("applied");
+      reloadRequest.resolve([{ id: "conv-bound", user_profile_id: "profile-1" }]);
       await reloadRequest.promise;
     });
 

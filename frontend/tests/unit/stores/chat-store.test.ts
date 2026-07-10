@@ -166,6 +166,22 @@ describe("useChatStore", () => {
     expect(useChatStore.getState().loading).toBe(false);
   });
 
+  it("fetchConversations returns an isolated snapshot without replacing the shared list", async () => {
+    const activeConversation = createConversation("conv-active", "active");
+    const archivedConversation = createConversation("conv-archived", "archived");
+    useChatStore.setState({ conversations: [activeConversation] });
+    mockedApi.mockResolvedValueOnce([archivedConversation]);
+
+    await expect(useChatStore.getState().fetchConversations("all")).resolves.toEqual([
+      archivedConversation,
+    ]);
+
+    expect(mockedApi).toHaveBeenCalledWith("/v1/conversations?status_filter=all");
+    expect(useChatStore.getState().conversations).toEqual([activeConversation]);
+    expect(useChatStore.getState().conversationsLoading).toBe(false);
+    expect(useChatStore.getState().conversationsError).toBeNull();
+  });
+
   it("loadConversations rejects and sets its own error on failure", async () => {
     const failure = new Error("Network error");
     mockedApi.mockRejectedValueOnce(failure);

@@ -259,6 +259,9 @@ interface ChatState {
   loadConversations: (
     statusFilter?: "active" | "archived" | "all",
   ) => Promise<ConversationLoadResult>;
+  fetchConversations: (
+    statusFilter?: "active" | "archived" | "all",
+  ) => Promise<Conversation[]>;
   createConversation: (characterId: string, title: string | undefined, userProfileId: string) => Promise<Conversation>;
   selectConversation: (id: string) => Promise<void>;
   loadMessages: (conversationId: string) => Promise<void>;
@@ -368,9 +371,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     conversationListRequestSeq = requestSeq;
     set({ conversationsLoading: true, conversationsError: null });
     try {
-      const qs = new URLSearchParams();
-      qs.set("status_filter", statusFilter);
-      const data = await api<Conversation[]>(`/v1/conversations?${qs.toString()}`);
+      const data = await get().fetchConversations(statusFilter);
       if (!canApplyConversationListResponse(requestSeq)) return "superseded";
       set({ conversations: data, conversationsError: null });
       return "applied";
@@ -385,6 +386,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
         set({ conversationsLoading: false });
       }
     }
+  },
+
+  fetchConversations: async (statusFilter = "active") => {
+    const qs = new URLSearchParams();
+    qs.set("status_filter", statusFilter);
+    return api<Conversation[]>(`/v1/conversations?${qs.toString()}`);
   },
 
   createConversation: async (characterId, title, userProfileId) => {

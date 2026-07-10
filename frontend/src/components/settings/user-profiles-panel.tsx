@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { CalendarDays, MessageSquareQuote, Pencil, Plus, Star, Trash2, UserRound } from "lucide-react";
-import { useChatStore } from "@/stores/chat-store";
+import { useChatStore, type Conversation } from "@/stores/chat-store";
 import { SettingsPanelIntro } from "@/components/settings/settings-panel-layout";
 import { EMPTY_USER_PROFILE_FORM, UserProfileEditorDialog, type UserProfileFormState } from "@/components/settings/user-profile-editor-dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -67,8 +67,7 @@ export function UserProfilesPanel() {
   const tc = useTranslations("common");
   const ts = useTranslations("settings");
   const { profiles, loading, error, refresh, create, update, remove, setDefault } = useUserProfiles();
-  const conversations = useChatStore((state) => state.conversations);
-  const loadConversations = useChatStore((state) => state.loadConversations);
+  const fetchConversations = useChatStore((state) => state.fetchConversations);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<UserProfileFormState>(EMPTY_USER_PROFILE_FORM);
@@ -82,6 +81,7 @@ export function UserProfilesPanel() {
   const [conversationLoadError, setConversationLoadError] = useState<string | null>(null);
   const [conversationLoadPending, setConversationLoadPending] = useState(false);
   const [conversationBindingsReady, setConversationBindingsReady] = useState(false);
+  const [bindingConversations, setBindingConversations] = useState<Conversation[]>([]);
   const saveRequestSeqRef = useRef(0);
   const deleteRequestSeqRef = useRef(0);
   const defaultRequestSeqRef = useRef(0);
@@ -103,14 +103,9 @@ export function UserProfilesPanel() {
     setConversationLoadPending(true);
     setConversationBindingsReady(false);
     try {
-      const result = await loadConversations("all");
+      const conversations = await fetchConversations("all");
       if (conversationLoadRequestSeqRef.current !== requestSeq) return;
-      if (result !== "applied") {
-        conversationBindingsReadyRef.current = false;
-        setConversationBindingsReady(false);
-        setConversationLoadError(conversationLoadFallback);
-        return;
-      }
+      setBindingConversations(conversations);
       conversationBindingsReadyRef.current = true;
       setConversationBindingsReady(true);
       setConversationLoadError(null);
@@ -127,7 +122,7 @@ export function UserProfilesPanel() {
         setConversationLoadPending(false);
       }
     }
-  }, [conversationLoadFallback, loadConversations]);
+  }, [conversationLoadFallback, fetchConversations]);
 
   useEffect(() => {
     void loadConversationBindings();
@@ -152,7 +147,7 @@ export function UserProfilesPanel() {
 
   const bindCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const conversation of conversations) {
+    for (const conversation of bindingConversations) {
       if (!conversation.user_profile_id) continue;
       counts.set(
         conversation.user_profile_id,
@@ -160,7 +155,7 @@ export function UserProfilesPanel() {
       );
     }
     return counts;
-  }, [conversations]);
+  }, [bindingConversations]);
 
   useEffect(() => {
     if (profiles.length === 0) {
