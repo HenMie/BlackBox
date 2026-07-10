@@ -6,6 +6,7 @@ import { server } from "../../mocks/server";
 
 describe("useUserProfiles", () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
     localStorage.clear();
     localStorage.setItem("blackbox_access_token", "test-token");
     invalidateUserProfileCache();

@@ -4,6 +4,31 @@ import userEvent from "@testing-library/user-event";
 import { MomentCard } from "@/components/moment-card";
 import type { Moment } from "@/hooks/use-moments";
 
+vi.mock("framer-motion", () => ({
+  AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  motion: {
+    div: ({
+      children,
+      initial,
+      animate,
+      exit,
+      transition,
+      ...htmlProps
+    }: React.HTMLAttributes<HTMLDivElement> & {
+      initial?: unknown;
+      animate?: unknown;
+      exit?: unknown;
+      transition?: unknown;
+    }) => {
+      void initial;
+      void animate;
+      void exit;
+      void transition;
+      return <div {...htmlProps}>{children}</div>;
+    },
+  },
+}));
+
 // Mock framer-motion components
 vi.mock("@/components/motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/motion")>();
