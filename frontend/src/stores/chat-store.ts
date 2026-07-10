@@ -150,6 +150,7 @@ const SSE_SAFETY_TIMEOUT_MS = 240_000;
 // Thinking chunk batching: same RAF pattern as content chunks
 let pendingThinkingChunks = "";
 let thinkingRafId: number | null = null;
+let conversationListRequestSeq = 0;
 let messageListRequestSeq = 0;
 let olderMessagesRequestSeq = 0;
 let streamSessionId = 0;
@@ -237,6 +238,7 @@ interface ChatState {
 
   // UI 状态
   loading: boolean;
+  conversationsLoading: boolean;
   sending: boolean;
   error: string | null;
   lastEventId: string | null;
@@ -271,6 +273,10 @@ interface ChatState {
     conversationId: string,
     expectedStreamSessionId?: number,
   ) => Promise<void>;
+}
+
+function canApplyConversationListResponse(requestSeq: number) {
+  return requestSeq === conversationListRequestSeq;
 }
 
 function canApplyMessageListResponse(
@@ -338,6 +344,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   branchCacheEpoch: 0,
   branchCacheKeyVersions: {},
   loading: false,
+  conversationsLoading: false,
   sending: false,
   error: null,
   lastEventId: null,
@@ -348,16 +355,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
   olderMessagesError: null,
 
   loadConversations: async (statusFilter = "active") => {
-    set({ loading: true, error: null });
+    const requestSeq = conversationListRequestSeq + 1;
+    conversationListRequestSeq = requestSeq;
+    set({ conversationsLoading: true, error: null });
     try {
       const qs = new URLSearchParams();
       qs.set("status_filter", statusFilter);
       const data = await api<Conversation[]>(`/v1/conversations?${qs.toString()}`);
+      if (!canApplyConversationListResponse(requestSeq)) return;
       set({ conversations: data });
     } catch (error) {
+      if (!canApplyConversationListResponse(requestSeq)) return;
       set({ error: resolveStoreErrorMessage(error, ERROR_LOAD_CONVERSATIONS) });
     } finally {
-      set({ loading: false });
+      if (canApplyConversationListResponse(requestSeq)) {
+        set({ conversationsLoading: false });
+      }
     }
   },
 
@@ -370,7 +383,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         user_profile_id: userProfileId,
       }),
     });
-    set((s) => ({ conversations: [conv, ...s.conversations] }));
+    conversationListRequestSeq += 1;
+    set((s) => ({
+      conversations: [conv, ...s.conversations],
+      conversationsLoading: false,
+    }));
     return conv;
   },
 
@@ -793,10 +810,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   deleteConversation: async (id) => {
     await api(`/v1/conversations/${id}`, { method: "DELETE" });
+    conversationListRequestSeq += 1;
     set((s) => {
       const wasCurrent = s.currentConversationId === id;
       return {
         conversations: s.conversations.filter((c) => c.id !== id),
+        conversationsLoading: false,
         currentConversationId: wasCurrent ? null : s.currentConversationId,
         ...(wasCurrent
           ? {
@@ -815,10 +834,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       method: "PATCH",
       body: JSON.stringify(data),
     });
+    conversationListRequestSeq += 1;
     set((s) => ({
       conversations: s.conversations.map((c) =>
         c.id === id ? { ...c, ...updated } : c
       ),
+      conversationsLoading: false,
     }));
   },
 

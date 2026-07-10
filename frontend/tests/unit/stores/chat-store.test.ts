@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
-import { useChatStore, type Message } from "@/stores/chat-store";
+import { useChatStore, type Conversation, type Message } from "@/stores/chat-store";
 // We need to access handleSSEEvent indirectly through the store.
 // The store's sendMessage calls connectSSE which calls handleSSEEvent internally.
 // For direct testing of handleSSEEvent, we'll simulate state changes.
@@ -68,6 +68,21 @@ function createMessagePage(messages: Message[], nextCursor: string | null = null
   };
 }
 
+function createConversation(id: string, status: string): Conversation {
+  return {
+    id,
+    character_id: "char-1",
+    title: id,
+    status,
+    last_message_content: null,
+    message_count: 0,
+    user_profile_id: "profile-1",
+    user_profile_name: "Profile 1",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+}
+
 describe("useChatStore", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -89,6 +104,7 @@ describe("useChatStore", () => {
       lastTokenUsage: null,
       memoryStatus: { updatedAt: null },
       loading: false,
+      conversationsLoading: false,
       sending: false,
       error: null,
       lastEventId: null,
@@ -128,6 +144,22 @@ describe("useChatStore", () => {
     expect(state.error).toBeNull();
   });
 
+  it("loadConversations owns its loading state independently", async () => {
+    const listRequest = createDeferred<Conversation[]>();
+    mockedApi.mockReturnValueOnce(listRequest.promise);
+
+    const load = useChatStore.getState().loadConversations();
+
+    expect(useChatStore.getState().conversationsLoading).toBe(true);
+    expect(useChatStore.getState().loading).toBe(false);
+
+    listRequest.resolve([createConversation("conv-active", "active")]);
+    await load;
+
+    expect(useChatStore.getState().conversationsLoading).toBe(false);
+    expect(useChatStore.getState().loading).toBe(false);
+  });
+
   it("loadConversations sets error on failure", async () => {
     mockedApi.mockRejectedValueOnce(new Error("Network error"));
 
@@ -137,6 +169,72 @@ describe("useChatStore", () => {
     expect(state.conversations).toEqual([]);
     expect(state.error).toBe("Network error");
     expect(state.loading).toBe(false);
+  });
+
+  it("loadConversations ignores an older filter response after a newer request succeeds", async () => {
+    const allRequest = createDeferred<Conversation[]>();
+    const activeRequest = createDeferred<Conversation[]>();
+    mockedApi
+      .mockReturnValueOnce(allRequest.promise)
+      .mockReturnValueOnce(activeRequest.promise);
+
+    const loadAll = useChatStore.getState().loadConversations("all");
+    const loadActive = useChatStore.getState().loadConversations("active");
+    activeRequest.resolve([createConversation("conv-active", "active")]);
+    await loadActive;
+    allRequest.resolve([createConversation("conv-archived", "archived")]);
+    await loadAll;
+
+    const state = useChatStore.getState();
+    expect(state.conversations).toEqual([
+      expect.objectContaining({ id: "conv-active", status: "active" }),
+    ]);
+    expect(state.error).toBeNull();
+    expect(state.loading).toBe(false);
+  });
+
+  it("loadConversations ignores an older failure after a newer request succeeds", async () => {
+    const allRequest = createDeferred<Conversation[]>();
+    const activeRequest = createDeferred<Conversation[]>();
+    mockedApi
+      .mockReturnValueOnce(allRequest.promise)
+      .mockReturnValueOnce(activeRequest.promise);
+
+    const loadAll = useChatStore.getState().loadConversations("all");
+    const loadActive = useChatStore.getState().loadConversations("active");
+    activeRequest.resolve([createConversation("conv-active", "active")]);
+    await loadActive;
+    allRequest.reject(new Error("old all request failed"));
+    await loadAll;
+
+    const state = useChatStore.getState();
+    expect(state.conversations).toEqual([
+      expect.objectContaining({ id: "conv-active", status: "active" }),
+    ]);
+    expect(state.error).toBeNull();
+    expect(state.loading).toBe(false);
+  });
+
+  it("loadConversations keeps its loading state true when only an older request finishes", async () => {
+    const allRequest = createDeferred<Conversation[]>();
+    const activeRequest = createDeferred<Conversation[]>();
+    mockedApi
+      .mockReturnValueOnce(allRequest.promise)
+      .mockReturnValueOnce(activeRequest.promise);
+
+    const loadAll = useChatStore.getState().loadConversations("all");
+    const loadActive = useChatStore.getState().loadConversations("active");
+    allRequest.resolve([createConversation("conv-archived", "archived")]);
+    await loadAll;
+
+    expect(useChatStore.getState().conversationsLoading).toBe(true);
+    expect(useChatStore.getState().loading).toBe(false);
+    expect(useChatStore.getState().conversations).toEqual([]);
+
+    activeRequest.resolve([createConversation("conv-active", "active")]);
+    await loadActive;
+    expect(useChatStore.getState().conversationsLoading).toBe(false);
+    expect(useChatStore.getState().loading).toBe(false);
   });
 
   it("createConversation adds to conversations list", async () => {
@@ -185,6 +283,128 @@ describe("useChatStore", () => {
     const state = useChatStore.getState();
     expect(state.conversations[0].user_profile_id).toBe("profile-1");
     expect(state.conversations[0].user_profile_name).toBe("My Profile");
+  });
+
+  it("loadConversations does not overwrite a conversation created after the request started", async () => {
+    const listRequest = createDeferred<Conversation[]>();
+    const created = createConversation("conv-created", "active");
+    mockedApi
+      .mockReturnValueOnce(listRequest.promise)
+      .mockResolvedValueOnce(created);
+
+    const load = useChatStore.getState().loadConversations("all");
+    await useChatStore.getState().createConversation("char-1", created.title, "profile-1");
+    expect(useChatStore.getState().conversations).toEqual([created]);
+    expect(useChatStore.getState().conversationsLoading).toBe(false);
+
+    listRequest.resolve([]);
+    await load;
+
+    expect(useChatStore.getState().conversations).toEqual([created]);
+  });
+
+  it("loadConversations does not revive a conversation deleted after the request started", async () => {
+    const listRequest = createDeferred<Conversation[]>();
+    const deleted = createConversation("conv-deleted", "active");
+    const retained = createConversation("conv-retained", "active");
+    mockedApi
+      .mockReturnValueOnce(listRequest.promise)
+      .mockResolvedValueOnce(undefined);
+    useChatStore.setState({
+      conversations: [deleted, retained],
+      currentConversationId: deleted.id,
+      messages: [createMessage("msg-deleted", deleted.id, "Deleted conversation")],
+    });
+
+    const load = useChatStore.getState().loadConversations("all");
+    await useChatStore.getState().deleteConversation(deleted.id);
+    expect(useChatStore.getState().conversations).toEqual([retained]);
+    expect(useChatStore.getState().conversationsLoading).toBe(false);
+    expect(useChatStore.getState().currentConversationId).toBeNull();
+    expect(useChatStore.getState().messages).toEqual([]);
+
+    listRequest.resolve([deleted, retained]);
+    await load;
+
+    expect(useChatStore.getState().conversations).toEqual([retained]);
+    expect(useChatStore.getState().currentConversationId).toBeNull();
+    expect(useChatStore.getState().messages).toEqual([]);
+  });
+
+  it("loadConversations does not revert a conversation updated after the request started", async () => {
+    const listRequest = createDeferred<Conversation[]>();
+    const original = createConversation("conv-updated", "active");
+    const updated = { ...original, title: "Updated title" };
+    mockedApi
+      .mockReturnValueOnce(listRequest.promise)
+      .mockResolvedValueOnce(updated);
+    useChatStore.setState({ conversations: [original] });
+
+    const load = useChatStore.getState().loadConversations("all");
+    await useChatStore.getState().updateConversation(original.id, { title: updated.title });
+    expect(useChatStore.getState().conversations).toEqual([updated]);
+    expect(useChatStore.getState().conversationsLoading).toBe(false);
+
+    listRequest.resolve([original]);
+    await load;
+
+    expect(useChatStore.getState().conversations).toEqual([updated]);
+  });
+
+  it.each([
+    {
+      name: "createConversation",
+      mutate: () => useChatStore.getState().createConversation("char-1", "New", "profile-1"),
+    },
+    {
+      name: "deleteConversation",
+      mutate: () => useChatStore.getState().deleteConversation("conv-server"),
+    },
+    {
+      name: "updateConversation",
+      mutate: () => useChatStore.getState().updateConversation("conv-server", { title: "New" }),
+    },
+  ])("$name failure does not invalidate an active conversation list request", async ({ mutate }) => {
+    const listRequest = createDeferred<Conversation[]>();
+    const serverConversation = createConversation("conv-server", "active");
+    mockedApi
+      .mockReturnValueOnce(listRequest.promise)
+      .mockRejectedValueOnce(new Error("mutation failed"));
+
+    const load = useChatStore.getState().loadConversations("all");
+    await expect(mutate()).rejects.toThrow("mutation failed");
+    listRequest.resolve([serverConversation]);
+    await load;
+
+    expect(useChatStore.getState().conversations).toEqual([serverConversation]);
+    expect(useChatStore.getState().conversationsLoading).toBe(false);
+    expect(useChatStore.getState().loading).toBe(false);
+  });
+
+  it("conversation mutation does not clear a concurrent message load", async () => {
+    const listRequest = createDeferred<Conversation[]>();
+    const messageRequest = createDeferred<ReturnType<typeof createMessagePage>>();
+    const created = createConversation("conv-created", "active");
+    mockedApi
+      .mockReturnValueOnce(listRequest.promise)
+      .mockReturnValueOnce(messageRequest.promise)
+      .mockResolvedValueOnce(created);
+    useChatStore.setState({ currentConversationId: "conv-current" });
+
+    const listLoad = useChatStore.getState().loadConversations("all");
+    const messageLoad = useChatStore.getState().loadMessages("conv-current");
+    await useChatStore.getState().createConversation("char-1", created.title, "profile-1");
+
+    expect(useChatStore.getState().conversationsLoading).toBe(false);
+    expect(useChatStore.getState().loading).toBe(true);
+
+    messageRequest.resolve(createMessagePage([]));
+    await messageLoad;
+    expect(useChatStore.getState().loading).toBe(false);
+
+    listRequest.resolve([]);
+    await listLoad;
+    expect(useChatStore.getState().conversations).toEqual([created]);
   });
 
   it("sendMessage sets sending state and calls connectSSE", async () => {
